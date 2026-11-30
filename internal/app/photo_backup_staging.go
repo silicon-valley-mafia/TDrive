@@ -123,8 +123,14 @@ func validatePhotoBackupFolderRoot(root string) (string, error) {
 	if resolved, resolveErr := filepath.EvalSymlinks(absolute); resolveErr == nil {
 		absolute = resolved
 	}
-	dataRoot, _ := datadir.Dir()
-	cacheRoot, _ := datadir.CacheDir()
+	dataRoot, err := datadir.Dir()
+	if err != nil {
+		return "", fmt.Errorf("photo backup: resolve TDrive data directory: %w", err)
+	}
+	cacheRoot, err := datadir.CacheDir()
+	if err != nil {
+		return "", fmt.Errorf("photo backup: cache storage is unavailable: %w", err)
+	}
 	for _, owned := range []string{dataRoot, cacheRoot} {
 		if pathsOverlap(absolute, owned) {
 			return "", fmt.Errorf("photo backup: TDrive data folders cannot be backup sources")
