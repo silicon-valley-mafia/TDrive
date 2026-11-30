@@ -161,6 +161,40 @@ func TestCachePutGetRoundTrip(t *testing.T) {
 	}
 }
 
+func TestCacheGetAndHasRejectEntrySymlink(t *testing.T) {
+	dir := t.TempDir()
+	cache := NewCache(dir, 1<<20)
+	key := "entry-symlink"
+	if err := cache.Put(key, []byte("cached")); err != nil {
+		t.Fatal(err)
+	}
+	entryPath := filepath.Join(dir, cacheRelativeName(key))
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := os.WriteFile(outside, []byte("private external file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(entryPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, entryPath); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	if _, ok := cache.Get(key); ok {
+		t.Fatal("Get followed a symlinked cache entry")
+	}
+	if cache.Has(key) {
+		t.Fatal("Has accepted a symlinked cache entry")
+	}
+	contents, err := os.ReadFile(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(contents) != "private external file" {
+		t.Fatalf("external file was modified: %q", contents)
+	}
+}
+
 func TestCacheValidatorStopsDiskAccessAfterVolumeDisappears(t *testing.T) {
 	dir := t.TempDir()
 	mounted := true
