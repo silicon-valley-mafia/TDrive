@@ -92,7 +92,7 @@ func thumbnailCacheDir() string {
 
 func newThumbnailCache() *thumbnail.Cache {
 	dir := thumbnailCacheDir()
-	if dir == "" || datadir.CacheBase() == "" {
+	if dir == "" || !datadir.CustomCacheConfigured() {
 		return thumbnail.NewCache(dir, thumbnailCacheBudget())
 	}
 	return thumbnail.NewCacheWithValidator(dir, thumbnailCacheBudget(), func() error {
