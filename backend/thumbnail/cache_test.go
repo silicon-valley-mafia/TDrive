@@ -161,6 +161,45 @@ func TestCachePutGetRoundTrip(t *testing.T) {
 	}
 }
 
+func TestCacheValidatorStopsDiskAccessAfterVolumeDisappears(t *testing.T) {
+	dir := t.TempDir()
+	mounted := true
+	cache := NewCacheWithValidator(dir, 1<<20, func() error {
+		if !mounted {
+			return errors.New("selected cache volume is no longer mounted")
+		}
+		return nil
+	})
+
+	if err := cache.Put("before-unmount", []byte("cached")); err != nil {
+		t.Fatal(err)
+	}
+	beforePath := filepath.Join(dir, cacheRelativeName("before-unmount"))
+	if _, err := os.Stat(beforePath); err != nil {
+		t.Fatalf("expected initial cache entry: %v", err)
+	}
+
+	mounted = false
+	if _, ok := cache.Get("before-unmount"); ok {
+		t.Fatal("cache read succeeded after the selected volume became unavailable")
+	}
+	if cache.Has("before-unmount") {
+		t.Fatal("cache Has succeeded after the selected volume became unavailable")
+	}
+	if err := cache.Put("after-unmount", []byte("must-not-write")); err == nil {
+		t.Fatal("cache write succeeded after the selected volume became unavailable")
+	}
+	if err := cache.Clear(); err == nil {
+		t.Fatal("cache clear succeeded after the selected volume became unavailable")
+	}
+	if _, err := os.Stat(beforePath); err != nil {
+		t.Fatalf("unavailable cache was modified while unmounted: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, cacheRelativeName("after-unmount"))); !os.IsNotExist(err) {
+		t.Fatalf("cache entry was written after unmount: %v", err)
+	}
+}
+
 func TestCacheConcurrentSameKeyWritesKeepAccurateAccounting(t *testing.T) {
 	cache := NewCache(t.TempDir(), 1<<20)
 	const writers = 64
