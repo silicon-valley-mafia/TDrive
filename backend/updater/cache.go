@@ -39,26 +39,45 @@ func ensureCacheDir(dir string) error {
 // creating the update directory. The second check detects a mount disappearing
 // during directory creation and prevents subsequent payload writes.
 func ensureCacheDirWithValidator(dir string, validate func() error) error {
-	if validate != nil {
-		if err := validate(); err != nil {
+	if validate == nil {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
+		return os.Chmod(dir, 0o700)
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+
+	if err := validate(); err != nil {
 		return err
 	}
-	if validate != nil {
-		if err := validate(); err != nil {
-			return err
-		}
+	parent := filepath.Dir(dir)
+	parentInfo, err := os.Lstat(parent)
+	if err != nil {
+		return fmt.Errorf("inspect update cache parent: %w", err)
+	}
+	if !parentInfo.IsDir() {
+		return fmt.Errorf("update cache parent is not a real directory")
+	}
+
+	// The app has already created the TDrive cache parent via datadir.CacheDir.
+	// Use a single-level Mkdir for updates so a replaced updates symlink is
+	// never followed by MkdirAll.
+	if err := os.Mkdir(dir, 0o700); err != nil && !os.IsExist(err) {
+		return err
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return fmt.Errorf("inspect update cache directory: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("update cache path is not a real directory")
+	}
+	if err := validate(); err != nil {
+		return err
 	}
 	if err := os.Chmod(dir, 0o700); err != nil {
 		return err
 	}
-	if validate != nil {
-		return validate()
-	}
-	return nil
+	return validate()
 }
 
 // pruneCache removes partial downloads and payloads that are no older than
