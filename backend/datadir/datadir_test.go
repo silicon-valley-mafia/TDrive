@@ -99,6 +99,30 @@ func TestOverridesAreIndependent(t *testing.T) {
 	assertPrivateDir(t, got)
 }
 
+func TestValidateCacheVolumeIsReadOnlyAndChecksMarker(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	markerPath := filepath.Join(base, CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte("selected-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, "selected-volume-token")
+
+	if err := ValidateCacheVolume(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("read-only volume validation created the cache directory: %v", err)
+	}
+
+	if err := os.WriteFile(markerPath, []byte("different-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateCacheVolume(); err == nil {
+		t.Fatal("expected changed volume marker to fail read-only validation")
+	}
+}
+
 func TestCacheDirDoesNotRecreateMissingCustomBase(t *testing.T) {
 	clearOverride(t)
 	missing := filepath.Join(t.TempDir(), "unmounted-cache-volume")
