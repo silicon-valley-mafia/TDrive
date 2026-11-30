@@ -71,11 +71,25 @@ describe('ProfileMenu appearance navigation', () => {
         expect(item?.getAttribute('role')).toBe('menuitem');
     });
 
-    it('hides the cache location action when desktop features are unavailable', () => {
+    it('keeps the cache location action available when automatic updates are unavailable', () => {
         setup({ updaterAvailable: false });
         click('#profile-trigger');
 
-        expect(host?.querySelector('#profile-menu-cache-location')).toBeNull();
+        expect(host?.querySelector('#profile-menu-cache-location')).not.toBeNull();
+    });
+
+    it('hides the cache location action on mobile platforms', () => {
+        const previousURL = window.location.href;
+        const mobileURL = new URL(previousURL);
+        mobileURL.searchParams.set('mobile', '1');
+        window.history.replaceState({}, '', mobileURL);
+        try {
+            setup();
+            click('#profile-trigger');
+            expect(host?.querySelector('#profile-menu-cache-location')).toBeNull();
+        } finally {
+            window.history.replaceState({}, '', previousURL);
+        }
     });
 
     it('opens Settings from the menu and closes the menu', () => {
