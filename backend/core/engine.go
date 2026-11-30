@@ -174,7 +174,7 @@ func New(ctx context.Context, cfg Config) (*Engine, error) {
 		}
 	}
 	if err := datadir.CleanupCacheTemps(); err != nil {
-		if datadir.CacheBase() == "" {
+		if !datadir.CustomCacheConfigured() {
 			return nil, fmt.Errorf("core: clean interrupted cache files: %w", err)
 		}
 		cfg.Warnf("Warning: skipping cache cleanup because the configured cache location is unavailable: %v\n", err)
