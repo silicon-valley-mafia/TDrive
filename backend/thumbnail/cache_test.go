@@ -200,6 +200,32 @@ func TestCacheValidatorStopsDiskAccessAfterVolumeDisappears(t *testing.T) {
 	}
 }
 
+func TestCachePutRejectsSymlinkedShardDirectory(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "cache")
+	outside := t.TempDir()
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	key := "symlinked-shard"
+	relative := cacheRelativeName(key)
+	firstShard := filepath.Join(root, strings.Split(relative, string(filepath.Separator))[0])
+	if err := os.Symlink(outside, firstShard); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	cache := NewCache(root, 1<<20)
+	if err := cache.Put(key, []byte("must stay in cache root")); err == nil {
+		t.Fatal("Put accepted a cache shard that redirects through a symlink")
+	}
+	entries, err := os.ReadDir(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("outside symlink target was modified: %v", entries)
+	}
+}
+
 func TestCacheConcurrentSameKeyWritesKeepAccurateAccounting(t *testing.T) {
 	cache := NewCache(t.TempDir(), 1<<20)
 	const writers = 64
