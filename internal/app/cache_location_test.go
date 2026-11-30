@@ -373,6 +373,40 @@ func TestLoadCacheLocationRejectsUnmarkedMountPoint(t *testing.T) {
 	}
 }
 
+func TestLoadCacheLocationRejectsSymlinkedBase(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("creating directory symlinks may require elevated privileges on Windows")
+	}
+	target := t.TempDir()
+	marker, err := ensureCacheVolumeMarker(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "selected-cache")
+	if err := os.Symlink(target, alias); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := saveCacheLocation(alias, marker); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := loadCacheLocation(); err == nil {
+		t.Fatal("expected a symlink-replaced cache base to be rejected")
+	}
+	if got, err := filepath.Abs(alias); err != nil {
+		t.Fatal(err)
+	} else if datadir.CacheBase() != got {
+		t.Fatalf("rejected cache base = %q, want fail-closed override %q", datadir.CacheBase(), got)
+	}
+	if _, err := datadir.CacheDir(); err == nil {
+		t.Fatal("cache operations should fail while the saved root is a symlink")
+	}
+	if _, err := os.Stat(filepath.Join(target, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("cache directory was created through a symlinked base: %v", err)
+	}
+}
+
 func TestLoadCacheLocationRejectsDifferentVolumeMarker(t *testing.T) {
 	isolateCacheLocationConfig(t)
 	base := t.TempDir()
