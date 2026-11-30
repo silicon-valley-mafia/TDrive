@@ -73,9 +73,9 @@ type App struct {
 	mountLifecycle         mountlifecycle.Gate
 	mountLifecycleTerminal bool // guarded by mountLifecycle
 
-	// trashSweepStop ends the background retention sweep. The sweep is the
-	// only thing that ever destroys trashed bytes without the user asking, so
-	// it is owned here and stopped with the rest of the process.
+	// trashSweepMu protects the background retention sweep lifecycle. The
+	// loop receives its stop channel by value, never by reading this field.
+	trashSweepMu   sync.Mutex
 	trashSweepStop chan struct{}
 
 	// fileDropEnabled tracks whether the native OS file-drop handler is
