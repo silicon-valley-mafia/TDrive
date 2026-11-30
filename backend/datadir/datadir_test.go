@@ -138,6 +138,56 @@ func TestCacheDirRejectsCustomRootWithoutRecordedMarker(t *testing.T) {
 	}
 }
 
+func TestCacheDirRejectsMarkerSymlink(t *testing.T) {
+	clearOverride(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks may require elevated privileges on Windows")
+	}
+	base := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "marker")
+	if err := os.WriteFile(outside, []byte("selected-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(base, CacheVolumeMarkerName)); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	SetCustomCache(base, "selected-volume-token")
+
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("expected a symlinked volume marker to be rejected")
+	}
+	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("cache directory was created with a symlinked marker: %v", err)
+	}
+}
+
+func TestCacheDirRejectsCacheRootSymlink(t *testing.T) {
+	clearOverride(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("creating directory symlinks may require elevated privileges on Windows")
+	}
+	base := t.TempDir()
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte("selected-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(base, "TDrive")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	SetCustomCache(base, "selected-volume-token")
+
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("expected a symlinked TDrive cache root to be rejected")
+	}
+	entries, err := os.ReadDir(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("outside cache target was modified: %v", entries)
+	}
+}
+
 func TestCacheDirAcceptsMatchingVolumeMarker(t *testing.T) {
 	clearOverride(t)
 	base := t.TempDir()
