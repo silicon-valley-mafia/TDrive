@@ -66,6 +66,51 @@ func TestDownloadFileVerifiesAndRenames(t *testing.T) {
 	}
 }
 
+func TestOpenDownloadPartRejectsSymlink(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("creating symlinks may require elevated privileges on Windows")
+	}
+	part := filepath.Join(t.TempDir(), "update.zip.part")
+	outside := filepath.Join(t.TempDir(), "outside")
+	original := []byte("do not truncate the symlink target")
+	if err := os.WriteFile(outside, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, part); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	if file, err := openDownloadPart(part, nil); err == nil {
+		_ = file.Close()
+		t.Fatal("openDownloadPart followed an existing symlink")
+	}
+	if got, err := os.ReadFile(outside); err != nil || string(got) != string(original) {
+		t.Fatalf("symlink target changed: contents=%q err=%v", got, err)
+	}
+}
+
+func TestOpenDownloadPartReplacesStaleRegularPartial(t *testing.T) {
+	part := filepath.Join(t.TempDir(), "update.zip.part")
+	if err := os.WriteFile(part, []byte("stale partial"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	file, err := openDownloadPart(part, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.Write([]byte("fresh")); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(part); err != nil || string(got) != "fresh" {
+		t.Fatalf("partial file = %q, err=%v; want fresh contents", got, err)
+	}
+}
+
 func TestDownloadFileStopsWritingWhenCacheVolumeDisappears(t *testing.T) {
 	payload := []byte("first-second-chunk")
 	allowSecondChunk := make(chan struct{})
