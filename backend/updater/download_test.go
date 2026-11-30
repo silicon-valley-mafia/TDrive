@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -61,6 +62,59 @@ func TestDownloadFileVerifiesAndRenames(t *testing.T) {
 	}
 	if err := verifyFile(dest, int64(len(payload)), sha256Hex([]byte("other"))); !errors.Is(err, ErrChecksumMismatch) {
 		t.Fatalf("verifyFile with wrong digest = %v", err)
+	}
+}
+
+func TestDownloadFileStopsWritingWhenCacheVolumeDisappears(t *testing.T) {
+	payload := []byte("first-second-chunk")
+	allowSecondChunk := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		_, _ = w.Write(payload[:5])
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		select {
+		case <-allowSecondChunk:
+			_, _ = w.Write(payload[5:])
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+
+	mounted := true
+	validate := func() error {
+		if !mounted {
+			return errors.New("selected cache volume disappeared")
+		}
+		return nil
+	}
+	dest := filepath.Join(t.TempDir(), "update.zip")
+	err := downloadFileWithLimitsAndValidator(
+		context.Background(),
+		server.Client(),
+		"",
+		server.URL,
+		dest,
+		int64(len(payload)),
+		sha256Hex(payload),
+		func(done, _ int64) {
+			if done > 0 {
+				mounted = false
+				close(allowSecondChunk)
+			}
+		},
+		downloadLimits{responseHeaderTimeout: time.Second, maxBytes: int64(len(payload))},
+		validate,
+	)
+	if err == nil {
+		t.Fatal("download continued after the selected cache volume disappeared")
+	}
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatalf("unverified payload was published after unmount: %v", err)
+	}
+	if _, err := os.Stat(dest + partSuffix); !os.IsNotExist(err) {
+		t.Fatalf("partial payload was not cleaned after unmount: %v", err)
 	}
 }
 
