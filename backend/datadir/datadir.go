@@ -55,9 +55,10 @@ func Set(dir string) {
 }
 
 // SetCache overrides the base CacheDir builds on, replacing the
-// os.UserCacheDir default. Android needs it (no usable home dir); iOS keeps the
-// default, which already resolves to the app's Library/Caches and stays out of
-// backups. An empty dir clears the override.
+// os.UserCacheDir default and clearing any volume-identity requirement.
+// Android needs it (no usable home dir); iOS keeps the default, which already
+// resolves to the app's Library/Caches and stays out of backups. An empty dir
+// clears the override.
 func SetCache(dir string) {
 	mu.Lock()
 	cacheOverride = dir
@@ -95,7 +96,9 @@ func Dir() (string, error) {
 }
 
 // CacheDir returns TDrive's cache directory, creating it 0700. Defaults to
-// os.UserCacheDir()/TDrive; SetCache replaces the base.
+// os.UserCacheDir()/TDrive; SetCache or SetCustomCache replaces the base.
+// A custom selected volume must still contain its original marker on every
+ // resolution; an empty mount point on the underlying filesystem is not enough.
 func CacheDir() (string, error) {
 	mu.RLock()
 	root := cacheOverride
