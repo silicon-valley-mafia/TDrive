@@ -110,6 +110,13 @@ func (c *Cache) checkDir() error {
 // check fails. The same absolute path may now refer to the underlying mount
 // point rather than the removable filesystem that owns the cache.
 func (c *Cache) removeIfAvailable(path string) {
+	relative, err := filepath.Rel(c.dir, path)
+	if err != nil {
+		return
+	}
+	if _, err := c.checkEntryParent(relative); err != nil {
+		return
+	}
 	if c.checkDir() == nil {
 		_ = os.Remove(path)
 	}
