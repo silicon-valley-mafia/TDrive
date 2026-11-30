@@ -113,8 +113,12 @@ func TestDownloadFileStopsWritingWhenCacheVolumeDisappears(t *testing.T) {
 	if _, err := os.Stat(dest); !os.IsNotExist(err) {
 		t.Fatalf("unverified payload was published after unmount: %v", err)
 	}
-	if _, err := os.Stat(dest + partSuffix); !os.IsNotExist(err) {
-		t.Fatalf("partial payload was not cleaned after unmount: %v", err)
+	partial, err := os.ReadFile(dest + partSuffix)
+	if err != nil {
+		t.Fatalf("partial payload should be left untouched while the volume is unavailable: %v", err)
+	}
+	if string(partial) != string(payload[:5]) {
+		t.Fatalf("partial payload = %q, want only the chunk written before unmount", partial)
 	}
 }
 
