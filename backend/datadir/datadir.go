@@ -19,6 +19,12 @@ import (
 // same across platforms so the on-disk layout matches everywhere.
 const appDir = "TDrive"
 
+// CacheVolumeMarkerName identifies the filesystem selected for custom cache
+// storage. It lives in the selected base directory, outside TDrive's cache
+// subdirectory, so a disappeared mount cannot masquerade as its empty mount
+// point on the underlying filesystem.
+const CacheVolumeMarkerName = ".tdrive-cache-volume"
+
 // dirMode is the private mode TDrive's data directories are created with,
 // matching every caller's historical 0700.
 const dirMode os.FileMode = 0o700
@@ -35,6 +41,7 @@ var (
 	mu            sync.RWMutex
 	dataOverride  string
 	cacheOverride string
+	cacheMarker   string
 )
 
 // Set overrides the base Dir builds on, replacing the os.UserConfigDir default.
@@ -53,6 +60,17 @@ func Set(dir string) {
 func SetCache(dir string) {
 	mu.Lock()
 	cacheOverride = dir
+	cacheMarker = ""
+	mu.Unlock()
+}
+
+// SetCustomCache selects a cache base that must contain the matching volume
+// marker. The marker lets CacheDir distinguish a mounted filesystem from an
+// empty mount-point directory left behind after a removable volume disappears.
+func SetCustomCache(dir, marker string) {
+	mu.Lock()
+	cacheOverride = dir
+	cacheMarker = marker
 	mu.Unlock()
 }
 
@@ -78,6 +96,7 @@ func Dir() (string, error) {
 func CacheDir() (string, error) {
 	mu.RLock()
 	root := cacheOverride
+	marker := cacheMarker
 	mu.RUnlock()
 	if root != "" {
 		info, err := os.Stat(root)
@@ -86,6 +105,15 @@ func CacheDir() (string, error) {
 		}
 		if !info.IsDir() {
 			return "", fmt.Errorf("datadir: configured cache base is not a directory")
+		}
+		if marker != "" {
+			contents, err := os.ReadFile(filepath.Join(root, CacheVolumeMarkerName))
+			if err != nil {
+				return "", fmt.Errorf("datadir: configured cache volume marker is unavailable: %w", err)
+			}
+			if strings.TrimSpace(string(contents)) != marker {
+				return "", fmt.Errorf("datadir: configured cache volume identity does not match the selected volume")
+			}
 		}
 	}
 	return resolve(root, os.UserCacheDir)
