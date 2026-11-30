@@ -115,6 +115,46 @@ func (c *Cache) removeIfAvailable(path string) {
 	}
 }
 
+func (c *Cache) ensureEntryDirectory(path string) error {
+	relative, err := filepath.Rel(c.dir, path)
+	if err != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return errors.New("thumbnail cache: entry directory escapes cache root")
+	}
+
+	rootInfo, err := os.Lstat(c.dir)
+	if errors.Is(err, os.ErrNotExist) {
+		if err := os.MkdirAll(c.dir, cacheDirMode); err != nil {
+			return err
+		}
+		rootInfo, err = os.Lstat(c.dir)
+	}
+	if err != nil {
+		return err
+	}
+	if !rootInfo.IsDir() {
+		return errors.New("thumbnail cache: cache root is not a real directory")
+	}
+
+	current := c.dir
+	for _, component := range strings.Split(relative, string(filepath.Separator)) {
+		if component == "" || component == "." {
+			continue
+		}
+		current = filepath.Join(current, component)
+		if err := os.Mkdir(current, cacheDirMode); err != nil && !os.IsExist(err) {
+			return err
+		}
+		info, err := os.Lstat(current)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return errors.New("thumbnail cache: shard path contains a non-directory or symlink")
+		}
+	}
+	return nil
+}
+
 // Get returns the cached bytes for key and refreshes its recency. The boolean
 // is false on a miss (including a disabled cache or an entry that vanished
 // from disk underneath us).
@@ -254,7 +294,7 @@ func (c *Cache) Put(key string, data []byte) error {
 
 	path := filepath.Join(c.dir, name)
 	entryDir := filepath.Dir(path)
-	if err := os.MkdirAll(entryDir, cacheDirMode); err != nil {
+	if err := c.ensureEntryDirectory(entryDir); err != nil {
 		return err
 	}
 	if err := c.checkDir(); err != nil {
