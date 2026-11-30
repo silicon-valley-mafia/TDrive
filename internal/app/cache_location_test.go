@@ -227,6 +227,25 @@ func TestLoadCacheLocationWithLegacyPreferenceFailsClosed(t *testing.T) {
 	}
 }
 
+func TestEnsureCacheVolumeMarkerRejectsSymlink(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks may require elevated privileges on Windows")
+	}
+	base := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "marker")
+	if err := os.WriteFile(outside, []byte("external-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(base, datadir.CacheVolumeMarkerName)); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	if _, err := ensureCacheVolumeMarker(base); err == nil {
+		t.Fatal("expected symlinked cache volume marker to be rejected")
+	}
+}
+
 func TestEnsureCacheVolumeMarkerCreatesPrivateIdentity(t *testing.T) {
 	isolateCacheLocationConfig(t)
 	base := t.TempDir()
