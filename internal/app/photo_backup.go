@@ -112,8 +112,12 @@ func (a *App) initPhotoBackup() error {
 	if err != nil {
 		return err
 	}
-	if err := os.RemoveAll(filepath.Join(cache, "photo-backup-desktop")); err != nil {
-		return fmt.Errorf("photo backup: clean interrupted staging: %w", err)
+	if err := removePhotoBackupCacheRoot(cache); err != nil {
+		if datadir.CustomCacheConfigured() && datadir.ValidateCacheVolume() != nil {
+			slog.Warn("photo backup: skip interrupted staging cleanup because the selected cache volume is unavailable", "error", err)
+		} else {
+			return fmt.Errorf("photo backup: clean interrupted staging: %w", err)
+		}
 	}
 	dir, err := datadir.Dir()
 	if err != nil {
@@ -733,7 +737,11 @@ func (a *App) discoverDesktopPhotoBackup(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
-	cache, _ := datadir.CacheDir()
+	cache, err := datadir.CacheDir()
+	if err != nil {
+		slog.Warn("photo backup: skip source discovery because cache storage is unavailable", "error", err)
+		return false
+	}
 	return a.discoverDesktopSources(ctx, engine, scope, sources, cache)
 }
 
