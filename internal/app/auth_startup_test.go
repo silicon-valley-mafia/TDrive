@@ -115,31 +115,53 @@ func TestBackendStartupLockFailureReleasesReadiness(t *testing.T) {
 	}
 }
 
-func TestBackendConstructionFailureReleasesReadinessAndLock(t *testing.T) {
+func TestUnavailableCustomCacheDoesNotBlockBackendStartup(t *testing.T) {
 	datadir.Set(t.TempDir())
 	t.Cleanup(func() { datadir.Set("") })
 	cacheBase := filepath.Join(t.TempDir(), "cache-blocker")
 	if err := os.WriteFile(cacheBase, []byte("not a directory"), 0o600); err != nil {
 		t.Fatalf("write cache blocker: %v", err)
 	}
-	datadir.SetCache(cacheBase)
-	t.Cleanup(func() { datadir.SetCache("") })
+	if err := saveCacheLocation(cacheBase); err != nil {
+		t.Fatalf("save unavailable cache preference: %v", err)
+	}
+	datadir.SetCache("")
+
 	app := NewApp("test")
 	if err := app.ServiceStartup(t.Context(), application.ServiceOptions{}); err != nil {
 		t.Fatalf("startup: %v", err)
 	}
+	stopped := false
+	t.Cleanup(func() {
+		if !stopped {
+			if err := app.ServiceShutdown(); err != nil {
+				t.Errorf("shutdown: %v", err)
+			}
+		}
+	})
+
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	err := app.WaitForBackendReady(ctx)
-	if err == nil || errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("readiness = %v, want backend construction failure", err)
+	if err := app.WaitForBackendReady(ctx); err != nil {
+		t.Fatalf("backend readiness with unavailable cache = %v, want success", err)
 	}
-	if _, err := app.drives.PreparePersonalDrive(ctx); !errors.Is(err, app.backendStartupErr) {
-		t.Fatalf("saved-drive error = %v, want startup cause", err)
+	if got := datadir.CacheBase(); got != cacheBase {
+		t.Fatalf("unavailable cache base = %q, want retained override %q", got, cacheBase)
 	}
+	if _, err := datadir.CacheDir(); err == nil {
+		t.Fatal("cache operations should fail closed while the selected volume is unavailable")
+	}
+	if _, err := processlock.Acquire("replacement"); !errors.Is(err, processlock.ErrAlreadyRunning) {
+		t.Fatalf("backend lock error = %v, want existing backend owner", err)
+	}
+
+	if err := app.ServiceShutdown(); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	stopped = true
 	lock, err := processlock.Acquire("replacement")
 	if err != nil {
-		t.Fatalf("startup retained backend lock: %v", err)
+		t.Fatalf("shutdown retained backend lock: %v", err)
 	}
 	if err := lock.Release(); err != nil {
 		t.Fatalf("release replacement owner: %v", err)
