@@ -65,19 +65,13 @@ func (a *App) SelectCacheLocation() (CacheLocation, error) {
 		return CacheLocation{}, nil
 	}
 
-	base, err := filepath.Abs(selected)
-	if err != nil {
-		return CacheLocation{}, fmt.Errorf("resolve selected cache directory: %w", err)
-	}
-	base, err = filepath.EvalSymlinks(base)
-	if err != nil {
-		return CacheLocation{}, fmt.Errorf("resolve selected cache directory: %w", err)
-	}
-	marker, err := ensureCacheVolumeMarker(base)
+	base, directory, err := validateCacheBase(selected)
 	if err != nil {
 		return CacheLocation{}, err
 	}
-	base, directory, err := validateCacheBase(base)
+	// Validate the location against persistent app data before writing the
+	// volume marker into the selected root.
+	marker, err := ensureCacheVolumeMarker(base)
 	if err != nil {
 		return CacheLocation{}, err
 	}
