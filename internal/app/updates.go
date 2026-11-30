@@ -2,9 +2,11 @@ package app
 
 import (
 	"fmt"
+	"path/filepath"
 	goruntime "runtime"
 	"strings"
 
+	"TDrive/backend/datadir"
 	"TDrive/backend/updater"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -91,7 +93,19 @@ func (s *UpdateService) initUpdater() {
 	if s.storeManaged || application.System.IsMobile() {
 		return
 	}
+	cacheDir, cacheErr := datadir.CacheDir()
+	if cacheErr != nil && datadir.CacheBase() != "" {
+		// Do not let updater.New select its own OS-cache fallback when the
+		// explicitly selected volume is unavailable.
+		fmt.Printf("Warning: automatic updates disabled because the configured cache location is unavailable: %v\n", cacheErr)
+		return
+	}
+	if cacheDir != "" {
+		cacheDir = filepath.Join(cacheDir, "updates")
+	}
+
 	s.service = updater.New(updater.Options{
+		CacheDir:       cacheDir,
 		CurrentVersion: s.version,
 		Source:         updater.NewGitHubSource(updateRepo, "TDrive/"+s.version, nil),
 		UserAgent:      "TDrive/" + s.version,

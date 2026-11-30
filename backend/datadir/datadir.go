@@ -56,6 +56,14 @@ func SetCache(dir string) {
 	mu.Unlock()
 }
 
+// CacheBase returns the configured cache base directory without creating it.
+// An empty string means the operating-system default is in use.
+func CacheBase() string {
+	mu.RLock()
+	defer mu.RUnlock()
+	return cacheOverride
+}
+
 // Dir returns TDrive's data/config directory, creating it 0700. Defaults to
 // os.UserConfigDir()/TDrive; Set replaces the base.
 func Dir() (string, error) {
@@ -71,6 +79,15 @@ func CacheDir() (string, error) {
 	mu.RLock()
 	root := cacheOverride
 	mu.RUnlock()
+	if root != "" {
+		info, err := os.Stat(root)
+		if err != nil {
+			return "", fmt.Errorf("datadir: configured cache base is unavailable: %w", err)
+		}
+		if !info.IsDir() {
+			return "", fmt.Errorf("datadir: configured cache base is not a directory")
+		}
+	}
 	return resolve(root, os.UserCacheDir)
 }
 

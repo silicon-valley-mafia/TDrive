@@ -61,6 +61,23 @@ describe('ProfileMenu appearance navigation', () => {
         expect(host?.querySelector('.photo-cache-panel')).toBeNull();
     });
 
+    it('offers a cache location action in the account menu', () => {
+        setup();
+        click('#profile-trigger');
+
+        const item = host?.querySelector<HTMLButtonElement>('#profile-menu-cache-location');
+        expect(item).not.toBeNull();
+        expect(item?.textContent).toContain('Cache location');
+        expect(item?.getAttribute('role')).toBe('menuitem');
+    });
+
+    it('hides the cache location action when desktop features are unavailable', () => {
+        setup({ updaterAvailable: false });
+        click('#profile-trigger');
+
+        expect(host?.querySelector('#profile-menu-cache-location')).toBeNull();
+    });
+
     it('opens Settings from the menu and closes the menu', () => {
         setup();
         click('#profile-trigger');

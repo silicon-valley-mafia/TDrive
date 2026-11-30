@@ -1,6 +1,7 @@
 package datadir
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -96,6 +97,31 @@ func TestOverridesAreIndependent(t *testing.T) {
 		t.Fatalf("CacheDir = %q, want under %q", got, cache)
 	}
 	assertPrivateDir(t, got)
+}
+
+func TestCacheDirDoesNotRecreateMissingCustomBase(t *testing.T) {
+	clearOverride(t)
+	missing := filepath.Join(t.TempDir(), "unmounted-cache-volume")
+	SetCache(missing)
+
+	if _, err := CacheDir(); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("CacheDir error = %v, want os.ErrNotExist", err)
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Fatalf("missing cache base was recreated: %v", err)
+	}
+}
+
+func TestCacheBaseReportsConfiguredOverride(t *testing.T) {
+	clearOverride(t)
+	if got := CacheBase(); got != "" {
+		t.Fatalf("default CacheBase = %q, want empty", got)
+	}
+	base := t.TempDir()
+	SetCache(base)
+	if got := CacheBase(); got != base {
+		t.Fatalf("CacheBase = %q, want %q", got, base)
+	}
 }
 
 func TestOverrideResolvedAtCallTime(t *testing.T) {

@@ -853,7 +853,6 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 			}
 		}
 	}
-
 	lock, err := processlock.Acquire("gui")
 	if err != nil {
 		a.finishBackendStartup(fmt.Errorf("acquire backend lock: %w", err))
@@ -867,6 +866,10 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 	}
 	a.backendLock = lock
 	applog.Init()
+	if err := loadCacheLocation(); err != nil {
+		fmt.Printf("Warning: configured cache location could not be loaded: %v\n", err)
+	}
+
 	a.updates.initUpdater()
 
 	// Native file drop: hand the dropped absolute paths to the frontend, which

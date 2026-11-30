@@ -1,9 +1,11 @@
 <script lang="ts">
     import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
     import DownloadIcon from '@lucide/svelte/icons/download';
+    import FolderIcon from '@lucide/svelte/icons/folder';
     import LogOutIcon from '@lucide/svelte/icons/log-out';
     import SettingsIcon from '@lucide/svelte/icons/settings';
     import { tick } from 'svelte';
+    import { selectCacheLocation } from '../../api';
     import { isApplePlatform } from '../../utils';
     import { eventOccurredWithin } from '../event-path';
     import { locale } from '../i18n/locale-store';
@@ -28,6 +30,7 @@
     let open = $state(false);
     let triggerEl = $state<HTMLButtonElement | null>(null);
     let menuEl = $state<HTMLElement | null>(null);
+    let cacheBusy = $state(false);
 
     const displayName = $derived(
         !$profileLoaded ? translate('loadingAccount', $locale) : $profileUser?.displayName || translate('telegramAccount', $locale),
@@ -47,6 +50,21 @@
         closeMenu();
         openSettings('updates');
     });
+
+    async function chooseCacheLocation(): Promise<void> {
+        if (cacheBusy) return;
+        cacheBusy = true;
+        try {
+            const selected = await selectCacheLocation();
+            if (!selected.base) return;
+            window.alert(`TDrive will use this cache location after restarting:\n${selected.directory}\n\nExisting cache files will remain at their previous location and be regenerated as needed.`);
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            window.alert(`Could not change cache location: ${message}`);
+        } finally {
+            cacheBusy = false;
+        }
+    }
 
     function menuItems(): HTMLElement[] {
         if (!menuEl) return [];
@@ -196,6 +214,19 @@
             {#if $updateBadge === 'ready'}
                 <span class="profile-menu-tag" aria-label={translate('updateReady', $locale)}>{workspaceText('ready', $locale)}</span>
             {/if}
+        </button>
+    {/if}
+    {#if updaterAvailable}
+        <button
+            id="profile-menu-cache-location"
+            class="profile-menu-item"
+            type="button"
+            role="menuitem"
+            disabled={cacheBusy}
+            onclick={() => activate(() => void chooseCacheLocation())}
+        >
+            <FolderIcon size={16} strokeWidth={2} aria-hidden="true" />
+            <span>Cache location</span>
         </button>
     {/if}
     <div class="profile-menu-divider" role="separator"></div>

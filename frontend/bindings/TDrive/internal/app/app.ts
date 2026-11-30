@@ -180,6 +180,13 @@ export function GetAllFsMsgIDs(): $CancellablePromise<number[] | null> {
     return $Call.ByID(670393433);
 }
 
+/**
+ * GetCacheLocation reports the cache directory currently used by this process.
+ */
+export function GetCacheLocation(): $CancellablePromise<$models.CacheLocation> {
+    return $Call.ByID(2676678801);
+}
+
 export function GetFileList(): $CancellablePromise<$models.TDriveFile[] | null> {
     return $Call.ByID(563907866);
 }
@@ -584,6 +591,16 @@ export function SaveSetup(apiId: number, apiHash: string): $CancellablePromise<s
 
 export function Search(query: string, limit: number): $CancellablePromise<backend$0.SearchResult[] | null> {
     return $Call.ByID(2835473520, query, limit);
+}
+
+/**
+ * SelectCacheLocation opens the native directory picker and persists a custom
+ * cache base. The active cache objects capture their path at startup, so the
+ * new location is applied after restarting TDrive. Existing cache contents are
+ * left at their old location and are regenerated on demand.
+ */
+export function SelectCacheLocation(): $CancellablePromise<$models.CacheLocation> {
+    return $Call.ByID(3097749893);
 }
 
 export function SelectFiles(): $CancellablePromise<string[] | null> {

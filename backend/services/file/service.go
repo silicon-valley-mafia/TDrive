@@ -455,10 +455,14 @@ func stageUploadPart(ctx context.Context, dir string, source io.Reader, size int
 }
 
 func createTempWithFallback(dir string, pattern string) (*os.File, error) {
-	// Prefer the source filesystem for multi-gigabyte ciphertext so an upload
-	// from an external volume does not unexpectedly exhaust the system temp
-	// volume. Mobile source paths can be shared storage, so all mobile staging
-	// stays in the app-private cache regardless of its source location.
+	// An explicit cache location takes precedence over source-local staging.
+	// Without a custom location, prefer the source filesystem for multi-gigabyte
+	// ciphertext so an upload from an external volume does not unexpectedly
+	// exhaust the system temp volume. Mobile source paths can be shared storage,
+	// so all mobile staging stays in the app-private cache regardless.
+	if datadir.CacheBase() != "" {
+		return datadir.CreateCacheTemp(pattern)
+	}
 	if runtime.GOOS != "android" && runtime.GOOS != "ios" && dir != "" {
 		if tmp, err := os.CreateTemp(dir, pattern); err == nil {
 			return tmp, nil
