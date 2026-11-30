@@ -412,7 +412,7 @@ func (s *Service) applyResolutionLocked(release Release, res resolution) {
 }
 
 func (s *Service) setUpToDateLocked() {
-	if s.payload != "" {
+	if s.payload != "" && s.validateCacheDir() == nil {
 		_ = os.Remove(s.payload)
 	}
 	s.release, s.asset, s.checksums, s.payload = nil, nil, nil, ""
@@ -562,7 +562,9 @@ func (s *Service) Install() error {
 		if !errors.Is(err, ErrChecksumMismatch) {
 			verificationErr = fmt.Errorf("%w: %v", ErrChecksumMismatch, err)
 		}
-		_ = os.Remove(payload)
+		if s.validateCacheDir() == nil {
+			_ = os.Remove(payload)
+		}
 		s.mu.Lock()
 		s.payload = ""
 		s.state.Phase = PhaseAvailable
@@ -597,7 +599,9 @@ func (s *Service) Install() error {
 	}
 	s.state.Phase = PhaseInstalled
 	s.payload = ""
-	_ = os.Remove(payload)
+	if s.validateCacheDir() == nil {
+		_ = os.Remove(payload)
+	}
 	s.emitLocked()
 	return nil
 }
