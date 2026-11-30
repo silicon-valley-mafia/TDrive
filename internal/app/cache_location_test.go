@@ -276,7 +276,13 @@ func TestLoadCacheLocationRejectsPersistentDataOverlap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	saveTestCacheLocation(t, dataDirectory)
+	marker, err := ensureCacheVolumeMarker(dataDirectory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := saveCacheLocation(dataDirectory, marker); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := loadCacheLocation(); err == nil {
 		t.Fatal("expected persisted cache location overlapping app data to be rejected")
@@ -299,7 +305,13 @@ func TestLoadCacheLocationRejectsCacheSymlinkIntoPersistentData(t *testing.T) {
 	if err := os.Symlink(dataDirectory, filepath.Join(base, "TDrive")); err != nil {
 		t.Skipf("directory symlinks unavailable: %v", err)
 	}
-	saveTestCacheLocation(t, base)
+	marker, err := ensureCacheVolumeMarker(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := saveCacheLocation(base, marker); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := loadCacheLocation(); err == nil {
 		t.Fatal("expected persisted cache symlink into app data to be rejected")
