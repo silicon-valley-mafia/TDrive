@@ -160,6 +160,71 @@ func TestEnsureCacheDirTightensExistingDirectory(t *testing.T) {
 	}
 }
 
+func TestEnsureCacheDirWithValidatorFailsBeforeCreatingDirectory(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "unmounted", "updates")
+	validate := func() error { return errors.New("selected cache volume is unavailable") }
+
+	if err := ensureCacheDirWithValidator(base, validate); err == nil {
+		t.Fatal("expected unavailable cache volume to prevent directory creation")
+	}
+	if _, err := os.Stat(base); !os.IsNotExist(err) {
+		t.Fatalf("update cache directory was created on an unavailable volume: %v", err)
+	}
+}
+
+func TestPruneCacheWithValidatorDoesNotDeleteWhenVolumeIsUnavailable(t *testing.T) {
+	dir := t.TempDir()
+	oldPayload := filepath.Join(dir, "TDrive-v1.6.0-macos-arm64.zip")
+	partial := filepath.Join(dir, "TDrive-v1.8.0-macos-arm64.zip.part")
+	touch(t, dir, filepath.Base(oldPayload))
+	touch(t, dir, filepath.Base(partial))
+
+	pruneCacheWithValidator(dir, mustVersion(t, "1.7.0"), func() error {
+		return errors.New("selected cache volume is unavailable")
+	})
+	if !exists(oldPayload) || !exists(partial) {
+		t.Fatal("cache pruning modified files while the selected volume was unavailable")
+	}
+}
+
+func TestPruneCacheRevalidatesBeforeEachDeletion(t *testing.T) {
+	dir := t.TempDir()
+	oldPayload := filepath.Join(dir, "TDrive-v1.6.0-macos-arm64.zip")
+	partial := filepath.Join(dir, "TDrive-v1.8.0-macos-arm64.zip.part")
+	touch(t, dir, filepath.Base(oldPayload))
+	touch(t, dir, filepath.Base(partial))
+
+	calls := 0
+	pruneCacheWithValidator(dir, mustVersion(t, "1.7.0"), func() error {
+		calls++
+		if calls >= 2 {
+			return errors.New("volume disappeared")
+		}
+		return nil
+	})
+	if calls < 2 {
+		t.Fatalf("validator calls = %d, want revalidation before deletion", calls)
+	}
+	if !exists(oldPayload) && !exists(partial) {
+		t.Fatal("prune deleted entries without revalidating the cache volume")
+	}
+}
+
+func TestPruneCacheExceptWithValidatorPreservesFilesWhenUnavailable(t *testing.T) {
+	dir := t.TempDir()
+	oldPayload := filepath.Join(dir, "TDrive-v1.7.0-macos-arm64.zip")
+	keepPayload := filepath.Join(dir, "TDrive-v1.8.0-macos-arm64.zip")
+	touch(t, dir, filepath.Base(oldPayload))
+	touch(t, dir, filepath.Base(keepPayload))
+
+	pruneCacheExceptWithValidator(dir, filepath.Base(keepPayload), func() error {
+		return errors.New("selected cache volume is unavailable")
+	})
+	if !exists(oldPayload) || !exists(keepPayload) {
+		t.Fatal("cache pruning modified files while the selected volume was unavailable")
+	}
+}
+
 func TestPruneCacheDropsOldAndPartialPayloads(t *testing.T) {
 	dir := t.TempDir()
 	touch(t, dir, "TDrive-v1.6.0-macos-arm64.zip")
