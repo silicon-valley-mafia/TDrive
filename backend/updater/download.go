@@ -303,21 +303,32 @@ func downloadFileWithLimitsAndValidator(ctx context.Context, client *http.Client
 
 // verifyFile re-checks a payload left in the cache by an earlier session.
 func verifyFile(path string, wantSize int64, wantSHA string) error {
-	info, err := os.Lstat(path)
+	pathInfo, err := os.Lstat(path)
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() {
+	if !pathInfo.Mode().IsRegular() {
 		return fmt.Errorf("verify: %s is not a regular file", path)
-	}
-	if wantSize > 0 && info.Size() != wantSize {
-		return fmt.Errorf("verify: size %d, expected %d", info.Size(), wantSize)
 	}
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
+
+	// Lstat rejects a symlink already present at path; SameFile closes the
+	// remaining check/open race if another process swaps the path between the
+	// two syscalls.
+	fileInfo, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !fileInfo.Mode().IsRegular() || !os.SameFile(pathInfo, fileInfo) {
+		return fmt.Errorf("verify: %s changed while opening", path)
+	}
+	if wantSize > 0 && fileInfo.Size() != wantSize {
+		return fmt.Errorf("verify: size %d, expected %d", fileInfo.Size(), wantSize)
+	}
 	hasher := sha256.New()
 	if _, err := io.Copy(hasher, f); err != nil {
 		return err
