@@ -585,6 +585,26 @@ func (s *Service) Install() error {
 		s.mu.Unlock()
 		return err
 	}
+	// Re-verify immediately before handing the path to the platform installer.
+	// The cached payload may have been replaced after the first verification.
+	if err := verifyFile(payload, asset.Size, want); err != nil {
+		s.mu.Lock()
+		s.state.Phase = PhaseReady
+		s.state.Error = userMessage(err)
+		s.state.ErrorStage = "install"
+		s.emitLocked()
+		s.mu.Unlock()
+		return err
+	}
+	if err := s.validateCacheDir(); err != nil {
+		s.mu.Lock()
+		s.state.Phase = PhaseReady
+		s.state.Error = fmt.Sprintf("The selected update cache is unavailable: %v", err)
+		s.state.ErrorStage = "cache"
+		s.emitLocked()
+		s.mu.Unlock()
+		return err
+	}
 
 	err := s.opts.Installer.Install(payload, target)
 
