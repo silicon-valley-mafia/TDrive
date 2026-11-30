@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
@@ -104,13 +105,17 @@ func (s *UpdateService) initUpdater() {
 	if customBase := datadir.CacheBase(); customBase != "" {
 		cacheDir = filepath.Join(cacheDir, "updates")
 		validateCache = func() error {
-			currentCacheDir, err := datadir.CacheDir()
-			if err != nil {
+			if err := datadir.ValidateCacheVolume(); err != nil {
 				return err
 			}
-			want := filepath.Join(currentCacheDir, "updates")
+			want := filepath.Join(datadir.CacheBase(), "TDrive", "updates")
 			if filepath.Clean(cacheDir) != filepath.Clean(want) {
 				return fmt.Errorf("configured update cache directory changed from %q to %q", cacheDir, want)
+			}
+			if info, err := os.Lstat(cacheDir); err == nil && !info.IsDir() {
+				return fmt.Errorf("configured update cache path is not a real directory")
+			} else if err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("inspect configured update cache path: %w", err)
 			}
 			return nil
 		}
