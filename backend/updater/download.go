@@ -246,7 +246,9 @@ func downloadFileWithLimitsAndValidator(ctx context.Context, client *http.Client
 		return err
 	}
 	if sum := hex.EncodeToString(hasher.Sum(nil)); sum != wantSHA {
-		_ = os.Remove(part)
+		if validateCache == nil || validateCache() == nil {
+			_ = os.Remove(part)
+		}
 		return ErrChecksumMismatch
 	}
 	if validateCache != nil {
@@ -255,7 +257,9 @@ func downloadFileWithLimitsAndValidator(ctx context.Context, client *http.Client
 		}
 	}
 	if err := os.Rename(part, dest); err != nil {
-		_ = os.Remove(part)
+		if validateCache == nil || validateCache() == nil {
+			_ = os.Remove(part)
+		}
 		return err
 	}
 	return nil
