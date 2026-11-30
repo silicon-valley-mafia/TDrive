@@ -106,12 +106,12 @@ func CacheDir() (string, error) {
 	markerRequired := cacheMarkerRequired
 	mu.RUnlock()
 	if root != "" {
-		info, err := os.Stat(root)
+		info, err := os.Lstat(root)
 		if err != nil {
 			return "", fmt.Errorf("datadir: configured cache base is unavailable: %w", err)
 		}
 		if !info.IsDir() {
-			return "", fmt.Errorf("datadir: configured cache base is not a directory")
+			return "", fmt.Errorf("datadir: configured cache base is not a real directory")
 		}
 		if markerRequired && marker == "" {
 			return "", fmt.Errorf("datadir: configured cache volume has no recorded identity marker")
