@@ -47,8 +47,9 @@ const (
 // as a disabled cache (Get always misses, Put is a no-op), which lets the
 // caller treat caching as optional.
 type Cache struct {
-	dir        string
-	maxBytes   int64
+	dir          string
+	validateDir  func() error
+	maxBytes     int64
 	maxEntries int
 
 	mu      sync.Mutex
@@ -78,16 +79,31 @@ type entry struct {
 // NewCache returns a cache rooted at dir, holding at most maxBytes of
 // thumbnails. The directory is created lazily on first write.
 func NewCache(dir string, maxBytes int64) *Cache {
+	return NewCacheWithValidator(dir, maxBytes, nil)
+}
+
+// NewCacheWithValidator is NewCache with a check that runs before each disk
+// operation. It is useful when the directory is on removable storage whose
+// mount point can remain as an ordinary directory after the volume disappears.
+func NewCacheWithValidator(dir string, maxBytes int64, validateDir func() error) *Cache {
 	c := &Cache{
-		dir:        dir,
-		maxBytes:   maxBytes,
-		maxEntries: defaultMaxCacheEntries,
-		entries:    make(map[string]*list.Element),
-		lru:        list.New(),
-		removeFile: os.Remove,
+		dir:         dir,
+		validateDir: validateDir,
+		maxBytes:    maxBytes,
+		maxEntries:  defaultMaxCacheEntries,
+		entries:     make(map[string]*list.Element),
+		lru:         list.New(),
+		removeFile:  os.Remove,
 	}
 	c.cond = sync.NewCond(&c.mu)
 	return c
+}
+
+func (c *Cache) checkDir() error {
+	if c == nil || c.validateDir == nil {
+		return nil
+	}
+	return c.validateDir()
 }
 
 // Get returns the cached bytes for key and refreshes its recency. The boolean
@@ -100,14 +116,14 @@ func (c *Cache) Get(key string) ([]byte, bool) {
 // GetLimited bounds disk input before allocation, including files modified after
 // the LRU index was built. Corrupt or oversized entries behave as a cache miss.
 func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
-	if c == nil || c.dir == "" || limit <= 0 || limit > 64<<20 {
+	if c == nil || c.dir == "" || limit <= 0 || limit > 64<<20 || c.checkDir() != nil {
 		return nil, false
 	}
 	c.mu.Lock()
 	c.ensureInitLocked()
 	name, known := c.lookupNameLocked(key)
 	c.mu.Unlock()
-	if !known {
+	if !known || c.checkDir() != nil {
 		return nil, false
 	}
 
@@ -147,7 +163,7 @@ func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
 // value. It is used by background schedulers that only need to avoid duplicate
 // work; callers that need bytes should still use Get.
 func (c *Cache) Has(key string) bool {
-	if c == nil || c.dir == "" {
+	if c == nil || c.dir == "" || c.checkDir() != nil {
 		return false
 	}
 	c.mu.Lock()
@@ -158,6 +174,9 @@ func (c *Cache) Has(key string) bool {
 		return false
 	}
 	c.mu.Unlock()
+	if c.checkDir() != nil {
+		return false
+	}
 
 	path := filepath.Join(c.dir, name)
 	if _, err := os.Stat(path); err != nil {
@@ -181,6 +200,9 @@ func (c *Cache) Has(key string) bool {
 func (c *Cache) Put(key string, data []byte) error {
 	if c == nil || c.dir == "" || len(data) == 0 {
 		return nil
+	}
+	if err := c.checkDir(); err != nil {
+		return err
 	}
 	c.mu.Lock()
 	if c.maxBytes <= 0 {
@@ -212,6 +234,9 @@ func (c *Cache) Put(key string, data []byte) error {
 		c.cond.Broadcast()
 		c.mu.Unlock()
 	}()
+	if err := c.checkDir(); err != nil {
+		return err
+	}
 	name := cacheRelativeName(key)
 
 	path := filepath.Join(c.dir, name)
@@ -289,7 +314,7 @@ func (c *Cache) Put(key string, data []byte) error {
 // Usage returns the indexed bytes, configured byte budget, and entry count.
 // It is safe while reads, writes, and clearing are in progress.
 func (c *Cache) Usage() (used, maxBytes int64, entries int) {
-	if c == nil {
+	if c == nil || c.checkDir() != nil {
 		return 0, 0, 0
 	}
 	c.mu.Lock()
@@ -307,9 +332,16 @@ func (c *Cache) Clear() error {
 	if c == nil || c.dir == "" {
 		return nil
 	}
+	if err := c.checkDir(); err != nil {
+		return err
+	}
 	c.mu.Lock()
 	for c.active > 0 {
 		c.cond.Wait()
+	}
+	if err := c.checkDir(); err != nil {
+		c.mu.Unlock()
+		return err
 	}
 	err := os.RemoveAll(c.dir)
 	c.entries = make(map[string]*list.Element)
