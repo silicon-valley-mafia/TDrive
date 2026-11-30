@@ -127,16 +127,27 @@ func loadCacheLocation() error {
 	if !info.IsDir() {
 		return fmt.Errorf("configured cache location is not a real directory")
 	}
-	markerContents, markerErr := os.ReadFile(filepath.Join(base, datadir.CacheVolumeMarkerName))
+	markerPath := filepath.Join(base, datadir.CacheVolumeMarkerName)
+	markerInfo, markerErr := os.Lstat(markerPath)
+	if markerErr != nil {
+		return fmt.Errorf("configured cache volume identity is unavailable: %w", markerErr)
+	}
+	if !markerInfo.Mode().IsRegular() {
+		return fmt.Errorf("configured cache volume marker is not a regular file")
+	}
+	markerContents, markerErr := os.ReadFile(markerPath)
 	if markerErr != nil {
 		return fmt.Errorf("configured cache volume identity is unavailable: %w", markerErr)
 	}
 	if strings.TrimSpace(string(markerContents)) != saved.Marker {
 		return fmt.Errorf("configured cache volume identity does not match the selected volume")
 	}
+	if err := datadir.ValidateCacheVolume(); err != nil {
+		return fmt.Errorf("configured cache volume validation failed: %w", err)
+	}
 
 	// Existing paths must pass overlap and symlink checks before any cache
-	// directory is created; unsafe paths are never activated.
+	// directory is created; validation is read-only and has no mount-point side effects.
 	validatedBase, _, err := validateCacheBase(base)
 	if err != nil {
 		if errors.Is(err, errUnsafeCacheLocation) {
