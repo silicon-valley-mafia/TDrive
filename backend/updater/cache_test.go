@@ -121,6 +121,25 @@ func TestCheckDoesNotReuseWorkingDirectoryPayloadWhenCacheIsUnavailable(t *testi
 	}
 }
 
+func TestNewDoesNotPruneCacheWhenSelectedVolumeIsUnavailable(t *testing.T) {
+	dir := t.TempDir()
+	oldPayload := filepath.Join(dir, "TDrive-v1.6.0-macos-arm64.zip")
+	touch(t, dir, filepath.Base(oldPayload))
+
+	svc := New(Options{
+		CurrentVersion: "1.7.0",
+		CacheDir:       dir,
+		CacheValidator: func() error { return errors.New("selected cache volume is unavailable") },
+		Installer:      &fakeInstaller{},
+		Source:         &fakeSource{},
+	})
+	defer svc.Close()
+
+	if !exists(oldPayload) {
+		t.Fatal("updater constructor pruned cache files while the selected volume was unavailable")
+	}
+}
+
 func TestEnsureCacheDirCreatesOwnerOnlyDirectory(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "TDrive", "updates")
 	if err := ensureCacheDir(dir); err != nil {
@@ -205,8 +224,8 @@ func TestPruneCacheRevalidatesBeforeEachDeletion(t *testing.T) {
 	if calls < 2 {
 		t.Fatalf("validator calls = %d, want revalidation before deletion", calls)
 	}
-	if !exists(oldPayload) && !exists(partial) {
-		t.Fatal("prune deleted entries without revalidating the cache volume")
+	if !exists(oldPayload) || !exists(partial) {
+		t.Fatal("prune deleted an entry after the selected cache volume became unavailable")
 	}
 }
 
