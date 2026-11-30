@@ -40,8 +40,9 @@ var cacheTempPrefixes = [...]string{
 var (
 	mu            sync.RWMutex
 	dataOverride  string
-	cacheOverride string
-	cacheMarker   string
+	cacheOverride      string
+	cacheMarker        string
+	cacheMarkerRequired bool
 )
 
 // Set overrides the base Dir builds on, replacing the os.UserConfigDir default.
@@ -61,6 +62,7 @@ func SetCache(dir string) {
 	mu.Lock()
 	cacheOverride = dir
 	cacheMarker = ""
+	cacheMarkerRequired = false
 	mu.Unlock()
 }
 
@@ -71,6 +73,7 @@ func SetCustomCache(dir, marker string) {
 	mu.Lock()
 	cacheOverride = dir
 	cacheMarker = marker
+	cacheMarkerRequired = true
 	mu.Unlock()
 }
 
@@ -97,6 +100,7 @@ func CacheDir() (string, error) {
 	mu.RLock()
 	root := cacheOverride
 	marker := cacheMarker
+	markerRequired := cacheMarkerRequired
 	mu.RUnlock()
 	if root != "" {
 		info, err := os.Stat(root)
@@ -106,7 +110,10 @@ func CacheDir() (string, error) {
 		if !info.IsDir() {
 			return "", fmt.Errorf("datadir: configured cache base is not a directory")
 		}
-		if marker != "" {
+		if markerRequired && marker == "" {
+			return "", fmt.Errorf("datadir: configured cache volume has no recorded identity marker")
+		}
+		if markerRequired {
 			contents, err := os.ReadFile(filepath.Join(root, CacheVolumeMarkerName))
 			if err != nil {
 				return "", fmt.Errorf("datadir: configured cache volume marker is unavailable: %w", err)
