@@ -1,12 +1,15 @@
 package app
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"TDrive/backend/datadir"
 
@@ -25,7 +28,8 @@ type CacheLocation struct {
 }
 
 type savedCacheLocation struct {
-	Base string `json:"base"`
+	Base   string `json:"base"`
+	Marker string `json:"marker"`
 }
 
 // GetCacheLocation reports the cache directory currently used by this process.
@@ -61,11 +65,23 @@ func (a *App) SelectCacheLocation() (CacheLocation, error) {
 		return CacheLocation{}, nil
 	}
 
-	base, directory, err := validateCacheBase(selected)
+	base, err := filepath.Abs(selected)
+	if err != nil {
+		return CacheLocation{}, fmt.Errorf("resolve selected cache directory: %w", err)
+	}
+	base, err = filepath.EvalSymlinks(base)
+	if err != nil {
+		return CacheLocation{}, fmt.Errorf("resolve selected cache directory: %w", err)
+	}
+	marker, err := ensureCacheVolumeMarker(base)
 	if err != nil {
 		return CacheLocation{}, err
 	}
-	if err := saveCacheLocation(base); err != nil {
+	base, directory, err := validateCacheBase(base)
+	if err != nil {
+		return CacheLocation{}, err
+	}
+	if err := saveCacheLocation(base, marker); err != nil {
 		return CacheLocation{}, err
 	}
 	return CacheLocation{Directory: directory, Base: base}, nil
@@ -102,25 +118,31 @@ func loadCacheLocation() error {
 	if err != nil {
 		return fmt.Errorf("resolve configured cache location: %w", err)
 	}
+	if saved.Marker == "" {
+		return fmt.Errorf("configured cache location has no volume identity marker; select the location again")
+	}
+
+	// Keep the explicit override active before probing it. CacheDir checks the
+	// marker every time, so an unmounted mount-point directory cannot be
+	// mistaken for the selected volume on the underlying filesystem.
+	datadir.SetCustomCache(base, saved.Marker)
 	info, statErr := os.Stat(base)
 	if statErr != nil {
-		// Retain missing/unavailable custom paths as an explicit override.
-		// CacheDir refuses to recreate the base, so disposable data cannot
-		// silently spill onto the system volume.
-		datadir.SetCache(base)
 		return fmt.Errorf("configured cache location is unavailable: %w", statErr)
 	}
 	if !info.IsDir() {
-		datadir.SetCache(base)
 		return fmt.Errorf("configured cache location is not a directory")
 	}
+	markerContents, markerErr := os.ReadFile(filepath.Join(base, datadir.CacheVolumeMarkerName))
+	if markerErr != nil {
+		return fmt.Errorf("configured cache volume identity is unavailable: %w", markerErr)
+	}
+	if strings.TrimSpace(string(markerContents)) != saved.Marker {
+		return fmt.Errorf("configured cache volume identity does not match the selected volume")
+	}
 
-	// Keep an existing custom directory as the active override while
-	// checking it. If it has become read-only, cache operations must fail
-	// closed instead of silently switching to the system cache.
-	datadir.SetCache(base)
-	// Unsafe paths are cleared below; they must never redirect writes into
-	// persistent application data.
+	// Existing paths must pass overlap and symlink checks before any cache
+	// directory is created; unsafe paths are never activated.
 	validatedBase, _, err := validateCacheBase(base)
 	if err != nil {
 		if errors.Is(err, errUnsafeCacheLocation) {
@@ -128,7 +150,7 @@ func loadCacheLocation() error {
 		}
 		return fmt.Errorf("configured cache location is invalid: %w", err)
 	}
-	datadir.SetCache(validatedBase)
+	datadir.SetCustomCache(validatedBase, saved.Marker)
 	return nil
 }
 
@@ -208,12 +230,71 @@ func validateCacheBase(selected string) (string, string, error) {
 	return absolute, directory, nil
 }
 
-func saveCacheLocation(base string) error {
+func ensureCacheVolumeMarker(base string) (string, error) {
+	markerPath := filepath.Join(base, datadir.CacheVolumeMarkerName)
+	contents, err := os.ReadFile(markerPath)
+	if err == nil {
+		marker := strings.TrimSpace(string(contents))
+		if marker == "" {
+			return "", fmt.Errorf("cache volume marker at %q is empty", markerPath)
+		}
+		return marker, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("read cache volume marker: %w", err)
+	}
+
+	token := make([]byte, 32)
+	if _, err := rand.Read(token); err != nil {
+		return "", fmt.Errorf("generate cache volume identity: %w", err)
+	}
+	marker := hex.EncodeToString(token)
+	temp, err := os.CreateTemp(base, ".tdrive-cache-volume-*.tmp")
+	if err != nil {
+		return "", fmt.Errorf("create cache volume marker: %w", err)
+	}
+	tempPath := temp.Name()
+	cleanup := func() {
+		_ = temp.Close()
+		_ = os.Remove(tempPath)
+	}
+	if err := temp.Chmod(0o600); err != nil {
+		cleanup()
+		return "", fmt.Errorf("secure cache volume marker: %w", err)
+	}
+	if _, err := temp.WriteString(marker + "\n"); err != nil {
+		cleanup()
+		return "", fmt.Errorf("write cache volume marker: %w", err)
+	}
+	if err := temp.Sync(); err != nil {
+		cleanup()
+		return "", fmt.Errorf("sync cache volume marker: %w", err)
+	}
+	if err := temp.Close(); err != nil {
+		_ = os.Remove(tempPath)
+		return "", fmt.Errorf("close cache volume marker: %w", err)
+	}
+	if err := os.Rename(tempPath, markerPath); err != nil {
+		_ = os.Remove(tempPath)
+		// Another TDrive process may have created the marker after the read.
+		// Reuse it instead of invalidating the other instance's saved config.
+		if existing, readErr := os.ReadFile(markerPath); readErr == nil {
+			existingMarker := strings.TrimSpace(string(existing))
+			if existingMarker != "" {
+				return existingMarker, nil
+			}
+		}
+		return "", fmt.Errorf("install cache volume marker: %w", err)
+	}
+	return marker, nil
+}
+
+func saveCacheLocation(base, marker string) error {
 	configDir, err := datadir.Dir()
 	if err != nil {
 		return fmt.Errorf("resolve TDrive config directory: %w", err)
 	}
-	payload, err := json.MarshalIndent(savedCacheLocation{Base: base}, "", "  ")
+	payload, err := json.MarshalIndent(savedCacheLocation{Base: base, Marker: marker}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode cache location: %w", err)
 	}
