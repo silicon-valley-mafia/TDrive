@@ -162,23 +162,29 @@ func CacheDir() (string, error) {
 	marker := cacheMarker
 	markerRequired := cacheMarkerRequired
 	mu.RUnlock()
-	if root != "" {
-		if err := validateCacheRoot(root, marker, markerRequired); err != nil {
-			return "", err
-		}
+	if root == "" {
+		return resolve("", os.UserCacheDir)
 	}
-	resolved, err := resolve(root, os.UserCacheDir)
-	if err != nil {
+	if err := validateCacheRoot(root, marker, markerRequired); err != nil {
 		return "", err
 	}
-	if root != "" {
-		info, err := os.Lstat(resolved)
-		if err != nil {
-			return "", fmt.Errorf("datadir: inspect configured cache directory: %w", err)
-		}
-		if !info.IsDir() {
-			return "", fmt.Errorf("datadir: configured cache directory is not a real directory")
-		}
+
+	// The cache directory is a direct child of the selected base. Use Mkdir
+	// rather than MkdirAll so a path replaced with a symlink cannot be followed
+	// during creation; the subsequent Lstat verifies an existing child.
+	resolved := filepath.Join(root, appDir)
+	if err := os.Mkdir(resolved, dirMode); err != nil && !os.IsExist(err) {
+		return "", fmt.Errorf("datadir: create configured cache directory: %w", err)
+	}
+	info, err := os.Lstat(resolved)
+	if err != nil {
+		return "", fmt.Errorf("datadir: inspect configured cache directory: %w", err)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("datadir: configured cache directory is not a real directory")
+	}
+	if err := os.Chmod(resolved, dirMode); err != nil {
+		return "", fmt.Errorf("datadir: secure configured cache directory: %w", err)
 	}
 	return resolved, nil
 }
