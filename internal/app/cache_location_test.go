@@ -146,6 +146,13 @@ func TestCacheLocationDirectoriesAndPreferenceArePrivate(t *testing.T) {
 	if err := saveCacheLocation(gotBase, marker); err != nil {
 		t.Fatal(err)
 	}
+	if err := loadCacheLocation(); err != nil {
+		t.Fatal(err)
+	}
+	directory, err = datadir.CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if runtime.GOOS != "windows" {
 		cacheInfo, err := os.Stat(directory)
