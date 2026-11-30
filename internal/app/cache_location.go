@@ -226,16 +226,26 @@ func validateCacheBase(selected string) (string, string, error) {
 
 func ensureCacheVolumeMarker(base string) (string, error) {
 	markerPath := filepath.Join(base, datadir.CacheVolumeMarkerName)
-	contents, err := os.ReadFile(markerPath)
-	if err == nil {
+	markerInfo, statErr := os.Lstat(markerPath)
+	if statErr == nil {
+		if !markerInfo.Mode().IsRegular() {
+			return "", fmt.Errorf("cache volume marker at %q is not a regular file", markerPath)
+		}
+		contents, err := os.ReadFile(markerPath)
+		if err != nil {
+			return "", fmt.Errorf("read cache volume marker: %w", err)
+		}
 		marker := strings.TrimSpace(string(contents))
 		if marker == "" {
 			return "", fmt.Errorf("cache volume marker at %q is empty", markerPath)
 		}
+		if err := os.Chmod(markerPath, 0o600); err != nil {
+			return "", fmt.Errorf("secure cache volume marker: %w", err)
+		}
 		return marker, nil
 	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return "", fmt.Errorf("read cache volume marker: %w", err)
+	if !errors.Is(statErr, os.ErrNotExist) {
+		return "", fmt.Errorf("inspect cache volume marker: %w", statErr)
 	}
 
 	token := make([]byte, 32)
