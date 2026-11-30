@@ -20,6 +20,19 @@ func isolateCacheLocationConfig(t *testing.T) {
 	})
 }
 
+func canonicalTestPath(t *testing.T, path string) string {
+	t.Helper()
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		t.Fatalf("resolve test path %q: %v", path, err)
+	}
+	resolved, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		t.Fatalf("canonicalize test path %q: %v", path, err)
+	}
+	return resolved
+}
+
 func TestValidateCacheBaseCreatesPrivateTDriveDirectory(t *testing.T) {
 	isolateCacheLocationConfig(t)
 	base := t.TempDir()
@@ -28,12 +41,12 @@ func TestValidateCacheBaseCreatesPrivateTDriveDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotBase != base {
-		t.Fatalf("base = %q, want %q", gotBase, base)
+	if want := canonicalTestPath(t, base); gotBase != want {
+		t.Fatalf("base = %q, want canonical path %q", gotBase, want)
 	}
-	wantDirectory := filepath.Join(base, "TDrive")
+	wantDirectory := canonicalTestPath(t, filepath.Join(base, "TDrive"))
 	if gotDirectory != wantDirectory {
-		t.Fatalf("directory = %q, want %q", gotDirectory, wantDirectory)
+		t.Fatalf("directory = %q, want canonical path %q", gotDirectory, wantDirectory)
 	}
 	info, err := os.Stat(gotDirectory)
 	if err != nil {
@@ -62,8 +75,8 @@ func TestValidateCacheBasePreservesWhitespaceInPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotBase != base {
-		t.Fatalf("cache base = %q, want path preserved as %q", gotBase, base)
+	if want := canonicalTestPath(t, base); gotBase != want {
+		t.Fatalf("cache base = %q, want canonical path preserving whitespace %q", gotBase, want)
 	}
 }
 
@@ -157,15 +170,16 @@ func TestLoadCacheLocationAppliesSavedBase(t *testing.T) {
 	if err := loadCacheLocation(); err != nil {
 		t.Fatal(err)
 	}
-	if got := datadir.CacheBase(); got != base {
-		t.Fatalf("cache base = %q, want %q", got, base)
+	wantBase := canonicalTestPath(t, base)
+	if got := datadir.CacheBase(); got != wantBase {
+		t.Fatalf("cache base = %q, want canonical path %q", got, wantBase)
 	}
 	gotDirectory, err := datadir.CacheDir()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(base, "TDrive"); gotDirectory != want {
-		t.Fatalf("cache directory = %q, want %q", gotDirectory, want)
+	if want := canonicalTestPath(t, filepath.Join(base, "TDrive")); gotDirectory != want {
+		t.Fatalf("cache directory = %q, want canonical path %q", gotDirectory, want)
 	}
 }
 
