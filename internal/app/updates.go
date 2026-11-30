@@ -100,12 +100,27 @@ func (s *UpdateService) initUpdater() {
 		fmt.Printf("Warning: automatic updates disabled because the configured cache location is unavailable: %v\n", cacheErr)
 		return
 	}
-	if cacheDir != "" {
+	var validateCache func() error
+	if customBase := datadir.CacheBase(); customBase != "" {
+		cacheDir = filepath.Join(cacheDir, "updates")
+		validateCache = func() error {
+			currentCacheDir, err := datadir.CacheDir()
+			if err != nil {
+				return err
+			}
+			want := filepath.Join(currentCacheDir, "updates")
+			if filepath.Clean(cacheDir) != filepath.Clean(want) {
+				return fmt.Errorf("configured update cache directory changed from %q to %q", cacheDir, want)
+			}
+			return nil
+		}
+	} else if cacheDir != "" {
 		cacheDir = filepath.Join(cacheDir, "updates")
 	}
 
 	s.service = updater.New(updater.Options{
 		CacheDir:       cacheDir,
+		CacheValidator: validateCache,
 		CurrentVersion: s.version,
 		Source:         updater.NewGitHubSource(updateRepo, "TDrive/"+s.version, nil),
 		UserAgent:      "TDrive/" + s.version,
