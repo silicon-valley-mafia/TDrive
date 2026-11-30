@@ -40,11 +40,11 @@ test('closing Settings opened from the account menu returns to the account butto
     await expect(page.locator('#profile-trigger')).toBeFocused();
 });
 
-test('the account menu keeps only Settings, updates and log out', async ({ page }) => {
+test('the account menu exposes Settings, updates, cache location and log out', async ({ page }) => {
     await bootTDrive(page);
     await page.locator('#profile-trigger').click();
     const menu = page.getByRole('menu');
-    await expect(menu.getByRole('menuitem')).toHaveText([/Settings…/, /Check for updates/, /Log out/]);
+    await expect(menu.getByRole('menuitem')).toHaveText([/Settings…/, /Check for updates/, /Cache location/, /Log out/]);
 });
 
 test('choosing a theme for the other mode keeps the current one on screen', async ({ page }) => {
