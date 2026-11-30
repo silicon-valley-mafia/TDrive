@@ -44,7 +44,7 @@ func canonicalTestPath(t *testing.T, path string) string {
 	return resolved
 }
 
-func TestValidateCacheBaseCreatesPrivateTDriveDirectory(t *testing.T) {
+func TestValidateCacheBaseDoesNotCreateTDriveCacheDirectory(t *testing.T) {
 	isolateCacheLocationConfig(t)
 	base := t.TempDir()
 
@@ -59,14 +59,10 @@ func TestValidateCacheBaseCreatesPrivateTDriveDirectory(t *testing.T) {
 	if gotDirectory != wantDirectory {
 		t.Fatalf("directory = %q, want canonical path %q", gotDirectory, wantDirectory)
 	}
-	info, err := os.Stat(gotDirectory)
-	if err != nil {
-		t.Fatal(err)
+	if _, err := os.Lstat(gotDirectory); !os.IsNotExist(err) {
+		t.Fatalf("cache validation must not create the TDrive cache directory: %v", err)
 	}
-	if !info.IsDir() {
-		t.Fatalf("cache path %q is not a directory", gotDirectory)
-	}
-	entries, err := os.ReadDir(gotDirectory)
+	entries, err := os.ReadDir(base)
 	if err != nil {
 		t.Fatal(err)
 	}
