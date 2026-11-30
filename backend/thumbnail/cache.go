@@ -167,6 +167,35 @@ func (c *Cache) checkEntryFile(name string) (string, error) {
 	return path, nil
 }
 
+// openEntryFile pins the verified cache entry to the file descriptor it opens.
+// The post-open Lstat + SameFile comparison detects a symlink or file swap
+// between path validation and Open.
+func (c *Cache) openEntryFile(name string) (*os.File, string, error) {
+	path, err := c.checkEntryFile(name)
+	if err != nil {
+		return nil, "", err
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, "", err
+	}
+	openedInfo, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return nil, "", err
+	}
+	pathInfo, err := os.Lstat(path)
+	if err != nil {
+		_ = file.Close()
+		return nil, "", err
+	}
+	if !openedInfo.Mode().IsRegular() || !pathInfo.Mode().IsRegular() || !os.SameFile(openedInfo, pathInfo) {
+		_ = file.Close()
+		return nil, "", errors.New("thumbnail cache: entry changed while opening")
+	}
+	return file, path, nil
+}
+
 func (c *Cache) ensureEntryDirectory(path string) error {
 	relative, err := filepath.Rel(c.dir, path)
 	if err != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
@@ -228,7 +257,7 @@ func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
 		return nil, false
 	}
 
-	path, err := c.checkEntryFile(name)
+	file, path, err := c.openEntryFile(name)
 	if errors.Is(err, os.ErrNotExist) {
 		c.mu.Lock()
 		c.forgetLocked(name)
@@ -236,13 +265,6 @@ func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
 		return nil, false
 	}
 	if err != nil || c.checkDir() != nil {
-		return nil, false
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		c.mu.Lock()
-		c.forgetLocked(name)
-		c.mu.Unlock()
 		return nil, false
 	}
 	defer file.Close()
