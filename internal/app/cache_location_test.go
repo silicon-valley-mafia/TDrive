@@ -143,7 +143,11 @@ func TestCacheLocationDirectoriesAndPreferenceArePrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := saveCacheLocation(gotBase); err != nil {
+	marker, err := ensureCacheVolumeMarker(gotBase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := saveCacheLocation(gotBase, marker); err != nil {
 		t.Fatal(err)
 	}
 
@@ -221,9 +225,7 @@ func TestLoadCacheLocationRejectsCacheSymlinkIntoPersistentData(t *testing.T) {
 	if err := os.Symlink(dataDirectory, filepath.Join(base, "TDrive")); err != nil {
 		t.Skipf("directory symlinks unavailable: %v", err)
 	}
-	if err := saveCacheLocation(base); err != nil {
-		t.Fatal(err)
-	}
+	saveTestCacheLocation(t, base)
 
 	if err := loadCacheLocation(); err == nil {
 		t.Fatal("expected persisted cache symlink into app data to be rejected")
