@@ -241,9 +241,7 @@ func TestLoadCacheLocationKeepsOverrideWhenCacheSubdirectoryIsUnwritable(t *test
 	if err := os.WriteFile(filepath.Join(base, "TDrive"), []byte("not a directory"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := saveCacheLocation(base); err != nil {
-		t.Fatal(err)
-	}
+saveTestCacheLocation(t, base)
 
 	if err := loadCacheLocation(); err == nil {
 		t.Fatal("expected cache subdirectory creation to fail")
