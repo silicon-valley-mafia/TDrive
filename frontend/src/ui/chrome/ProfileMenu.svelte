@@ -5,7 +5,7 @@
     import LogOutIcon from '@lucide/svelte/icons/log-out';
     import SettingsIcon from '@lucide/svelte/icons/settings';
     import { tick } from 'svelte';
-    import { selectCacheLocation } from '../../api';
+    import { isMobilePlatform, selectCacheLocation } from '../../api';
     import { isApplePlatform } from '../../utils';
     import { eventOccurredWithin } from '../event-path';
     import { locale } from '../i18n/locale-store';
@@ -216,7 +216,7 @@
             {/if}
         </button>
     {/if}
-    {#if updaterAvailable}
+    {#if !isMobilePlatform()}
         <button
             id="profile-menu-cache-location"
             class="profile-menu-item"
