@@ -115,6 +115,51 @@ func (c *Cache) removeIfAvailable(path string) {
 	}
 }
 
+func (c *Cache) checkEntryParent(name string) (string, error) {
+	clean := filepath.Clean(name)
+	if clean == "." || clean == ".." || filepath.IsAbs(clean) || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return "", errors.New("thumbnail cache: invalid relative entry path")
+	}
+	rootInfo, err := os.Lstat(c.dir)
+	if err != nil {
+		return "", err
+	}
+	if !rootInfo.IsDir() {
+		return "", errors.New("thumbnail cache: cache root is not a real directory")
+	}
+
+	current := c.dir
+	for _, component := range strings.Split(filepath.Dir(clean), string(filepath.Separator)) {
+		if component == "" || component == "." {
+			continue
+		}
+		current = filepath.Join(current, component)
+		info, err := os.Lstat(current)
+		if err != nil {
+			return "", err
+		}
+		if !info.IsDir() {
+			return "", errors.New("thumbnail cache: entry path contains a non-directory or symlink")
+		}
+	}
+	return filepath.Join(c.dir, clean), nil
+}
+
+func (c *Cache) checkEntryFile(name string) (string, error) {
+	path, err := c.checkEntryParent(name)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("thumbnail cache: entry is not a regular file")
+	}
+	return path, nil
+}
+
 func (c *Cache) ensureEntryDirectory(path string) error {
 	relative, err := filepath.Rel(c.dir, path)
 	if err != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
@@ -176,7 +221,10 @@ func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
 		return nil, false
 	}
 
-	path := filepath.Join(c.dir, name)
+	path, err := c.checkEntryFile(name)
+	if err != nil || c.checkDir() != nil {
+		return nil, false
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		c.mu.Lock()
@@ -229,8 +277,14 @@ func (c *Cache) Has(key string) bool {
 		return false
 	}
 
-	path := filepath.Join(c.dir, name)
-	if _, err := os.Stat(path); err != nil {
+	path, err := c.checkEntryFile(name)
+	if err != nil || c.checkDir() != nil {
+		c.mu.Lock()
+		c.forgetLocked(name)
+		c.mu.Unlock()
+		return false
+	}
+	if _, err := os.Lstat(path); err != nil {
 		c.mu.Lock()
 		c.forgetLocked(name)
 		c.mu.Unlock()
@@ -580,17 +634,29 @@ func (c *Cache) removeLocked(name string) bool {
 	if err := c.checkDir(); err != nil {
 		return false
 	}
-	if err := c.removeFile(filepath.Join(c.dir, name)); err != nil && !os.IsNotExist(err) {
+	path, err := c.checkEntryFile(name)
+	if errors.Is(err, os.ErrNotExist) {
+		c.forgetLocked(name)
+		return true
+	}
+	if err != nil || c.checkDir() != nil {
+		return false
+	}
+	if err := c.removeFile(path); err != nil && !os.IsNotExist(err) {
 		return false
 	}
 	c.forgetLocked(name)
 	// Best-effort cleanup prevents empty hash directories from accumulating.
-	parent := filepath.Dir(filepath.Join(c.dir, name))
-	if parent != c.dir {
-		_ = c.removeFile(parent)
+	parent := filepath.Dir(path)
+	if parent != c.dir && c.checkDir() == nil {
+		if info, err := os.Lstat(parent); err == nil && info.IsDir() {
+			_ = c.removeFile(parent)
+		}
 		grandparent := filepath.Dir(parent)
-		if grandparent != c.dir {
-			_ = c.removeFile(grandparent)
+		if grandparent != c.dir && c.checkDir() == nil {
+			if info, err := os.Lstat(grandparent); err == nil && info.IsDir() {
+				_ = c.removeFile(grandparent)
+			}
 		}
 	}
 	return true
