@@ -274,6 +274,23 @@ func TestCacheDirRejectsDifferentVolumeMarker(t *testing.T) {
 	}
 }
 
+func TestCustomCacheConfiguredDistinguishesPlatformOverrides(t *testing.T) {
+	clearOverride(t)
+	if CustomCacheConfigured() {
+		t.Fatal("default cache must not require custom-volume validation")
+	}
+
+	SetCache(t.TempDir())
+	if CustomCacheConfigured() {
+		t.Fatal("platform-owned cache override must not require custom-volume validation")
+	}
+
+	SetCustomCache(t.TempDir(), "volume-token")
+	if !CustomCacheConfigured() {
+		t.Fatal("custom cache selection must require volume validation")
+	}
+}
+
 func TestCacheBaseReportsConfiguredOverride(t *testing.T) {
 	clearOverride(t)
 	if got := CacheBase(); got != "" {
