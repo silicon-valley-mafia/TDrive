@@ -96,12 +96,17 @@ func newThumbnailCache() *thumbnail.Cache {
 		return thumbnail.NewCache(dir, thumbnailCacheBudget())
 	}
 	return thumbnail.NewCacheWithValidator(dir, thumbnailCacheBudget(), func() error {
-		base, err := datadir.CacheDir()
-		if err != nil {
+		if err := datadir.ValidateCacheVolume(); err != nil {
 			return err
 		}
-		if want := filepath.Join(base, "thumbnails"); dir != want {
+		want := filepath.Join(datadir.CacheBase(), "TDrive", "thumbnails")
+		if filepath.Clean(dir) != filepath.Clean(want) {
 			return fmt.Errorf("thumbnail cache directory changed from %q to %q", dir, want)
+		}
+		if info, err := os.Lstat(dir); err == nil && !info.IsDir() {
+			return fmt.Errorf("thumbnail cache path is not a real directory")
+		} else if err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("inspect thumbnail cache path: %w", err)
 		}
 		return nil
 	})
