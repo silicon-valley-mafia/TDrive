@@ -222,6 +222,12 @@ func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
 	}
 
 	path, err := c.checkEntryFile(name)
+	if errors.Is(err, os.ErrNotExist) {
+		c.mu.Lock()
+		c.forgetLocked(name)
+		c.mu.Unlock()
+		return nil, false
+	}
 	if err != nil || c.checkDir() != nil {
 		return nil, false
 	}
