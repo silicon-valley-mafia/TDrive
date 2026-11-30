@@ -138,6 +138,29 @@ func TestCacheDirRejectsCustomRootWithoutRecordedMarker(t *testing.T) {
 	}
 }
 
+func TestCacheDirRejectsSelectedBaseSymlink(t *testing.T) {
+	clearOverride(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("creating directory symlinks may require elevated privileges on Windows")
+	}
+	base := t.TempDir()
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte("selected-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "cache-alias")
+	if err := os.Symlink(base, alias); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	SetCustomCache(alias, "selected-volume-token")
+
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("expected a symlinked selected cache base to be rejected")
+	}
+	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("cache directory was created through the symlinked base: %v", err)
+	}
+}
+
 func TestCacheDirRejectsMarkerSymlink(t *testing.T) {
 	clearOverride(t)
 	if runtime.GOOS == "windows" {
