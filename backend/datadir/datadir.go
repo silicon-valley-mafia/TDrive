@@ -117,7 +117,15 @@ func CacheDir() (string, error) {
 			return "", fmt.Errorf("datadir: configured cache volume has no recorded identity marker")
 		}
 		if markerRequired {
-			contents, err := os.ReadFile(filepath.Join(root, CacheVolumeMarkerName))
+			markerPath := filepath.Join(root, CacheVolumeMarkerName)
+			markerInfo, err := os.Lstat(markerPath)
+			if err != nil {
+				return "", fmt.Errorf("datadir: configured cache volume marker is unavailable: %w", err)
+			}
+			if !markerInfo.Mode().IsRegular() {
+				return "", fmt.Errorf("datadir: configured cache volume marker is not a regular file")
+			}
+			contents, err := os.ReadFile(markerPath)
 			if err != nil {
 				return "", fmt.Errorf("datadir: configured cache volume marker is unavailable: %w", err)
 			}
@@ -126,7 +134,34 @@ func CacheDir() (string, error) {
 			}
 		}
 	}
-	return resolve(root, os.UserCacheDir)
+
+	// Do not follow a cache-root symlink. A link created after the preference
+	// was selected could otherwise redirect disposable cache writes somewhere
+	// else, including TDrive's persistent data directory.
+	cachePath := filepath.Join(root, appDir)
+	if root != "" {
+		if info, err := os.Lstat(cachePath); err == nil {
+			if !info.IsDir() {
+				return "", fmt.Errorf("datadir: configured cache directory is not a real directory")
+			}
+		} else if !os.IsNotExist(err) {
+			return "", fmt.Errorf("datadir: inspect configured cache directory: %w", err)
+		}
+	}
+	resolved, err := resolve(root, os.UserCacheDir)
+	if err != nil {
+		return "", err
+	}
+	if root != "" {
+		info, err := os.Lstat(resolved)
+		if err != nil {
+			return "", fmt.Errorf("datadir: inspect configured cache directory: %w", err)
+		}
+		if !info.IsDir() {
+			return "", fmt.Errorf("datadir: configured cache directory is not a real directory")
+		}
+	}
+	return resolved, nil
 }
 
 // CreateCacheTemp creates a private, app-owned temporary file. It is the
