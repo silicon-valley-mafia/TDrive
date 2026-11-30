@@ -91,7 +91,20 @@ func thumbnailCacheDir() string {
 }
 
 func newThumbnailCache() *thumbnail.Cache {
-	return thumbnail.NewCache(thumbnailCacheDir(), thumbnailCacheBudget())
+	dir := thumbnailCacheDir()
+	if dir == "" || datadir.CacheBase() == "" {
+		return thumbnail.NewCache(dir, thumbnailCacheBudget())
+	}
+	return thumbnail.NewCacheWithValidator(dir, thumbnailCacheBudget(), func() error {
+		base, err := datadir.CacheDir()
+		if err != nil {
+			return err
+		}
+		if want := filepath.Join(base, "thumbnails"); dir != want {
+			return fmt.Errorf("thumbnail cache directory changed from %q to %q", dir, want)
+		}
+		return nil
+	})
 }
 
 // ListMedia is the legacy bulk API. The gallery uses GetMediaTimeline and
