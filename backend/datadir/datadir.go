@@ -99,6 +99,63 @@ func Dir() (string, error) {
 // os.UserCacheDir()/TDrive; SetCache or SetCustomCache replaces the base.
 // A custom selected volume must still contain its original marker on every
  // resolution; an empty mount point on the underlying filesystem is not enough.
+// ValidateCacheVolume verifies the selected cache root and its identity marker
+// without creating or chmodding directories. Long-lived cache services use it
+// before disk operations so validation does not mutate the filesystem.
+func ValidateCacheVolume() error {
+	mu.RLock()
+	root := cacheOverride
+	marker := cacheMarker
+	markerRequired := cacheMarkerRequired
+	mu.RUnlock()
+	if root == "" {
+		return nil
+	}
+	return validateCacheRoot(root, marker, markerRequired)
+}
+
+func validateCacheRoot(root, marker string, markerRequired bool) error {
+	info, err := os.Lstat(root)
+	if err != nil {
+		return fmt.Errorf("datadir: configured cache base is unavailable: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("datadir: configured cache base is not a real directory")
+	}
+	if markerRequired && marker == "" {
+		return fmt.Errorf("datadir: configured cache volume has no recorded identity marker")
+	}
+	if markerRequired {
+		markerPath := filepath.Join(root, CacheVolumeMarkerName)
+		markerInfo, err := os.Lstat(markerPath)
+		if err != nil {
+			return fmt.Errorf("datadir: configured cache volume marker is unavailable: %w", err)
+		}
+		if !markerInfo.Mode().IsRegular() {
+			return fmt.Errorf("datadir: configured cache volume marker is not a regular file")
+		}
+		contents, err := os.ReadFile(markerPath)
+		if err != nil {
+			return fmt.Errorf("datadir: configured cache volume marker is unavailable: %w", err)
+		}
+		if strings.TrimSpace(string(contents)) != marker {
+			return fmt.Errorf("datadir: configured cache volume identity does not match the selected volume")
+		}
+	}
+
+	cachePath := filepath.Join(root, appDir)
+	if info, err := os.Lstat(cachePath); err == nil {
+		if !info.IsDir() {
+			return fmt.Errorf("datadir: configured cache directory is not a real directory")
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("datadir: inspect configured cache directory: %w", err)
+	}
+	return nil
+}
+
+// CacheDir returns TDrive's cache directory, creating it 0700. Defaults to
+// os.UserCacheDir()/TDrive; SetCache or SetCustomCache replaces the base.
 func CacheDir() (string, error) {
 	mu.RLock()
 	root := cacheOverride
@@ -106,46 +163,8 @@ func CacheDir() (string, error) {
 	markerRequired := cacheMarkerRequired
 	mu.RUnlock()
 	if root != "" {
-		info, err := os.Lstat(root)
-		if err != nil {
-			return "", fmt.Errorf("datadir: configured cache base is unavailable: %w", err)
-		}
-		if !info.IsDir() {
-			return "", fmt.Errorf("datadir: configured cache base is not a real directory")
-		}
-		if markerRequired && marker == "" {
-			return "", fmt.Errorf("datadir: configured cache volume has no recorded identity marker")
-		}
-		if markerRequired {
-			markerPath := filepath.Join(root, CacheVolumeMarkerName)
-			markerInfo, err := os.Lstat(markerPath)
-			if err != nil {
-				return "", fmt.Errorf("datadir: configured cache volume marker is unavailable: %w", err)
-			}
-			if !markerInfo.Mode().IsRegular() {
-				return "", fmt.Errorf("datadir: configured cache volume marker is not a regular file")
-			}
-			contents, err := os.ReadFile(markerPath)
-			if err != nil {
-				return "", fmt.Errorf("datadir: configured cache volume marker is unavailable: %w", err)
-			}
-			if strings.TrimSpace(string(contents)) != marker {
-				return "", fmt.Errorf("datadir: configured cache volume identity does not match the selected volume")
-			}
-		}
-	}
-
-	// Do not follow a cache-root symlink. A link created after the preference
-	// was selected could otherwise redirect disposable cache writes somewhere
-	// else, including TDrive's persistent data directory.
-	cachePath := filepath.Join(root, appDir)
-	if root != "" {
-		if info, err := os.Lstat(cachePath); err == nil {
-			if !info.IsDir() {
-				return "", fmt.Errorf("datadir: configured cache directory is not a real directory")
-			}
-		} else if !os.IsNotExist(err) {
-			return "", fmt.Errorf("datadir: inspect configured cache directory: %w", err)
+		if err := validateCacheRoot(root, marker, markerRequired); err != nil {
+			return "", err
 		}
 	}
 	resolved, err := resolve(root, os.UserCacheDir)
