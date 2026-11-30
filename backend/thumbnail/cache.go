@@ -106,6 +106,15 @@ func (c *Cache) checkDir() error {
 	return c.validateDir()
 }
 
+// removeIfAvailable never unlinks a path after the selected volume's identity
+// check fails. The same absolute path may now refer to the underlying mount
+// point rather than the removable filesystem that owns the cache.
+func (c *Cache) removeIfAvailable(path string) {
+	if c.checkDir() == nil {
+		c.removeIfAvailable(path)
+	}
+}
+
 // Get returns the cached bytes for key and refreshes its recency. The boolean
 // is false on a miss (including a disabled cache or an entry that vanished
 // from disk underneath us).
@@ -155,7 +164,9 @@ func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
 	c.mu.Lock()
 	c.touchLocked(name, now)
 	c.mu.Unlock()
-	_ = os.Chtimes(path, now, now)
+	if c.checkDir() == nil {
+		_ = os.Chtimes(path, now, now)
+	}
 	return data, true
 }
 
@@ -189,7 +200,9 @@ func (c *Cache) Has(key string) bool {
 	c.mu.Lock()
 	c.touchLocked(name, now)
 	c.mu.Unlock()
-	_ = os.Chtimes(path, now, now)
+	if c.checkDir() == nil {
+		_ = os.Chtimes(path, now, now)
+	}
 	return true
 }
 
@@ -263,38 +276,40 @@ func (c *Cache) Put(key string, data []byte) error {
 	tmpPath := tmp.Name()
 	if err := tmp.Chmod(cacheFileMode); err != nil {
 		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
+		c.removeIfAvailable(tmpPath)
 		return err
 	}
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
+		c.removeIfAvailable(tmpPath)
 		return err
 	}
 	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
+		c.removeIfAvailable(tmpPath)
 		return err
 	}
 	if err := c.checkDir(); err != nil {
-		_ = os.Remove(tmpPath)
+		c.removeIfAvailable(tmpPath)
 		return err
 	}
 
 	if err := os.Rename(tmpPath, path); err != nil {
-		_ = os.Remove(tmpPath)
+		c.removeIfAvailable(tmpPath)
 		return err
 	}
 	if err := c.checkDir(); err != nil {
-		_ = os.Remove(path)
+		c.removeIfAvailable(path)
 		return err
 	}
 	_ = os.Chmod(path, cacheFileMode)
 
 	now := time.Now()
-	_ = os.Chtimes(path, now, now)
+	if c.checkDir() == nil {
+		_ = os.Chtimes(path, now, now)
+	}
 
 	if err := c.checkDir(); err != nil {
-		_ = os.Remove(path)
+		c.removeIfAvailable(path)
 		return err
 	}
 	c.mu.Lock()
@@ -406,7 +421,7 @@ func (c *Cache) ensureInitLocked() {
 				volumeUnavailable = true
 				return err
 			}
-			_ = os.Remove(path)
+			c.removeIfAvailable(path)
 			return nil
 		}
 		if !strings.HasSuffix(name, cacheFileSuffix) {
@@ -421,7 +436,7 @@ func (c *Cache) ensureInitLocked() {
 				volumeUnavailable = true
 				return err
 			}
-			_ = os.Remove(path)
+			c.removeIfAvailable(path)
 			return nil
 		}
 		relative, err := filepath.Rel(c.dir, path)
@@ -521,6 +536,9 @@ func (c *Cache) entryLimit() int {
 func (c *Cache) removeLocked(name string) bool {
 	if _, ok := c.entries[name]; !ok {
 		return true
+	}
+	if err := c.checkDir(); err != nil {
+		return false
 	}
 	if err := c.removeFile(filepath.Join(c.dir, name)); err != nil && !os.IsNotExist(err) {
 		return false
