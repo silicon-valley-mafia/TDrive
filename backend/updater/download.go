@@ -177,7 +177,11 @@ func downloadFileWithLimitsAndValidator(ctx context.Context, client *http.Client
 	defer func() {
 		if err != nil {
 			_ = f.Close()
-			_ = os.Remove(part)
+			// Do not touch the path after a selected volume disappears: on
+			// Unix an unmounted mount point may expose unrelated files beneath it.
+			if validateCache == nil || validateCache() == nil {
+				_ = os.Remove(part)
+			}
 		}
 	}()
 
