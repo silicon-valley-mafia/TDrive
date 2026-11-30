@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strconv"
 	"testing"
 	"time"
@@ -119,6 +120,28 @@ func TestDownloadFileStopsWritingWhenCacheVolumeDisappears(t *testing.T) {
 	}
 	if string(partial) != string(payload[:5]) {
 		t.Fatalf("partial payload = %q, want only the chunk written before unmount", partial)
+	}
+}
+
+func TestVerifyFileRejectsSymlinkedPayload(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("creating symlinks may require elevated privileges on Windows")
+	}
+	outside := filepath.Join(t.TempDir(), "payload")
+	payload := []byte("verified-looking bytes")
+	if err := os.WriteFile(outside, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "TDrive-v2.0.0-linux-amd64.AppImage")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	if err := verifyFile(link, int64(len(payload)), sha256Hex(payload)); err == nil {
+		t.Fatal("verifyFile followed a symlinked cached payload")
+	}
+	if contents, err := os.ReadFile(outside); err != nil || string(contents) != string(payload) {
+		t.Fatalf("outside target changed: contents=%q err=%v", contents, err)
 	}
 }
 
