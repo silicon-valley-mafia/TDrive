@@ -69,7 +69,14 @@ func fetchSmall(ctx context.Context, client *http.Client, userAgent, url string)
 // a file that exists at dest has always been verified. progress receives
 // cumulative byte counts; total is 0 when the server did not announce one.
 func downloadFile(ctx context.Context, client *http.Client, userAgent, url, dest string, wantSize int64, wantSHA string, progress func(done, total int64)) error {
-	return downloadFileWithLimits(
+	return downloadFileWithValidator(ctx, client, userAgent, url, dest, wantSize, wantSHA, progress, nil)
+}
+
+// downloadFileWithValidator is downloadFile with a caller-provided cache-volume
+// check. It is invoked before opening the staging file, before each body write,
+// and before publishing the verified payload.
+func downloadFileWithValidator(ctx context.Context, client *http.Client, userAgent, url, dest string, wantSize int64, wantSHA string, progress func(done, total int64), validateCache func() error) error {
+	return downloadFileWithLimitsAndValidator(
 		ctx,
 		client,
 		userAgent,
@@ -82,10 +89,20 @@ func downloadFile(ctx context.Context, client *http.Client, userAgent, url, dest
 			responseHeaderTimeout: downloadResponseHeaderTimeout,
 			maxBytes:              maxDownloadBytes,
 		},
+		validateCache,
 	)
 }
 
-func downloadFileWithLimits(ctx context.Context, client *http.Client, userAgent, url, dest string, wantSize int64, wantSHA string, progress func(done, total int64), limits downloadLimits) (err error) {
+func downloadFileWithLimits(ctx context.Context, client *http.Client, userAgent, url, dest string, wantSize int64, wantSHA string, progress func(done, total int64), limits downloadLimits) error {
+	return downloadFileWithLimitsAndValidator(ctx, client, userAgent, url, dest, wantSize, wantSHA, progress, limits, nil)
+}
+
+func downloadFileWithLimitsAndValidator(ctx context.Context, client *http.Client, userAgent, url, dest string, wantSize int64, wantSHA string, progress func(done, total int64), limits downloadLimits, validateCache func() error) (err error) {
+	if validateCache != nil {
+		if err := validateCache(); err != nil {
+			return fmt.Errorf("download: cache volume is unavailable: %w", err)
+		}
+	}
 	if wantSHA == "" {
 		return errors.New("download: no expected checksum")
 	}
@@ -147,6 +164,11 @@ func downloadFileWithLimits(ctx context.Context, client *http.Client, userAgent,
 		total = wantSize
 	}
 
+	if validateCache != nil {
+		if err := validateCache(); err != nil {
+			return fmt.Errorf("download: cache volume is unavailable: %w", err)
+		}
+	}
 	part := dest + partSuffix
 	f, err := os.OpenFile(part, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
 	if err != nil {
@@ -177,6 +199,11 @@ func downloadFileWithLimits(ctx context.Context, client *http.Client, userAgent,
 	for {
 		n, readErr := body.Read(buf)
 		if n > 0 {
+			if validateCache != nil {
+				if err := validateCache(); err != nil {
+					return fmt.Errorf("download: cache volume became unavailable: %w", err)
+				}
+			}
 			if int64(n) > streamLimit-done {
 				if wantSize > 0 {
 					return fmt.Errorf("download: response exceeds expected size of %d bytes", wantSize)
@@ -217,6 +244,11 @@ func downloadFileWithLimits(ctx context.Context, client *http.Client, userAgent,
 	if sum := hex.EncodeToString(hasher.Sum(nil)); sum != wantSHA {
 		_ = os.Remove(part)
 		return ErrChecksumMismatch
+	}
+	if validateCache != nil {
+		if err := validateCache(); err != nil {
+			return fmt.Errorf("download: cache volume became unavailable before publishing payload: %w", err)
+		}
 	}
 	if err := os.Rename(part, dest); err != nil {
 		_ = os.Remove(part)
