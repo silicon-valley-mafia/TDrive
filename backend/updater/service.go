@@ -443,7 +443,7 @@ func (s *Service) StartDownload() error {
 		s.mu.Unlock()
 		return fmt.Errorf("update cache is unavailable: %w", err)
 	}
-	if err := ensureCacheDir(s.opts.CacheDir); err != nil {
+	if err := ensureCacheDirWithValidator(s.opts.CacheDir, s.opts.CacheValidator); err != nil {
 		s.mu.Unlock()
 		return fmt.Errorf("create update cache: %w", err)
 	}
