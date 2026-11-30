@@ -120,12 +120,12 @@ func loadCacheLocation() error {
 	if saved.Marker == "" {
 		return fmt.Errorf("configured cache location has no volume identity marker; select the location again")
 	}
-	info, statErr := os.Stat(base)
+	info, statErr := os.Lstat(base)
 	if statErr != nil {
 		return fmt.Errorf("configured cache location is unavailable: %w", statErr)
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("configured cache location is not a directory")
+		return fmt.Errorf("configured cache location is not a real directory")
 	}
 	markerContents, markerErr := os.ReadFile(filepath.Join(base, datadir.CacheVolumeMarkerName))
 	if markerErr != nil {
