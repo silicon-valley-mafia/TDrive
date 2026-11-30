@@ -384,9 +384,14 @@ func (c *Cache) ensureInitLocked() {
 
 	found := make(entryHeap, 0, min(c.entryLimit(), 1024))
 	var foundBytes int64
+	volumeUnavailable := false
 	err := filepath.WalkDir(c.dir, func(path string, de os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return nil
+		}
+		if err := c.checkDir(); err != nil {
+			volumeUnavailable = true
+			return err
 		}
 		if de.IsDir() {
 			_ = os.Chmod(path, cacheDirMode)
@@ -397,6 +402,10 @@ func (c *Cache) ensureInitLocked() {
 		}
 		name := de.Name()
 		if strings.HasPrefix(name, cacheTempPrefix) {
+			if err := c.checkDir(); err != nil {
+				volumeUnavailable = true
+				return err
+			}
 			_ = os.Remove(path)
 			return nil
 		}
@@ -408,6 +417,10 @@ func (c *Cache) ensureInitLocked() {
 			return nil
 		}
 		if info.Size() <= 0 {
+			if err := c.checkDir(); err != nil {
+				volumeUnavailable = true
+				return err
+			}
 			_ = os.Remove(path)
 			return nil
 		}
@@ -420,6 +433,10 @@ func (c *Cache) ensureInitLocked() {
 		foundBytes += candidate.size
 		for len(found) > 1 && (len(found) > c.entryLimit() || foundBytes > c.maxBytes) {
 			oldest := heap.Pop(&found).(entry)
+			if err := c.checkDir(); err != nil {
+				volumeUnavailable = true
+				return err
+			}
 			if err := c.removeFile(filepath.Join(c.dir, oldest.name)); err != nil && !os.IsNotExist(err) {
 				// An undeletable file still occupies disk. Track its aggregate
 				// footprint without retaining every path from a failed cleanup.
@@ -434,6 +451,17 @@ func (c *Cache) ensureInitLocked() {
 		}
 		return nil
 	})
+	if volumeUnavailable {
+		// Discard a partial in-memory index. A later access will retry only
+		// after the selected volume identity is available again.
+		c.entries = make(map[string]*list.Element)
+		c.lru.Init()
+		c.used = 0
+		c.overflowBytes = 0
+		c.overflowEntries = 0
+		c.inited = false
+		return
+	}
 	if err != nil {
 		return // a missing directory is an empty cache
 	}
