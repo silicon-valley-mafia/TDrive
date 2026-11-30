@@ -238,9 +238,6 @@ func ensureCacheVolumeMarker(base string) (string, error) {
 		if marker == "" {
 			return "", fmt.Errorf("cache volume marker at %q is empty", markerPath)
 		}
-		if err := os.Chmod(markerPath, 0o600); err != nil {
-			return "", fmt.Errorf("secure cache volume marker: %w", err)
-		}
 		return marker, nil
 	}
 	if !errors.Is(statErr, os.ErrNotExist) {
