@@ -164,6 +164,14 @@ func TestCacheLocationDirectoriesAndPreferenceArePrivate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		markerInfo, err := os.Stat(filepath.Join(base, datadir.CacheVolumeMarkerName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := markerInfo.Mode().Perm(); got != 0o600 {
+			t.Fatalf("cache volume marker mode = %04o, want 0600", got)
+		}
+
 		configInfo, err := os.Stat(filepath.Join(configDir, cacheLocationConfigName))
 		if err != nil {
 			t.Fatal(err)
