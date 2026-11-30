@@ -78,6 +78,15 @@ func SetCustomCache(dir, marker string) {
 	mu.Unlock()
 }
 
+// CustomCacheConfigured reports whether the current override carries a
+// selected-volume identity marker. Platform-owned SetCache overrides (such as
+// Android's app-private cache) do not require removable-volume validation.
+func CustomCacheConfigured() bool {
+	mu.RLock()
+	defer mu.RUnlock()
+	return cacheOverride != "" && cacheMarkerRequired
+}
+
 // CacheBase returns the configured cache base directory without creating it.
 // An empty string means the operating-system default is in use.
 func CacheBase() string {
@@ -176,6 +185,9 @@ func CacheDir() (string, error) {
 	if err := os.Mkdir(resolved, dirMode); err != nil && !os.IsExist(err) {
 		return "", fmt.Errorf("datadir: create configured cache directory: %w", err)
 	}
+	if err := validateCacheRoot(root, marker, markerRequired); err != nil {
+		return "", fmt.Errorf("datadir: configured cache volume changed during cache directory creation: %w", err)
+	}
 	info, err := os.Lstat(resolved)
 	if err != nil {
 		return "", fmt.Errorf("datadir: inspect configured cache directory: %w", err)
@@ -185,6 +197,9 @@ func CacheDir() (string, error) {
 	}
 	if err := os.Chmod(resolved, dirMode); err != nil {
 		return "", fmt.Errorf("datadir: secure configured cache directory: %w", err)
+	}
+	if err := validateCacheRoot(root, marker, markerRequired); err != nil {
+		return "", fmt.Errorf("datadir: configured cache volume changed while securing cache directory: %w", err)
 	}
 	return resolved, nil
 }
