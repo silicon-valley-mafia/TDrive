@@ -161,12 +161,12 @@ func validateCacheBase(selected string) (string, string, error) {
 	if err != nil {
 		return "", "", fmt.Errorf("resolve selected cache directory: %w", err)
 	}
-	info, err := os.Stat(absolute)
+	info, err := os.Lstat(absolute)
 	if err != nil {
 		return "", "", fmt.Errorf("inspect selected cache directory: %w", err)
 	}
 	if !info.IsDir() {
-		return "", "", fmt.Errorf("selected cache location is not a directory")
+		return "", "", fmt.Errorf("selected cache location is not a real directory")
 	}
 
 	dataDir, err := datadir.Dir()
@@ -182,32 +182,20 @@ func validateCacheBase(selected string) (string, string, error) {
 		return "", "", fmt.Errorf("%w: cache location cannot overlap TDrive's persistent data directory", errUnsafeCacheLocation)
 	}
 
-	// The cache directory is a direct child of the selected base. Reject
-	// symlinks outright so cache data cannot be redirected to another volume or
-	// into TDrive's persistent data directory.
-	if info, err := os.Lstat(directory); err == nil {
-		if !info.IsDir() {
+	// An existing TDrive cache child must be a real directory, never a
+	// symlink. Do not create it during validation: startup must not recreate
+	// an empty mount point on the underlying system filesystem.
+	probeDir := absolute
+	if cacheInfo, statErr := os.Lstat(directory); statErr == nil {
+		if !cacheInfo.IsDir() {
 			return "", "", fmt.Errorf("%w: TDrive cache directory must be a real directory", errUnsafeCacheLocation)
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return "", "", fmt.Errorf("inspect existing TDrive cache directory: %w", err)
+		probeDir = directory
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return "", "", fmt.Errorf("inspect existing TDrive cache directory: %w", statErr)
 	}
 
-	if err := os.Mkdir(directory, 0o700); err != nil && !os.IsExist(err) {
-		return "", "", fmt.Errorf("create TDrive cache directory: %w", err)
-	}
-	cacheInfo, err := os.Lstat(directory)
-	if err != nil {
-		return "", "", fmt.Errorf("inspect TDrive cache directory: %w", err)
-	}
-	if !cacheInfo.IsDir() {
-		return "", "", fmt.Errorf("%w: TDrive cache directory must be a real directory", errUnsafeCacheLocation)
-	}
-	if err := os.Chmod(directory, 0o700); err != nil {
-		return "", "", fmt.Errorf("secure TDrive cache directory: %w", err)
-	}
-
-	probe, err := os.CreateTemp(directory, ".tdrive-cache-check-*")
+	probe, err := os.CreateTemp(probeDir, ".tdrive-cache-check-*")
 	if err != nil {
 		return "", "", fmt.Errorf("selected cache directory is not writable: %w", err)
 	}
