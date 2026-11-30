@@ -118,14 +118,14 @@ func loadCacheLocation() error {
 	if err != nil {
 		return fmt.Errorf("resolve configured cache location: %w", err)
 	}
+	// Keep the explicit override active before probing it. CacheDir checks
+	// the marker every time, so an unmounted mount-point directory cannot be
+	// mistaken for the selected volume on the underlying filesystem. A legacy
+	// setting without a marker also fails closed until the user selects again.
+	datadir.SetCustomCache(base, saved.Marker)
 	if saved.Marker == "" {
 		return fmt.Errorf("configured cache location has no volume identity marker; select the location again")
 	}
-
-	// Keep the explicit override active before probing it. CacheDir checks the
-	// marker every time, so an unmounted mount-point directory cannot be
-	// mistaken for the selected volume on the underlying filesystem.
-	datadir.SetCustomCache(base, saved.Marker)
 	info, statErr := os.Stat(base)
 	if statErr != nil {
 		return fmt.Errorf("configured cache location is unavailable: %w", statErr)
