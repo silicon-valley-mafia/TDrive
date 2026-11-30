@@ -142,12 +142,8 @@ func loadCacheLocation() error {
 	if strings.TrimSpace(string(markerContents)) != saved.Marker {
 		return fmt.Errorf("configured cache volume identity does not match the selected volume")
 	}
-	if err := datadir.ValidateCacheVolume(); err != nil {
-		return fmt.Errorf("configured cache volume validation failed: %w", err)
-	}
-
-	// Existing paths must pass overlap and symlink checks before any cache
-	// directory is created; validation is read-only and has no mount-point side effects.
+	// This validation is read-only: it rejects app-data overlap and symlinked
+	// cache roots before the explicit override is retained.
 	validatedBase, _, err := validateCacheBase(base)
 	if err != nil {
 		if errors.Is(err, errUnsafeCacheLocation) {
@@ -156,6 +152,9 @@ func loadCacheLocation() error {
 		return fmt.Errorf("configured cache location is invalid: %w", err)
 	}
 	datadir.SetCustomCache(validatedBase, saved.Marker)
+	if err := datadir.ValidateCacheVolume(); err != nil {
+		return fmt.Errorf("configured cache volume validation failed: %w", err)
+	}
 	return nil
 }
 
