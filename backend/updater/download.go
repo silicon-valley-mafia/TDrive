@@ -68,6 +68,42 @@ func fetchSmall(ctx context.Context, client *http.Client, userAgent, url string)
 // only renamed into place once both the size and the SHA-256 digest match, so
 // a file that exists at dest has always been verified. progress receives
 // cumulative byte counts; total is 0 when the server did not announce one.
+func openDownloadPart(part string, validateCache func() error) (*os.File, error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		if validateCache != nil {
+			if err := validateCache(); err != nil {
+				return nil, fmt.Errorf("download: cache volume is unavailable: %w", err)
+			}
+		}
+		file, err := os.OpenFile(part, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			return file, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return nil, err
+		}
+		info, statErr := os.Lstat(part)
+		if statErr != nil {
+			if errors.Is(statErr, os.ErrNotExist) {
+				continue
+			}
+			return nil, statErr
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("download: partial path is not a regular file")
+		}
+		if validateCache != nil {
+			if err := validateCache(); err != nil {
+				return nil, fmt.Errorf("download: cache volume is unavailable: %w", err)
+			}
+		}
+		if err := os.Remove(part); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	}
+	return nil, fmt.Errorf("download: could not create a fresh partial file")
+}
+
 func downloadFile(ctx context.Context, client *http.Client, userAgent, url, dest string, wantSize int64, wantSHA string, progress func(done, total int64)) error {
 	return downloadFileWithValidator(ctx, client, userAgent, url, dest, wantSize, wantSHA, progress, nil)
 }
@@ -170,7 +206,7 @@ func downloadFileWithLimitsAndValidator(ctx context.Context, client *http.Client
 		}
 	}
 	part := dest + partSuffix
-	f, err := os.OpenFile(part, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	f, err := openDownloadPart(part, validateCache)
 	if err != nil {
 		return err
 	}
