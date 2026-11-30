@@ -112,6 +112,58 @@ func TestCacheDirDoesNotRecreateMissingCustomBase(t *testing.T) {
 	}
 }
 
+func TestCacheDirRequiresMatchingVolumeMarker(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	SetCustomCache(base, "selected-volume-token")
+
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("expected cache resolution to fail when the volume marker is missing")
+	}
+	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("cache directory was created without a matching volume marker: %v", err)
+	}
+}
+
+func TestCacheDirAcceptsMatchingVolumeMarker(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte("selected-volume-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, "selected-volume-token")
+
+	got, err := CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(base, "TDrive"); got != want {
+		t.Fatalf("CacheDir = %q, want %q", got, want)
+	}
+}
+
+func TestCacheDirRejectsDifferentVolumeMarker(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	markerPath := filepath.Join(base, CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte("original-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, "original-volume-token")
+
+	// Simulate the mount point now exposing another filesystem (or the
+	// underlying directory after the original volume has disappeared).
+	if err := os.WriteFile(markerPath, []byte("different-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("expected a different volume marker to be rejected")
+	}
+	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("cache directory was created on a different volume: %v", err)
+	}
+}
+
 func TestCacheBaseReportsConfiguredOverride(t *testing.T) {
 	clearOverride(t)
 	if got := CacheBase(); got != "" {
