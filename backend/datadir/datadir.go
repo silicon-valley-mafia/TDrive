@@ -38,10 +38,10 @@ var cacheTempPrefixes = [...]string{
 }
 
 var (
-	mu            sync.RWMutex
-	dataOverride  string
-	cacheOverride      string
-	cacheMarker        string
+	mu                  sync.RWMutex
+	dataOverride        string
+	cacheOverride       string
+	cacheMarker         string
 	cacheMarkerRequired bool
 )
 
