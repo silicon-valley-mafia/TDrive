@@ -359,7 +359,7 @@ func (c *Cache) Clear() error {
 // in-memory index. It also recognizes legacy flat entries so upgrades keep
 // their warm cache. Stray temporary and zero-byte files are removed.
 func (c *Cache) ensureInitLocked() {
-	if c.inited {
+	if c.inited || c.dir == "" || c.checkDir() != nil {
 		return
 	}
 	c.inited = true
