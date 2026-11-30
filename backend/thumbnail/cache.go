@@ -111,7 +111,7 @@ func (c *Cache) checkDir() error {
 // point rather than the removable filesystem that owns the cache.
 func (c *Cache) removeIfAvailable(path string) {
 	if c.checkDir() == nil {
-		c.removeIfAvailable(path)
+		_ = os.Remove(path)
 	}
 }
 
