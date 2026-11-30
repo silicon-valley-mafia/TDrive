@@ -205,6 +205,50 @@ func TestDevBuildIsDisabled(t *testing.T) {
 	}
 }
 
+func TestCheckFailsClosedWhenCustomCacheVolumeIsUnavailable(t *testing.T) {
+	f := newFixture(t, "1.7.0", "1.8.0")
+	mounted := false
+	f.service.opts.CacheValidator = func() error {
+		if !mounted {
+			return errors.New("selected cache volume is unavailable")
+		}
+		return nil
+	}
+
+	state := f.service.Check(context.Background())
+	if state.Phase != PhaseIdle || state.ErrorStage != "cache" || state.Error == "" {
+		t.Fatalf("Check state = %+v, want an idle state with a cache error", state)
+	}
+	f.source.mu.Lock()
+	calls := f.source.calls
+	f.source.mu.Unlock()
+	if calls != 0 {
+		t.Fatalf("update source was called %d times while cache volume was unavailable", calls)
+	}
+}
+
+func TestStartDownloadRejectsCustomCacheVolumeThatDisappeared(t *testing.T) {
+	f := newFixture(t, "1.7.0", "1.8.0")
+	mounted := true
+	f.service.opts.CacheValidator = func() error {
+		if !mounted {
+			return errors.New("selected cache volume is unavailable")
+		}
+		return nil
+	}
+	if state := f.service.Check(context.Background()); state.Phase != PhaseAvailable {
+		t.Fatalf("Check state = %+v, want available before simulated unmount", state)
+	}
+
+	mounted = false
+	if err := f.service.StartDownload(); err == nil {
+		t.Fatal("StartDownload succeeded after the selected cache volume disappeared")
+	}
+	if state := f.service.State(); state.Phase != PhaseAvailable {
+		t.Fatalf("state after rejected download = %+v, want available", state)
+	}
+}
+
 func TestCheckReportsUpToDate(t *testing.T) {
 	f := newFixture(t, "1.7.0", "1.7.0")
 	got := f.service.Check(context.Background())
