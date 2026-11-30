@@ -179,6 +179,29 @@ func TestEnsureCacheDirTightensExistingDirectory(t *testing.T) {
 	}
 }
 
+func TestEnsureCacheDirWithValidatorRejectsUpdatesSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating directory symlinks may require elevated privileges on Windows")
+	}
+	parent := t.TempDir()
+	outside := t.TempDir()
+	updates := filepath.Join(parent, "updates")
+	if err := os.Symlink(outside, updates); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	if err := ensureCacheDirWithValidator(updates, func() error { return nil }); err == nil {
+		t.Fatal("expected symlinked updates directory to be rejected")
+	}
+	entries, err := os.ReadDir(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("updates symlink target was modified: %v", entries)
+	}
+}
+
 func TestEnsureCacheDirWithValidatorFailsBeforeCreatingDirectory(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "unmounted", "updates")
 	validate := func() error { return errors.New("selected cache volume is unavailable") }
