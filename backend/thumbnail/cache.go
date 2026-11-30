@@ -244,12 +244,18 @@ func (c *Cache) Put(key string, data []byte) error {
 	if err := os.MkdirAll(entryDir, cacheDirMode); err != nil {
 		return err
 	}
+	if err := c.checkDir(); err != nil {
+		return err
+	}
 	// Chmod after MkdirAll repairs directories created by older versions or a
 	// process umask while retaining private cache contents.
 	_ = os.Chmod(c.dir, cacheDirMode)
 	_ = os.Chmod(filepath.Dir(entryDir), cacheDirMode)
 	_ = os.Chmod(entryDir, cacheDirMode)
 
+	if err := c.checkDir(); err != nil {
+		return err
+	}
 	tmp, err := os.CreateTemp(entryDir, cacheTempPrefix+"*")
 	if err != nil {
 		return err
@@ -269,9 +275,17 @@ func (c *Cache) Put(key string, data []byte) error {
 		_ = os.Remove(tmpPath)
 		return err
 	}
+	if err := c.checkDir(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
 
 	if err := os.Rename(tmpPath, path); err != nil {
 		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := c.checkDir(); err != nil {
+		_ = os.Remove(path)
 		return err
 	}
 	_ = os.Chmod(path, cacheFileMode)
@@ -279,6 +293,10 @@ func (c *Cache) Put(key string, data []byte) error {
 	now := time.Now()
 	_ = os.Chtimes(path, now, now)
 
+	if err := c.checkDir(); err != nil {
+		_ = os.Remove(path)
+		return err
+	}
 	c.mu.Lock()
 	c.ensureInitLocked()
 	// Rename consumed the temporary reservation. Count the published file only
