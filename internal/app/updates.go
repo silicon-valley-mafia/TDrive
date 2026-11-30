@@ -95,14 +95,14 @@ func (s *UpdateService) initUpdater() {
 		return
 	}
 	cacheDir, cacheErr := datadir.CacheDir()
-	if cacheErr != nil && datadir.CacheBase() != "" {
+	if cacheErr != nil && datadir.CustomCacheConfigured() {
 		// Do not let updater.New select its own OS-cache fallback when the
 		// explicitly selected volume is unavailable.
 		fmt.Printf("Warning: automatic updates disabled because the configured cache location is unavailable: %v\n", cacheErr)
 		return
 	}
 	var validateCache func() error
-	if customBase := datadir.CacheBase(); customBase != "" {
+	if datadir.CustomCacheConfigured() {
 		cacheDir = filepath.Join(cacheDir, "updates")
 		validateCache = func() error {
 			if err := datadir.ValidateCacheVolume(); err != nil {
