@@ -196,6 +196,57 @@ func TestLoadCacheLocationAppliesSavedBase(t *testing.T) {
 	}
 }
 
+func TestLoadCacheLocationWithLegacyPreferenceFailsClosed(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	base := t.TempDir()
+	if err := saveCacheLocation(base, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := loadCacheLocation(); err == nil {
+		t.Fatal("expected a cache preference without a volume marker to require re-selection")
+	}
+	if got, err := filepath.Abs(base); err != nil {
+		t.Fatal(err)
+	} else if datadir.CacheBase() != got {
+		t.Fatalf("legacy cache base = %q, want fail-closed override %q", datadir.CacheBase(), got)
+	}
+	if _, err := datadir.CacheDir(); err == nil {
+		t.Fatal("legacy cache preference without a marker must not use the system cache")
+	}
+	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("cache directory was created without a volume identity: %v", err)
+	}
+}
+
+func TestEnsureCacheVolumeMarkerCreatesPrivateIdentity(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	base := t.TempDir()
+	marker, err := ensureCacheVolumeMarker(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(marker) != 64 {
+		t.Fatalf("volume marker length = %d, want 64 hexadecimal characters", len(marker))
+	}
+	contents, err := os.ReadFile(filepath.Join(base, datadir.CacheVolumeMarkerName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(contents) != marker+"\n" {
+		t.Fatalf("volume marker contents = %q, want marker plus newline", contents)
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(filepath.Join(base, datadir.CacheVolumeMarkerName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != 0o600 {
+			t.Fatalf("volume marker permissions = %04o, want 0600", got)
+		}
+	}
+}
+
 func TestLoadCacheLocationRejectsPersistentDataOverlap(t *testing.T) {
 	isolateCacheLocationConfig(t)
 	dataDirectory, err := datadir.Dir()
