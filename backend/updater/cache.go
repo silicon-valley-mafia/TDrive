@@ -32,10 +32,33 @@ func resolveDefaultCacheDir(
 }
 
 func ensureCacheDir(dir string) error {
+	return ensureCacheDirWithValidator(dir, nil)
+}
+
+// ensureCacheDirWithValidator checks the selected volume before and after
+// creating the update directory. The second check detects a mount disappearing
+// during directory creation and prevents subsequent payload writes.
+func ensureCacheDirWithValidator(dir string, validate func() error) error {
+	if validate != nil {
+		if err := validate(); err != nil {
+			return err
+		}
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return os.Chmod(dir, 0o700)
+	if validate != nil {
+		if err := validate(); err != nil {
+			return err
+		}
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return err
+	}
+	if validate != nil {
+		return validate()
+	}
+	return nil
 }
 
 // pruneCache removes partial downloads and payloads that are no older than
