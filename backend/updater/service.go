@@ -166,9 +166,7 @@ func New(opts Options) *Service {
 	}
 	s.current = version
 	s.state.CurrentVersion = version.String()
-	if s.validateCacheDir() == nil {
-		pruneCache(opts.CacheDir, version)
-	}
+	pruneCacheWithValidator(opts.CacheDir, version, opts.CacheValidator)
 	return s
 }
 
@@ -354,13 +352,19 @@ func (s *Service) resolve(ctx context.Context, release Release) (resolution, err
 	res.checksums = sums
 	res.installable = true
 
+	if err := s.validateCacheDir(); err != nil {
+		return res, fmt.Errorf("update cache is unavailable: %w", err)
+	}
 	dest := s.payloadPath(name)
 	if verifyFile(dest, asset.Size, want) == nil {
 		res.payload = dest
 	} else {
+		if err := s.validateCacheDir(); err != nil {
+			return res, fmt.Errorf("update cache is unavailable: %w", err)
+		}
 		_ = os.Remove(dest)
 	}
-	pruneCacheExcept(s.opts.CacheDir, name)
+	pruneCacheExceptWithValidator(s.opts.CacheDir, name, s.opts.CacheValidator)
 	return res, nil
 }
 
@@ -442,6 +446,10 @@ func (s *Service) StartDownload() error {
 	if err := ensureCacheDir(s.opts.CacheDir); err != nil {
 		s.mu.Unlock()
 		return fmt.Errorf("create update cache: %w", err)
+	}
+	if err := s.validateCacheDir(); err != nil {
+		s.mu.Unlock()
+		return fmt.Errorf("update cache became unavailable: %w", err)
 	}
 	asset := *s.asset
 	want := s.checksums[asset.Name]
