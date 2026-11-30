@@ -255,7 +255,28 @@ func removePhotoBackupCachePath(cacheRoot, path string) error {
 }
 
 func removePhotoBackupCacheRoot(cacheRoot string) error {
-	return removePhotoBackupCachePath(cacheRoot, filepath.Join(cacheRoot, "photo-backup-desktop"))
+	if datadir.CustomCacheConfigured() {
+		if err := datadir.ValidateCacheVolume(); err != nil {
+			return err
+		}
+	}
+	root := filepath.Join(cacheRoot, "photo-backup-desktop")
+	info, err := os.Lstat(root)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("photo backup: refusing cleanup of a non-directory staging root")
+	}
+	if datadir.CustomCacheConfigured() {
+		if err := datadir.ValidateCacheVolume(); err != nil {
+			return err
+		}
+	}
+	return os.RemoveAll(root)
 }
 
 func stagePhotoBackupFile(ctx context.Context, path string, asset photobackup.Asset) (string, func(), error) {
@@ -303,10 +324,21 @@ func stagePhotoBackupFile(ctx context.Context, path string, asset photobackup.As
 		name = "photo-backup-media"
 	}
 	destination := filepath.Join(dir, name)
+	if datadir.CustomCacheConfigured() {
+		if err := datadir.ValidateCacheVolume(); err != nil {
+			return "", func() {}, err
+		}
+	}
 	output, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		cleanup()
 		return "", func() {}, err
+	}
+	if datadir.CustomCacheConfigured() {
+		if err := datadir.ValidateCacheVolume(); err != nil {
+			_ = output.Close()
+			return "", func() {}, err
+		}
 	}
 	copied, copyErr := io.Copy(output, io.LimitReader(photoBackupReader{
 		ctx:           ctx,
