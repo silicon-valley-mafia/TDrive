@@ -125,6 +125,19 @@ func TestCacheDirRequiresMatchingVolumeMarker(t *testing.T) {
 	}
 }
 
+func TestCacheDirRejectsCustomRootWithoutRecordedMarker(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	SetCustomCache(base, "")
+
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("expected a custom cache root without a recorded marker to fail closed")
+	}
+	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("cache directory was created without a recorded marker: %v", err)
+	}
+}
+
 func TestCacheDirAcceptsMatchingVolumeMarker(t *testing.T) {
 	clearOverride(t)
 	base := t.TempDir()
