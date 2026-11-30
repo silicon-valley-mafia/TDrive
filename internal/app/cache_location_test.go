@@ -20,6 +20,17 @@ func isolateCacheLocationConfig(t *testing.T) {
 	})
 }
 
+func saveTestCacheLocation(t *testing.T, base string) {
+	t.Helper()
+	marker, err := ensureCacheVolumeMarker(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := saveCacheLocation(base, marker); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func canonicalTestPath(t *testing.T, path string) string {
 	t.Helper()
 	absolute, err := filepath.Abs(path)
@@ -162,9 +173,7 @@ func TestCacheLocationDirectoriesAndPreferenceArePrivate(t *testing.T) {
 func TestLoadCacheLocationAppliesSavedBase(t *testing.T) {
 	isolateCacheLocationConfig(t)
 	base := t.TempDir()
-	if err := saveCacheLocation(base); err != nil {
-		t.Fatal(err)
-	}
+	saveTestCacheLocation(t, base)
 	datadir.SetCache("")
 
 	if err := loadCacheLocation(); err != nil {
@@ -189,9 +198,7 @@ func TestLoadCacheLocationRejectsPersistentDataOverlap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := saveCacheLocation(dataDirectory); err != nil {
-		t.Fatal(err)
-	}
+	saveTestCacheLocation(t, dataDirectory)
 
 	if err := loadCacheLocation(); err == nil {
 		t.Fatal("expected persisted cache location overlapping app data to be rejected")
@@ -249,10 +256,70 @@ func TestLoadCacheLocationKeepsOverrideWhenCacheSubdirectoryIsUnwritable(t *test
 	}
 }
 
+func TestEnsureCacheVolumeMarkerReusesExistingIdentity(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	base := t.TempDir()
+	markerPath := filepath.Join(base, datadir.CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte("persisted-volume-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := ensureCacheVolumeMarker(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "persisted-volume-token" {
+		t.Fatalf("marker = %q, want existing marker", got)
+	}
+}
+
+func TestLoadCacheLocationRejectsUnmarkedMountPoint(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	mountPoint := t.TempDir()
+	if err := saveCacheLocation(mountPoint, "original-mounted-volume-token"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := loadCacheLocation(); err == nil {
+		t.Fatal("expected unmarked mount-point directory to be rejected")
+	}
+	wantBase := canonicalTestPath(t, mountPoint)
+	if got := datadir.CacheBase(); got != wantBase {
+		t.Fatalf("cache base = %q, want retained selection %q", got, wantBase)
+	}
+	if _, err := datadir.CacheDir(); err == nil {
+		t.Fatal("expected missing marker to prevent cache resolution")
+	}
+	if _, err := os.Stat(filepath.Join(mountPoint, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("TDrive cache directory was created on the underlying mount-point filesystem: %v", err)
+	}
+}
+
+func TestLoadCacheLocationRejectsDifferentVolumeMarker(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	base := t.TempDir()
+	if err := os.WriteFile(filepath.Join(base, datadir.CacheVolumeMarkerName), []byte("different-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveCacheLocation(base, "selected-volume-token"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := loadCacheLocation(); err == nil {
+		t.Fatal("expected cache location with a different volume marker to be rejected")
+	}
+	if _, err := datadir.CacheDir(); err == nil {
+		t.Fatal("expected mismatched volume marker to prevent cache resolution")
+	}
+	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("cache directory was created on a different volume: %v", err)
+	}
+}
+
 func TestLoadCacheLocationRejectsUnavailableSavedBase(t *testing.T) {
 	isolateCacheLocationConfig(t)
 	missing := filepath.Join(t.TempDir(), "drive-not-mounted")
-	if err := saveCacheLocation(missing); err != nil {
+	if err := saveCacheLocation(missing, "test-volume-marker"); err != nil {
 		t.Fatal(err)
 	}
 	datadir.SetCache("")
