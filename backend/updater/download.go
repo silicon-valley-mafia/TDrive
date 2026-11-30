@@ -303,7 +303,7 @@ func downloadFileWithLimitsAndValidator(ctx context.Context, client *http.Client
 
 // verifyFile re-checks a payload left in the cache by an earlier session.
 func verifyFile(path string, wantSize int64, wantSHA string) error {
-	info, err := os.Stat(path)
+	info, err := os.Lstat(path)
 	if err != nil {
 		return err
 	}
