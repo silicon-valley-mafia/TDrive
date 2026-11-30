@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"TDrive/backend"
 	"TDrive/backend/core"
 	"TDrive/backend/datadir"
 	"TDrive/backend/processlock"
@@ -137,6 +138,16 @@ func TestUnavailableCustomCacheDoesNotBlockBackendStartup(t *testing.T) {
 			if err := app.ServiceShutdown(); err != nil {
 				t.Errorf("shutdown: %v", err)
 			}
+		}
+		// The production process exits after ServiceShutdown, but the test
+		// runner continues and must explicitly release SQLite's file handle
+		// before testing.T removes the temporary data directory (notably on
+		// Windows, where an open database prevents TempDir cleanup).
+		if backend.DB != nil {
+			if err := backend.DB.Close(); err != nil {
+				t.Errorf("close test database: %v", err)
+			}
+			backend.DB = nil
 		}
 	})
 
