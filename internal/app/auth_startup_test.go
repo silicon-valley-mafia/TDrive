@@ -183,9 +183,13 @@ func TestBackendConstructionFailureReleasesReadinessAndLock(t *testing.T) {
 	dataRoot := t.TempDir()
 	datadir.Set(dataRoot)
 	t.Cleanup(func() { datadir.Set("") })
-	// A directory at the SQLite file path makes the post-lock database open
-	// fail, without relying on the cache behavior this PR changes.
-	if err := os.Mkdir(filepath.Join(dataRoot, "tdrive.db"), 0o700); err != nil {
+	// A directory at the actual SQLite file path makes the post-lock database
+	// open fail, without relying on the cache behavior this PR changes.
+	databasePath := filepath.Join(dataRoot, "TDrive", "tdrive.db")
+	if err := os.MkdirAll(filepath.Dir(databasePath), 0o700); err != nil {
+		t.Fatalf("create database directory: %v", err)
+	}
+	if err := os.Mkdir(databasePath, 0o700); err != nil {
 		t.Fatalf("create database path blocker: %v", err)
 	}
 	app := NewApp("test")

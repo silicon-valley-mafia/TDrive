@@ -238,7 +238,6 @@ func validateCacheBaseOnOpenDirectory(selected string, root *os.File) (string, s
 	// the selected base. Keep a handle to the probe directory as well so the
 	// temporary write cannot silently land on a replacement mount-point path.
 	probeDir := absolute
-	probeRoot := root
 	probeRootInfo := rootInfo
 	if cacheInfo, statErr := os.Lstat(directory); statErr == nil {
 		if cacheInfo.Mode()&os.ModeSymlink != 0 {
@@ -251,12 +250,12 @@ func validateCacheBaseOnOpenDirectory(selected string, root *os.File) (string, s
 		if !cacheInfo.IsDir() {
 			return "", "", fmt.Errorf("TDrive cache directory must be a real directory")
 		}
-		probeRoot, err = os.Open(directory)
-		if err != nil {
-			return "", "", fmt.Errorf("open TDrive cache directory for write check: %w", err)
+		probeHandle, openErr := os.Open(directory)
+		if openErr != nil {
+			return "", "", fmt.Errorf("open TDrive cache directory for write check: %w", openErr)
 		}
-		defer probeRoot.Close()
-		probeRootInfo, err = probeRoot.Stat()
+		defer probeHandle.Close()
+		probeRootInfo, err = probeHandle.Stat()
 		if err != nil {
 			return "", "", fmt.Errorf("inspect TDrive cache directory handle: %w", err)
 		}

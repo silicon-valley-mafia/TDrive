@@ -97,7 +97,7 @@ func TestUpdaterDoesNotFallBackWhenCustomCacheIsUnavailable(t *testing.T) {
 	oldBase := datadir.CacheBase()
 	t.Cleanup(func() { datadir.SetCache(oldBase) })
 	missing := filepath.Join(t.TempDir(), "unmounted-cache-volume")
-	datadir.SetCache(missing)
+	datadir.SetCustomCache(missing, "expected-cache-volume-marker")
 
 	svc := newUpdateService(nil, &updateTestShell{}, nil, "2.1.0")
 	svc.initUpdater()

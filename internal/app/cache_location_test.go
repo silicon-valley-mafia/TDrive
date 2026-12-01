@@ -55,7 +55,7 @@ func TestValidateCacheBaseDoesNotCreateTDriveCacheDirectory(t *testing.T) {
 	if want := canonicalTestPath(t, base); gotBase != want {
 		t.Fatalf("base = %q, want canonical path %q", gotBase, want)
 	}
-	wantDirectory := canonicalTestPath(t, filepath.Join(base, "TDrive"))
+	wantDirectory := filepath.Join(gotBase, "TDrive")
 	if gotDirectory != wantDirectory {
 		t.Fatalf("directory = %q, want canonical path %q", gotDirectory, wantDirectory)
 	}
@@ -135,7 +135,7 @@ func TestThumbnailCacheDoesNotFallbackWhenConfiguredDriveIsUnavailable(t *testin
 func TestCacheLocationDirectoriesAndPreferenceArePrivate(t *testing.T) {
 	isolateCacheLocationConfig(t)
 	base := t.TempDir()
-	gotBase, directory, err := validateCacheBase(base)
+	gotBase, _, err := validateCacheBase(base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,9 +426,14 @@ func TestLoadCacheLocationRejectsUnmarkedMountPoint(t *testing.T) {
 	if err := loadCacheLocation(); err == nil {
 		t.Fatal("expected unmarked mount-point directory to be rejected")
 	}
-	wantBase := canonicalTestPath(t, mountPoint)
-	if got := datadir.CacheBase(); got != wantBase {
-		t.Fatalf("cache base = %q, want retained selection %q", got, wantBase)
+	gotBase := datadir.CacheBase()
+	gotInfo, gotErr := os.Stat(gotBase)
+	wantInfo, wantErr := os.Stat(mountPoint)
+	if gotBase == "" || gotErr != nil || wantErr != nil {
+		t.Fatalf("cache base = %q (stat err %v), want retained selection %q (stat err %v)", gotBase, gotErr, mountPoint, wantErr)
+	}
+	if !os.SameFile(gotInfo, wantInfo) {
+		t.Fatalf("cache base = %q, want the selected mount-point directory %q", gotBase, mountPoint)
 	}
 	if _, err := datadir.CacheDir(); err == nil {
 		t.Fatal("expected missing marker to prevent cache resolution")

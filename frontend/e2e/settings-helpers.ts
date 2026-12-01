@@ -9,7 +9,9 @@ export async function openSettingsSection(page: Page, section: string): Promise<
     const settings = page.getByRole('dialog', { name: 'Settings' });
     if (!(await settings.isVisible())) {
         await page.locator('#profile-trigger').click();
-        await page.getByRole('menuitem', { name: 'Settings…' }).click();
+        // Use the stable menu item hook so this helper also works after the
+        // workspace language has changed.
+        await page.locator('#profile-menu-settings').click();
     }
     await settings.getByRole('button', { name: section, exact: true }).click();
     return settings;
