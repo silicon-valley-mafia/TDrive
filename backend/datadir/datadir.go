@@ -8,6 +8,7 @@ package datadir
 
 import (
 	"crypto/rand"
+	"errors"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -31,6 +32,8 @@ const CacheVolumeMarkerName = ".tdrive-cache-volume"
 // CacheVolumeMarkerMaxBytes bounds marker reads on startup and during cache operations.
 // TDrive-generated markers are 65 bytes, including the trailing newline.
 const CacheVolumeMarkerMaxBytes = 1024
+
+var ErrPathOutsideCache = errors.New("datadir: path is outside the TDrive cache directory")
 
 // dirMode is the private mode TDrive's data directories are created with,
 // matching every caller's historical 0700.
@@ -101,6 +104,121 @@ func CacheBase() string {
 	defer mu.RUnlock()
 	return cacheOverride
 }
+// OpenCacheFile opens a regular file below TDrive's cache directory through an
+// opened root. It keeps the file descriptor bound to the selected cache volume
+// even if the configured path is later replaced or its mount disappears.
+// ErrPathOutsideCache means the caller may use its normal external-file path.
+func OpenCacheFile(path string) (*os.File, error) {
+	if path == "" {
+		return nil, ErrPathOutsideCache
+	}
+	base := CacheBase()
+	if base == "" {
+		var err error
+		base, err = os.UserCacheDir()
+		if err != nil {
+			return nil, ErrPathOutsideCache
+		}
+	}
+	cacheDir, err := filepath.Abs(filepath.Join(base, appDir))
+	if err != nil {
+		return nil, fmt.Errorf("datadir: resolve TDrive cache directory: %w", err)
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("datadir: resolve cache file path: %w", err)
+	}
+	relative, relErr := filepath.Rel(cacheDir, absolute)
+	if relErr != nil || relative == "." || relative == ".." || filepath.IsAbs(relative) ||
+		strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		resolved, resolveErr := filepath.EvalSymlinks(absolute)
+		if resolveErr != nil {
+			return nil, ErrPathOutsideCache
+		}
+		relative, relErr = filepath.Rel(cacheDir, resolved)
+		if relErr != nil || relative == "." || relative == ".." || filepath.IsAbs(relative) ||
+			strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+			return nil, ErrPathOutsideCache
+		}
+	}
+
+	resolvedCacheDir, err := CacheDir()
+	if err != nil {
+		return nil, err
+	}
+	if filepath.Clean(resolvedCacheDir) != filepath.Clean(cacheDir) {
+		return nil, fmt.Errorf("datadir: configured cache directory changed while opening file")
+	}
+	root, err := os.OpenRoot(resolvedCacheDir)
+	if err != nil {
+		return nil, fmt.Errorf("datadir: open cache directory: %w", err)
+	}
+	defer root.Close()
+	openedRoot, err := root.Stat(".")
+	if err != nil {
+		return nil, fmt.Errorf("datadir: inspect opened cache directory: %w", err)
+	}
+	pathRoot, err := os.Lstat(resolvedCacheDir)
+	if err != nil || !pathRoot.IsDir() || !os.SameFile(openedRoot, pathRoot) {
+		if err == nil {
+			err = fmt.Errorf("cache directory changed while opening")
+		}
+		return nil, fmt.Errorf("datadir: cache directory changed: %w", err)
+	}
+	if err := ValidateCacheVolume(); err != nil {
+		return nil, err
+	}
+
+	clean := filepath.Clean(relative)
+	current := ""
+	for _, component := range strings.Split(filepath.Dir(clean), string(filepath.Separator)) {
+		if component == "" || component == "." {
+			continue
+		}
+		if current == "" {
+			current = component
+		} else {
+			current = filepath.Join(current, component)
+		}
+		info, err := root.Lstat(current)
+		if err != nil {
+			return nil, fmt.Errorf("datadir: inspect cache file parent: %w", err)
+		}
+		if !info.IsDir() {
+			return nil, fmt.Errorf("datadir: cache file path contains a non-directory or symlink")
+		}
+	}
+	info, err := root.Lstat(clean)
+	if err != nil {
+		return nil, fmt.Errorf("datadir: inspect cache file: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("datadir: cache file is not a regular file")
+	}
+	file, err := root.Open(clean)
+	if err != nil {
+		return nil, fmt.Errorf("datadir: open cache file: %w", err)
+	}
+	openedInfo, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("datadir: inspect opened cache file: %w", err)
+	}
+	currentInfo, err := root.Lstat(clean)
+	if err != nil || !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) || !os.SameFile(openedInfo, currentInfo) {
+		_ = file.Close()
+		if err == nil {
+			err = fmt.Errorf("cache file changed while opening")
+		}
+		return nil, fmt.Errorf("datadir: cache file changed: %w", err)
+	}
+	if err := ValidateCacheVolume(); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return file, nil
+}
+
 
 // Dir returns TDrive's data/config directory, creating it 0700. Defaults to
 // os.UserConfigDir()/TDrive; Set replaces the base.

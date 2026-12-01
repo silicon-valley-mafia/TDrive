@@ -1,12 +1,81 @@
 package file
 
 import (
+	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"TDrive/backend/datadir"
 )
+
+func TestOpenUploadSourcePinsConfiguredCacheFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming an opened cache directory is not supported on Windows")
+	}
+	base := t.TempDir()
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(base, datadir.CacheVolumeMarkerName), []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	datadir.SetCustomCache(base, marker)
+	t.Cleanup(func() { datadir.SetCache("") })
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(cacheDir, "photo-backup-desktop", "resource-1", "photo.jpg")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("selected volume"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	file, err := openUploadSource(path)
+	if err != nil {
+		t.Fatalf("open upload source: %v", err)
+	}
+	defer file.Close()
+	relocated := base + "-opened"
+	if err := os.Rename(base, relocated); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, datadir.CacheVolumeMarkerName), []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	replacement := filepath.Join(base, "TDrive", "photo-backup-desktop", "resource-1", "photo.jpg")
+	if err := os.MkdirAll(filepath.Dir(replacement), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(replacement, []byte("underlay"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(file)
+	if err != nil || string(got) != "selected volume" {
+		t.Fatalf("opened upload source = %q err=%v", got, err)
+	}
+}
+
+func TestOpenUploadSourceFallsBackForExternalPath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "external.jpg")
+	if err := os.WriteFile(path, []byte("external"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := openUploadSource(path)
+	if err != nil {
+		t.Fatalf("open external upload source: %v", err)
+	}
+	defer file.Close()
+	got, err := io.ReadAll(file)
+	if err != nil || string(got) != "external" {
+		t.Fatalf("external upload source = %q err=%v", got, err)
+	}
+}
 
 func TestCreateTempWithFallbackUsesConfiguredCacheRoot(t *testing.T) {
 	cacheBase := t.TempDir()

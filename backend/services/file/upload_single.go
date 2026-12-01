@@ -11,10 +11,19 @@ import (
 	"path/filepath"
 	"time"
 
+	"TDrive/backend/datadir"
 	"TDrive/backend/projection"
 	"TDrive/backend/tgclient"
 	"TDrive/backend/thumbnail"
 )
+
+func openUploadSource(path string) (*os.File, error) {
+	file, err := datadir.OpenCacheFile(path)
+	if errors.Is(err, datadir.ErrPathOutsideCache) {
+		return os.Open(path)
+	}
+	return file, err
+}
 
 func (s *Service) uploadSingle(ctx context.Context, uploadID int, filePath string, parentID string, channelID int64, wantEncrypted bool) (Metadata, projection.Op, string, error) {
 	peer, err := s.Peers.ResolvePeer(ctx, channelID)
@@ -61,7 +70,7 @@ func (s *Service) uploadSingleWithObserver(ctx context.Context, uploadID int, fi
 		checked = info
 	}
 
-	plainFile, err := os.Open(filePath)
+	plainFile, err := openUploadSource(filePath)
 	if err != nil {
 		if expected != nil && errors.Is(err, os.ErrNotExist) {
 			return Metadata{}, projection.Op{}, "", errImportRetrySourceMissing

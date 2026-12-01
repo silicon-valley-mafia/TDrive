@@ -240,6 +240,73 @@ func TestCacheDirRejectsReplacedBaseBeforeCreatingCacheChild(t *testing.T) {
 		t.Fatalf("replacement cache base received a TDrive directory: %v", err)
 	}
 }
+func TestOpenCacheFileKeepsSelectedVolumeDescriptorAfterPathReplacement(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming an opened cache directory is not supported on Windows")
+	}
+	clearOverride(t)
+	base := t.TempDir()
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, marker)
+	cacheDir, err := CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(cacheDir, "photo-backup-desktop", "resource-1", "photo.jpg")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("selected volume bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	file, err := OpenCacheFile(path)
+	if err != nil {
+		t.Fatalf("open cache file: %v", err)
+	}
+	defer file.Close()
+	relocated := base + "-opened"
+	if err := os.Rename(base, relocated); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	replacement := filepath.Join(base, "TDrive", "photo-backup-desktop", "resource-1", "photo.jpg")
+	if err := os.MkdirAll(filepath.Dir(replacement), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(replacement, []byte("underlying replacement bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(file)
+	if err != nil || string(got) != "selected volume bytes" {
+		t.Fatalf("opened cache file = %q err=%v", got, err)
+	}
+}
+
+func TestOpenCacheFileReportsOutsidePath(t *testing.T) {
+	clearOverride(t)
+	SetCache(t.TempDir())
+	outside := filepath.Join(t.TempDir(), "external.jpg")
+	if err := os.WriteFile(outside, []byte("external"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := OpenCacheFile(outside)
+	if file != nil {
+		_ = file.Close()
+		t.Fatal("outside path unexpectedly opened as a cache file")
+	}
+	if !errors.Is(err, ErrPathOutsideCache) {
+		t.Fatalf("OpenCacheFile error = %v, want ErrPathOutsideCache", err)
+	}
+}
 func TestCreateCacheTempReturnsAbsoluteNameAndRemovesSafely(t *testing.T) {
 	clearOverride(t)
 	base := t.TempDir()

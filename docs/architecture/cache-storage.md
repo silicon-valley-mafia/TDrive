@@ -69,6 +69,11 @@ Photo-backup staging creates and removes its private per-resource directories
 relative to an opened cache-root handle. Cleanup does not resolve the selected
 cache path again for recursive deletion after a volume change.
 
+File uploads that consume a cache-owned staged source open it relative to the
+cache root and retain that file descriptor for the transfer. A later path
+replacement or mount disappearance therefore cannot redirect the upload to a
+different file at the same absolute pathname.
+
 Thumbnail cache eviction, crash-temp cleanup and Clear remove entries relative to
 opened directory roots after checking path and file identity. This prevents a
 late path resolution from redirecting a destructive operation to the underlying
