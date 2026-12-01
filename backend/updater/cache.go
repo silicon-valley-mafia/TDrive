@@ -81,6 +81,65 @@ func ensureCacheDirWithValidator(dir string, validate func() error) error {
 	return validate()
 }
 
+// openValidatedCacheRoot pins the cache directory so cleanup operations stay
+// relative to the directory that was validated, even if a removable volume
+// disappears after the final validator call.
+func openValidatedCacheRoot(dir string, validate func() error) (*os.Root, error) {
+	if validate != nil {
+		if err := validate(); err != nil {
+			return nil, err
+		}
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, fmt.Errorf("open update cache directory: %w", err)
+	}
+	rootInfo, err := root.Stat(".")
+	if err != nil {
+		_ = root.Close()
+		return nil, fmt.Errorf("inspect opened update cache directory: %w", err)
+	}
+	pathInfo, err := os.Lstat(dir)
+	if err != nil || !pathInfo.IsDir() || !os.SameFile(rootInfo, pathInfo) {
+		_ = root.Close()
+		if err == nil {
+			err = fmt.Errorf("update cache directory changed while opening")
+		}
+		return nil, fmt.Errorf("inspect update cache directory: %w", err)
+	}
+	if validate != nil {
+		if err := validate(); err != nil {
+			_ = root.Close()
+			return nil, err
+		}
+	}
+	return root, nil
+}
+
+func cacheEntries(root *os.Root) ([]os.DirEntry, error) {
+	directory, err := root.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	defer directory.Close()
+	return directory.ReadDir(-1)
+}
+
+func removeCacheEntry(root *os.Root, entry os.DirEntry, validate func() error) {
+	name := entry.Name()
+	entryInfo, err := entry.Info()
+	if err != nil {
+		return
+	}
+	currentInfo, err := root.Lstat(name)
+	if err != nil || !os.SameFile(entryInfo, currentInfo) {
+		return
+	}
+	if validate != nil && validate() != nil {
+		return
+	}
+	_ = root.Remove(name)
+}
 // pruneCache removes partial downloads and payloads that are no older than
 // what is already running. It runs once at startup, before any download can
 // begin, so it never races an in-flight transfer.
@@ -92,10 +151,15 @@ func pruneCache(dir string, current Version) {
 // each deletion so a missing mount cannot turn its empty mount point into a
 // cleanup target on the underlying filesystem.
 func pruneCacheWithValidator(dir string, current Version, validate func() error) {
-	if dir == "" || (validate != nil && validate() != nil) {
+	if dir == "" {
 		return
 	}
-	entries, err := os.ReadDir(dir)
+	root, err := openValidatedCacheRoot(dir, validate)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	entries, err := cacheEntries(root)
 	if err != nil {
 		return
 	}
@@ -114,10 +178,7 @@ func pruneCacheWithValidator(dir string, current Version, validate func() error)
 			remove = parseErr != nil || !version.Newer(current)
 		}
 		if remove {
-			if validate != nil && validate() != nil {
-				return
-			}
-			_ = os.Remove(filepath.Join(dir, name))
+			removeCacheEntry(root, entry, validate)
 		}
 	}
 }
@@ -131,10 +192,15 @@ func pruneCacheExcept(dir, keep string) {
 // pruneCacheExceptWithValidator applies the same selected-volume check to
 // update-cache pruning after a release resolution.
 func pruneCacheExceptWithValidator(dir, keep string, validate func() error) {
-	if dir == "" || (validate != nil && validate() != nil) {
+	if dir == "" {
 		return
 	}
-	entries, err := os.ReadDir(dir)
+	root, err := openValidatedCacheRoot(dir, validate)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	entries, err := cacheEntries(root)
 	if err != nil {
 		return
 	}
@@ -143,9 +209,6 @@ func pruneCacheExceptWithValidator(dir, keep string, validate func() error) {
 		if entry.IsDir() || name == keep || !assetTagPattern.MatchString(name) {
 			continue
 		}
-		if validate != nil && validate() != nil {
-			return
-		}
-		_ = os.Remove(filepath.Join(dir, name))
+		removeCacheEntry(root, entry, validate)
 	}
 }
