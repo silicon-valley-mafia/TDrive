@@ -65,6 +65,7 @@ type Cache struct {
 	overflowBytes   int64
 	overflowEntries int
 	inited          bool
+	indexDirty      bool
 	active          int
 	cond            *sync.Cond
 
@@ -717,6 +718,9 @@ func (c *Cache) Put(key string, data []byte) error {
 			c.pending -= int64(len(data))
 		}
 		c.active--
+		if c.active == 0 && c.indexDirty {
+			c.ensureInitLocked()
+		}
 		c.cond.Broadcast()
 		c.mu.Unlock()
 	}()
@@ -820,9 +824,11 @@ func (c *Cache) Put(key string, data []byte) error {
 		if err == nil {
 			err = errors.New("published thumbnail is not a regular file")
 		}
+		c.markIndexDirty()
 		return fmt.Errorf("thumbnail cache: published entry changed: %w", err)
 	}
 	if err := c.checkDir(); err != nil {
+		c.markIndexDirty()
 		_ = removeFileIfSameOnRoot(c, entryRoot, fileName, info)
 		return err
 	}
@@ -830,6 +836,7 @@ func (c *Cache) Put(key string, data []byte) error {
 	now := time.Now()
 	_ = touchFileOnRoot(c, entryRoot, fileName, info, now)
 	if err := c.checkDir(); err != nil {
+		c.markIndexDirty()
 		_ = removeFileIfSameOnRoot(c, entryRoot, fileName, info)
 		return err
 	}
@@ -842,6 +849,7 @@ func (c *Cache) Put(key string, data []byte) error {
 	reserved = false
 	currentInfo, statErr := entryRoot.Lstat(fileName)
 	if statErr != nil {
+		c.indexDirty = true
 		c.forgetLocked(name)
 		if os.IsNotExist(statErr) {
 			c.mu.Unlock()
@@ -914,6 +922,7 @@ func (c *Cache) Clear() error {
 	c.overflowBytes = 0
 	c.overflowEntries = 0
 	c.inited = err == nil
+	c.indexDirty = false
 	c.mu.Unlock()
 	return err
 }
@@ -975,8 +984,24 @@ func (c *Cache) removeCacheRoot() error {
 // in-memory index. It also recognizes legacy flat entries so upgrades keep
 // their warm cache. Stray temporary and zero-byte files are removed.
 func (c *Cache) ensureInitLocked() {
-	if c.inited || c.dir == "" || c.checkDir() != nil {
+	if c.dir == "" || c.checkDir() != nil {
 		return
+	}
+	if c.active > 0 || (c.inited && !c.indexDirty) {
+		return
+	}
+	if c.indexDirty {
+		// A writer may have published a file but lost the selected volume before
+		// adding it to the in-memory index. Rebuild only after all concurrent
+		// writers finish so the scan cannot mistake their live temp files for
+		// abandoned crash residue.
+		c.entries = make(map[string]*list.Element)
+		c.lru.Init()
+		c.used = 0
+		c.overflowBytes = 0
+		c.overflowEntries = 0
+		c.inited = false
+		c.indexDirty = false
 	}
 	c.inited = true
 
@@ -1069,6 +1094,7 @@ func (c *Cache) ensureInitLocked() {
 		c.overflowBytes = 0
 		c.overflowEntries = 0
 		c.inited = false
+		c.indexDirty = false
 		return
 	}
 	if err != nil {
@@ -1165,6 +1191,14 @@ func (c *Cache) forgetLocked(name string) {
 		c.lru.Remove(elem)
 		delete(c.entries, name)
 	}
+}
+
+// markIndexDirty schedules a full index rebuild after a published write
+// could not be accounted for. The rebuild waits until active writers finish.
+func (c *Cache) markIndexDirty() {
+	c.mu.Lock()
+	c.indexDirty = true
+	c.mu.Unlock()
 }
 
 // forgetIfAvailable drops an index entry only after revalidating the cache

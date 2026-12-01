@@ -945,3 +945,43 @@ func TestCacheDoesNotForgetConcurrentReplacementAfterLookupFailure(t *testing.T)
 	}
 }
 
+func TestCacheReindexesEntryPublishedBeforeVolumeDisappears(t *testing.T) {
+	dir := t.TempDir()
+	key := "published-before-volume-loss"
+	entryPath := filepath.Join(dir, cacheRelativeName(key))
+	unavailable := false
+	triggered := false
+	cache := NewCacheWithValidator(dir, 1<<20, func() error {
+		if unavailable {
+			return errors.New("selected cache volume is temporarily unavailable")
+		}
+		if !triggered {
+			if _, err := os.Lstat(entryPath); err == nil {
+				triggered = true
+				unavailable = true
+				return errors.New("selected cache volume disappeared after publishing")
+			}
+		}
+		return nil
+	})
+
+	if err := cache.Put(key, []byte("published bytes")); err == nil {
+		t.Fatal("expected Put to report the selected-volume loss after publishing")
+	}
+	if !triggered {
+		t.Fatal("test did not trigger volume loss after the cache entry was published")
+	}
+	if _, err := os.Stat(entryPath); err != nil {
+		t.Fatalf("published cache entry was unexpectedly removed: %v", err)
+	}
+
+	unavailable = false
+	if !cache.Has(key) {
+		t.Fatal("cache did not rebuild its index after the selected volume returned")
+	}
+	got, ok := cache.Get(key)
+	if !ok || string(got) != "published bytes" {
+		t.Fatalf("Get after index rebuild = %q,%v; want published bytes", got, ok)
+	}
+}
+
