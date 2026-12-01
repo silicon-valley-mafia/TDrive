@@ -99,6 +99,40 @@ func TestFindMPVBinaryFallsBackToSystemPath(t *testing.T) {
 	}
 }
 
+func TestVideoThumbnailerRecreatesWorkspaceRemovedByAnotherProcess(t *testing.T) {
+	gen := &recordingVideoThumbGenerator{available: true}
+	session := testVideoThumbSession()
+	thumbs := newVideoThumbnailer(session, thumbnail.NewCache(t.TempDir(), 1<<20), gen)
+	defer thumbs.Close()
+
+	first, err := thumbs.ensureDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstInfo, err := os.Lstat(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(first); err != nil {
+		t.Fatalf("simulate another process removing stale workspace: %v", err)
+	}
+
+	second, err := thumbs.ensureDir()
+	if err != nil {
+		t.Fatalf("recreate removed thumbnail workspace: %v", err)
+	}
+	if second == first {
+		t.Fatalf("workspace path remained stale after external removal: %q", second)
+	}
+	secondInfo, err := os.Lstat(second)
+	if err != nil || !secondInfo.IsDir() {
+		t.Fatalf("replacement workspace is not a directory: info=%v err=%v", secondInfo, err)
+	}
+	if os.SameFile(firstInfo, secondInfo) {
+		t.Fatal("replacement workspace unexpectedly has the removed directory's identity")
+	}
+}
+
 func TestVideoThumbnailerPrioritizesLatestRequest(t *testing.T) {
 	gen := &recordingVideoThumbGenerator{
 		available: true,

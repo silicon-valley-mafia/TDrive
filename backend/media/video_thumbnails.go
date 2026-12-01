@@ -89,6 +89,7 @@ type videoThumbnailer struct {
 	cache          *thumbnail.Cache
 	generator      VideoThumbnailGenerator
 	dir            string
+	dirInfo        os.FileInfo
 	cacheKeyPrefix string
 
 	ctx            context.Context
@@ -251,13 +252,15 @@ func (t *videoThumbnailer) Close() {
 	}
 	t.mu.Lock()
 	dir := t.dir
+	dirInfo := t.dirInfo
 	t.dir = ""
+	t.dirInfo = nil
 	t.mu.Unlock()
 	t.extractMu.Lock()
 	t.resetPersistent()
 	t.extractMu.Unlock()
 	if dir != "" {
-		_ = os.RemoveAll(dir)
+		removeVideoThumbnailDirIfSame(dir, dirInfo)
 	}
 }
 
@@ -737,30 +740,58 @@ func (t *videoThumbnailer) disablePersistent() {
 }
 
 func (t *videoThumbnailer) ensureDir() (string, error) {
-	t.mu.Lock()
-	if t.dir != "" {
-		dir := t.dir
+	for {
+		t.mu.Lock()
+		existing, expectedInfo := t.dir, t.dirInfo
 		t.mu.Unlock()
-		return dir, nil
-	}
-	t.mu.Unlock()
+		if existing != "" {
+			current, err := os.Lstat(existing)
+			if err == nil && current.IsDir() && expectedInfo != nil && os.SameFile(expectedInfo, current) {
+				return existing, nil
+			}
+			t.mu.Lock()
+			if t.dir == existing && t.dirInfo == expectedInfo {
+				t.dir = ""
+				t.dirInfo = nil
+			}
+			t.mu.Unlock()
+			continue
+		}
 
-	dir, err := os.MkdirTemp("", videoThumbTempPrefix)
-	if err != nil {
-		return "", err
-	}
-	_ = os.Chmod(dir, videoThumbDirMode)
+		dir, err := os.MkdirTemp("", videoThumbTempPrefix)
+		if err != nil {
+			return "", err
+		}
+		info, err := os.Lstat(dir)
+		if err != nil || !info.IsDir() {
+			if err == nil {
+				err = fmt.Errorf("media: thumbnail workspace is not a real directory")
+			}
+			_ = os.RemoveAll(dir)
+			return "", err
+		}
+		_ = os.Chmod(dir, videoThumbDirMode)
 
-	t.mu.Lock()
-	if t.dir == "" {
-		t.dir = dir
+		t.mu.Lock()
+		if t.dir == "" {
+			t.dir = dir
+			t.dirInfo = info
+			t.mu.Unlock()
+			return dir, nil
+		}
 		t.mu.Unlock()
-		return dir, nil
+		removeVideoThumbnailDirIfSame(dir, info)
 	}
-	existing := t.dir
-	t.mu.Unlock()
-	_ = os.RemoveAll(dir)
-	return existing, nil
+}
+
+func removeVideoThumbnailDirIfSame(path string, expected os.FileInfo) {
+	if path == "" || expected == nil {
+		return
+	}
+	current, err := os.Lstat(path)
+	if err == nil && current.IsDir() && os.SameFile(expected, current) {
+		_ = os.RemoveAll(path)
+	}
 }
 
 func (t *videoThumbnailer) markFailed(bucket int, err error, background bool) {
