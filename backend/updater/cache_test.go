@@ -236,6 +236,41 @@ func TestEnsureCacheDirWithValidatorRejectsUpdatesSymlink(t *testing.T) {
 	}
 }
 
+func TestEnsureCacheDirWithValidatorDoesNotChmodReplacementTarget(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating directory symlinks may require elevated privileges on Windows")
+	}
+	parent := t.TempDir()
+	updates := filepath.Join(parent, "updates")
+	outside := filepath.Join(parent, "outside")
+	if err := os.Mkdir(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	validate := func() error {
+		calls++
+		if calls == 3 {
+			if err := os.Remove(updates); err != nil {
+				return err
+			}
+			if err := os.Symlink(outside, updates); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	if err := ensureCacheDirWithValidator(updates, validate); err == nil {
+		t.Fatal("expected an updates path replaced with a symlink to fail")
+	}
+	info, err := os.Stat(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o755 {
+		t.Fatalf("replacement target permissions = %#o, want 0755", got)
+	}
+}
 func TestEnsureCacheDirWithValidatorFailsBeforeCreatingDirectory(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "unmounted", "updates")
 	validate := func() error { return errors.New("selected cache volume is unavailable") }

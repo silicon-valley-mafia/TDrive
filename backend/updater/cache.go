@@ -77,8 +77,24 @@ func ensureCacheDirWithValidator(dir string, validate func() error) error {
 	if err := validate(); err != nil {
 		return err
 	}
-	if err := root.Chmod(name, 0o700); err != nil {
+	directory, err := root.Open(name)
+	if err != nil {
+		return fmt.Errorf("open update cache directory for securing: %w", err)
+	}
+	openedInfo, statErr := directory.Stat()
+	if statErr != nil || !openedInfo.IsDir() || !os.SameFile(info, openedInfo) {
+		_ = directory.Close()
+		if statErr == nil {
+			statErr = fmt.Errorf("update cache directory changed while opening for securing")
+		}
+		return fmt.Errorf("inspect opened update cache directory: %w", statErr)
+	}
+	if err := directory.Chmod(0o700); err != nil {
+		_ = directory.Close()
 		return err
+	}
+	if err := directory.Close(); err != nil {
+		return fmt.Errorf("close update cache directory: %w", err)
 	}
 	return validate()
 }

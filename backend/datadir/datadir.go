@@ -281,8 +281,24 @@ func ensureCacheDirOnOpenBase(path string, base *os.Root, baseInfo os.FileInfo, 
 	if err := validateCacheRoot(path, marker, markerRequired); err != nil {
 		return "", fmt.Errorf("datadir: configured cache volume changed during cache directory creation: %w", err)
 	}
-	if err := base.Chmod(appDir, dirMode); err != nil {
+	cacheDirFile, err := base.Open(appDir)
+	if err != nil {
+		return "", fmt.Errorf("datadir: open configured cache directory for securing: %w", err)
+	}
+	openedCacheInfo, statErr := cacheDirFile.Stat()
+	if statErr != nil || !openedCacheInfo.IsDir() || !os.SameFile(info, openedCacheInfo) {
+		_ = cacheDirFile.Close()
+		if statErr == nil {
+			statErr = fmt.Errorf("cache directory changed while opening for securing")
+		}
+		return "", fmt.Errorf("datadir: inspect opened configured cache directory: %w", statErr)
+	}
+	if err := cacheDirFile.Chmod(dirMode); err != nil {
+		_ = cacheDirFile.Close()
 		return "", fmt.Errorf("datadir: secure configured cache directory: %w", err)
+	}
+	if err := cacheDirFile.Close(); err != nil {
+		return "", fmt.Errorf("datadir: close configured cache directory: %w", err)
 	}
 	if err := validateCacheBaseHandle(path, baseInfo); err != nil {
 		return "", err
