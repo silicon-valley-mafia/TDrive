@@ -124,6 +124,13 @@ func OpenCacheFile(path string) (*os.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("datadir: resolve TDrive cache directory: %w", err)
 	}
+	// Canonicalize the cache root before comparing it with resolved symlink
+	// targets. On macOS, temporary directories can be addressed through
+	// aliases such as /var that resolve to /private/var.
+	cacheDir, err = filepath.EvalSymlinks(cacheDir)
+	if err != nil {
+		return nil, fmt.Errorf("datadir: canonicalize TDrive cache directory: %w", err)
+	}
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		return nil, fmt.Errorf("datadir: resolve cache file path: %w", err)
@@ -145,6 +152,10 @@ func OpenCacheFile(path string) (*os.File, error) {
 	resolvedCacheDir, err := CacheDir()
 	if err != nil {
 		return nil, err
+	}
+	resolvedCacheDir, err = filepath.EvalSymlinks(resolvedCacheDir)
+	if err != nil {
+		return nil, fmt.Errorf("datadir: canonicalize active cache directory: %w", err)
 	}
 	if filepath.Clean(resolvedCacheDir) != filepath.Clean(cacheDir) {
 		return nil, fmt.Errorf("datadir: configured cache directory changed while opening file")
