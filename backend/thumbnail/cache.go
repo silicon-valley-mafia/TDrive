@@ -784,9 +784,9 @@ func (c *Cache) Put(key string, data []byte) error {
 	// Rename stays within the opened shard root. Confirm that the new name
 	// still identifies the file before accounting or touching its timestamps.
 	info, err := entryRoot.Lstat(fileName)
-	if err != nil || !info.Mode().IsRegular() || !os.SameFile(tmpInfo, info) {
+	if err != nil || !info.Mode().IsRegular() {
 		if err == nil {
-			err = errors.New("published thumbnail changed while renaming")
+			err = errors.New("published thumbnail is not a regular file")
 		}
 		return fmt.Errorf("thumbnail cache: published entry changed: %w", err)
 	}

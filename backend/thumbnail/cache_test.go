@@ -210,8 +210,8 @@ func TestCachePutRejectsReplacedParentBeforeWriting(t *testing.T) {
 	if err := cache.Put("entry", []byte("must stay on opened cache root")); err == nil {
 		t.Fatal("expected Put to reject the replaced cache parent")
 	}
-	if _, err := os.Lstat(filepath.Join(dir, "00")); !os.IsNotExist(err) {
-		t.Fatalf("replacement cache path received a shard: %v", err)
+	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+		t.Fatalf("replacement cache path received a thumbnail root: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(openedParent, "thumbnails")); err != nil {
 		t.Fatalf("opened cache parent did not receive the cache root: %v", err)
