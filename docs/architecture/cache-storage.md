@@ -55,6 +55,15 @@ start; optional cache cleanup is skipped and automatic updates are disabled
 until the volume is available again. Restart TDrive after reconnecting the
 selected volume.
 
+App-owned scratch files are removed through `datadir.RemoveCacheTemp`. It
+validates the selected-volume marker and confirms the pathname still identifies
+the file descriptor being cleaned up. When either identity check fails, it
+leaves the path untouched rather than risking deletion of an unrelated file
+exposed beneath a vanished mount point. The same helper is used by encrypted
+uploads, multipart upload staging, rendition preparation and unknown-length
+WebDAV PUT buffering; abandoned files can be retried by the next startup's
+owned-temp cleanup.
+
 Thumbnail cache operations validate the selected volume before disk access.
 Updater checks, downloads, cache pruning and installation validate it as well;
 a download that loses its selected volume stops before writing the next chunk.

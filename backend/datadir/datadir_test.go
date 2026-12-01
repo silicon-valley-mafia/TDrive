@@ -528,3 +528,39 @@ func TestRemoveCacheTempLeavesFileWhenCacheVolumeChanges(t *testing.T) {
 	}
 }
 
+func TestRemoveCacheTempDoesNotRemoveReplacedPath(t *testing.T) {
+	clearOverride(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("replacing an open file path is not supported on Windows")
+	}
+	base := t.TempDir()
+	SetCache(base)
+
+	tmp, err := CreateCacheTemp("tdrive-test-*")
+	if err != nil {
+		t.Fatalf("create cache temp: %v", err)
+	}
+	path := tmp.Name()
+	if _, err := tmp.WriteString("original staged data"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("replace original cache temp: %v", err)
+	}
+	const replacement = "unrelated replacement file"
+	if err := os.WriteFile(path, []byte(replacement), 0o600); err != nil {
+		t.Fatalf("write replacement cache path: %v", err)
+	}
+
+	if err := RemoveCacheTemp(tmp); err == nil {
+		t.Fatal("expected removal to reject a path that no longer names the opened file")
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("replacement file was removed: %v", err)
+	}
+	if string(contents) != replacement {
+		t.Fatalf("replacement file contents = %q, want %q", contents, replacement)
+	}
+}
+
