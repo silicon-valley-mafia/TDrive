@@ -234,6 +234,94 @@ func TestCacheValidatorStopsDiskAccessAfterVolumeDisappears(t *testing.T) {
 	}
 }
 
+func TestCacheRemoveIfAvailablePinsRootAgainstPathReplacement(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming an opened cache directory is not supported on Windows")
+	}
+	parent := filepath.Join(t.TempDir(), "cache-parent")
+	if err := os.Mkdir(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(parent, "thumbnails")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "orphan.tmp")
+	if err := os.WriteFile(path, []byte("old cache"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cache := NewCacheWithValidator(dir, 1<<20, nil)
+	oldParent := parent + "-opened"
+	calls := 0
+	cache.validateDir = func() error {
+		calls++
+		if calls == 3 {
+			if err := os.Rename(dir, oldParent); err != nil {
+				return err
+			}
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				return err
+			}
+			if err := os.WriteFile(filepath.Join(dir, "orphan.tmp"), []byte("underlying file"), 0o600); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	cache.removeIfAvailable(path)
+	got, err := os.ReadFile(filepath.Join(dir, "orphan.tmp"))
+	if err != nil || string(got) != "underlying file" {
+		t.Fatalf("underlying replacement changed: contents=%q err=%v", got, err)
+	}
+}
+
+func TestCacheClearPinsParentAgainstPathReplacement(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming an opened cache parent is not supported on Windows")
+	}
+	parent := filepath.Join(t.TempDir(), "cache-parent")
+	if err := os.Mkdir(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(parent, "thumbnails")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "old.bin"), []byte("mounted cache"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cache := NewCacheWithValidator(dir, 1<<20, nil)
+	openedParent := parent + "-opened"
+	underlyingFile := filepath.Join(dir, "keep.bin")
+	calls := 0
+	cache.validateDir = func() error {
+		calls++
+		if calls == 5 {
+			if err := os.Rename(parent, openedParent); err != nil {
+				return err
+			}
+			if err := os.Mkdir(parent, 0o700); err != nil {
+				return err
+			}
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				return err
+			}
+			if err := os.WriteFile(underlyingFile, []byte("underlying file"), 0o600); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	if err := cache.Clear(); err != nil {
+		t.Fatalf("Clear: %v", err)
+	}
+	got, err := os.ReadFile(underlyingFile)
+	if err != nil || string(got) != "underlying file" {
+		t.Fatalf("underlying replacement changed: contents=%q err=%v", got, err)
+	}
+}
 func TestCachePutRejectsSymlinkedShardDirectory(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "cache")
 	outside := t.TempDir()

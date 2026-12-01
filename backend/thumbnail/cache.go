@@ -66,7 +66,7 @@ type Cache struct {
 	active          int
 	cond            *sync.Cond
 
-	// removeFile is replaceable in tests. Production always uses os.Remove.
+	// removeFile is a test-only failure injector. Production removals use opened roots.
 	removeFile func(string) error
 }
 
@@ -93,7 +93,6 @@ func NewCacheWithValidator(dir string, maxBytes int64, validateDir func() error)
 		maxEntries:  defaultMaxCacheEntries,
 		entries:     make(map[string]*list.Element),
 		lru:         list.New(),
-		removeFile:  os.Remove,
 	}
 	c.cond = sync.NewCond(&c.mu)
 	return c
@@ -104,6 +103,93 @@ func (c *Cache) checkDir() error {
 		return nil
 	}
 	return c.validateDir()
+}
+
+// openPinnedRoot opens the thumbnail cache directory and verifies that the
+// pathname still identifies the opened directory after volume validation.
+// Once returned, all destructive operations can stay relative to this root
+// even if the selected volume disappears.
+func (c *Cache) openPinnedRoot() (*os.Root, error) {
+	if c == nil || c.dir == "" {
+		return nil, errors.New("thumbnail cache: cache root is unavailable")
+	}
+	if err := c.checkDir(); err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(c.dir)
+	if err != nil {
+		return nil, err
+	}
+	openedInfo, err := root.Stat(".")
+	if err != nil {
+		_ = root.Close()
+		return nil, err
+	}
+	pathInfo, err := os.Lstat(c.dir)
+	if err != nil || !pathInfo.IsDir() || !os.SameFile(openedInfo, pathInfo) {
+		_ = root.Close()
+		if err == nil {
+			err = errors.New("cache root changed while opening")
+		}
+		return nil, fmt.Errorf("thumbnail cache: cache root changed: %w", err)
+	}
+	if err := c.checkDir(); err != nil {
+		_ = root.Close()
+		return nil, err
+	}
+	return root, nil
+}
+
+func (c *Cache) removeRelativeFile(name, path string) error {
+	if c.removeFile != nil {
+		return c.removeFile(path)
+	}
+	expectedInfo, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !expectedInfo.Mode().IsRegular() {
+		return errors.New("thumbnail cache: refusing to remove a non-regular entry")
+	}
+	root, err := c.openPinnedRoot()
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	currentInfo, err := root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !currentInfo.Mode().IsRegular() || !os.SameFile(expectedInfo, currentInfo) {
+		return errors.New("thumbnail cache: entry changed before removal")
+	}
+	if err := c.checkDir(); err != nil {
+		return err
+	}
+	return root.Remove(name)
+}
+
+func (c *Cache) removeEmptyDirectory(name string) {
+	if name == "" || name == "." || name == ".." || filepath.IsAbs(name) || strings.HasPrefix(name, ".."+string(filepath.Separator)) {
+		return
+	}
+	path := filepath.Join(c.dir, name)
+	expectedInfo, err := os.Lstat(path)
+	if err != nil || !expectedInfo.IsDir() {
+		return
+	}
+	root, err := c.openPinnedRoot()
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	currentInfo, err := root.Lstat(name)
+	if err != nil || !currentInfo.IsDir() || !os.SameFile(expectedInfo, currentInfo) {
+		return
+	}
+	if c.checkDir() == nil {
+		_ = root.Remove(name)
+	}
 }
 
 // removeIfAvailable never unlinks a path after the selected volume's identity
@@ -117,8 +203,21 @@ func (c *Cache) removeIfAvailable(path string) {
 	if _, err := c.checkEntryParent(relative); err != nil {
 		return
 	}
+	expectedInfo, err := os.Lstat(path)
+	if err != nil || !expectedInfo.Mode().IsRegular() {
+		return
+	}
+	root, err := c.openPinnedRoot()
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	currentInfo, err := root.Lstat(relative)
+	if err != nil || !currentInfo.Mode().IsRegular() || !os.SameFile(expectedInfo, currentInfo) {
+		return
+	}
 	if c.checkDir() == nil {
-		_ = os.Remove(path)
+		_ = root.Remove(relative)
 	}
 }
 
@@ -508,7 +607,7 @@ func (c *Cache) Clear() error {
 		c.mu.Unlock()
 		return err
 	}
-	err := os.RemoveAll(c.dir)
+	err := c.removeCacheRoot()
 	c.entries = make(map[string]*list.Element)
 	c.lru.Init()
 	c.used = 0
@@ -520,6 +619,59 @@ func (c *Cache) Clear() error {
 	return err
 }
 
+// removeCacheRoot deletes the thumbnail directory relative to an opened
+// parent directory. A removable volume unmounted after the final validation
+// cannot redirect this operation to the underlying mount-point path.
+func (c *Cache) removeCacheRoot() error {
+	if err := c.checkDir(); err != nil {
+		return err
+	}
+	parent := filepath.Dir(c.dir)
+	name := filepath.Base(c.dir)
+	root, err := os.OpenRoot(parent)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("thumbnail cache: open cache parent: %w", err)
+	}
+	defer root.Close()
+	openedParent, err := root.Stat(".")
+	if err != nil {
+		return fmt.Errorf("thumbnail cache: inspect cache parent: %w", err)
+	}
+	parentInfo, err := os.Lstat(parent)
+	if err != nil || !parentInfo.IsDir() || !os.SameFile(openedParent, parentInfo) {
+		if err == nil {
+			err = errors.New("cache parent changed while opening")
+		}
+		return fmt.Errorf("thumbnail cache: cache parent changed: %w", err)
+	}
+	if err := c.checkDir(); err != nil {
+		return err
+	}
+	cacheInfo, err := root.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !cacheInfo.IsDir() {
+		return errors.New("thumbnail cache: cache root is not a real directory")
+	}
+	pathInfo, err := os.Lstat(c.dir)
+	if err != nil || !pathInfo.IsDir() || !os.SameFile(cacheInfo, pathInfo) {
+		if err == nil {
+			err = errors.New("cache root changed before clear")
+		}
+		return fmt.Errorf("thumbnail cache: cache root changed: %w", err)
+	}
+	if err := c.checkDir(); err != nil {
+		return err
+	}
+	return root.RemoveAll(name)
+}
 // ensureInitLocked walks the sharded cache once to rebuild the bounded
 // in-memory index. It also recognizes legacy flat entries so upgrades keep
 // their warm cache. Stray temporary and zero-byte files are removed.
@@ -584,7 +736,11 @@ func (c *Cache) ensureInitLocked() {
 				volumeUnavailable = true
 				return err
 			}
-			if err := c.removeFile(filepath.Join(c.dir, oldest.name)); err != nil && !os.IsNotExist(err) {
+			path, pathErr := c.checkEntryFile(oldest.name)
+			if pathErr == nil {
+				pathErr = c.removeRelativeFile(oldest.name, path)
+			}
+			if pathErr != nil && !os.IsNotExist(pathErr) {
 				// An undeletable file still occupies disk. Track its aggregate
 				// footprint without retaining every path from a failed cleanup.
 				// That keeps startup metadata bounded and blocks admission until
@@ -680,21 +836,17 @@ func (c *Cache) removeLocked(name string) bool {
 	if err != nil || c.checkDir() != nil {
 		return false
 	}
-	if err := c.removeFile(path); err != nil && !os.IsNotExist(err) {
+	if err := c.removeRelativeFile(name, path); err != nil && !os.IsNotExist(err) {
 		return false
 	}
 	c.forgetLocked(name)
 	// Best-effort cleanup prevents empty hash directories from accumulating.
-	parent := filepath.Dir(path)
-	if parent != c.dir && c.checkDir() == nil {
-		if info, err := os.Lstat(parent); err == nil && info.IsDir() {
-			_ = c.removeFile(parent)
-		}
+	parent := filepath.Dir(name)
+	if parent != "." {
+		c.removeEmptyDirectory(parent)
 		grandparent := filepath.Dir(parent)
-		if grandparent != c.dir && c.checkDir() == nil {
-			if info, err := os.Lstat(grandparent); err == nil && info.IsDir() {
-				_ = c.removeFile(grandparent)
-			}
+		if grandparent != "." {
+			c.removeEmptyDirectory(grandparent)
 		}
 	}
 	return true
