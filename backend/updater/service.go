@@ -557,7 +557,28 @@ func (s *Service) Install() error {
 	s.emitLocked()
 	s.mu.Unlock()
 
-	if err := verifyFileWithValidator(s.opts.CacheDir, filepath.Base(payload), asset.Size, want, s.opts.CacheValidator); err != nil {
+	// Copy from an open file descriptor rooted in the validated cache into a
+	// private file beside the install target. The platform installer must not
+	// reopen the removable-cache pathname after checksum verification: after an
+	// unmount, that same path can identify an unrelated underlying file.
+	stagedPayload, stagedInfo, err := stageVerifiedPayloadFromCache(
+		s.opts.CacheDir,
+		filepath.Base(payload),
+		filepath.Dir(target.Path),
+		asset.Size,
+		want,
+		s.opts.CacheValidator,
+	)
+	if err != nil {
+		if cacheErr := s.validateCacheDir(); cacheErr != nil {
+			s.mu.Lock()
+			s.state.Phase = PhaseReady
+			s.state.Error = fmt.Sprintf("The selected update cache is unavailable: %v", cacheErr)
+			s.state.ErrorStage = "cache"
+			s.emitLocked()
+			s.mu.Unlock()
+			return err
+		}
 		verificationErr := err
 		if !errors.Is(err, ErrChecksumMismatch) {
 			verificationErr = fmt.Errorf("%w: %v", ErrChecksumMismatch, err)
@@ -573,38 +594,9 @@ func (s *Service) Install() error {
 		s.mu.Unlock()
 		return verificationErr
 	}
+	defer removeStagedPayloadIfSame(stagedPayload, stagedInfo)
 
-	if err := s.validateCacheDir(); err != nil {
-		s.mu.Lock()
-		s.state.Phase = PhaseReady
-		s.state.Error = fmt.Sprintf("The selected update cache is unavailable: %v", err)
-		s.state.ErrorStage = "cache"
-		s.emitLocked()
-		s.mu.Unlock()
-		return err
-	}
-	// Re-verify immediately before handing the path to the platform installer.
-	// The cached payload may have been replaced after the first verification.
-	if err := verifyFileWithValidator(s.opts.CacheDir, filepath.Base(payload), asset.Size, want, s.opts.CacheValidator); err != nil {
-		s.mu.Lock()
-		s.state.Phase = PhaseReady
-		s.state.Error = userMessage(err)
-		s.state.ErrorStage = "install"
-		s.emitLocked()
-		s.mu.Unlock()
-		return err
-	}
-	if err := s.validateCacheDir(); err != nil {
-		s.mu.Lock()
-		s.state.Phase = PhaseReady
-		s.state.Error = fmt.Sprintf("The selected update cache is unavailable: %v", err)
-		s.state.ErrorStage = "cache"
-		s.emitLocked()
-		s.mu.Unlock()
-		return err
-	}
-
-	err := s.opts.Installer.Install(payload, target)
+	err = s.opts.Installer.Install(stagedPayload, target)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

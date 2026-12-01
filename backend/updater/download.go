@@ -470,3 +470,120 @@ func (ir *idleReader) Read(p []byte) (int, error) {
 func (ir *idleReader) stop() {
 	ir.timer.Stop()
 }
+
+
+ // stageVerifiedPayloadFromCache opens the verified payload relative to a pinned
+ // cache root, copies those exact bytes to a private temporary file beside the
+ // install target, and hashes the copied bytes before returning its path. The
+ // platform installer can then consume a stable local file without reopening a
+ // pathname that may have become the underlying mount-point directory.
+func stageVerifiedPayloadFromCache(dir, name, installDir string, wantSize int64, wantSHA string, validate func() error) (string, os.FileInfo, error) {
+	if name == "" || name == "." || name == ".." || filepath.Base(name) != name {
+		return "", nil, fmt.Errorf("verify: invalid payload name")
+	}
+	if wantSize <= 0 || wantSHA == "" {
+		return "", nil, fmt.Errorf("verify: invalid expected size or checksum")
+	}
+	root, err := openValidatedCacheRoot(dir, validate)
+	if err != nil {
+		return "", nil, err
+	}
+	defer root.Close()
+
+	pathInfo, err := root.Lstat(name)
+	if err != nil {
+		return "", nil, err
+	}
+	if !pathInfo.Mode().IsRegular() || pathInfo.Size() != wantSize {
+		return "", nil, ErrChecksumMismatch
+	}
+	source, err := root.Open(name)
+	if err != nil {
+		return "", nil, err
+	}
+	defer source.Close()
+	openedInfo, err := source.Stat()
+	if err != nil {
+		return "", nil, err
+	}
+	currentInfo, err := root.Lstat(name)
+	if err != nil || !openedInfo.Mode().IsRegular() || !os.SameFile(pathInfo, openedInfo) || !os.SameFile(openedInfo, currentInfo) {
+		if err == nil {
+			err = fmt.Errorf("payload changed while opening")
+		}
+		return "", nil, fmt.Errorf("verify: %s changed while opening: %w", name, err)
+	}
+	if validate != nil {
+		if err := validate(); err != nil {
+			return "", nil, fmt.Errorf("verify: cache volume became unavailable after opening payload: %w", err)
+		}
+	}
+
+	temporary, err := os.CreateTemp(installDir, stagingPrefix+"verified-*.tmp")
+	if err != nil {
+		return "", nil, fmt.Errorf("stage verified update beside install target: %w", err)
+	}
+	temporaryPath := temporary.Name()
+	temporaryInfo, statErr := temporary.Stat()
+	if statErr != nil {
+		_ = temporary.Close()
+		_ = os.Remove(temporaryPath)
+		return "", nil, fmt.Errorf("inspect staged update: %w", statErr)
+	}
+	keep := false
+	defer func() {
+		if !keep {
+			_ = temporary.Close()
+			removeStagedPayloadIfSame(temporaryPath, temporaryInfo)
+		}
+	}()
+
+	hasher := sha256.New()
+	written, err := io.Copy(io.MultiWriter(temporary, hasher), io.LimitReader(source, wantSize+1))
+	if err != nil {
+		return "", nil, fmt.Errorf("copy verified update payload: %w", err)
+	}
+	if written != wantSize || hex.EncodeToString(hasher.Sum(nil)) != wantSHA {
+		return "", nil, ErrChecksumMismatch
+	}
+	if validate != nil {
+		if err := validate(); err != nil {
+			return "", nil, fmt.Errorf("verify: cache volume became unavailable while staging update: %w", err)
+		}
+	}
+	latestSourceInfo, err := root.Lstat(name)
+	if err != nil || !latestSourceInfo.Mode().IsRegular() || !os.SameFile(openedInfo, latestSourceInfo) {
+		if err == nil {
+			err = fmt.Errorf("payload changed while staging")
+		}
+		return "", nil, fmt.Errorf("verify: %s changed while staging: %w", name, err)
+	}
+	if err := temporary.Sync(); err != nil {
+		return "", nil, fmt.Errorf("sync staged update: %w", err)
+	}
+	if err := temporary.Close(); err != nil {
+		return "", nil, fmt.Errorf("close staged update: %w", err)
+	}
+	stagedInfo, err := os.Lstat(temporaryPath)
+	if err != nil || !stagedInfo.Mode().IsRegular() || !os.SameFile(temporaryInfo, stagedInfo) {
+		if err == nil {
+			err = fmt.Errorf("staged update path changed")
+		}
+		return "", nil, fmt.Errorf("inspect staged update: %w", err)
+	}
+	keep = true
+	return temporaryPath, temporaryInfo, nil
+}
+
+// removeStagedPayloadIfSame removes only the exact private file created by
+// stageVerifiedPayloadFromCache. It never follows a replacement at the path.
+func removeStagedPayloadIfSame(path string, expected os.FileInfo) {
+	if path == "" || expected == nil {
+		return
+	}
+	current, err := os.Lstat(path)
+	if err == nil && current.Mode().IsRegular() && os.SameFile(expected, current) {
+		_ = os.Remove(path)
+	}
+}
+

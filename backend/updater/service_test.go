@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+	"strings"
 	"testing"
 	"time"
 )
@@ -29,18 +30,24 @@ func (f *fakeSource) LatestRelease(context.Context) (Release, error) {
 }
 
 type fakeInstaller struct {
-	mu         sync.Mutex
-	target     Target
-	targetErr  error
-	installErr error
-	installed  []string
-	relaunched []int
-	cleaned    int
+	mu          sync.Mutex
+	target      Target
+	targetErr   error
+	installErr  error
+	installHook func(string) error
+	installed   []string
+	relaunched  []int
+	cleaned     int
 }
 
 func (f *fakeInstaller) Target() (Target, error) { return f.target, f.targetErr }
 
 func (f *fakeInstaller) Install(payload string, _ Target) error {
+	if f.installHook != nil {
+		if err := f.installHook(payload); err != nil {
+			return err
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.installErr != nil {
@@ -309,8 +316,13 @@ func TestFullLifecycle(t *testing.T) {
 	if got := f.service.State(); got.Phase != PhaseInstalled {
 		t.Fatalf("after install: %+v", got)
 	}
-	if len(f.installer.installed) != 1 || f.installer.installed[0] != filepath.Join(f.cacheDir, f.assetName) {
-		t.Fatalf("installer received %v", f.installer.installed)
+	if len(f.installer.installed) != 1 ||
+		filepath.Dir(f.installer.installed[0]) != filepath.Dir(f.installer.target.Path) ||
+		!strings.HasPrefix(filepath.Base(f.installer.installed[0]), stagingPrefix+"verified-") {
+		t.Fatalf("installer did not receive a private staged payload beside its target: %v", f.installer.installed)
+	}
+	if exists(f.installer.installed[0]) {
+		t.Fatal("private verified staging file was not removed after installation")
 	}
 	if _, err := os.Stat(filepath.Join(f.cacheDir, f.assetName)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("payload must be removed after install: %v", err)
@@ -376,6 +388,68 @@ func TestSetUpToDatePreservesPayloadWhenCacheVolumeIsUnavailable(t *testing.T) {
 
 	if _, err := os.Stat(payloadPath); err != nil {
 		t.Fatalf("payload was removed while cache volume was unavailable: %v", err)
+	}
+}
+
+
+func TestInstallUsesPinnedVerifiedPayloadWhenCachePathIsReplaced(t *testing.T) {
+	f := newFixture(t, "1.7.0", "1.8.0")
+	mounted := true
+	f.service.opts.CacheValidator = func() error {
+		if !mounted {
+			return errors.New("selected cache volume is unavailable")
+		}
+		return nil
+	}
+	if state := f.service.Check(context.Background()); state.Phase != PhaseAvailable {
+		t.Fatalf("Check state = %+v, want available", state)
+	}
+	if err := f.service.StartDownload(); err != nil {
+		t.Fatal(err)
+	}
+	f.waitPhase(PhaseReady)
+
+	payloadPath := filepath.Join(f.cacheDir, f.assetName)
+	selectedVolume := f.cacheDir + "-selected-volume"
+	var stagedPath string
+	f.installer.installHook = func(path string) error {
+		stagedPath = path
+		// Replace the cache mount point after the verified bytes have been
+		// copied, but before the installer opens the path it was given.
+		mounted = false
+		if err := os.Rename(f.cacheDir, selectedVolume); err != nil {
+			return fmt.Errorf("move selected cache volume: %w", err)
+		}
+		if err := os.Mkdir(f.cacheDir, 0o700); err != nil {
+			return fmt.Errorf("create replacement mount point: %w", err)
+		}
+		if err := os.WriteFile(payloadPath, []byte("unverified underlying file"), 0o600); err != nil {
+			return fmt.Errorf("create underlying replacement: %w", err)
+		}
+		got, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("installer read staged payload: %w", err)
+		}
+		if string(got) != string(f.payload) {
+			return fmt.Errorf("installer received %q, want verified payload %q", got, f.payload)
+		}
+		return nil
+	}
+
+	if err := f.service.Install(); err != nil {
+		t.Fatalf("Install with cache-path replacement: %v", err)
+	}
+	if mounted {
+		t.Fatal("test did not simulate cache-volume disappearance")
+	}
+	if stagedPath == "" || filepath.Dir(stagedPath) != filepath.Dir(f.installer.target.Path) {
+		t.Fatalf("installer staging path = %q, want private file beside target %q", stagedPath, f.installer.target.Path)
+	}
+	if got, err := os.ReadFile(payloadPath); err != nil || string(got) != "unverified underlying file" {
+		t.Fatalf("underlying mount-point replacement was modified: %q, %v", got, err)
+	}
+	if exists(stagedPath) {
+		t.Fatal("private verified payload staging file was not cleaned up")
 	}
 }
 
