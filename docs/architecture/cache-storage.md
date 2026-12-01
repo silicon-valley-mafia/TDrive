@@ -69,7 +69,10 @@ Photo-backup staging creates and removes its private per-resource directories
 relative to an opened cache-root handle. Cleanup does not resolve the selected
 cache path again for recursive deletion after a volume change.
 
-Thumbnail cache operations validate the selected volume before disk access.
+Thumbnail cache eviction, crash-temp cleanup and Clear remove entries relative to
+opened directory roots after checking path and file identity. This prevents a
+late path resolution from redirecting a destructive operation to the underlying
+mount-point directory after an unmount.
 Updater checks, downloads, cache pruning and installation validate it as well.
 Pruning removes entries relative to an opened cache-root handle after checking
 the selected volume and file identity; a download that loses its selected volume
