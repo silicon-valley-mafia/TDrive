@@ -33,7 +33,10 @@ const CacheVolumeMarkerName = ".tdrive-cache-volume"
 // TDrive-generated markers are 65 bytes, including the trailing newline.
 const CacheVolumeMarkerMaxBytes = 1024
 
-var ErrPathOutsideCache = errors.New("datadir: path is outside the TDrive cache directory")
+var (
+	ErrPathOutsideCache = errors.New("datadir: path is outside the TDrive cache directory")
+	ErrCacheUnavailable = errors.New("datadir: cache location preference is unavailable; cache is disabled")
+)
 
 // dirMode is the private mode TDrive's data directories are created with,
 // matching every caller's historical 0700.
@@ -53,6 +56,7 @@ var (
 	cacheOverride       string
 	cacheMarker         string
 	cacheMarkerRequired bool
+	cacheUnavailable    bool
 )
 
 // Set overrides the base Dir builds on, replacing the os.UserConfigDir default.
@@ -74,6 +78,7 @@ func SetCache(dir string) {
 	cacheOverride = dir
 	cacheMarker = ""
 	cacheMarkerRequired = false
+	cacheUnavailable = false
 	mu.Unlock()
 }
 
@@ -85,20 +90,35 @@ func SetCustomCache(dir, marker string) {
 	cacheOverride = dir
 	cacheMarker = marker
 	cacheMarkerRequired = true
+	cacheUnavailable = false
 	mu.Unlock()
 }
 
-// CustomCacheConfigured reports whether the current override carries a
-// selected-volume identity marker. Platform-owned SetCache overrides (such as
+// SetCacheUnavailable disables cache operations if the saved cache-location
+// preference cannot be read or validated. It deliberately does not restore the
+// OS default, because the preference may point to a different volume.
+func SetCacheUnavailable() {
+	mu.Lock()
+	cacheOverride = ""
+	cacheMarker = ""
+	cacheMarkerRequired = false
+	cacheUnavailable = true
+	mu.Unlock()
+}
+
+// CustomCacheConfigured reports whether cache access must honor an explicit
+// selection or stay disabled. Platform-owned SetCache overrides (such as
 // Android's app-private cache) do not require removable-volume validation.
 func CustomCacheConfigured() bool {
 	mu.RLock()
 	defer mu.RUnlock()
-	return cacheOverride != "" && cacheMarkerRequired
+	return cacheUnavailable || (cacheOverride != "" && cacheMarkerRequired)
 }
 
 // CacheBase returns the configured cache base directory without creating it.
-// An empty string means the operating-system default is in use.
+// An empty string means either the OS default is in use or cache access has
+// been disabled because the preference directory could not be resolved. Use
+// CustomCacheConfigured to distinguish the fail-closed state.
 func CacheBase() string {
 	mu.RLock()
 	defer mu.RUnlock()
@@ -253,7 +273,11 @@ func ValidateCacheVolume() error {
 	root := cacheOverride
 	marker := cacheMarker
 	markerRequired := cacheMarkerRequired
+	unavailable := cacheUnavailable
 	mu.RUnlock()
+	if unavailable {
+		return ErrCacheUnavailable
+	}
 	if root == "" {
 		return nil
 	}
@@ -373,7 +397,11 @@ func CacheDir() (string, error) {
 	root := cacheOverride
 	marker := cacheMarker
 	markerRequired := cacheMarkerRequired
+	unavailable := cacheUnavailable
 	mu.RUnlock()
+	if unavailable {
+		return "", ErrCacheUnavailable
+	}
 	if root == "" {
 		return resolve("", os.UserCacheDir)
 	}

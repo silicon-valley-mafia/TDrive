@@ -1039,6 +1039,40 @@ func TestLoadCustomCacheLocationFailsClosedForMalformedPreference(t *testing.T) 
 	}
 }
 
+func TestLoadCustomCacheLocationDisablesCacheWhenPreferenceDirectoryIsUnavailable(t *testing.T) {
+	clearOverride(t)
+	cacheBase := t.TempDir()
+	if runtime.GOOS == "windows" {
+		t.Setenv("LocalAppData", cacheBase)
+	} else {
+		t.Setenv("HOME", cacheBase)
+		t.Setenv("XDG_CACHE_HOME", filepath.Join(cacheBase, "cache"))
+	}
+	defaultCache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatalf("resolve default cache for assertion: %v", err)
+	}
+	defaultTDriveCache := filepath.Join(defaultCache, appDir)
+
+	invalidDataRoot := filepath.Join(t.TempDir(), "data-root-is-a-file")
+	if err := os.WriteFile(invalidDataRoot, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	Set(invalidDataRoot)
+	if err := LoadCustomCacheLocation(); err == nil {
+		t.Fatal("expected unavailable persistent preference directory to be reported")
+	}
+	if !CustomCacheConfigured() || CacheBase() != "" {
+		t.Fatalf("cache unavailable state = (base=%q configured=%v), want disabled with no default fallback", CacheBase(), CustomCacheConfigured())
+	}
+	if _, err := CacheDir(); !errors.Is(err, ErrCacheUnavailable) {
+		t.Fatalf("CacheDir error = %v, want ErrCacheUnavailable", err)
+	}
+	if _, err := os.Lstat(defaultTDriveCache); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("default OS cache was created after preference resolution failed: %v", err)
+	}
+}
+
 func TestLoadCustomCacheLocationRejectsRelativeBase(t *testing.T) {
 	clearOverride(t)
 	Set(t.TempDir())

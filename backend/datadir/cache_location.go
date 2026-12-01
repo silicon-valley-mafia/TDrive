@@ -33,6 +33,10 @@ func LoadCustomCacheLocation() error {
 
 	configDir, err := Dir()
 	if err != nil {
+		// Without the persistent preference root we cannot know whether a
+		// custom volume was selected. Disable cache operations rather than
+		// silently falling back to the OS cache directory.
+		SetCacheUnavailable()
 		return fmt.Errorf("datadir: resolve cache preference directory: %w", err)
 	}
 	configPath := filepath.Join(configDir, CacheLocationConfigName)
@@ -140,17 +144,17 @@ func LoadCustomCacheLocation() error {
 
 	dataDir, err := Dir()
 	if err != nil {
-		SetCache("")
+		SetCacheUnavailable()
 		return fmt.Errorf("datadir: resolve persistent application data: %w", err)
 	}
 	resolvedDataDir, err := filepath.EvalSymlinks(dataDir)
 	if err != nil {
-		SetCache("")
+		SetCacheUnavailable()
 		return fmt.Errorf("datadir: canonicalize persistent application data: %w", err)
 	}
 	cacheRoot := filepath.Join(canonicalBase, appDir)
 	if cacheLocationPathsOverlap(cacheRoot, dataDir) || cacheLocationPathsOverlap(cacheRoot, resolvedDataDir) {
-		SetCache("")
+		SetCacheUnavailable()
 		return fmt.Errorf("datadir: cache location cannot overlap TDrive's persistent application data")
 	}
 	if cacheInfo, statErr := os.Lstat(cacheRoot); statErr == nil {
@@ -158,7 +162,7 @@ func LoadCustomCacheLocation() error {
 			resolvedCacheRoot, resolveErr := filepath.EvalSymlinks(cacheRoot)
 			if resolveErr == nil &&
 				(cacheLocationPathsOverlap(resolvedCacheRoot, dataDir) || cacheLocationPathsOverlap(resolvedCacheRoot, resolvedDataDir)) {
-				SetCache("")
+				SetCacheUnavailable()
 				return fmt.Errorf("datadir: TDrive cache directory symlink resolves into persistent application data")
 			}
 			return fmt.Errorf("datadir: TDrive cache directory must be a real directory, not a symlink")
