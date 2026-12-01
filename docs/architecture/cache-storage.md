@@ -126,6 +126,31 @@ A local staging failure retains the verified cached payload for retry; a payload
 integrity failure is discarded. Verified-stage temporary files are removed after
 installation, and stale files are included in platform and startup cleanup.
 
+## Windows profile and process boundary
+
+On Windows, Go resolves the persistent configuration root from `%APPDATA%`
+and the OS default cache root from `%LOCALAPPDATA%`. The cache-location
+preference lives under the persistent TDrive data root, so it is scoped to the
+environment/profile that resolves that root. The GUI-launched CLI daemon
+inherits the GUI process environment and loads the same preference before
+constructing the engine.
+
+A separately launched process with a different valid `%APPDATA%` resolves a
+different TDrive data profile and will not see the first profile's
+`cache-location.json`. With no preference in that profile, it uses Go's
+default cache under `%LOCALAPPDATA%\TDrive`. If both profiles share the same
+`%LOCALAPPDATA%`, their default cache paths are shared even though their
+persistent data and process-lock paths differ. Launchers that intentionally
+create separate TDrive profiles should isolate both environment roots when
+those profiles must not share disposable cache files. A child process does not
+change the parent process's environment; this is a launch-time profile choice,
+not a runtime redirection.
+
+If the persistent preference directory cannot be resolved or read, the
+application disables cache-backed work rather than falling back to the OS
+default. This fail-closed state is process-local and does not rewrite either
+environment variable.
+
 ## Platform and RAM behavior
 
 Custom directory selection is desktop-only. Android continues to use its
