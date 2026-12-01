@@ -179,6 +179,40 @@ func TestEnsureCacheDirTightensExistingDirectory(t *testing.T) {
 	}
 }
 
+func TestEnsureCacheDirWithValidatorPinsParentAgainstPathReplacement(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming an opened update parent is not supported on Windows")
+	}
+	parent := filepath.Join(t.TempDir(), "cache")
+	if err := os.Mkdir(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	updates := filepath.Join(parent, "updates")
+	openedParent := parent + "-opened"
+	calls := 0
+	validate := func() error {
+		calls++
+		if calls == 2 {
+			if err := os.Rename(parent, openedParent); err != nil {
+				return err
+			}
+			if err := os.Mkdir(parent, 0o700); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	if err := ensureCacheDirWithValidator(updates, validate); err != nil {
+		t.Fatalf("ensure cache directory: %v", err)
+	}
+	if info, err := os.Stat(filepath.Join(openedParent, "updates")); err != nil || !info.IsDir() {
+		t.Fatalf("opened cache parent did not receive updates directory: info=%v err=%v", info, err)
+	}
+	if _, err := os.Lstat(updates); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("replacement parent was modified: %v", err)
+	}
+}
 func TestEnsureCacheDirWithValidatorRejectsUpdatesSymlink(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("creating directory symlinks may require elevated privileges on Windows")

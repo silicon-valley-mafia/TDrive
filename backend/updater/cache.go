@@ -47,35 +47,37 @@ func ensureCacheDirWithValidator(dir string, validate func() error) error {
 		return os.Chmod(dir, 0o700)
 	}
 
-	if err := validate(); err != nil {
-		return err
-	}
 	parent := filepath.Dir(dir)
-	parentInfo, err := os.Lstat(parent)
-	if err != nil {
-		return fmt.Errorf("inspect update cache parent: %w", err)
-	}
-	if !parentInfo.IsDir() {
-		return fmt.Errorf("update cache parent is not a real directory")
-	}
-
+	name := filepath.Base(dir)
 	// The app has already created the TDrive cache parent via datadir.CacheDir.
-	// Use a single-level Mkdir for updates so a replaced updates symlink is
-	// never followed by MkdirAll.
-	if err := os.Mkdir(dir, 0o700); err != nil && !os.IsExist(err) {
+	// Pin that parent before creating or securing the updates child so an
+	// unmount cannot redirect either operation to the underlying path.
+	root, err := openValidatedCacheRoot(parent, validate)
+	if err != nil {
 		return err
 	}
-	info, err := os.Lstat(dir)
+	defer root.Close()
+	if err := root.Mkdir(name, 0o700); err != nil && !os.IsExist(err) {
+		return err
+	}
+	info, err := root.Lstat(name)
 	if err != nil {
 		return fmt.Errorf("inspect update cache directory: %w", err)
 	}
 	if !info.IsDir() {
 		return fmt.Errorf("update cache path is not a real directory")
 	}
+	pathInfo, err := os.Lstat(dir)
+	if err != nil || !pathInfo.IsDir() || !os.SameFile(info, pathInfo) {
+		if err == nil {
+			err = fmt.Errorf("update cache path changed while creating")
+		}
+		return fmt.Errorf("inspect update cache directory: %w", err)
+	}
 	if err := validate(); err != nil {
 		return err
 	}
-	if err := os.Chmod(dir, 0o700); err != nil {
+	if err := root.Chmod(name, 0o700); err != nil {
 		return err
 	}
 	return validate()
