@@ -649,34 +649,32 @@ func (c *Cache) Has(key string) bool {
 	}
 	expected := c.entries[name]
 	c.mu.Unlock()
-	if c.checkDir() != nil {
+
+	// Pin the selected cache root before reporting a hit. A path-based Lstat
+	// can race with an unmount and observe a coincidental file in the ordinary
+	// mount-point directory; the pinned root validates volume identity again
+	// and keeps the lookup on the selected filesystem.
+	root, err := c.openPinnedRoot()
+	if err != nil {
 		return false
 	}
-
-	path, err := c.checkEntryFile(name)
+	defer root.Close()
+	clean, err := c.checkEntryParentOnRoot(root, name)
 	if err != nil {
 		c.forgetIfAvailable(name, expected)
 		return false
 	}
-	// A transient volume-validation failure is not evidence that this entry
-	// disappeared. Keep the index intact so reads can resume after remount.
-	if c.checkDir() != nil {
-		return false
-	}
-	if _, err := os.Lstat(path); err != nil {
+	info, err := root.Lstat(clean)
+	if err != nil || !info.Mode().IsRegular() {
 		c.forgetIfAvailable(name, expected)
 		return false
 	}
+
 	now := time.Now()
 	c.mu.Lock()
 	c.touchLocked(name, now)
 	c.mu.Unlock()
-	if root, err := c.openPinnedRoot(); err == nil {
-		if info, statErr := root.Lstat(name); statErr == nil {
-			_ = touchFileOnRoot(c, root, name, info, now)
-		}
-		_ = root.Close()
-	}
+	_ = touchFileOnRoot(c, root, clean, info, now)
 	return true
 }
 
@@ -984,10 +982,10 @@ func (c *Cache) removeCacheRoot() error {
 // in-memory index. It also recognizes legacy flat entries so upgrades keep
 // their warm cache. Stray temporary and zero-byte files are removed.
 func (c *Cache) ensureInitLocked() {
-	if c.dir == "" || c.checkDir() != nil {
+	if c.dir == "" || (c.inited && !c.indexDirty) {
 		return
 	}
-	if c.active > 0 || (c.inited && !c.indexDirty) {
+	if c.checkDir() != nil || c.active > 0 {
 		return
 	}
 	if c.indexDirty {

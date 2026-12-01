@@ -789,12 +789,11 @@ func TestCacheHasPreservesIndexWhenVolumeValidationFailsAfterPathCheck(t *testin
 		t.Fatalf("expected initial cache entry: %v", err)
 	}
 
-	// With the index already initialized, Has validates once on entry, once
-	// before inspecting the path, then once after the path check. Fail only
-	// that final validation, where the old implementation incorrectly forgot
-	// an entry that still exists on the selected volume.
+	// With the index already initialized, Has validates once on entry,
+	// then validates the opened cache root at its final identity check. Fail at
+	// that point and ensure the existing index entry survives the interruption.
 	checks = 0
-	failAt = 3
+	failAt = 4
 	if cache.Has("preserve-index") {
 		t.Fatal("Has succeeded after the cache volume became unavailable")
 	}
@@ -885,13 +884,17 @@ func TestCacheDoesNotForgetConcurrentReplacementAfterLookupFailure(t *testing.T)
 			key := "concurrent-replacement"
 			var checks atomic.Int32
 			var pause atomic.Bool
+			pauseAt := int32(3)
+			if operation == "Has" {
+				pauseAt = 5
+			}
 			entered := make(chan struct{})
 			release := make(chan struct{})
 			var releaseOnce sync.Once
 			defer releaseOnce.Do(func() { close(release) })
 
 			cache := NewCacheWithValidator(dir, 1<<20, func() error {
-				if pause.Load() && checks.Add(1) == 3 {
+				if pause.Load() && checks.Add(1) == pauseAt {
 					close(entered)
 					<-release
 				}
@@ -982,6 +985,65 @@ func TestCacheReindexesEntryPublishedBeforeVolumeDisappears(t *testing.T) {
 	got, ok := cache.Get(key)
 	if !ok || string(got) != "published bytes" {
 		t.Fatalf("Get after index rebuild = %q,%v; want published bytes", got, ok)
+	}
+}
+
+func TestCacheHasRejectsVolumeLossWhilePinningRoot(t *testing.T) {
+	dir := t.TempDir()
+	relocated := dir + "-selected-volume"
+	key := "has-pinned-root"
+	checks := 0
+	armed := false
+	unavailable := false
+	var replaceErr error
+	cache := NewCacheWithValidator(dir, 1<<20, func() error {
+		checks++
+		if unavailable {
+			return errors.New("selected cache volume is temporarily unavailable")
+		}
+		// Has first validates its call, then openPinnedRoot checks before
+		// opening, after pinning the parent, and after pinning the cache root.
+		// Replace the selected root at that final check: a path-based Has could
+		// incorrectly return a hit based on the ordinary mount-point directory.
+		if armed && checks == 4 {
+			if err := os.Rename(dir, relocated); err != nil {
+				replaceErr = err
+				return err
+			}
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				replaceErr = err
+				return err
+			}
+			unavailable = true
+			return errors.New("selected cache volume disappeared while pinning root")
+		}
+		return nil
+	})
+	if err := cache.Put(key, []byte("selected-volume bytes")); err != nil {
+		t.Fatal(err)
+	}
+
+	checks = 0
+	armed = true
+	if cache.Has(key) {
+		t.Fatal("Has reported a hit after the selected cache root disappeared")
+	}
+	armed = false
+	if replaceErr != nil {
+		t.Fatalf("simulate selected-volume replacement: %v", replaceErr)
+	}
+
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(relocated, dir); err != nil {
+		t.Fatal(err)
+	}
+	unavailable = false
+	checks = 0
+	got, ok := cache.Get(key)
+	if !ok || string(got) != "selected-volume bytes" {
+		t.Fatalf("cache entry did not recover after remount: %q,%v", got, ok)
 	}
 }
 
