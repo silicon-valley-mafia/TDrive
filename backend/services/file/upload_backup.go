@@ -67,7 +67,7 @@ func (s *Service) uploadBackup(ctx context.Context, channelID int64, path, paren
 	}
 	var reservation *backupRenditionReservation
 	if worker != nil && encrypt && thumbnail.IsImage(path) {
-		source, err := openUploadSource(path)
+		source, _, err := openUploadSource(path)
 		if err != nil {
 			return Metadata{}, err
 		}

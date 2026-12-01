@@ -33,9 +33,12 @@ func TestOpenUploadSourcePinsConfiguredCacheFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	file, err := openUploadSource(path)
+	file, cacheOwned, err := openUploadSource(path)
 	if err != nil {
 		t.Fatalf("open upload source: %v", err)
+	}
+	if !cacheOwned {
+		t.Fatal("cache source was not marked as cache-owned")
 	}
 	defer file.Close()
 	relocated := base + "-opened"
@@ -66,9 +69,12 @@ func TestOpenUploadSourceFallsBackForExternalPath(t *testing.T) {
 	if err := os.WriteFile(path, []byte("external"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	file, err := openUploadSource(path)
+	file, cacheOwned, err := openUploadSource(path)
 	if err != nil {
 		t.Fatalf("open external upload source: %v", err)
+	}
+	if cacheOwned {
+		t.Fatal("external source was incorrectly marked as cache-owned")
 	}
 	defer file.Close()
 	got, err := io.ReadAll(file)

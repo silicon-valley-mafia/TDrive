@@ -17,12 +17,15 @@ import (
 	"TDrive/backend/thumbnail"
 )
 
-func openUploadSource(path string) (*os.File, error) {
+// openUploadSource pins cache-owned files to an open descriptor. The boolean
+// reports whether resumable upload's path-based reopen must be disabled.
+func openUploadSource(path string) (*os.File, bool, error) {
 	file, err := datadir.OpenCacheFile(path)
 	if errors.Is(err, datadir.ErrPathOutsideCache) {
-		return os.Open(path)
+		file, err = os.Open(path)
+		return file, false, err
 	}
-	return file, err
+	return file, err == nil, err
 }
 
 func (s *Service) uploadSingle(ctx context.Context, uploadID int, filePath string, parentID string, channelID int64, wantEncrypted bool) (Metadata, projection.Op, string, error) {
@@ -70,7 +73,7 @@ func (s *Service) uploadSingleWithObserver(ctx context.Context, uploadID int, fi
 		checked = info
 	}
 
-	plainFile, err := openUploadSource(filePath)
+	plainFile, cacheOwnedSource, err := openUploadSource(filePath)
 	if err != nil {
 		if expected != nil && errors.Is(err, os.ErrNotExist) {
 			return Metadata{}, projection.Op{}, "", errImportRetrySourceMissing
@@ -115,7 +118,10 @@ func (s *Service) uploadSingleWithObserver(ctx context.Context, uploadID int, fi
 	// avoiding the duplicate start event that used to be emitted at two layers.
 	observer.Started(uploadID, filename, uploadByteSize(plaintextSize, wantEncrypted), parentID)
 	slog.Debug("file: uploading", "channel_id", channelID, "name", filename, "size", plaintextSize, "encrypt", wantEncrypted, "parent_id", parentID)
-	meta, op, header, err := s.uploadVisibleSource(ctx, uploadID, source, filePath, filename, plaintextSize, parentID, channelID, wantEncrypted, peer, observer, resumable)
+	// Resumable upload reopens its source by path. Cache-owned sources must
+	// stay on the descriptor pinned above, so use the regular streaming
+	// multipart path for those files instead.
+	meta, op, header, err := s.uploadVisibleSource(ctx, uploadID, source, filePath, filename, plaintextSize, parentID, channelID, wantEncrypted, peer, observer, resumable && !cacheOwnedSource)
 	if err != nil {
 		slog.Error("file: upload failed", "channel_id", channelID, "name", filename, "size", plaintextSize, "error", err)
 	} else {
