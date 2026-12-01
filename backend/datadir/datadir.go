@@ -219,34 +219,73 @@ func CacheDir() (string, error) {
 	if root == "" {
 		return resolve("", os.UserCacheDir)
 	}
-	if err := validateCacheRoot(root, marker, markerRequired); err != nil {
+	base, err := os.OpenRoot(root)
+	if err != nil {
+		return "", fmt.Errorf("datadir: open configured cache base: %w", err)
+	}
+	defer base.Close()
+	baseInfo, err := base.Stat(".")
+	if err != nil {
+		return "", fmt.Errorf("datadir: inspect configured cache base handle: %w", err)
+	}
+	if err := validateCacheBaseHandle(root, baseInfo); err != nil {
 		return "", err
 	}
+	return ensureCacheDirOnOpenBase(root, base, baseInfo, marker, markerRequired)
+}
 
-	// The cache directory is a direct child of the selected base. Use Mkdir
-	// rather than MkdirAll so a path replaced with a symlink cannot be followed
-	// during creation; the subsequent Lstat verifies an existing child.
-	resolved := filepath.Join(root, appDir)
-	if err := os.Mkdir(resolved, dirMode); err != nil && !os.IsExist(err) {
+func validateCacheBaseHandle(path string, openedInfo os.FileInfo) error {
+	pathInfo, err := os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("datadir: configured cache base is unavailable: %w", err)
+	}
+	if !pathInfo.IsDir() || !os.SameFile(openedInfo, pathInfo) {
+		return fmt.Errorf("datadir: configured cache base changed while opening")
+	}
+	return nil
+}
+
+// ensureCacheDirOnOpenBase creates and secures TDrive's cache child relative to
+// the already-opened selected base. A mount disappearing after path validation
+// cannot redirect these operations to the underlying mount-point directory.
+func ensureCacheDirOnOpenBase(path string, base *os.Root, baseInfo os.FileInfo, marker string, markerRequired bool) (string, error) {
+	if err := validateCacheBaseHandle(path, baseInfo); err != nil {
+		return "", err
+	}
+	if err := validateCacheRoot(path, marker, markerRequired); err != nil {
+		return "", err
+	}
+	if err := validateCacheBaseHandle(path, baseInfo); err != nil {
+		return "", err
+	}
+	if err := base.Mkdir(appDir, dirMode); err != nil && !os.IsExist(err) {
 		return "", fmt.Errorf("datadir: create configured cache directory: %w", err)
 	}
-	// Recheck immediately after the create. If the mount changed in the
-	// narrow interval around Mkdir, stop here and leave any ambiguous empty
-	// path untouched rather than risking deletion of an underlying directory.
-	if err := validateCacheRoot(root, marker, markerRequired); err != nil {
-		return "", fmt.Errorf("datadir: configured cache volume changed during cache directory creation: %w", err)
-	}
-	info, err := os.Lstat(resolved)
+	info, err := base.Lstat(appDir)
 	if err != nil {
 		return "", fmt.Errorf("datadir: inspect configured cache directory: %w", err)
 	}
 	if !info.IsDir() {
 		return "", fmt.Errorf("datadir: configured cache directory is not a real directory")
 	}
-	if err := os.Chmod(resolved, dirMode); err != nil {
+	resolved := filepath.Join(path, appDir)
+	pathInfo, err := os.Lstat(resolved)
+	if err != nil || !pathInfo.IsDir() || !os.SameFile(info, pathInfo) {
+		if err == nil {
+			err = fmt.Errorf("cache child changed while creating")
+		}
+		return "", fmt.Errorf("datadir: configured cache directory changed: %w", err)
+	}
+	if err := validateCacheRoot(path, marker, markerRequired); err != nil {
+		return "", fmt.Errorf("datadir: configured cache volume changed during cache directory creation: %w", err)
+	}
+	if err := base.Chmod(appDir, dirMode); err != nil {
 		return "", fmt.Errorf("datadir: secure configured cache directory: %w", err)
 	}
-	if err := validateCacheRoot(root, marker, markerRequired); err != nil {
+	if err := validateCacheBaseHandle(path, baseInfo); err != nil {
+		return "", err
+	}
+	if err := validateCacheRoot(path, marker, markerRequired); err != nil {
 		return "", fmt.Errorf("datadir: configured cache volume changed while securing cache directory: %w", err)
 	}
 	return resolved, nil

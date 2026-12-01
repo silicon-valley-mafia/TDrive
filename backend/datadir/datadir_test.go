@@ -150,6 +150,40 @@ func TestCacheDirRequiresMatchingVolumeMarker(t *testing.T) {
 	}
 }
 
+func TestCacheDirRejectsReplacedBaseBeforeCreatingCacheChild(t *testing.T) {
+	clearOverride(t)
+	base := filepath.Join(t.TempDir(), "selected-cache")
+	if err := os.Mkdir(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.Close()
+	openedInfo, err := opened.Stat(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	relocated := base + "-opened"
+	if err := os.Rename(base, relocated); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := ensureCacheDirOnOpenBase(base, opened, openedInfo, marker, true); err == nil {
+		t.Fatal("expected a replaced cache base to be rejected")
+	}
+	if _, err := os.Lstat(filepath.Join(base, appDir)); !os.IsNotExist(err) {
+		t.Fatalf("replacement cache base received a TDrive directory: %v", err)
+	}
+}
 func TestCacheDirRejectsOversizedVolumeMarker(t *testing.T) {
 	clearOverride(t)
 	base := t.TempDir()
