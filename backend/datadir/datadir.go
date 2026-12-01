@@ -276,6 +276,42 @@ func CreateCacheTemp(pattern string) (*os.File, error) {
 	return file, nil
 }
 
+// RemoveCacheTemp closes and removes a scratch file only while the selected
+// cache volume is still valid and the path still names the file we opened.
+// If the volume disappeared, it leaves the pathname untouched: it may now
+// resolve to an unrelated file in the underlying mount-point directory.
+func RemoveCacheTemp(file *os.File) error {
+	if file == nil {
+		return nil
+	}
+	name := file.Name()
+	openedInfo, statErr := file.Stat()
+	closeErr := file.Close()
+	if statErr != nil {
+		return fmt.Errorf("datadir: inspect cache temp: %w", statErr)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("datadir: close cache temp: %w", closeErr)
+	}
+	if err := ValidateCacheVolume(); err != nil {
+		return fmt.Errorf("datadir: cache volume unavailable; leaving temp in place: %w", err)
+	}
+	currentInfo, err := os.Lstat(name)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("datadir: inspect cache temp path: %w", err)
+	}
+	if !currentInfo.Mode().IsRegular() || !os.SameFile(openedInfo, currentInfo) {
+		return fmt.Errorf("datadir: cache temp path no longer names the opened file")
+	}
+	if err := os.Remove(name); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("datadir: remove cache temp: %w", err)
+	}
+	return nil
+}
+
 // CleanupCacheTemps removes app-owned scratch files left by an interrupted
 // upload, encryption, rendition, or mount write. It only examines the cache
 // root and only removes names produced by CreateCacheTemp callers.

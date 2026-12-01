@@ -479,3 +479,52 @@ func assertPrivateDir(t *testing.T, dir string) {
 		}
 	}
 }
+
+func TestRemoveCacheTempRemovesFileWhenCacheVolumeIsValid(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	SetCache(base)
+
+	tmp, err := CreateCacheTemp("tdrive-test-*")
+	if err != nil {
+		t.Fatalf("create cache temp: %v", err)
+	}
+	path := tmp.Name()
+	if err := RemoveCacheTemp(tmp); err != nil {
+		t.Fatalf("remove cache temp: %v", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("cache temp still exists after removal: %v", err)
+	}
+}
+
+func TestRemoveCacheTempLeavesFileWhenCacheVolumeChanges(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	marker := "selected-volume-token"
+	markerPath := filepath.Join(base, CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, marker)
+
+	tmp, err := CreateCacheTemp("tdrive-test-*")
+	if err != nil {
+		t.Fatalf("create cache temp: %v", err)
+	}
+	path := tmp.Name()
+	if _, err := tmp.WriteString("private staged data"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(markerPath, []byte("replacement-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := RemoveCacheTemp(tmp); err == nil {
+		t.Fatal("expected removal to fail closed after cache volume identity changed")
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("cache temp was removed after volume identity changed: %v", err)
+	}
+}
+
