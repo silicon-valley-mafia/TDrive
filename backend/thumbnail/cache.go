@@ -591,9 +591,7 @@ func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
 
 	file, _, err := c.openEntryFile(name)
 	if errors.Is(err, os.ErrNotExist) {
-		c.mu.Lock()
-		c.forgetLocked(name)
-		c.mu.Unlock()
+		c.forgetIfAvailable(name)
 		return nil, false
 	}
 	if err != nil {
@@ -615,9 +613,7 @@ func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
 		return nil, false
 	}
 	if err != nil {
-		c.mu.Lock()
-		c.forgetLocked(name)
-		c.mu.Unlock()
+		c.forgetIfAvailable(name)
 		return nil, false
 	}
 
@@ -653,9 +649,7 @@ func (c *Cache) Has(key string) bool {
 
 	path, err := c.checkEntryFile(name)
 	if err != nil {
-		c.mu.Lock()
-		c.forgetLocked(name)
-		c.mu.Unlock()
+		c.forgetIfAvailable(name)
 		return false
 	}
 	// A transient volume-validation failure is not evidence that this entry
@@ -664,9 +658,7 @@ func (c *Cache) Has(key string) bool {
 		return false
 	}
 	if _, err := os.Lstat(path); err != nil {
-		c.mu.Lock()
-		c.forgetLocked(name)
-		c.mu.Unlock()
+		c.forgetIfAvailable(name)
 		return false
 	}
 	now := time.Now()
@@ -1168,6 +1160,19 @@ func (c *Cache) forgetLocked(name string) {
 		c.lru.Remove(elem)
 		delete(c.entries, name)
 	}
+}
+
+// forgetIfAvailable drops an index entry only after revalidating the cache
+// volume. A path lookup can fail because the selected volume disappeared
+// between the caller's earlier check and its filesystem operation; that is not
+// evidence that the entry is stale on the selected volume.
+func (c *Cache) forgetIfAvailable(name string) {
+	if c.checkDir() != nil {
+		return
+	}
+	c.mu.Lock()
+	c.forgetLocked(name)
+	c.mu.Unlock()
 }
 
 func (c *Cache) touchLocked(name string, now time.Time) {

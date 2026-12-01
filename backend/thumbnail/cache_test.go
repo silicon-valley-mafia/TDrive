@@ -809,3 +809,71 @@ func TestCacheHasPreservesIndexWhenVolumeValidationFailsAfterPathCheck(t *testin
 	}
 }
 
+func TestCachePreservesIndexWhenVolumeDisappearsDuringPathLookup(t *testing.T) {
+	for _, operation := range []string{"Has", "GetLimited"} {
+		t.Run(operation, func(t *testing.T) {
+			dir := t.TempDir()
+			relocated := dir + "-selected-volume"
+			checks := 0
+			failAt := 0
+			replaceAt := 0
+			var replaceErr error
+			cache := NewCacheWithValidator(dir, 1<<20, func() error {
+				checks++
+				if replaceAt != 0 && checks == replaceAt {
+					if err := os.Rename(dir, relocated); err != nil {
+						replaceErr = err
+						return err
+					}
+					if err := os.Mkdir(dir, 0o700); err != nil {
+						replaceErr = err
+						return err
+					}
+				}
+				if failAt != 0 && checks == failAt {
+					return errors.New("selected cache volume is temporarily unavailable")
+				}
+				return nil
+			})
+			if err := cache.Put("preserve-index-during-lookup", []byte("cached bytes")); err != nil {
+				t.Fatal(err)
+			}
+
+			// The second validation runs immediately before the path lookup. Move
+			// the selected directory away and expose an empty replacement so the
+			// lookup itself fails with ENOENT. The following validation reports
+			// that the selected volume disappeared.
+			checks = 0
+			replaceAt = 2
+			failAt = 3
+			switch operation {
+			case "Has":
+				if cache.Has("preserve-index-during-lookup") {
+					t.Fatal("Has succeeded after the selected cache path was replaced")
+				}
+			case "GetLimited":
+				if _, ok := cache.GetLimited("preserve-index-during-lookup", 1024); ok {
+					t.Fatal("GetLimited succeeded after the selected cache path was replaced")
+				}
+			}
+			if replaceErr != nil {
+				t.Fatalf("simulate selected-volume replacement: %v", replaceErr)
+			}
+
+			if err := os.Remove(dir); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(relocated, dir); err != nil {
+				t.Fatal(err)
+			}
+			checks = 0
+			replaceAt = 0
+			failAt = 0
+			got, ok := cache.Get("preserve-index-during-lookup")
+			if !ok || string(got) != "cached bytes" {
+				t.Fatalf("%s did not recover the indexed entry after remount: %q,%v", operation, got, ok)
+			}
+		})
+	}
+}
+
