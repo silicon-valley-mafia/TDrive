@@ -206,7 +206,8 @@ func TestStagePhotoBackupFileCreatesPrivateNamedSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cleanup()
+	t.Cleanup(cleanup)
+	stagingDir := filepath.Dir(staged)
 	if filepath.Base(staged) != "holiday.jpg" || filepath.Dir(staged) == filepath.Dir(path) {
 		t.Fatalf("staged=%q", staged)
 	}
@@ -219,6 +220,10 @@ func TestStagePhotoBackupFileCreatesPrivateNamedSnapshot(t *testing.T) {
 	}
 	if string(content) != "original" {
 		t.Fatalf("snapshot=%q", content)
+	}
+	cleanup()
+	if _, err := os.Stat(stagingDir); !os.IsNotExist(err) {
+		t.Fatalf("staging directory still exists after cleanup: %v", err)
 	}
 }
 
