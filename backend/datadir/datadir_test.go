@@ -2,6 +2,7 @@ package datadir
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
