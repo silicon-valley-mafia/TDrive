@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"TDrive/backend/datadir"
 	"TDrive/backend/projection"
 	"TDrive/backend/tgclient"
 	"TDrive/backend/thumbnail"
