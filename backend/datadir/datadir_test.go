@@ -1110,8 +1110,17 @@ func TestLoadCustomCacheLocationOverridesWindowsLocalAppData(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve selected Windows cache directory: %v", err)
 	}
-	if want := filepath.Join(selectedCache, "TDrive"); got != want {
-		t.Fatalf("cache directory = %q, want selected volume %q", got, want)
+	want := filepath.Join(selectedCache, "TDrive")
+	gotInfo, err := os.Stat(got)
+	if err != nil {
+		t.Fatalf("stat resolved cache directory %q: %v", got, err)
+	}
+	wantInfo, err := os.Stat(want)
+	if err != nil {
+		t.Fatalf("stat cache directory below selected volume %q: %v", want, err)
+	}
+	if !os.SameFile(gotInfo, wantInfo) {
+		t.Fatalf("cache directory %q is not the selected volume's TDrive directory %q", got, want)
 	}
 	if _, err := os.Lstat(filepath.Join(localCache, "TDrive")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("default LOCALAPPDATA cache directory was created after loading custom selection: %v", err)
