@@ -293,10 +293,17 @@ func RemoveCacheTemp(file *os.File) error {
 	if closeErr != nil {
 		return fmt.Errorf("datadir: close cache temp: %w", closeErr)
 	}
-	if err := ValidateCacheVolume(); err != nil {
-		return fmt.Errorf("datadir: cache volume unavailable; leaving temp in place: %w", err)
+	// Pin the parent directory before validating the selected volume. If the
+	// mount disappears after validation, Root.Remove still operates relative
+	// to this opened directory instead of resolving the old absolute path
+	// against whatever filesystem is now mounted there.
+	root, err := os.OpenRoot(filepath.Dir(name))
+	if err != nil {
+		return fmt.Errorf("datadir: open cache temp directory: %w", err)
 	}
-	currentInfo, err := os.Lstat(name)
+	defer root.Close()
+
+	currentInfo, err := root.Lstat(filepath.Base(name))
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -306,7 +313,10 @@ func RemoveCacheTemp(file *os.File) error {
 	if !currentInfo.Mode().IsRegular() || !os.SameFile(openedInfo, currentInfo) {
 		return fmt.Errorf("datadir: cache temp path no longer names the opened file")
 	}
-	if err := os.Remove(name); err != nil && !os.IsNotExist(err) {
+	if err := ValidateCacheVolume(); err != nil {
+		return fmt.Errorf("datadir: cache volume unavailable; leaving temp in place: %w", err)
+	}
+	if err := root.Remove(filepath.Base(name)); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("datadir: remove cache temp: %w", err)
 	}
 	return nil
