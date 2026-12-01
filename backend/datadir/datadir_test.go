@@ -1033,6 +1033,46 @@ func TestLoadCustomCacheLocationFailsClosedForMalformedPreference(t *testing.T) 
 	}
 }
 
+func TestLoadCustomCacheLocationRejectsRelativeBase(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+	base, err := os.MkdirTemp(".", "tdrive-relative-cache-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(base); err != nil {
+			t.Errorf("remove relative cache fixture: %v", err)
+		}
+	})
+	if filepath.IsAbs(base) {
+		t.Fatalf("test fixture path %q is absolute, want a relative path", base)
+	}
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	saveCacheLocationPreferenceForTest(t, base, marker)
+	configDir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(configDir, CacheLocationConfigName)
+
+	if err := LoadCustomCacheLocation(); err == nil || !strings.Contains(err.Error(), "must be absolute") {
+		t.Fatalf("relative cache preference error = %v, want an absolute-path validation error", err)
+	}
+	if !CustomCacheConfigured() || CacheBase() != configPath {
+		t.Fatalf("relative preference override = (%q, %v), want fail-closed config path %q", CacheBase(), CustomCacheConfigured(), configPath)
+	}
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("relative preference unexpectedly enabled a cache root")
+	}
+	if _, err := os.Lstat(filepath.Join(base, appDir)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("relative preference created a cache directory: %v", err)
+	}
+}
+
 func TestLoadCustomCacheLocationKeepsDefaultWhenPreferenceIsAbsent(t *testing.T) {
 	clearOverride(t)
 	Set(t.TempDir())

@@ -102,6 +102,13 @@ func LoadCustomCacheLocation() error {
 		failClosedCacheLocationPreference(configPath)
 		return fmt.Errorf("datadir: cache location preference has an empty base path")
 	}
+	// The UI persists a canonical absolute path. Resolving a relative value
+	// against the process working directory could select different volumes in
+	// the GUI and CLI daemon, so malformed relative preferences fail closed.
+	if !filepath.IsAbs(saved.Base) {
+		failClosedCacheLocationPreference(configPath)
+		return fmt.Errorf("datadir: cache location preference base path must be absolute")
+	}
 
 	base, err := filepath.Abs(saved.Base)
 	if err != nil {
