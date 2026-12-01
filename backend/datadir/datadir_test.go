@@ -690,18 +690,26 @@ func TestCacheDirRejectsDifferentVolumeMarker(t *testing.T) {
 
 func TestCustomCacheConfiguredDistinguishesPlatformOverrides(t *testing.T) {
 	clearOverride(t)
-	if CustomCacheConfigured() {
-		t.Fatal("default cache must not require custom-volume validation")
+	if CustomCacheConfigured() || CacheOverrideConfigured() {
+		t.Fatal("default cache must not report an explicit override")
 	}
 
 	SetCache(t.TempDir())
 	if CustomCacheConfigured() {
 		t.Fatal("platform-owned cache override must not require custom-volume validation")
 	}
+	if !CacheOverrideConfigured() {
+		t.Fatal("platform-owned cache override must be reported as an explicit cache root")
+	}
 
 	SetCustomCache(t.TempDir(), "volume-token")
-	if !CustomCacheConfigured() {
-		t.Fatal("custom cache selection must require volume validation")
+	if !CustomCacheConfigured() || !CacheOverrideConfigured() {
+		t.Fatal("custom cache selection must require volume validation and report an override")
+	}
+
+	SetCacheUnavailable()
+	if !CustomCacheConfigured() || !CacheOverrideConfigured() || CacheBase() != "" {
+		t.Fatal("unavailable preference must report a disabled override without a base path")
 	}
 }
 

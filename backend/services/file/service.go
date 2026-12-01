@@ -465,7 +465,7 @@ func createTempWithFallback(dir string, pattern string) (*os.File, error) {
 	// ciphertext so an upload from an external volume does not unexpectedly
 	// exhaust the system temp volume. Mobile source paths can be shared storage,
 	// so all mobile staging stays in the app-private cache regardless.
-	if datadir.CustomCacheConfigured() {
+	if datadir.CacheOverrideConfigured() {
 		return datadir.CreateCacheTemp(pattern)
 	}
 	if runtime.GOOS != "android" && runtime.GOOS != "ios" && dir != "" {

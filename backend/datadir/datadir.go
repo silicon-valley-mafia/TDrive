@@ -106,13 +106,21 @@ func SetCacheUnavailable() {
 	mu.Unlock()
 }
 
-// CustomCacheConfigured reports whether cache access must honor an explicit
-// selection or stay disabled. Platform-owned SetCache overrides (such as
-// Android's app-private cache) do not require removable-volume validation.
+// CustomCacheConfigured reports whether a removable-volume selection must be
+// validated, or cache access has been disabled because its preference is unsafe.
 func CustomCacheConfigured() bool {
 	mu.RLock()
 	defer mu.RUnlock()
 	return cacheUnavailable || (cacheOverride != "" && cacheMarkerRequired)
+}
+
+// CacheOverrideConfigured reports whether cache access must use an explicit
+// platform/custom root or remain disabled. It is false only when the OS default
+// cache is active.
+func CacheOverrideConfigured() bool {
+	mu.RLock()
+	defer mu.RUnlock()
+	return cacheUnavailable || cacheOverride != ""
 }
 
 // CacheBase returns the configured cache base directory without creating it.
