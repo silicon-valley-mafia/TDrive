@@ -884,7 +884,11 @@ func TestCacheDoesNotForgetConcurrentReplacementAfterLookupFailure(t *testing.T)
 			key := "concurrent-replacement"
 			var checks atomic.Int32
 			var pause atomic.Bool
-			pauseAt := int32(3)
+			// GetLimited opens and validates a pinned root (three volume
+			// checks) before observing ENOENT, then forgetIfAvailable performs
+			// the sixth check immediately before taking the index lock. Has
+			// reaches its corresponding post-lookup cleanup check at five.
+			pauseAt := int32(6)
 			if operation == "Has" {
 				pauseAt = 5
 			}
