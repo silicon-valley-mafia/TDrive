@@ -768,3 +768,44 @@ func TestCacheReadsLegacyFlatEntryAndMigratesOnPut(t *testing.T) {
 		t.Fatalf("sharded get=%q,%v", got, ok)
 	}
 }
+
+func TestCacheHasPreservesIndexWhenVolumeValidationFailsAfterPathCheck(t *testing.T) {
+	dir := t.TempDir()
+	checks := 0
+	failAt := 0
+	cache := NewCacheWithValidator(dir, 1<<20, func() error {
+		checks++
+		if failAt != 0 && checks == failAt {
+			return errors.New("selected cache volume is temporarily unavailable")
+		}
+		return nil
+	})
+	if err := cache.Put("preserve-index", []byte("cached bytes")); err != nil {
+		t.Fatal(err)
+	}
+	entryPath := filepath.Join(dir, cacheRelativeName("preserve-index"))
+	if _, err := os.Stat(entryPath); err != nil {
+		t.Fatalf("expected initial cache entry: %v", err)
+	}
+
+	// With the index already initialized, Has validates once on entry, once
+	// before inspecting the path, then once after the path check. Fail only
+	// that final validation, where the old implementation incorrectly forgot
+	// an entry that still exists on the selected volume.
+	checks = 0
+	failAt = 3
+	if cache.Has("preserve-index") {
+		t.Fatal("Has succeeded after the cache volume became unavailable")
+	}
+
+	failAt = 0
+	checks = 0
+	if !cache.Has("preserve-index") {
+		t.Fatal("Has did not recover the still-existing entry after the volume returned")
+	}
+	got, ok := cache.Get("preserve-index")
+	if !ok || string(got) != "cached bytes" {
+		t.Fatalf("Get after temporary validation failure = %q,%v; want cached bytes", got, ok)
+	}
+}
+

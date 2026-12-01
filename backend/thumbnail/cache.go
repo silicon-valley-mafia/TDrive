@@ -596,10 +596,16 @@ func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
 		c.mu.Unlock()
 		return nil, false
 	}
-	if err != nil || c.checkDir() != nil {
+	if err != nil {
 		return nil, false
 	}
+	// Register ownership immediately. The volume may disappear during the
+	// validation below; every return after a successful open must still close
+	// the descriptor (notably on Windows, where it can otherwise pin the file).
 	defer file.Close()
+	if c.checkDir() != nil {
+		return nil, false
+	}
 	info, err := file.Stat()
 	if err != nil || info.Size() <= 0 || info.Size() > limit {
 		return nil, false
@@ -646,10 +652,15 @@ func (c *Cache) Has(key string) bool {
 	}
 
 	path, err := c.checkEntryFile(name)
-	if err != nil || c.checkDir() != nil {
+	if err != nil {
 		c.mu.Lock()
 		c.forgetLocked(name)
 		c.mu.Unlock()
+		return false
+	}
+	// A transient volume-validation failure is not evidence that this entry
+	// disappeared. Keep the index intact so reads can resume after remount.
+	if c.checkDir() != nil {
 		return false
 	}
 	if _, err := os.Lstat(path); err != nil {
