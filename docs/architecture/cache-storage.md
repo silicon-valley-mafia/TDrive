@@ -100,6 +100,15 @@ opened updater-cache roots, with file identity checked before removal. Partial
 updater files are left untouched while the volume identity is invalid, because
 the same path may then point at an unrelated underlying directory.
 
+Immediately before installation, the updater opens the cached payload relative
+to the validated cache-root handle, streams its bytes to a private temporary file
+beside the install target, and verifies the copied size and SHA-256. The platform
+installer consumes this staged copy, not the original cache pathname. This keeps
+the bytes fixed even if the selected cache volume disappears after the copy.
+A local staging failure retains the verified cached payload for retry; a payload
+integrity failure is discarded. Verified-stage temporary files are removed after
+installation, and stale files are included in platform and startup cleanup.
+
 ## Platform and RAM behavior
 
 Custom directory selection is desktop-only. Android continues to use its

@@ -809,31 +809,37 @@ func (c *Cache) Put(key string, data []byte) error {
 	tmpInfo, err := tmp.Stat()
 	if err != nil {
 		_ = tmp.Close()
+		// The file was created but could not be identified for safe removal.
+		// Rebuild the index after the active writer exits so the scan can clean
+		// the residue or account for it as overflow.
+		c.markIndexDirty()
 		return err
 	}
-	removeTemp := func() {
+	discardTemp := func() error {
 		_ = tmp.Close()
-		_ = removeFileIfSameOnRoot(c, entryRoot, tmpName, tmpInfo)
+		removeErr := removeFileIfSameOnRoot(c, entryRoot, tmpName, tmpInfo)
+		if removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			// A failed cleanup may leave bytes on disk after a volume loss or
+			// path replacement. Do not keep admitting writes against an index
+			// that cannot account for that temporary file.
+			c.markIndexDirty()
+		}
+		return removeErr
 	}
 	if _, err := tmp.Write(data); err != nil {
-		removeTemp()
-		return err
+		return errors.Join(err, discardTemp())
 	}
 	if err := tmp.Close(); err != nil {
-		_ = removeFileIfSameOnRoot(c, entryRoot, tmpName, tmpInfo)
-		return err
+		return errors.Join(err, discardTemp())
 	}
 	if err := c.checkDir(); err != nil {
-		_ = removeFileIfSameOnRoot(c, entryRoot, tmpName, tmpInfo)
-		return err
+		return errors.Join(err, discardTemp())
 	}
 	if err := removeFileIdentityCheck(entryRoot, tmpName, tmpInfo); err != nil {
-		_ = removeFileIfSameOnRoot(c, entryRoot, tmpName, tmpInfo)
-		return err
+		return errors.Join(err, discardTemp())
 	}
 	if err := entryRoot.Rename(tmpName, fileName); err != nil {
-		_ = removeFileIfSameOnRoot(c, entryRoot, tmpName, tmpInfo)
-		return err
+		return errors.Join(err, discardTemp())
 	}
 	// Rename stays within the opened shard root. Confirm that the new name
 	// still identifies the file before accounting or touching its timestamps.

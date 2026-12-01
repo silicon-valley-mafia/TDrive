@@ -948,6 +948,119 @@ func TestCacheDoesNotForgetConcurrentReplacementAfterLookupFailure(t *testing.T)
 	}
 }
 
+func TestCacheReindexesWhenTempCleanupFailsDuringVolumeLoss(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not permit renaming an open directory handle")
+	}
+	dir := t.TempDir()
+	relocated := dir + "-selected-volume"
+	watchTemp := false
+	triggered := false
+	unavailable := false
+	var replaceErr error
+	cache := NewCacheWithValidator(dir, 1<<20, func() error {
+		if unavailable {
+			return errors.New("selected cache volume is temporarily unavailable")
+		}
+		if watchTemp && !triggered {
+			foundTemp := false
+			if err := filepath.WalkDir(dir, func(_ string, entry os.DirEntry, walkErr error) error {
+				if walkErr != nil {
+					return walkErr
+				}
+				if !entry.IsDir() && strings.HasPrefix(entry.Name(), cacheTempPrefix) {
+					foundTemp = true
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+			if foundTemp {
+				triggered = true
+				if err := os.Rename(dir, relocated); err != nil {
+					replaceErr = err
+					return err
+				}
+				if err := os.Mkdir(dir, 0o700); err != nil {
+					replaceErr = err
+					return err
+				}
+				unavailable = true
+				return errors.New("selected cache volume disappeared while cleaning a temp file")
+			}
+		}
+		return nil
+	})
+
+	if err := cache.Put("known", []byte("known bytes")); err != nil {
+		t.Fatal(err)
+	}
+	watchTemp = true
+	if err := cache.Put("interrupted", []byte("interrupted bytes")); err == nil {
+		t.Fatal("expected Put to report the selected volume loss during temp cleanup")
+	}
+	if !triggered {
+		t.Fatal("test did not replace the selected volume while a temp file existed")
+	}
+	if replaceErr != nil {
+		t.Fatalf("simulate selected-volume replacement: %v", replaceErr)
+	}
+
+	cache.mu.Lock()
+	dirtyAfterFailure := cache.indexDirty
+	cache.mu.Unlock()
+	if !dirtyAfterFailure {
+		t.Fatal("index was not marked dirty after temporary-file cleanup failed")
+	}
+	tempCount := 0
+	if err := filepath.WalkDir(relocated, func(_ string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if !entry.IsDir() && strings.HasPrefix(entry.Name(), cacheTempPrefix) {
+			tempCount++
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if tempCount != 1 {
+		t.Fatalf("temporary files remaining on the selected volume = %d, want 1", tempCount)
+	}
+
+	// Restore the exact selected volume. The next access must rebuild the
+	// index, remove the abandoned temp, and only then allow normal cache use.
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(relocated, dir); err != nil {
+		t.Fatal(err)
+	}
+	unavailable = false
+
+	if got, ok := cache.Get("known"); !ok || string(got) != "known bytes" {
+		t.Fatalf("known entry after cache-index recovery = %q,%v", got, ok)
+	}
+	if got, ok := cache.Get("interrupted"); ok {
+		t.Fatalf("interrupted entry was unexpectedly indexed: %q", got)
+	}
+	if err := filepath.WalkDir(dir, func(_ string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if !entry.IsDir() && strings.HasPrefix(entry.Name(), cacheTempPrefix) {
+			t.Errorf("orphan thumbnail temp remains after index rebuild: %s", entry.Name())
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	used, _, entries := cache.Usage()
+	if used != int64(len("known bytes")) || entries != 1 {
+		t.Fatalf("cache usage after recovery = %d bytes, %d entries; want %d bytes, 1 entry", used, entries, len("known bytes"))
+	}
+}
+
 func TestCacheReindexesEntryPublishedBeforeVolumeDisappears(t *testing.T) {
 	dir := t.TempDir()
 	key := "published-before-volume-loss"
