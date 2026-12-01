@@ -544,11 +544,22 @@ func createCacheTempOnRoot(root *os.Root, pattern string) (*os.File, string, err
 	return nil, "", fmt.Errorf("datadir: could not allocate a unique cache temp name: %w", os.ErrExist)
 }
 
-// RemoveCacheTemp closes and removes a scratch file only while the selected
-// cache volume is still valid and the path still names the file we opened.
-// If the volume disappeared, it leaves the pathname untouched: it may now
-// resolve to an unrelated file in the underlying mount-point directory.
+// RemoveCacheTemp removes a scratch file created in TDrive's cache root.
+// It rejects source-local fallback files, which are handled by RemoveTempFile.
 func RemoveCacheTemp(file *os.File) error {
+	return removeTempFile(file, true)
+}
+
+// RemoveTempFile removes an owned scratch file from either the cache or a
+// source-local staging directory. When the file is inside the configured
+// cache, it validates the selected volume before removal. The parent directory
+// is opened first so a later unmount cannot redirect removal to the underlying
+// mount-point directory.
+func RemoveTempFile(file *os.File) error {
+	return removeTempFile(file, false)
+}
+
+func removeTempFile(file *os.File, cacheOnly bool) error {
 	if file == nil {
 		return nil
 	}
@@ -556,46 +567,99 @@ func RemoveCacheTemp(file *os.File) error {
 	openedInfo, statErr := file.Stat()
 	closeErr := file.Close()
 	if statErr != nil {
-		return fmt.Errorf("datadir: inspect cache temp: %w", statErr)
+		return fmt.Errorf("datadir: inspect temp file: %w", statErr)
 	}
 	if closeErr != nil {
-		return fmt.Errorf("datadir: close cache temp: %w", closeErr)
+		return fmt.Errorf("datadir: close temp file: %w", closeErr)
 	}
-	cacheDir, err := CacheDir()
+	absolute, err := filepath.Abs(name)
 	if err != nil {
-		return fmt.Errorf("datadir: resolve cache temp directory: %w", err)
+		return fmt.Errorf("datadir: resolve temp file path: %w", err)
 	}
-	relative, err := filepath.Rel(cacheDir, name)
-	if err != nil || relative == "." || relative == ".." || filepath.IsAbs(relative) || filepath.Dir(relative) != "." {
+	cacheRelative, cacheOwned, err := relativeToCacheDir(absolute)
+	if err != nil {
+		return err
+	}
+	if cacheOnly && (!cacheOwned || filepath.Dir(cacheRelative) != ".") {
 		return fmt.Errorf("datadir: cache temp file is outside the configured cache directory")
 	}
-	// Pin the parent directory before validating the selected volume. If the
-	// mount disappears after validation, Root.Remove still operates relative
-	// to this opened directory instead of resolving the old absolute path
-	// against whatever filesystem is now mounted there.
-	root, err := os.OpenRoot(filepath.Dir(name))
+
+	parent := filepath.Dir(absolute)
+	root, err := os.OpenRoot(parent)
 	if err != nil {
-		return fmt.Errorf("datadir: open cache temp directory: %w", err)
+		return fmt.Errorf("datadir: open temp file directory: %w", err)
 	}
 	defer root.Close()
+	openedParent, err := root.Stat(".")
+	if err != nil {
+		return fmt.Errorf("datadir: inspect opened temp directory: %w", err)
+	}
+	pathParent, err := os.Lstat(parent)
+	if err != nil || !pathParent.IsDir() || !os.SameFile(openedParent, pathParent) {
+		if err == nil {
+			err = fmt.Errorf("temp file directory changed while opening")
+		}
+		return fmt.Errorf("datadir: temp file directory changed: %w", err)
+	}
 
-	currentInfo, err := root.Lstat(filepath.Base(name))
+	base := filepath.Base(absolute)
+	currentInfo, err := root.Lstat(base)
 	if os.IsNotExist(err) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("datadir: inspect cache temp path: %w", err)
+		return fmt.Errorf("datadir: inspect temp file path: %w", err)
 	}
 	if !currentInfo.Mode().IsRegular() || !os.SameFile(openedInfo, currentInfo) {
-		return fmt.Errorf("datadir: cache temp path no longer names the opened file")
+		return fmt.Errorf("datadir: temp file path no longer names the opened file")
 	}
-	if err := ValidateCacheVolume(); err != nil {
-		return fmt.Errorf("datadir: cache volume unavailable; leaving temp in place: %w", err)
+	if cacheOwned {
+		if err := ValidateCacheVolume(); err != nil {
+			return fmt.Errorf("datadir: cache volume unavailable; leaving temp in place: %w", err)
+		}
 	}
-	if err := root.Remove(filepath.Base(name)); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("datadir: remove cache temp: %w", err)
+	if err := root.Remove(base); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("datadir: remove temp file: %w", err)
 	}
 	return nil
+}
+
+// relativeToCacheDir detects cache-owned paths without creating directories.
+// It compares both the configured spelling and resolved filesystem paths so
+// aliases (for example macOS /var -> /private/var) retain the same ownership.
+func relativeToCacheDir(path string) (string, bool, error) {
+	base := CacheBase()
+	if base == "" {
+		var err error
+		base, err = os.UserCacheDir()
+		if err != nil {
+			return "", false, fmt.Errorf("datadir: resolve cache base: %w", err)
+		}
+	}
+	cacheDir, err := filepath.Abs(filepath.Join(base, appDir))
+	if err != nil {
+		return "", false, fmt.Errorf("datadir: resolve cache directory: %w", err)
+	}
+	if relative, ok := relativePath(cacheDir, path); ok {
+		return relative, true, nil
+	}
+	resolvedCache, cacheErr := filepath.EvalSymlinks(cacheDir)
+	resolvedPath, pathErr := filepath.EvalSymlinks(path)
+	if cacheErr == nil && pathErr == nil {
+		if relative, ok := relativePath(resolvedCache, resolvedPath); ok {
+			return relative, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+func relativePath(root, path string) (string, bool) {
+	relative, err := filepath.Rel(root, path)
+	if err != nil || relative == "." || relative == ".." || filepath.IsAbs(relative) ||
+		strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return relative, true
 }
 
 // CleanupCacheTemps removes app-owned scratch files left by an interrupted

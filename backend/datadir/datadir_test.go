@@ -786,3 +786,64 @@ func TestRemoveCacheTempDoesNotRemoveReplacedPath(t *testing.T) {
 	}
 }
 
+
+func TestRemoveTempFileRemovesExternalFallbackWhenCacheVolumeIsUnavailable(t *testing.T) {
+	clearOverride(t)
+	cacheBase := t.TempDir()
+	marker := "selected-volume-token"
+	markerPath := filepath.Join(cacheBase, CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(cacheBase, marker)
+
+	externalDir := t.TempDir()
+	file, err := os.CreateTemp(externalDir, "tdrive-source-stage-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := file.Name()
+	if _, err := file.WriteString("source-local ciphertext"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(markerPath, []byte("replacement-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := RemoveTempFile(file); err != nil {
+		t.Fatalf("remove source-local fallback while cache volume is unavailable: %v", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("source-local temporary file remains: %v", err)
+	}
+}
+
+func TestRemoveTempFilePreservesCacheTempWhenVolumeIdentityChanges(t *testing.T) {
+	clearOverride(t)
+	cacheBase := t.TempDir()
+	marker := "selected-volume-token"
+	markerPath := filepath.Join(cacheBase, CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(cacheBase, marker)
+
+	file, err := CreateCacheTemp("tdrive-test-*")
+	if err != nil {
+		t.Fatalf("create cache temp: %v", err)
+	}
+	path := file.Name()
+	if _, err := file.WriteString("cache payload"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(markerPath, []byte("replacement-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := RemoveTempFile(file); err == nil {
+		t.Fatal("expected cache temp removal to fail after volume identity changed")
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("cache temp was removed after volume identity changed: %v", err)
+	}
+}
