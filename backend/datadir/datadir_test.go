@@ -184,6 +184,31 @@ func TestCacheDirRejectsReplacedBaseBeforeCreatingCacheChild(t *testing.T) {
 		t.Fatalf("replacement cache base received a TDrive directory: %v", err)
 	}
 }
+func TestCreateCacheTempReturnsAbsoluteNameAndRemovesSafely(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	SetCache(base)
+
+	tmp, err := CreateCacheTemp("tdrive-test-*")
+	if err != nil {
+		t.Fatalf("create cache temp: %v", err)
+	}
+	path := tmp.Name()
+	if !filepath.IsAbs(path) {
+		_ = tmp.Close()
+		t.Fatalf("cache temp name = %q, want an absolute path", path)
+	}
+	if _, err := tmp.WriteString("temporary payload"); err != nil {
+		_ = tmp.Close()
+		t.Fatal(err)
+	}
+	if err := RemoveCacheTemp(tmp); err != nil {
+		t.Fatalf("remove cache temp: %v", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("cache temp still exists after safe removal: %v", err)
+	}
+}
 func TestCreateCacheTempUsesOpenedCacheDirectoryAfterPathReplacement(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("renaming an opened cache directory is not supported on Windows")
