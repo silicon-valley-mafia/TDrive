@@ -147,6 +147,37 @@ func TestRemovePhotoBackupCachePathPreservesDataWhenVolumeUnavailable(t *testing
 	}
 }
 
+func TestRemovePhotoBackupCacheRootPreservesDataWhenVolumeUnavailable(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	base := t.TempDir()
+	marker, err := ensureCacheVolumeMarker(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	datadir.SetCustomCache(base, marker)
+	cache, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := ensurePhotoBackupCacheRoot(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := filepath.Join(root, "keep.bin")
+	if err := os.WriteFile(payload, []byte("retain on unmount"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, datadir.CacheVolumeMarkerName), []byte("different-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := removePhotoBackupCacheRoot(cache); err == nil {
+		t.Fatal("expected cleanup to reject an unavailable selected volume")
+	}
+	if got, err := os.ReadFile(payload); err != nil || string(got) != "retain on unmount" {
+		t.Fatalf("staging data changed during unavailable-volume cleanup: contents=%q err=%v", got, err)
+	}
+}
 func TestStagePhotoBackupFileCreatesPrivateNamedSnapshot(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "holiday.jpg")
 	if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {

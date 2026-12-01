@@ -65,6 +65,10 @@ WebDAV PUT buffering. Startup orphan cleanup also pins the cache directory and
 removes owned names relative to that opened directory. Abandoned files that
 cannot be safely removed remain for a later cleanup pass.
 
+Photo-backup staging creates and removes its private per-resource directories
+relative to an opened cache-root handle. Cleanup does not resolve the selected
+cache path again for recursive deletion after a volume change.
+
 Thumbnail cache operations validate the selected volume before disk access.
 Updater checks, downloads, cache pruning and installation validate it as well.
 Pruning removes entries relative to an opened cache-root handle after checking
