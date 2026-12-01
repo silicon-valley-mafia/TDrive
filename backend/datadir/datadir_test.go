@@ -1044,3 +1044,75 @@ func TestLoadCustomCacheLocationKeepsDefaultWhenPreferenceIsAbsent(t *testing.T)
 		t.Fatalf("absent preference selected a custom cache: base=%q configured=%v", CacheBase(), CustomCacheConfigured())
 	}
 }
+
+func TestLoadCustomCacheLocationRejectsOversizedPreference(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+	configDir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := t.TempDir()
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(cacheLocationPreference{Base: base, Marker: marker})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload = append(payload, []byte(strings.Repeat(" ", int(maxCacheLocationPreferenceBytes)+1))...)
+	if err := os.WriteFile(filepath.Join(configDir, CacheLocationConfigName), payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := LoadCustomCacheLocation(); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("oversized preference error = %v, want size-limit error", err)
+	}
+	if !CustomCacheConfigured() {
+		t.Fatal("oversized preference did not leave cache disabled")
+	}
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("oversized preference unexpectedly enabled a cache directory")
+	}
+}
+
+func TestLoadCustomCacheLocationRejectsSymlinkedPreference(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating file symlinks may require elevated privileges on Windows")
+	}
+	clearOverride(t)
+	Set(t.TempDir())
+	configDir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := t.TempDir()
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(cacheLocationPreference{Base: base, Marker: marker})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "external-cache-preference.json")
+	if err := os.WriteFile(target, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(configDir, CacheLocationConfigName)
+	if err := os.Symlink(target, configPath); err != nil {
+		t.Skipf("create preference symlink: %v", err)
+	}
+
+	if err := LoadCustomCacheLocation(); err == nil {
+		t.Fatal("expected symlinked cache preference to be rejected")
+	}
+	if !CustomCacheConfigured() || CacheBase() != configPath {
+		t.Fatalf("symlinked preference override = (%q, %v), want fail-closed config path", CacheBase(), CustomCacheConfigured())
+	}
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("symlinked preference unexpectedly enabled a cache directory")
+	}
+}
+

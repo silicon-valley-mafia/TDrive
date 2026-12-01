@@ -4,11 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 )
+
+const maxCacheLocationPreferenceBytes int64 = 4 << 10
 
 // CacheLocationConfigName is the persisted desktop cache-location preference.
 // The preference itself lives in TDrive's persistent data directory, not cache.
@@ -33,20 +36,58 @@ func LoadCustomCacheLocation() error {
 		return fmt.Errorf("datadir: resolve cache preference directory: %w", err)
 	}
 	configPath := filepath.Join(configDir, CacheLocationConfigName)
-	payload, err := os.ReadFile(configPath)
+	preferenceInfo, err := os.Lstat(configPath)
 	if errors.Is(err, os.ErrNotExist) {
-		// Distinguish an absent preference from a dangling symlink. The latter
-		// means a preference exists but cannot be read, so it must not silently
-		// re-enable the OS-default cache.
-		if _, statErr := os.Lstat(configPath); errors.Is(statErr, os.ErrNotExist) {
-			return nil
-		}
-		failClosedCacheLocationPreference(configPath)
-		return fmt.Errorf("datadir: read cache location preference: %w", err)
+		return nil
 	}
 	if err != nil {
 		failClosedCacheLocationPreference(configPath)
+		return fmt.Errorf("datadir: inspect cache location preference: %w", err)
+	}
+	if !preferenceInfo.Mode().IsRegular() {
+		failClosedCacheLocationPreference(configPath)
+		return fmt.Errorf("datadir: cache location preference must be a regular file")
+	}
+	if preferenceInfo.Size() <= 0 || preferenceInfo.Size() > maxCacheLocationPreferenceBytes {
+		failClosedCacheLocationPreference(configPath)
+		return fmt.Errorf("datadir: cache location preference size is invalid")
+	}
+
+	// Pin the preference file between inspection and reading. A symlink or
+	// replacement at the config path must not redirect startup to an arbitrary
+	// file, and the size limit keeps malformed state from causing unbounded
+	// memory allocation.
+	preferenceFile, err := os.Open(configPath)
+	if err != nil {
+		failClosedCacheLocationPreference(configPath)
+		return fmt.Errorf("datadir: open cache location preference: %w", err)
+	}
+	openedInfo, statErr := preferenceFile.Stat()
+	if statErr != nil || !openedInfo.Mode().IsRegular() || !os.SameFile(preferenceInfo, openedInfo) {
+		_ = preferenceFile.Close()
+		failClosedCacheLocationPreference(configPath)
+		if statErr != nil {
+			return fmt.Errorf("datadir: inspect opened cache location preference: %w", statErr)
+		}
+		return fmt.Errorf("datadir: cache location preference changed while opening")
+	}
+	payload, readErr := io.ReadAll(io.LimitReader(preferenceFile, maxCacheLocationPreferenceBytes+1))
+	closeErr := preferenceFile.Close()
+	if err := errors.Join(readErr, closeErr); err != nil {
+		failClosedCacheLocationPreference(configPath)
 		return fmt.Errorf("datadir: read cache location preference: %w", err)
+	}
+	currentInfo, err := os.Lstat(configPath)
+	if err != nil || !currentInfo.Mode().IsRegular() || !os.SameFile(openedInfo, currentInfo) {
+		failClosedCacheLocationPreference(configPath)
+		if err != nil {
+			return fmt.Errorf("datadir: recheck cache location preference: %w", err)
+		}
+		return fmt.Errorf("datadir: cache location preference changed while reading")
+	}
+	if int64(len(payload)) > maxCacheLocationPreferenceBytes {
+		failClosedCacheLocationPreference(configPath)
+		return fmt.Errorf("datadir: cache location preference exceeds %d bytes", maxCacheLocationPreferenceBytes)
 	}
 	var saved cacheLocationPreference
 	if err := json.Unmarshal(payload, &saved); err != nil {
