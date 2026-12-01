@@ -93,6 +93,54 @@ func TestCacheEvictsAnotherEntryWhenOldestDeleteFails(t *testing.T) {
 	}
 }
 
+func TestCacheEvictionPinsRootAgainstPathReplacement(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming an opened cache directory is not supported on Windows")
+	}
+	parent := filepath.Join(t.TempDir(), "cache-parent")
+	if err := os.Mkdir(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(parent, "thumbnails")
+	cache := NewCache(dir, 1<<20)
+	if err := cache.Put("entry", []byte("old cache")); err != nil {
+		t.Fatal(err)
+	}
+	name := cacheRelativeName("entry")
+	oldDir := dir + "-opened"
+	underlyingPath := filepath.Join(dir, name)
+	const underlyingContents = "underlying replacement"
+	calls := 0
+	cache.validateDir = func() error {
+		calls++
+		if calls == 5 {
+			if err := os.Rename(dir, oldDir); err != nil {
+				return err
+			}
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				return err
+			}
+			if err := os.MkdirAll(filepath.Dir(underlyingPath), 0o700); err != nil {
+				return err
+			}
+			if err := os.WriteFile(underlyingPath, []byte(underlyingContents), 0o600); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	cache.mu.Lock()
+	removed := cache.removeLocked(name)
+	cache.mu.Unlock()
+	if !removed {
+		t.Fatal("expected the cached entry to be removed from the opened cache root")
+	}
+	got, err := os.ReadFile(underlyingPath)
+	if err != nil || string(got) != underlyingContents {
+		t.Fatalf("underlying replacement changed: contents=%q err=%v", got, err)
+	}
+}
 func TestCacheUsageAndClear(t *testing.T) {
 	cache := NewCache(t.TempDir(), 100)
 	if err := cache.Put("entry", []byte("value")); err != nil {
