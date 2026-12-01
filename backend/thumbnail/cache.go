@@ -565,7 +565,7 @@ func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
 		return nil, false
 	}
 
-	file, path, err := c.openEntryFile(name)
+	file, _, err := c.openEntryFile(name)
 	if errors.Is(err, os.ErrNotExist) {
 		c.mu.Lock()
 		c.forgetLocked(name)
