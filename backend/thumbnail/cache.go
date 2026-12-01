@@ -620,8 +620,10 @@ func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
 	c.ensureInitLocked()
 	name, known := c.lookupNameLocked(key)
 	var expected *list.Element
+	var expectedInfo os.FileInfo
 	if known {
 		expected = c.entries[name]
+		expectedInfo = expected.Value.(entry).fileInfo
 	}
 	c.mu.Unlock()
 	if !known || c.checkDir() != nil {
@@ -644,7 +646,8 @@ func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
 		return nil, false
 	}
 	info, err := file.Stat()
-	if err != nil || info.Size() <= 0 || info.Size() > limit {
+	if err != nil || info.Size() <= 0 || info.Size() > limit ||
+		expectedInfo == nil || !os.SameFile(expectedInfo, info) {
 		return nil, false
 	}
 	data, err := readCacheEntryLimited(file, info.Size(), limit)
@@ -657,7 +660,7 @@ func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
 
 	now := time.Now()
 	c.mu.Lock()
-	c.touchLocked(name, now)
+	c.touchIfCurrentLocked(name, expected, expectedInfo, info, now)
 	c.mu.Unlock()
 	if root, err := c.openPinnedRoot(); err == nil {
 		_ = touchFileOnRoot(c, root, name, info, now)
@@ -701,6 +704,7 @@ func (c *Cache) Has(key string) bool {
 		return false
 	}
 	expected := c.entries[name]
+	expectedInfo := expected.Value.(entry).fileInfo
 	c.mu.Unlock()
 
 	// Pin the selected cache root before reporting a hit. A path-based Lstat
@@ -726,17 +730,19 @@ func (c *Cache) Has(key string) bool {
 		}
 		return false
 	}
-	if !info.Mode().IsRegular() {
-		// A symlink or another non-regular replacement is not evidence that
-		// the indexed entry vanished from the selected cache. Keep its index
-		// record so it can be found again if the original shard is restored.
+	if !info.Mode().IsRegular() || expectedInfo == nil || !os.SameFile(expectedInfo, info) {
+		// A replacement at the same shard path is not the indexed cache entry.
+		// Keep the original index record so it can be found again if restored.
 		return false
 	}
 
 	now := time.Now()
 	c.mu.Lock()
-	c.touchLocked(name, now)
+	touched := c.touchIfCurrentLocked(name, expected, expectedInfo, info, now)
 	c.mu.Unlock()
+	if !touched {
+		return false
+	}
 	_ = touchFileOnRoot(c, root, clean, info, now)
 	return true
 }
@@ -1404,6 +1410,28 @@ func (c *Cache) touchLocked(name string, now time.Time) {
 	e.used = now
 	elem.Value = e
 	c.lru.MoveToFront(elem)
+}
+
+// touchIfCurrentLocked updates recency only when the disk file and index
+// entry still describe the same generation captured by the lookup. A concurrent
+// Put may replace the path while a reader holds the old file descriptor; that
+// read can return its old bytes, but it must not make the new generation MRU.
+func (c *Cache) touchIfCurrentLocked(name string, expected *list.Element, expectedInfo, observedInfo os.FileInfo, now time.Time) bool {
+	if expected == nil || expectedInfo == nil || observedInfo == nil || !os.SameFile(expectedInfo, observedInfo) {
+		return false
+	}
+	current, ok := c.entries[name]
+	if !ok || current != expected {
+		return false
+	}
+	e := current.Value.(entry)
+	if e.fileInfo == nil || !os.SameFile(e.fileInfo, observedInfo) {
+		return false
+	}
+	e.used = now
+	current.Value = e
+	c.lru.MoveToFront(current)
+	return true
 }
 
 func (c *Cache) lookupNameLocked(key string) (string, bool) {

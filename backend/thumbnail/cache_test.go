@@ -1550,3 +1550,75 @@ func TestCacheGetRejectsSymlinkedShardParent(t *testing.T) {
 	}
 }
 
+
+func TestCacheRejectsReplacementAtIndexedPath(t *testing.T) {
+	dir := t.TempDir()
+	cache := NewCache(dir, 1<<20)
+	original := []byte("verified thumbnail bytes")
+	if err := cache.Put("identity-check", original); err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(dir, cacheRelativeName("identity-check"))
+	backup := path + ".original"
+	if err := os.Rename(path, backup); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("unindexed replacement"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cache.Get("identity-check"); ok {
+		t.Fatal("Get accepted a replacement file at the indexed shard path")
+	}
+	if cache.Has("identity-check") {
+		t.Fatal("Has accepted a replacement file at the indexed shard path")
+	}
+	if used, _, entries := cache.Usage(); used != int64(len(original)) || entries != 1 {
+		t.Fatalf("replacement changed indexed usage: used=%d entries=%d", used, entries)
+	}
+
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(backup, path); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := cache.Get("identity-check")
+	if !ok || !bytes.Equal(got, original) {
+		t.Fatalf("restored indexed entry = %q,%v; want %q,true", got, ok, original)
+	}
+}
+
+func TestCacheDoesNotTouchReplacementGeneration(t *testing.T) {
+	cache := NewCache(t.TempDir(), 1<<20)
+	if err := cache.Put("same-key", []byte("old")); err != nil {
+		t.Fatal(err)
+	}
+	name := cacheRelativeName("same-key")
+	cache.mu.Lock()
+	oldElem := cache.entries[name]
+	oldInfo := oldElem.Value.(entry).fileInfo
+	cache.mu.Unlock()
+
+	if err := cache.Put("same-key", []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.Put("newest", []byte("newest")); err != nil {
+		t.Fatal(err)
+	}
+
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	current := cache.entries[name]
+	if current == oldElem {
+		t.Fatal("Put did not publish a new index generation")
+	}
+	front := cache.lru.Front()
+	if cache.touchIfCurrentLocked(name, oldElem, oldInfo, oldInfo, time.Now()) {
+		t.Fatal("stale lookup touched a replacement generation")
+	}
+	if cache.lru.Front() != front {
+		t.Fatal("stale lookup changed LRU order for the replacement generation")
+	}
+}
+
