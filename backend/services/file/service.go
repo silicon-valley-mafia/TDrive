@@ -414,13 +414,11 @@ func (s *Service) writeCiphertextTemp(plain io.Reader, plaintextSize int64, mast
 		return nil, err
 	}
 	if err := s.encryptStoredStream(plain, tmp, keyCopy, plaintextSize); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmp.Name())
+		discardStagedTemp(tmp)
 		return nil, err
 	}
 	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmp.Name())
+		discardStagedTemp(tmp)
 		return nil, err
 	}
 	return tmp, nil
@@ -435,8 +433,7 @@ func stageUploadPart(ctx context.Context, dir string, source io.Reader, size int
 		return nil, err
 	}
 	remove := func() {
-		_ = tmp.Close()
-		_ = os.Remove(tmp.Name())
+		discardStagedTemp(tmp)
 	}
 	written, err := io.CopyN(tmp, &contextReader{ctx: ctx, source: source}, size)
 	if err != nil {
@@ -452,6 +449,27 @@ func stageUploadPart(ctx context.Context, dir string, source io.Reader, size int
 		return nil, err
 	}
 	return tmp, nil
+}
+
+// discardStagedTemp closes and removes a scratch file only while the selected
+// cache volume is still valid and the path still names the file we opened.
+// Without a custom cache volume, validation is a no-op and source-local staging
+// keeps its normal cleanup behavior.
+func discardStagedTemp(tmp *os.File) {
+	if tmp == nil {
+		return
+	}
+	name := tmp.Name()
+	openedInfo, statErr := tmp.Stat()
+	closeErr := tmp.Close()
+	if statErr != nil || closeErr != nil || datadir.ValidateCacheVolume() != nil {
+		return
+	}
+	currentInfo, err := os.Lstat(name)
+	if err != nil || !currentInfo.Mode().IsRegular() || !os.SameFile(openedInfo, currentInfo) {
+		return
+	}
+	_ = os.Remove(name)
 }
 
 func createTempWithFallback(dir string, pattern string) (*os.File, error) {
