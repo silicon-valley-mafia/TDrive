@@ -314,6 +314,9 @@ func TestCacheDirRequiresMatchingVolumeMarker(t *testing.T) {
 }
 
 func TestValidateCacheVolumeRejectsReplacedBaseHandle(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not permit renaming an opened directory handle")
+	}
 	clearOverride(t)
 	basePath := filepath.Join(t.TempDir(), "selected-cache")
 	if err := os.Mkdir(basePath, 0o700); err != nil {
@@ -370,6 +373,9 @@ func TestRemoveCacheTempRejectsFilesOutsideConfiguredCacheDirectory(t *testing.T
 	}
 }
 func TestCacheDirRejectsReplacedBaseBeforeCreatingCacheChild(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not permit renaming an opened directory handle")
+	}
 	clearOverride(t)
 	base := filepath.Join(t.TempDir(), "selected-cache")
 	if err := os.Mkdir(base, 0o700); err != nil {
@@ -1070,6 +1076,45 @@ func TestLoadCustomCacheLocationRejectsRelativeBase(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(base, appDir)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("relative preference created a cache directory: %v", err)
+	}
+}
+
+func TestLoadCustomCacheLocationOverridesWindowsLocalAppData(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows profile environment variables are specific to Windows")
+	}
+	clearOverride(t)
+	roamingData := t.TempDir()
+	localCache := t.TempDir()
+	selectedCache := t.TempDir()
+	t.Setenv("AppData", roamingData)
+	t.Setenv("LocalAppData", localCache)
+
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(selectedCache, CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	saveCacheLocationPreferenceForTest(t, selectedCache, marker)
+
+	configDir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(roamingData, "TDrive"); configDir != want {
+		t.Fatalf("persistent config directory = %q, want APPDATA path %q", configDir, want)
+	}
+	if err := LoadCustomCacheLocation(); err != nil {
+		t.Fatalf("load selected Windows cache location: %v", err)
+	}
+	got, err := CacheDir()
+	if err != nil {
+		t.Fatalf("resolve selected Windows cache directory: %v", err)
+	}
+	if want := filepath.Join(selectedCache, "TDrive"); got != want {
+		t.Fatalf("cache directory = %q, want selected volume %q", got, want)
+	}
+	if _, err := os.Lstat(filepath.Join(localCache, "TDrive")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("default LOCALAPPDATA cache directory was created after loading custom selection: %v", err)
 	}
 }
 

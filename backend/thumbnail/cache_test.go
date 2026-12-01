@@ -759,7 +759,7 @@ func TestCacheShardsAndFilesKeepPrivatePermissions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if info.Mode().Perm() != cacheDirMode {
+		if runtime.GOOS != "windows" && info.Mode().Perm() != cacheDirMode {
 			t.Fatalf("directory %s mode=%o, want %o", path, info.Mode().Perm(), cacheDirMode)
 		}
 	}
@@ -767,7 +767,7 @@ func TestCacheShardsAndFilesKeepPrivatePermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != cacheFileMode {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != cacheFileMode {
 		t.Fatalf("file mode=%o, want %o", info.Mode().Perm(), cacheFileMode)
 	}
 }
