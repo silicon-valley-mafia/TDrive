@@ -456,8 +456,6 @@ func TestInstallUsesPinnedVerifiedPayloadWhenCachePathIsReplaced(t *testing.T) {
 
 func TestInstallKeepsReadyPayloadWhenLocalStagingDirectoryIsUnavailable(t *testing.T) {
 	f := newFixture(t, "1.7.0", "1.8.0")
-	// Service.Check snapshots the install target; configure it before checking.
-	f.installer.target.Path = filepath.Join(t.TempDir(), "missing-install-dir", "TDrive.app")
 	if state := f.service.Check(context.Background()); state.Phase != PhaseAvailable {
 		t.Fatalf("Check state = %+v, want available", state)
 	}
@@ -467,8 +465,12 @@ func TestInstallKeepsReadyPayloadWhenLocalStagingDirectoryIsUnavailable(t *testi
 	f.waitPhase(PhaseReady)
 	payloadPath := filepath.Join(f.cacheDir, f.assetName)
 
-	// Simulate a temporarily unavailable install target directory. This is not
-	// a payload-integrity failure and must not discard the verified download.
+	// Change the already-resolved target only after the release is downloaded.
+	// This simulates the install directory becoming unavailable between Check
+	// and Install, without disabling installability during release resolution.
+	f.service.target.Path = filepath.Join(t.TempDir(), "missing-install-dir", "TDrive.app")
+	// A local staging failure is not a payload-integrity failure and must not
+	// discard the verified download.
 	if err := f.service.Install(); err == nil {
 		t.Fatal("Install succeeded with a missing target directory")
 	}
