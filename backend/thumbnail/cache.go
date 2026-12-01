@@ -728,17 +728,13 @@ func (c *Cache) Put(key string, data []byte) error {
 	}
 
 	// Repair private directory modes through open handles, not path re-resolution.
-	if err := chmodDirectoryOnRoot(root, "."); err != nil {
-		return err
-	}
+	// Keep this best-effort, matching the previous cache behavior on platforms
+	// that do not permit changing a directory's mode through an open handle.
+	_ = chmodDirectoryOnRoot(root, ".")
 	if parentDir := filepath.Dir(relativeDir); parentDir != "." {
-		if err := chmodDirectoryOnRoot(root, parentDir); err != nil {
-			return err
-		}
+		_ = chmodDirectoryOnRoot(root, parentDir)
 	}
-	if err := chmodDirectoryOnRoot(root, relativeDir); err != nil {
-		return err
-	}
+	_ = chmodDirectoryOnRoot(root, relativeDir)
 	if err := c.checkDir(); err != nil {
 		return err
 	}
