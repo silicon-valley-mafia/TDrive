@@ -424,6 +424,13 @@ func (c *Cache) chmodDirectory(name string) error {
 		return err
 	}
 	defer root.Close()
+	if name != "." {
+		clean, err := c.checkEntryParentOnRoot(root, name)
+		if err != nil {
+			return err
+		}
+		name = clean
+	}
 	return chmodDirectoryOnRoot(root, name)
 }
 
@@ -727,6 +734,10 @@ func (c *Cache) Put(key string, data []byte) error {
 	if err := c.checkDir(); err != nil {
 		return err
 	}
+	relativeDir, err = c.checkEntryParentOnRoot(root, relativeDir)
+	if err != nil {
+		return err
+	}
 	entryDirInfo, err := checkDirectoryOnRoot(root, relativeDir)
 	if err != nil {
 		return err
@@ -749,6 +760,10 @@ func (c *Cache) Put(key string, data []byte) error {
 	// that do not permit changing a directory's mode through an open handle.
 	_ = chmodDirectoryOnRoot(root, ".")
 	if parentDir := filepath.Dir(relativeDir); parentDir != "." {
+		parentDir, err = c.checkEntryParentOnRoot(root, parentDir)
+		if err != nil {
+			return err
+		}
 		_ = chmodDirectoryOnRoot(root, parentDir)
 	}
 	_ = chmodDirectoryOnRoot(root, relativeDir)
