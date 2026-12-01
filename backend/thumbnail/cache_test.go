@@ -1630,7 +1630,7 @@ func TestCacheDoesNotCommitIndexWhenVolumeDisappearsAfterWalk(t *testing.T) {
 	}
 
 	// First measure the deterministic validator calls for this directory
-	// layout. The guarded scan fails on the next call, which is the post-walk
+	// layout. The guarded scan fails on the final call, which is the post-walk
 	// validation immediately before the index would otherwise be committed.
 	baselineChecks := 0
 	probe := NewCacheWithValidator(dir, 1<<20, func() error {
@@ -1645,7 +1645,7 @@ func TestCacheDoesNotCommitIndexWhenVolumeDisappearsAfterWalk(t *testing.T) {
 	checks := 0
 	cache := NewCacheWithValidator(dir, 1<<20, func() error {
 		checks++
-		if checks == baselineChecks+1 {
+		if checks == baselineChecks {
 			return errors.New("selected cache volume disappeared after traversal")
 		}
 		return nil
