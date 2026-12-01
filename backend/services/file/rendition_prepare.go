@@ -80,7 +80,7 @@ prepare:
 	if err != nil {
 		return 0, err
 	}
-	defer func() { stored.Close(); os.Remove(stored.Name()) }()
+	defer func() { _ = datadir.RemoveCacheTemp(stored) }()
 	// Encrypted originals remain ciphertext on disk. The private temporary file
 	// is removed for every success, cancellation and decode-failure path.
 	writer := &preparationWriter{dst: stored, remaining: snapshot.StoredSize}

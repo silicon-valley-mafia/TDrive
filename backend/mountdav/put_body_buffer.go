@@ -43,23 +43,16 @@ func bufferUnknownLengthPUTBody(response http.ResponseWriter, body io.ReadCloser
 	limited := http.MaxBytesReader(response, body, maxBufferedPUTBodyBytes)
 	written, copyErr := io.Copy(file, limited)
 	if copyErr != nil {
-		_ = file.Close()
-		_ = os.Remove(file.Name())
+		_ = datadir.RemoveCacheTemp(file)
 		return nil, 0, copyErr
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		_ = file.Close()
-		_ = os.Remove(file.Name())
+		_ = datadir.RemoveCacheTemp(file)
 		return nil, 0, err
 	}
 	return file, written, nil
 }
 
 func closeAndRemoveTempFile(file *os.File) {
-	if file == nil {
-		return
-	}
-	name := file.Name()
-	_ = file.Close()
-	_ = os.Remove(name)
+	_ = datadir.RemoveCacheTemp(file)
 }
