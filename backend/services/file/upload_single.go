@@ -19,6 +19,12 @@ import (
 
 // openUploadSource pins cache-owned files to an open descriptor. The boolean
 // reports whether resumable upload's path-based reopen must be disabled.
+// resumableUploadEligible is false for cache-owned sources because the
+// resumable path reopens by pathname instead of retaining the pinned descriptor.
+func resumableUploadEligible(requested, cacheOwnedSource bool) bool {
+	return requested && !cacheOwnedSource
+}
+
 func openUploadSource(path string) (*os.File, bool, error) {
 	file, err := datadir.OpenCacheFile(path)
 	if errors.Is(err, datadir.ErrPathOutsideCache) {
@@ -121,7 +127,7 @@ func (s *Service) uploadSingleWithObserver(ctx context.Context, uploadID int, fi
 	// Resumable upload reopens its source by path. Cache-owned sources must
 	// stay on the descriptor pinned above, so use the regular streaming
 	// multipart path for those files instead.
-	meta, op, header, err := s.uploadVisibleSource(ctx, uploadID, source, filePath, filename, plaintextSize, parentID, channelID, wantEncrypted, peer, observer, resumable && !cacheOwnedSource)
+	meta, op, header, err := s.uploadVisibleSource(ctx, uploadID, source, filePath, filename, plaintextSize, parentID, channelID, wantEncrypted, peer, observer, resumableUploadEligible(resumable, cacheOwnedSource))
 	if err != nil {
 		slog.Error("file: upload failed", "channel_id", channelID, "name", filename, "size", plaintextSize, "error", err)
 	} else {

@@ -10,6 +10,18 @@ import (
 	"TDrive/backend/datadir"
 )
 
+func TestResumableUploadEligibilityRejectsCacheOwnedSources(t *testing.T) {
+	if !resumableUploadEligible(true, false) {
+		t.Fatal("ordinary external sources should retain resumable uploads")
+	}
+	if resumableUploadEligible(true, true) {
+		t.Fatal("cache-owned sources must not be reopened by resumable path")
+	}
+	if resumableUploadEligible(false, false) {
+		t.Fatal("a caller that did not request resumable upload must keep it disabled")
+	}
+}
+
 func TestOpenUploadSourcePinsConfiguredCacheFile(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("renaming an opened cache directory is not supported on Windows")
