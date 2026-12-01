@@ -39,6 +39,64 @@ func saveCacheLocationPreferenceForTest(t *testing.T, base, marker string) {
 	}
 }
 
+func TestDefaultCacheDirRejectsPersistentDataOverlap(t *testing.T) {
+	if runtime.GOOS != "windows" && runtime.GOOS != "linux" {
+		t.Skip("environment-controlled default cache roots are tested on Windows and Linux")
+	}
+	for _, tc := range []struct {
+		name          string
+		dataBase      func(string) string
+		cacheBase     func(string) string
+	}{
+		{
+			name: "same root",
+			dataBase: func(root string) string { return root },
+			cacheBase: func(root string) string { return root },
+		},
+		{
+			name: "cache nested under persistent data",
+			dataBase: func(root string) string { return root },
+			cacheBase: func(root string) string { return filepath.Join(root, appDir) },
+		},
+		{
+			name: "persistent data nested under cache",
+			dataBase: func(root string) string { return filepath.Join(root, appDir) },
+			cacheBase: func(root string) string { return root },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clearOverride(t)
+			root := t.TempDir()
+			dataBase, cacheBase := tc.dataBase(root), tc.cacheBase(root)
+			if runtime.GOOS == "windows" {
+				t.Setenv("AppData", dataBase)
+				t.Setenv("LocalAppData", cacheBase)
+			} else {
+				t.Setenv("XDG_CONFIG_HOME", dataBase)
+				t.Setenv("XDG_CACHE_HOME", cacheBase)
+			}
+			dataDir, err := Dir()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := CacheDir(); err == nil || !strings.Contains(err.Error(), "overlap") {
+				t.Fatalf("CacheDir error = %v, want persistent-data overlap error", err)
+			}
+			cacheRoot := filepath.Join(cacheBase, appDir)
+			if _, err := os.Lstat(cacheRoot); errors.Is(err, os.ErrNotExist) {
+				// Same-root and nested cases may resolve to the already-created
+				// persistent directory. The guard must never create a new cache tree.
+				return
+			} else if err != nil {
+				t.Fatalf("inspect overlapping cache path %q: %v", cacheRoot, err)
+			}
+			if info, err := os.Stat(cacheRoot); err != nil || !info.IsDir() {
+				t.Fatalf("overlapping path is not the persistent directory: info=%v err=%v dataDir=%q", info, err, dataDir)
+			}
+		})
+	}
+}
+
 func TestLoadCustomCacheLocationAppliesSavedBase(t *testing.T) {
 	clearOverride(t)
 	Set(t.TempDir())

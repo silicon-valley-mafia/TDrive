@@ -419,7 +419,7 @@ func CacheDir() (string, error) {
 		return "", ErrCacheUnavailable
 	}
 	if root == "" {
-		return resolve("", os.UserCacheDir)
+		return resolveDefaultCacheDir()
 	}
 	base, err := os.OpenRoot(root)
 	if err != nil {
@@ -434,6 +434,48 @@ func CacheDir() (string, error) {
 		return "", err
 	}
 	return ensureCacheDirOnOpenBase(root, base, baseInfo, marker, markerRequired)
+}
+
+// resolveDefaultCacheDir keeps disposable cache data separate from TDrive's
+// persistent data even when launchers override the Windows APPDATA and
+// LOCALAPPDATA variables to the same or nested locations.
+func resolveDefaultCacheDir() (string, error) {
+	cacheBase, err := os.UserCacheDir()
+	if err != nil {
+		return "", fmt.Errorf("datadir: resolve default cache base: %w", err)
+	}
+	dataDir, err := Dir()
+	if err != nil {
+		return "", fmt.Errorf("datadir: resolve persistent data directory before default cache: %w", err)
+	}
+	cacheRoot := filepath.Join(cacheBase, appDir)
+	if cacheLocationPathsOverlap(cacheRoot, dataDir) {
+		return "", fmt.Errorf("datadir: default cache directory overlaps persistent application data")
+	}
+
+	// Resolve existing aliases as well as lexical paths. This catches a cache
+	// base redirected through a junction/symlink into the persistent data tree.
+	resolvedDataDir, err := filepath.EvalSymlinks(dataDir)
+	if err != nil {
+		return "", fmt.Errorf("datadir: canonicalize persistent data directory: %w", err)
+	}
+	if resolvedCacheBase, resolveErr := filepath.EvalSymlinks(cacheBase); resolveErr == nil {
+		resolvedCacheRoot := filepath.Join(resolvedCacheBase, appDir)
+		if cacheLocationPathsOverlap(resolvedCacheRoot, dataDir) ||
+			cacheLocationPathsOverlap(resolvedCacheRoot, resolvedDataDir) {
+			return "", fmt.Errorf("datadir: default cache directory resolves into persistent application data")
+		}
+	}
+	if _, statErr := os.Lstat(cacheRoot); statErr == nil {
+		resolvedCacheRoot, resolveErr := filepath.EvalSymlinks(cacheRoot)
+		if resolveErr == nil && (cacheLocationPathsOverlap(resolvedCacheRoot, dataDir) ||
+			cacheLocationPathsOverlap(resolvedCacheRoot, resolvedDataDir)) {
+			return "", fmt.Errorf("datadir: default cache directory symlink resolves into persistent application data")
+		}
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return "", fmt.Errorf("datadir: inspect default cache directory: %w", statErr)
+	}
+	return resolve(cacheBase, func() (string, error) { return cacheBase, nil })
 }
 
 func validateCacheBaseHandle(path string, openedInfo os.FileInfo) error {
