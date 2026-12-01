@@ -1502,12 +1502,27 @@ func TestCacheGetRejectsSymlinkedShardParent(t *testing.T) {
 	if got, ok := cache.Get(key); ok {
 		t.Fatalf("Get followed a symlinked shard and returned %q", got)
 	}
+	if cache.Has(key) {
+		t.Fatal("Has followed a symlinked shard and reported an external entry")
+	}
 	if got, err := os.ReadFile(externalEntry); err != nil || string(got) != "outside cache root" {
 		t.Fatalf("external entry changed during cache lookup: %q, %v", got, err)
 	}
 	originalEntry := filepath.Join(relocatedShard, parts[1], parts[2])
 	if got, err := os.ReadFile(originalEntry); err != nil || string(got) != "selected cache bytes" {
 		t.Fatalf("selected cache entry was changed: %q, %v", got, err)
+	}
+
+	// Restore the original shard at its selected-volume path. A transient
+	// symlink replacement must not have evicted the still-existing index entry.
+	if err := os.Remove(shard); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(relocatedShard, shard); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := cache.Get(key); !ok || string(got) != "selected cache bytes" {
+		t.Fatalf("original entry was not visible after restoring its shard: %q,%v", got, ok)
 	}
 }
 

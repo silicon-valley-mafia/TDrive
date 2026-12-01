@@ -695,12 +695,22 @@ func (c *Cache) Has(key string) bool {
 	defer root.Close()
 	clean, err := c.checkEntryParentOnRoot(root, name)
 	if err != nil {
-		c.forgetIfAvailable(name, expected)
+		if errors.Is(err, os.ErrNotExist) {
+			c.forgetIfAvailable(name, expected)
+		}
 		return false
 	}
 	info, err := root.Lstat(clean)
-	if err != nil || !info.Mode().IsRegular() {
-		c.forgetIfAvailable(name, expected)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			c.forgetIfAvailable(name, expected)
+		}
+		return false
+	}
+	if !info.Mode().IsRegular() {
+		// A symlink or another non-regular replacement is not evidence that
+		// the indexed entry vanished from the selected cache. Keep its index
+		// record so it can be found again if the original shard is restored.
 		return false
 	}
 
