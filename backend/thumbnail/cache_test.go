@@ -1622,3 +1622,46 @@ func TestCacheDoesNotTouchReplacementGeneration(t *testing.T) {
 	}
 }
 
+func TestCacheDoesNotCommitIndexWhenVolumeDisappearsAfterWalk(t *testing.T) {
+	dir := t.TempDir()
+	seed := NewCache(dir, 1<<20)
+	if err := seed.Put("walk-boundary", []byte("cached")); err != nil {
+		t.Fatal(err)
+	}
+
+	// First measure the deterministic validator calls for this directory
+	// layout. The guarded scan fails on the next call, which is the post-walk
+	// validation immediately before the index would otherwise be committed.
+	baselineChecks := 0
+	probe := NewCacheWithValidator(dir, 1<<20, func() error {
+		baselineChecks++
+		return nil
+	})
+	probe.Usage()
+	if baselineChecks == 0 {
+		t.Fatal("probe scan did not validate the cache volume")
+	}
+
+	checks := 0
+	cache := NewCacheWithValidator(dir, 1<<20, func() error {
+		checks++
+		if checks == baselineChecks+1 {
+			return errors.New("selected cache volume disappeared after traversal")
+		}
+		return nil
+	})
+	cache.Usage()
+
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if cache.inited {
+		t.Fatal("cache committed its index after the selected volume became unavailable")
+	}
+	if cache.indexDirty {
+		t.Fatal("volume unavailability should discard the partial scan, not mark it as a traversal error")
+	}
+	if len(cache.entries) != 0 || cache.used != 0 {
+		t.Fatalf("partial index was retained: entries=%d used=%d", len(cache.entries), cache.used)
+	}
+}
+

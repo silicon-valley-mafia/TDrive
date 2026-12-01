@@ -1217,6 +1217,15 @@ func (c *Cache) ensureInitLocked() {
 		}
 		return nil
 	})
+	// A removable volume can disappear after the last WalkDir callback has
+	// finished but before the scan commits its index. Revalidate at the commit
+	// boundary so files visible through the now-empty mount point are never
+	// published as the selected cache's index.
+	if err == nil && !volumeUnavailable {
+		if validateErr := c.checkDir(); validateErr != nil {
+			volumeUnavailable = true
+		}
+	}
 	if volumeUnavailable {
 		// Discard a partial in-memory index. A later access will retry only
 		// after the selected volume identity is available again.
