@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 
 	"TDrive/backend/datadir"
 
@@ -438,16 +437,11 @@ func saveCacheLocation(base, marker string) error {
 		return fmt.Errorf("close cache location config: %w", err)
 	}
 
-	// os.Rename replaces atomically on Unix. Windows requires the destination
-	// to be removed first, leaving only this small preference-file update
-	// non-atomic; cache payloads and persistent application data are untouched.
-	if runtime.GOOS == "windows" {
-		if err := os.Remove(configPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-			_ = os.Remove(tempPath)
-			return fmt.Errorf("replace cache location config: %w", err)
-		}
-	}
-	if err := os.Rename(tempPath, configPath); err != nil {
+	// Replace the preference atomically on each platform. In particular,
+	// Windows must not delete the old preference before installing the new
+	// file: a crash or failed rename would otherwise silently restore the
+	// operating-system default cache on the next launch.
+	if err := replaceCacheLocationFile(tempPath, configPath); err != nil {
 		_ = os.Remove(tempPath)
 		return fmt.Errorf("save cache location config: %w", err)
 	}

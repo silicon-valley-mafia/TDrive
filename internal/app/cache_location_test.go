@@ -545,3 +545,51 @@ func TestLoadCacheLocationRejectsUnavailableSavedBase(t *testing.T) {
 		t.Fatalf("unavailable cache root was recreated: %v", err)
 	}
 }
+
+
+func TestReplaceCacheLocationFileReplacesExistingPreference(t *testing.T) {
+	dir := t.TempDir()
+	destination := filepath.Join(dir, cacheLocationConfigName)
+	temporary := filepath.Join(dir, ".cache-location-next.tmp")
+	if err := os.WriteFile(destination, []byte("old preference"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(temporary, []byte("new preference"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := replaceCacheLocationFile(temporary, destination); err != nil {
+		t.Fatalf("replace preference: %v", err)
+	}
+	got, err := os.ReadFile(destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "new preference" {
+		t.Fatalf("preference = %q, want new preference", got)
+	}
+	if _, err := os.Lstat(temporary); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("temporary preference still exists: %v", err)
+	}
+}
+
+func TestReplaceCacheLocationFileFailurePreservesExistingPreference(t *testing.T) {
+	dir := t.TempDir()
+	destination := filepath.Join(dir, cacheLocationConfigName)
+	missingSource := filepath.Join(dir, ".missing-cache-location.tmp")
+	if err := os.WriteFile(destination, []byte("old preference"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := replaceCacheLocationFile(missingSource, destination); err == nil {
+		t.Fatal("expected replacement from missing source to fail")
+	}
+	got, err := os.ReadFile(destination)
+	if err != nil {
+		t.Fatalf("existing preference was lost after failed replacement: %v", err)
+	}
+	if string(got) != "old preference" {
+		t.Fatalf("existing preference = %q, want old preference", got)
+	}
+}
+
