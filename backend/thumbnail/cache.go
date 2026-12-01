@@ -452,6 +452,9 @@ func (c *Cache) checkEntryParentOnRoot(root *os.Root, name string) (string, erro
 			current = filepath.Join(current, component)
 		}
 		if _, err := checkDirectoryOnRoot(root, current); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return "", fmt.Errorf("thumbnail cache: entry parent directory is missing: %w", err)
+			}
 			return "", errors.New("thumbnail cache: entry path contains a non-directory or symlink")
 		}
 	}
@@ -1155,23 +1158,55 @@ func (c *Cache) removeLocked(name string) bool {
 	if _, ok := c.entries[name]; !ok {
 		return true
 	}
-	if err := c.checkDir(); err != nil {
+	// Pin the selected cache root before classifying a missing entry. A
+	// path-based ENOENT can be caused by an unmount exposing an empty
+	// mount-point directory, not by the entry being absent on the selected
+	// filesystem.
+	root, err := c.openPinnedRoot()
+	if err != nil {
 		return false
 	}
-	path, err := c.checkEntryFile(name)
+	clean, err := c.checkEntryParentOnRoot(root, name)
 	if errors.Is(err, os.ErrNotExist) {
+		_ = root.Close()
 		c.forgetLocked(name)
 		return true
 	}
-	if err != nil || c.checkDir() != nil {
+	if err != nil {
+		_ = root.Close()
 		return false
 	}
-	if err := c.removeRelativeFile(name, path); err != nil && !os.IsNotExist(err) {
+	info, err := root.Lstat(clean)
+	if errors.Is(err, os.ErrNotExist) {
+		_ = root.Close()
+		c.forgetLocked(name)
+		return true
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		_ = root.Close()
+		return false
+	}
+
+	var removeErr error
+	if c.removeFile != nil {
+		// removeFile is a test seam. Keep its behavior while ensuring the
+		// selected volume and opened file identity are still valid first.
+		if removeErr = removeFileIdentityCheck(root, clean, info); removeErr == nil {
+			removeErr = c.checkDir()
+		}
+		if removeErr == nil {
+			removeErr = c.removeFile(filepath.Join(c.dir, clean))
+		}
+	} else {
+		removeErr = removeFileIfSameOnRoot(c, root, clean, info)
+	}
+	_ = root.Close()
+	if removeErr != nil && !os.IsNotExist(removeErr) {
 		return false
 	}
 	c.forgetLocked(name)
 	// Best-effort cleanup prevents empty hash directories from accumulating.
-	parent := filepath.Dir(name)
+	parent := filepath.Dir(clean)
 	if parent != "." {
 		c.removeEmptyDirectory(parent)
 		grandparent := filepath.Dir(parent)

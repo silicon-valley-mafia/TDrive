@@ -41,6 +41,8 @@ env:
     ./backend/mountwrite
     ./backend/photobackup
     ./backend/processlock
+    ./backend/datadir
+    ./backend/thumbnail
     ./backend/projection
     ./backend/services/...
     ./backend/sync

@@ -1047,3 +1047,64 @@ func TestCacheHasRejectsVolumeLossWhilePinningRoot(t *testing.T) {
 	}
 }
 
+func TestCacheRemoveLockedPreservesIndexWhenVolumeDisappearsDuringLookup(t *testing.T) {
+	dir := t.TempDir()
+	relocated := dir + "-selected-volume"
+	key := "eviction-volume-loss"
+	checks := 0
+	armed := false
+	unavailable := false
+	var replaceErr error
+	cache := NewCacheWithValidator(dir, 1<<20, func() error {
+		checks++
+		if unavailable {
+			return errors.New("selected cache volume is temporarily unavailable")
+		}
+		if armed && checks == 1 {
+			if err := os.Rename(dir, relocated); err != nil {
+				replaceErr = err
+				return err
+			}
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				replaceErr = err
+				return err
+			}
+			unavailable = true
+		}
+		return nil
+	})
+	if err := cache.Put(key, []byte("cached bytes")); err != nil {
+		t.Fatal(err)
+	}
+
+	checks = 0
+	armed = true
+	cache.mu.Lock()
+	removed := cache.removeLocked(cacheRelativeName(key))
+	_, indexed := cache.entries[cacheRelativeName(key)]
+	cache.mu.Unlock()
+	armed = false
+	if replaceErr != nil {
+		t.Fatalf("simulate selected-volume replacement: %v", replaceErr)
+	}
+	if removed {
+		t.Fatal("eviction succeeded after the selected volume disappeared")
+	}
+	if !indexed {
+		t.Fatal("eviction forgot an entry from the temporarily unavailable selected volume")
+	}
+
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(relocated, dir); err != nil {
+		t.Fatal(err)
+	}
+	unavailable = false
+	checks = 0
+	got, ok := cache.Get(key)
+	if !ok || string(got) != "cached bytes" {
+		t.Fatalf("cache entry did not recover after remount: %q,%v", got, ok)
+	}
+}
+
