@@ -132,7 +132,15 @@ func OpenCacheFile(path string) (*os.File, error) {
 	if path == "" {
 		return nil, ErrPathOutsideCache
 	}
-	base := CacheBase()
+	mu.RLock()
+	unavailable := cacheUnavailable
+	base := cacheOverride
+	mu.RUnlock()
+	if unavailable {
+		// The preference could not be resolved, so do not inspect the OS
+		// default cache root. Callers may still open a user-selected external file.
+		return nil, ErrPathOutsideCache
+	}
 	if base == "" {
 		var err error
 		base, err = os.UserCacheDir()
@@ -605,6 +613,14 @@ func removeTempFile(file *os.File, cacheOnly bool) error {
 	if closeErr != nil {
 		return fmt.Errorf("datadir: close temp file: %w", closeErr)
 	}
+	mu.RLock()
+	cacheUnavailable := cacheUnavailable
+	mu.RUnlock()
+	if cacheUnavailable {
+		// The selected cache root is unknown. Leaving an owned temp in place is
+		// safer than resolving an old/default cache path and deleting the wrong file.
+		return fmt.Errorf("datadir: leave temp in place while cache is unavailable: %w", ErrCacheUnavailable)
+	}
 	absolute, err := filepath.Abs(name)
 	if err != nil {
 		return fmt.Errorf("datadir: resolve temp file path: %w", err)
@@ -665,7 +681,13 @@ func removeTempFile(file *os.File, cacheOnly bool) error {
 // It compares both the configured spelling and resolved filesystem paths so
 // aliases (for example macOS /var -> /private/var) retain the same ownership.
 func relativeToCacheDir(path string) (string, bool, error) {
-	base := CacheBase()
+	mu.RLock()
+	unavailable := cacheUnavailable
+	base := cacheOverride
+	mu.RUnlock()
+	if unavailable {
+		return "", false, nil
+	}
 	if base == "" {
 		var err error
 		base, err = os.UserCacheDir()

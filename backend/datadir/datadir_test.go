@@ -705,6 +705,60 @@ func TestCustomCacheConfiguredDistinguishesPlatformOverrides(t *testing.T) {
 	}
 }
 
+func TestOpenCacheFileDoesNotUseDefaultCacheWhenPreferenceIsUnavailable(t *testing.T) {
+	clearOverride(t)
+	defaultBase := t.TempDir()
+	if runtime.GOOS == "windows" {
+		t.Setenv("LocalAppData", defaultBase)
+	} else {
+		t.Setenv("XDG_CACHE_HOME", defaultBase)
+	}
+	defaultCache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defaultPath := filepath.Join(defaultCache, appDir, "legacy-cache-file")
+	if err := os.MkdirAll(filepath.Dir(defaultPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(defaultPath, []byte("old default cache bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	SetCacheUnavailable()
+	file, err := OpenCacheFile(defaultPath)
+	if file != nil {
+		_ = file.Close()
+		t.Fatal("cache file was opened under the OS default after preference resolution failed")
+	}
+	if !errors.Is(err, ErrPathOutsideCache) {
+		t.Fatalf("OpenCacheFile error = %v, want ErrPathOutsideCache", err)
+	}
+	if relative, owned, err := relativeToCacheDir(defaultPath); err != nil || owned || relative != "" {
+		t.Fatalf("relativeToCacheDir = (%q, %v, %v), want (empty, false, nil)", relative, owned, err)
+	}
+}
+
+func TestRemoveTempFileLeavesFileWhenCachePreferenceIsUnavailable(t *testing.T) {
+	clearOverride(t)
+	path := filepath.Join(t.TempDir(), "owned-temp-file")
+	if err := os.WriteFile(path, []byte("retain while cache root is unknown"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	SetCacheUnavailable()
+
+	if err := RemoveTempFile(file); !errors.Is(err, ErrCacheUnavailable) {
+		t.Fatalf("RemoveTempFile error = %v, want ErrCacheUnavailable", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "retain while cache root is unknown" {
+		t.Fatalf("temp contents after disabled cleanup = %q err=%v", got, err)
+	}
+}
+
 func TestCacheBaseReportsConfiguredOverride(t *testing.T) {
 	clearOverride(t)
 	if got := CacheBase(); got != "" {
