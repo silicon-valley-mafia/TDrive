@@ -139,6 +139,15 @@ func TestThumbnailCacheDoesNotFallbackWhenConfiguredDriveIsUnavailable(t *testin
 	}
 }
 
+func TestThumbnailCacheDoesNotFallbackWhenPreferenceDirectoryIsUnavailable(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	datadir.SetCacheUnavailable()
+
+	if got := thumbnailCacheDir(); got != "" {
+		t.Fatalf("thumbnail cache path = %q, want disabled while cache preference is unavailable", got)
+	}
+}
+
 func TestCacheLocationDirectoriesAndPreferenceArePrivate(t *testing.T) {
 	isolateCacheLocationConfig(t)
 	base := t.TempDir()

@@ -79,7 +79,7 @@ func thumbnailCacheBudget() int64 {
 func thumbnailCacheDir() string {
 	base, err := datadir.CacheDir()
 	if err != nil || base == "" {
-		if runtime.GOOS == "ios" || runtime.GOOS == "android" || datadir.CacheBase() != "" {
+		if runtime.GOOS == "ios" || runtime.GOOS == "android" || datadir.CustomCacheConfigured() {
 			// A missing mobile cache root must disable the disposable cache. A
 			// configured desktop cache must also fail closed rather than silently
 			// spilling data onto the system temp volume when its drive is missing.

@@ -109,7 +109,7 @@ func loadCacheLocation() error {
 	validatedBase, _, err := validateCacheBase(base)
 	if err != nil {
 		if errors.Is(err, errUnsafeCacheLocation) {
-			datadir.SetCache("")
+			datadir.SetCacheUnavailable()
 		}
 		return fmt.Errorf("configured cache location is invalid: %w", err)
 	}
