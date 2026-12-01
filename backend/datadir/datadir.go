@@ -120,30 +120,29 @@ func OpenCacheFile(path string) (*os.File, error) {
 			return nil, ErrPathOutsideCache
 		}
 	}
-	cacheDir, err := filepath.Abs(filepath.Join(base, appDir))
+	cacheDirSpelled, err := filepath.Abs(filepath.Join(base, appDir))
 	if err != nil {
 		return nil, fmt.Errorf("datadir: resolve TDrive cache directory: %w", err)
-	}
-	cacheDirSpelled := cacheDir
-	// Canonicalize the cache root before comparing it with resolved symlink
-	// targets. On macOS, temporary directories can be addressed through
-	// aliases such as /var that resolve to /private/var.
-	cacheDir, err = filepath.EvalSymlinks(cacheDir)
-	if err != nil {
-		return nil, fmt.Errorf("datadir: canonicalize TDrive cache directory: %w", err)
 	}
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		return nil, fmt.Errorf("datadir: resolve cache file path: %w", err)
 	}
 	_, lexicallyInside := relativePath(cacheDirSpelled, absolute)
-	if !lexicallyInside {
-		_, lexicallyInside = relativePath(cacheDir, absolute)
-	}
 	resolved, resolveErr := filepath.EvalSymlinks(absolute)
 	if resolveErr != nil {
 		if lexicallyInside {
 			return nil, fmt.Errorf("datadir: resolve cache file path: %w", resolveErr)
+		}
+		return nil, ErrPathOutsideCache
+	}
+	// Only resolve the cache root after confirming the requested path exists.
+	// An unrelated external file must still be classified as outside when the
+	// cache directory has not been created yet.
+	cacheDir, err := filepath.EvalSymlinks(cacheDirSpelled)
+	if err != nil {
+		if lexicallyInside {
+			return nil, fmt.Errorf("datadir: canonicalize TDrive cache directory: %w", err)
 		}
 		return nil, ErrPathOutsideCache
 	}
