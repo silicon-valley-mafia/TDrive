@@ -226,7 +226,9 @@ func TestDiscardStagedTempLeavesFileWhenCustomCacheVolumeChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	discardStagedTemp(tmp)
+	if err := discardStagedTemp(tmp); err == nil {
+		t.Fatal("expected staged-file cleanup to fail after cache volume identity changed")
+	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("staged file was removed after cache volume identity changed: %v", err)
 	}
@@ -242,7 +244,9 @@ func TestDiscardStagedTempRemovesFileWhenCacheIsValid(t *testing.T) {
 		t.Fatalf("create cache temp: %v", err)
 	}
 	path := tmp.Name()
-	discardStagedTemp(tmp)
+	if err := discardStagedTemp(tmp); err != nil {
+		t.Fatalf("safe staged-file cleanup: %v", err)
+	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("staged file still exists after safe cleanup: %v", err)
 	}

@@ -455,8 +455,8 @@ func stageUploadPart(ctx context.Context, dir string, source io.Reader, size int
 // cache volume is still valid and the path still names the file we opened.
 // Without a custom cache volume, validation is a no-op and source-local staging
 // keeps its normal cleanup behavior.
-func discardStagedTemp(tmp *os.File) {
-	_ = datadir.RemoveTempFile(tmp)
+func discardStagedTemp(tmp *os.File) error {
+	return datadir.RemoveTempFile(tmp)
 }
 
 func createTempWithFallback(dir string, pattern string) (*os.File, error) {
