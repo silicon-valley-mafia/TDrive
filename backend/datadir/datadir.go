@@ -453,29 +453,53 @@ func resolveDefaultCacheDir() (string, error) {
 		return "", fmt.Errorf("datadir: default cache directory overlaps persistent application data")
 	}
 
-	// Resolve existing aliases as well as lexical paths. This catches a cache
-	// base redirected through a junction/symlink into the persistent data tree.
+	// Resolve aliases in existing components even when the selected cache base
+	// has not been created yet. This catches a missing child below a junction or
+	// symlink into persistent data before MkdirAll can create cache files there.
 	resolvedDataDir, err := filepath.EvalSymlinks(dataDir)
 	if err != nil {
 		return "", fmt.Errorf("datadir: canonicalize persistent data directory: %w", err)
 	}
-	if resolvedCacheBase, resolveErr := filepath.EvalSymlinks(cacheBase); resolveErr == nil {
-		resolvedCacheRoot := filepath.Join(resolvedCacheBase, appDir)
-		if cacheLocationPathsOverlap(resolvedCacheRoot, dataDir) ||
-			cacheLocationPathsOverlap(resolvedCacheRoot, resolvedDataDir) {
-			return "", fmt.Errorf("datadir: default cache directory resolves into persistent application data")
-		}
+	resolvedCacheRoot, err := resolveExistingPath(cacheRoot)
+	if err != nil {
+		return "", fmt.Errorf("datadir: canonicalize default cache directory: %w", err)
 	}
-	if _, statErr := os.Lstat(cacheRoot); statErr == nil {
-		resolvedCacheRoot, resolveErr := filepath.EvalSymlinks(cacheRoot)
-		if resolveErr == nil && (cacheLocationPathsOverlap(resolvedCacheRoot, dataDir) ||
-			cacheLocationPathsOverlap(resolvedCacheRoot, resolvedDataDir)) {
-			return "", fmt.Errorf("datadir: default cache directory symlink resolves into persistent application data")
-		}
-	} else if !errors.Is(statErr, os.ErrNotExist) {
-		return "", fmt.Errorf("datadir: inspect default cache directory: %w", statErr)
+	if cacheLocationPathsOverlap(resolvedCacheRoot, dataDir) ||
+		cacheLocationPathsOverlap(resolvedCacheRoot, resolvedDataDir) {
+		return "", fmt.Errorf("datadir: default cache directory resolves into persistent application data")
 	}
 	return resolve(cacheBase, func() (string, error) { return cacheBase, nil })
+}
+
+// resolveExistingPath canonicalizes the longest existing prefix and then
+// appends any missing path components. EvalSymlinks on the full path alone
+// fails when the final cache directory has not been created yet, even if an
+// existing parent is a junction or symlink into persistent data.
+func resolveExistingPath(path string) (string, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve absolute path: %w", err)
+	}
+	current := filepath.Clean(absolute)
+	missing := make([]string, 0, 4)
+	for {
+		resolved, resolveErr := filepath.EvalSymlinks(current)
+		if resolveErr == nil {
+			for i := len(missing) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, missing[i])
+			}
+			return filepath.Clean(resolved), nil
+		}
+		if !errors.Is(resolveErr, os.ErrNotExist) {
+			return "", resolveErr
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return "", resolveErr
+		}
+		missing = append(missing, filepath.Base(current))
+		current = parent
+	}
 }
 
 func validateCacheBaseHandle(path string, openedInfo os.FileInfo) error {

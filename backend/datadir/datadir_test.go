@@ -39,6 +39,35 @@ func saveCacheLocationPreferenceForTest(t *testing.T, base, marker string) {
 	}
 }
 
+func TestDefaultCacheDirRejectsMissingChildBelowSymlinkIntoPersistentData(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating directory symlinks may require elevated privileges on Windows")
+	}
+	clearOverride(t)
+	dataBase := t.TempDir()
+	cacheParent := filepath.Join(t.TempDir(), "cache-alias")
+	if err := os.Symlink(dataBase, cacheParent); err != nil {
+		t.Skipf("create cache parent symlink: %v", err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", dataBase)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(cacheParent, "not-created-yet"))
+
+	dataDir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cacheRoot := filepath.Join(cacheParent, "not-created-yet", appDir)
+	if _, err := os.Lstat(cacheRoot); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("test setup unexpectedly created the cache path: %v", err)
+	}
+	if _, err := CacheDir(); err == nil || !strings.Contains(err.Error(), "persistent application data") {
+		t.Fatalf("CacheDir error = %v, want symlink overlap error (dataDir=%q)", err, dataDir)
+	}
+	if _, err := os.Lstat(cacheRoot); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("overlapping cache path was created through a symlink: %v", err)
+	}
+}
+
 func TestDefaultCacheDirRejectsPersistentDataOverlap(t *testing.T) {
 	if runtime.GOOS != "windows" && runtime.GOOS != "linux" {
 		t.Skip("environment-controlled default cache roots are tested on Windows and Linux")
