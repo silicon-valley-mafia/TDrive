@@ -178,6 +178,20 @@ func TestRemovePhotoBackupCacheRootPreservesDataWhenVolumeUnavailable(t *testing
 		t.Fatalf("staging data changed during unavailable-volume cleanup: contents=%q err=%v", got, err)
 	}
 }
+func TestRemovePhotoBackupCacheCleanupIsIdempotentWithoutStagingRoot(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	cache, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(cache, photoBackupCacheRootName, "resource-missing")
+	if err := removePhotoBackupCachePath(cache, missing); err != nil {
+		t.Fatalf("remove absent resource staging directory: %v", err)
+	}
+	if err := removePhotoBackupCacheRoot(cache); err != nil {
+		t.Fatalf("remove absent photo backup staging root: %v", err)
+	}
+}
 func TestStagePhotoBackupFileCreatesPrivateNamedSnapshot(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "holiday.jpg")
 	if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
