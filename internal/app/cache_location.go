@@ -275,6 +275,16 @@ func validateCacheBaseOnOpenDirectory(selected string, root *os.File) (string, s
 // directory, SameFile detects the replacement before the preference can be
 // saved. The open directory handle also lets us identify and remove only a
 // marker file this call created during a detected path swap.
+//lint:ignore U1000 Used by cache_location_test.go and photo_backup_test.go.
+func ensureCacheVolumeMarker(base string) (string, error) {
+	root, err := os.Open(base)
+	if err != nil {
+		return "", fmt.Errorf("open selected cache directory: %w", err)
+	}
+	defer root.Close()
+	return ensureCacheVolumeMarkerOnOpenDirectory(base, root)
+}
+
 func ensureCacheVolumeMarkerOnOpenDirectory(base string, root *os.File) (string, error) {
 	rootInfo, err := root.Stat()
 	if err != nil {
