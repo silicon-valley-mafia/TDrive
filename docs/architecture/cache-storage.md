@@ -55,15 +55,22 @@ start; optional cache cleanup is skipped and automatic updates are disabled
 until the volume is available again. Restart TDrive after reconnecting the
 selected volume.
 
-App-owned scratch files are removed through `datadir.RemoveCacheTemp`. It
-validates the selected-volume marker and confirms the pathname still identifies
-the file descriptor being cleaned up. When either identity check fails, it
-leaves the path untouched rather than risking deletion of an unrelated file
-exposed beneath a vanished mount point. The same helper is used by encrypted
-uploads, multipart upload staging, rendition preparation and unknown-length
-WebDAV PUT buffering. Startup orphan cleanup also pins the cache directory and
-removes owned names relative to that opened directory. Abandoned files that
-cannot be safely removed remain for a later cleanup pass.
+Cache-owned scratch files are removed through `datadir.RemoveCacheTemp`.
+It validates the selected-volume marker and confirms the pathname still
+identifies the file descriptor being cleaned up. When either identity check
+fails, it leaves the path untouched rather than risking deletion of an
+unrelated file exposed beneath a vanished mount point. Encrypted uploads,
+rendition preparation and unknown-length WebDAV PUT buffering use this path.
+
+On desktop, when no custom cache location is selected, large upload ciphertext
+and multipart staging may be created beside the source file to avoid copying
+large payloads to another filesystem. These source-local files use
+`datadir.RemoveTempFile`: it pins the parent directory and checks that the
+pathname still identifies the opened file, validating the selected-volume
+marker as well when the path resolves inside TDrive's cache. Startup orphan
+cleanup pins the cache directory and removes owned names relative to that
+opened directory. Abandoned files that cannot be safely removed remain for a
+later cleanup pass.
 
 Photo-backup staging creates and removes its private per-resource directories
 relative to an opened cache-root handle. Cleanup does not resolve the selected

@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"TDrive/backend/datadir"
 	"TDrive/backend/projection"
 	"TDrive/backend/tgclient"
 	"TDrive/backend/thumbnail"
@@ -352,7 +351,7 @@ func (s *Service) uploadVisibleSource(ctx context.Context, uploadID int, source 
 			return Metadata{}, projection.Op{}, "", fmt.Errorf("encrypt: %w", err)
 		}
 		defer func() {
-			_ = datadir.RemoveCacheTemp(tempCipher)
+			_ = discardStagedTemp(tempCipher)
 		}()
 		ciphInfo, err := tempCipher.Stat()
 		if err != nil {
@@ -627,7 +626,7 @@ func (s *Service) uploadMultipart(ctx context.Context, uploadID int, plainFile i
 			partOffset = 0
 		}
 		cleanupPart := func() {
-			_ = datadir.RemoveCacheTemp(stagedPart)
+			_ = discardStagedTemp(stagedPart)
 		}
 		onProgress := func(sent, total int64) {
 			progressMu.Lock()
