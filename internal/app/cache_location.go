@@ -6,11 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 
 	"TDrive/backend/datadir"
 
@@ -130,6 +128,9 @@ func loadCacheLocation() error {
 	if saved.Marker == "" {
 		return fmt.Errorf("configured cache location has no volume identity marker; select the location again")
 	}
+	if len(saved.Marker) > datadir.CacheVolumeMarkerMaxBytes {
+		return fmt.Errorf("configured cache location volume identity exceeds %d bytes", datadir.CacheVolumeMarkerMaxBytes)
+	}
 	info, statErr := os.Lstat(base)
 	if statErr != nil {
 		return fmt.Errorf("configured cache location is unavailable: %w", statErr)
@@ -145,11 +146,32 @@ func loadCacheLocation() error {
 	if !markerInfo.Mode().IsRegular() {
 		return fmt.Errorf("configured cache volume marker is not a regular file")
 	}
-	markerContents, markerErr := os.ReadFile(markerPath)
+	markerFile, markerErr := os.Open(markerPath)
 	if markerErr != nil {
 		return fmt.Errorf("configured cache volume identity is unavailable: %w", markerErr)
 	}
-	if strings.TrimSpace(string(markerContents)) != saved.Marker {
+	openedMarkerInfo, markerErr := markerFile.Stat()
+	if markerErr != nil {
+		_ = markerFile.Close()
+		return fmt.Errorf("inspect configured cache volume identity: %w", markerErr)
+	}
+	if !openedMarkerInfo.Mode().IsRegular() || !os.SameFile(markerInfo, openedMarkerInfo) {
+		_ = markerFile.Close()
+		return fmt.Errorf("configured cache volume identity changed while opening")
+	}
+	markerContents, readErr := datadir.ReadCacheVolumeMarker(markerFile)
+	closeErr := markerFile.Close()
+	if readErr != nil {
+		return fmt.Errorf("configured cache volume identity is invalid: %w", readErr)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("close configured cache volume identity: %w", closeErr)
+	}
+	currentMarkerInfo, markerErr := os.Lstat(markerPath)
+	if markerErr != nil || !os.SameFile(openedMarkerInfo, currentMarkerInfo) {
+		return fmt.Errorf("configured cache volume identity changed while reading")
+	}
+	if markerContents != saved.Marker {
 		return fmt.Errorf("configured cache volume identity does not match the selected volume")
 	}
 	// This validation is read-only: it rejects app-data overlap and symlinked
@@ -374,7 +396,7 @@ func ensureCacheVolumeMarkerOnOpenDirectory(base string, root *os.File) (string,
 			_ = markerFile.Close()
 			return "", fmt.Errorf("cache volume marker changed while opening")
 		}
-		contents, readErr := io.ReadAll(markerFile)
+		marker, readErr := datadir.ReadCacheVolumeMarker(markerFile)
 		closeErr := markerFile.Close()
 		if err := errors.Join(readErr, closeErr); err != nil {
 			return "", fmt.Errorf("read cache volume marker: %w", err)
@@ -385,10 +407,6 @@ func ensureCacheVolumeMarkerOnOpenDirectory(base string, root *os.File) (string,
 		}
 		if err := ensureSameRoot(); err != nil {
 			return "", err
-		}
-		marker := strings.TrimSpace(string(contents))
-		if marker == "" {
-			return "", fmt.Errorf("cache volume marker at %q is empty", markerPath)
 		}
 		return marker, nil
 	}

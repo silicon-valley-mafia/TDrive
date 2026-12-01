@@ -2,6 +2,7 @@ package app
 
 import (
 	"os"
+	"strings"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -495,6 +496,31 @@ func TestLoadCacheLocationRejectsDifferentVolumeMarker(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
 		t.Fatalf("cache directory was created on a different volume: %v", err)
+	}
+}
+
+func TestLoadCacheLocationRejectsOversizedVolumeMarker(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	base := t.TempDir()
+	if err := os.WriteFile(
+		filepath.Join(base, datadir.CacheVolumeMarkerName),
+		[]byte(strings.Repeat("x", datadir.CacheVolumeMarkerMaxBytes+1)),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveCacheLocation(base, "selected-volume-token"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := loadCacheLocation(); err == nil {
+		t.Fatal("expected an oversized saved volume marker to be rejected")
+	}
+	if _, err := datadir.CacheDir(); err == nil {
+		t.Fatal("cache operations should fail while the saved volume marker is oversized")
+	}
+	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("cache directory was created with an oversized volume marker: %v", err)
 	}
 }
 

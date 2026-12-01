@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -146,6 +147,23 @@ func TestCacheDirRequiresMatchingVolumeMarker(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
 		t.Fatalf("cache directory was created without a matching volume marker: %v", err)
+	}
+}
+
+func TestCacheDirRejectsOversizedVolumeMarker(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	markerPath := filepath.Join(base, CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte(strings.Repeat("x", CacheVolumeMarkerMaxBytes+1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, "selected-volume-token")
+
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("expected an oversized volume marker to fail closed")
+	}
+	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("cache directory was created with an oversized marker: %v", err)
 	}
 }
 

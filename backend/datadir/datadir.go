@@ -8,6 +8,7 @@ package datadir
 
 import (
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -24,6 +25,10 @@ const appDir = "TDrive"
 // subdirectory, so a disappeared mount cannot masquerade as its empty mount
 // point on the underlying filesystem.
 const CacheVolumeMarkerName = ".tdrive-cache-volume"
+
+// CacheVolumeMarkerMaxBytes bounds marker reads on startup and during cache operations.
+// TDrive-generated markers are 65 bytes, including the trailing newline.
+const CacheVolumeMarkerMaxBytes = 1024
 
 // dirMode is the private mode TDrive's data directories are created with,
 // matching every caller's historical 0700.
@@ -119,6 +124,26 @@ func ValidateCacheVolume() error {
 	return validateCacheRoot(root, marker, markerRequired)
 }
 
+// ReadCacheVolumeMarker reads a marker with a strict size bound so a damaged or
+// replaced marker cannot trigger an unbounded allocation on cache access.
+func ReadCacheVolumeMarker(reader io.Reader) (string, error) {
+	if reader == nil {
+		return "", fmt.Errorf("datadir: cache volume marker reader is nil")
+	}
+	contents, err := io.ReadAll(io.LimitReader(reader, int64(CacheVolumeMarkerMaxBytes)+1))
+	if err != nil {
+		return "", fmt.Errorf("datadir: read cache volume marker: %w", err)
+	}
+	if len(contents) > CacheVolumeMarkerMaxBytes {
+		return "", fmt.Errorf("datadir: cache volume marker exceeds %d bytes", CacheVolumeMarkerMaxBytes)
+	}
+	marker := strings.TrimSpace(string(contents))
+	if marker == "" {
+		return "", fmt.Errorf("datadir: cache volume marker is empty")
+	}
+	return marker, nil
+}
+
 func validateCacheRoot(root, marker string, markerRequired bool) error {
 	info, err := os.Lstat(root)
 	if err != nil {
@@ -130,6 +155,9 @@ func validateCacheRoot(root, marker string, markerRequired bool) error {
 	if markerRequired && marker == "" {
 		return fmt.Errorf("datadir: configured cache volume has no recorded identity marker")
 	}
+	if markerRequired && len(marker) > CacheVolumeMarkerMaxBytes {
+		return fmt.Errorf("datadir: configured cache volume identity exceeds %d bytes", CacheVolumeMarkerMaxBytes)
+	}
 	if markerRequired {
 		markerPath := filepath.Join(root, CacheVolumeMarkerName)
 		markerInfo, err := os.Lstat(markerPath)
@@ -139,11 +167,32 @@ func validateCacheRoot(root, marker string, markerRequired bool) error {
 		if !markerInfo.Mode().IsRegular() {
 			return fmt.Errorf("datadir: configured cache volume marker is not a regular file")
 		}
-		contents, err := os.ReadFile(markerPath)
+		markerFile, err := os.Open(markerPath)
 		if err != nil {
 			return fmt.Errorf("datadir: configured cache volume marker is unavailable: %w", err)
 		}
-		if strings.TrimSpace(string(contents)) != marker {
+		openedInfo, err := markerFile.Stat()
+		if err != nil {
+			_ = markerFile.Close()
+			return fmt.Errorf("datadir: inspect configured cache volume marker: %w", err)
+		}
+		if !openedInfo.Mode().IsRegular() || !os.SameFile(markerInfo, openedInfo) {
+			_ = markerFile.Close()
+			return fmt.Errorf("datadir: configured cache volume marker changed while opening")
+		}
+		contents, readErr := ReadCacheVolumeMarker(markerFile)
+		closeErr := markerFile.Close()
+		if readErr != nil {
+			return readErr
+		}
+		if closeErr != nil {
+			return fmt.Errorf("datadir: close configured cache volume marker: %w", closeErr)
+		}
+		currentInfo, err := os.Lstat(markerPath)
+		if err != nil || !os.SameFile(openedInfo, currentInfo) {
+			return fmt.Errorf("datadir: configured cache volume marker changed while reading")
+		}
+		if contents != marker {
 			return fmt.Errorf("datadir: configured cache volume identity does not match the selected volume")
 		}
 	}
