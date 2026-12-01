@@ -159,6 +159,57 @@ func removeCacheEntry(root *os.Root, entry os.DirEntry, validate func() error) b
 	_ = root.Remove(name)
 	return false
 }
+// removeCacheFileWithValidator removes one updater payload relative to an opened
+// cache root. It confirms the path still identifies the entry before removal,
+// then revalidates the selected volume so an unmount cannot redirect cleanup.
+func removeCacheFileWithValidator(dir, name string, validate func() error) error {
+	if dir == "" || name == "" || name == "." || name == ".." || filepath.Base(name) != name {
+		return fmt.Errorf("invalid updater cache entry name")
+	}
+	root, err := openValidatedCacheRoot(dir, validate)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	info, err := root.Lstat(name)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("updater cache entry is not a regular file")
+	}
+	pathInfo, err := os.Lstat(filepath.Join(dir, name))
+	if err != nil || !os.SameFile(info, pathInfo) {
+		if err == nil {
+			err = fmt.Errorf("updater cache entry changed while inspecting")
+		}
+		return err
+	}
+	if validate != nil {
+		if err := validate(); err != nil {
+			return err
+		}
+	}
+	currentInfo, err := root.Lstat(name)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !currentInfo.Mode().IsRegular() || !os.SameFile(info, currentInfo) {
+		return fmt.Errorf("updater cache entry changed before removal")
+	}
+	if validate != nil {
+		if err := validate(); err != nil {
+			return err
+		}
+	}
+	return root.Remove(name)
+}
 // pruneCache removes partial downloads and payloads that are no older than
 // what is already running. It runs once at startup, before any download can
 // begin, so it never races an in-flight transfer.

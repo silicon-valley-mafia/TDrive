@@ -121,6 +121,46 @@ func TestCheckDoesNotReuseWorkingDirectoryPayloadWhenCacheIsUnavailable(t *testi
 	}
 }
 
+func TestRemoveCacheFileWithValidatorPinsRootAgainstPathReplacement(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming an opened update cache directory is not supported on Windows")
+	}
+	dir := filepath.Join(t.TempDir(), "updates")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	name := "TDrive-v1.6.0-macos-arm64.zip"
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("selected-volume payload"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	openedDir := dir + "-opened"
+	calls := 0
+	validate := func() error {
+		calls++
+		if calls == 3 {
+			if err := os.Rename(dir, openedDir); err != nil {
+				return err
+			}
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				return err
+			}
+			if err := os.WriteFile(filepath.Join(dir, name), []byte("underlying replacement"), 0o600); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	if err := removeCacheFileWithValidator(dir, name, validate); err != nil {
+		t.Fatalf("remove rooted cache file: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(got) != "underlying replacement" {
+		t.Fatalf("underlying replacement changed: contents=%q err=%v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(openedDir, name)); !os.IsNotExist(err) {
+		t.Fatalf("opened cache entry was not removed: %v", err)
+	}
+}
 func TestNewDoesNotPruneCacheWhenSelectedVolumeIsUnavailable(t *testing.T) {
 	dir := t.TempDir()
 	oldPayload := filepath.Join(dir, "TDrive-v1.6.0-macos-arm64.zip")

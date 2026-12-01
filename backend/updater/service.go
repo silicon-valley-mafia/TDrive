@@ -362,7 +362,7 @@ func (s *Service) resolve(ctx context.Context, release Release) (resolution, err
 		if err := s.validateCacheDir(); err != nil {
 			return res, fmt.Errorf("update cache is unavailable: %w", err)
 		}
-		_ = os.Remove(dest)
+		_ = removeCacheFileWithValidator(s.opts.CacheDir, filepath.Base(dest), s.opts.CacheValidator)
 	}
 	pruneCacheExceptWithValidator(s.opts.CacheDir, name, s.opts.CacheValidator)
 	return res, nil
@@ -412,8 +412,8 @@ func (s *Service) applyResolutionLocked(release Release, res resolution) {
 }
 
 func (s *Service) setUpToDateLocked() {
-	if s.payload != "" && s.validateCacheDir() == nil {
-		_ = os.Remove(s.payload)
+	if s.payload != "" {
+		_ = removeCacheFileWithValidator(s.opts.CacheDir, filepath.Base(s.payload), s.opts.CacheValidator)
 	}
 	s.release, s.asset, s.checksums, s.payload = nil, nil, nil, ""
 	s.state.Phase = PhaseUpToDate
@@ -562,9 +562,7 @@ func (s *Service) Install() error {
 		if !errors.Is(err, ErrChecksumMismatch) {
 			verificationErr = fmt.Errorf("%w: %v", ErrChecksumMismatch, err)
 		}
-		if s.validateCacheDir() == nil {
-			_ = os.Remove(payload)
-		}
+		_ = removeCacheFileWithValidator(s.opts.CacheDir, filepath.Base(payload), s.opts.CacheValidator)
 		s.mu.Lock()
 		s.payload = ""
 		s.state.Phase = PhaseAvailable
@@ -619,9 +617,7 @@ func (s *Service) Install() error {
 	}
 	s.state.Phase = PhaseInstalled
 	s.payload = ""
-	if s.validateCacheDir() == nil {
-		_ = os.Remove(payload)
-	}
+	_ = removeCacheFileWithValidator(s.opts.CacheDir, filepath.Base(payload), s.opts.CacheValidator)
 	s.emitLocked()
 	return nil
 }
