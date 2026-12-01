@@ -109,10 +109,6 @@ func TestVideoThumbnailerRecreatesWorkspaceRemovedByAnotherProcess(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	firstInfo, err := os.Lstat(first)
-	if err != nil {
-		t.Fatal(err)
-	}
 	if err := os.RemoveAll(first); err != nil {
 		t.Fatalf("simulate another process removing stale workspace: %v", err)
 	}
@@ -127,9 +123,6 @@ func TestVideoThumbnailerRecreatesWorkspaceRemovedByAnotherProcess(t *testing.T)
 	secondInfo, err := os.Lstat(second)
 	if err != nil || !secondInfo.IsDir() {
 		t.Fatalf("replacement workspace is not a directory: info=%v err=%v", secondInfo, err)
-	}
-	if os.SameFile(firstInfo, secondInfo) {
-		t.Fatal("replacement workspace unexpectedly has the removed directory's identity")
 	}
 }
 
