@@ -346,11 +346,15 @@ func stagePhotoBackupFile(ctx context.Context, path string, asset photobackup.As
 			return "", func() {}, err
 		}
 	}
-	copied, copyErr := io.Copy(output, io.LimitReader(photoBackupReader{
+	reader := io.LimitReader(photoBackupReader{
 		ctx:           ctx,
 		source:        source,
 		validateCache: datadir.CustomCacheConfigured(),
-	}, maxPhotoBackupResourceBytes+1))
+	}, maxPhotoBackupResourceBytes+1)
+	copied, copyErr := io.Copy(photoBackupWriter{
+		destination:   output,
+		validateCache: datadir.CustomCacheConfigured(),
+	}, reader)
 	closeErr := output.Close()
 	after, statErr := source.Stat()
 	if copyErr != nil || closeErr != nil || statErr != nil {
@@ -367,6 +371,20 @@ func stagePhotoBackupFile(ctx context.Context, path string, asset photobackup.As
 		return "", func() {}, fmt.Errorf("photo backup: source changed while staging")
 	}
 	return destination, cleanup, nil
+}
+
+type photoBackupWriter struct {
+	destination   io.Writer
+	validateCache bool
+}
+
+func (w photoBackupWriter) Write(bytes []byte) (int, error) {
+	if w.validateCache {
+		if err := datadir.ValidateCacheVolume(); err != nil {
+			return 0, fmt.Errorf("photo backup: cache volume became unavailable before staging write: %w", err)
+		}
+	}
+	return w.destination.Write(bytes)
 }
 
 type photoBackupReader struct {
