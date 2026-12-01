@@ -61,8 +61,9 @@ the file descriptor being cleaned up. When either identity check fails, it
 leaves the path untouched rather than risking deletion of an unrelated file
 exposed beneath a vanished mount point. The same helper is used by encrypted
 uploads, multipart upload staging, rendition preparation and unknown-length
-WebDAV PUT buffering; abandoned files can be retried by the next startup's
-owned-temp cleanup.
+WebDAV PUT buffering. Startup orphan cleanup also pins the cache directory and
+removes owned names relative to that opened directory. Abandoned files that
+cannot be safely removed remain for a later cleanup pass.
 
 Thumbnail cache operations validate the selected volume before disk access.
 Updater checks, downloads, cache pruning and installation validate it as well;

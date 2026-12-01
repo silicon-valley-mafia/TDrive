@@ -337,7 +337,34 @@ func CleanupCacheTemps() error {
 	if err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(dir)
+	if err := ValidateCacheVolume(); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return fmt.Errorf("datadir: open cache temp directory: %w", err)
+	}
+	defer root.Close()
+	rootInfo, err := root.Stat(".")
+	if err != nil {
+		return fmt.Errorf("datadir: inspect opened cache temp directory: %w", err)
+	}
+	pathInfo, err := os.Lstat(dir)
+	if err != nil || !pathInfo.IsDir() || !os.SameFile(rootInfo, pathInfo) {
+		if err == nil {
+			err = fmt.Errorf("cache root changed while opening")
+		}
+		return fmt.Errorf("datadir: cache root changed during cleanup: %w", err)
+	}
+	if err := ValidateCacheVolume(); err != nil {
+		return fmt.Errorf("datadir: cache volume became unavailable during cleanup: %w", err)
+	}
+	directory, err := root.Open(".")
+	if err != nil {
+		return fmt.Errorf("datadir: read cache temp directory: %w", err)
+	}
+	defer directory.Close()
+	entries, err := directory.ReadDir(-1)
 	if err != nil {
 		return fmt.Errorf("datadir: read cache temp directory: %w", err)
 	}
@@ -348,13 +375,23 @@ func CleanupCacheTemps() error {
 		if err := ValidateCacheVolume(); err != nil {
 			return fmt.Errorf("datadir: cache volume became unavailable during cleanup: %w", err)
 		}
-		if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-			if err == nil {
-				err = fmt.Errorf("cache root is not a real directory")
-			}
-			return fmt.Errorf("datadir: cache root changed during cleanup: %w", err)
+		entryInfo, err := entry.Info()
+		if err != nil {
+			slog.Debug("datadir: cache temp left in place", "name", entry.Name(), "error", err)
+			continue
 		}
-		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil && !os.IsNotExist(err) {
+		currentInfo, err := root.Lstat(entry.Name())
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil || !os.SameFile(entryInfo, currentInfo) {
+			slog.Debug("datadir: cache temp changed during cleanup", "name", entry.Name(), "error", err)
+			continue
+		}
+		if err := ValidateCacheVolume(); err != nil {
+			return fmt.Errorf("datadir: cache volume became unavailable during cleanup: %w", err)
+		}
+		if err := root.Remove(entry.Name()); err != nil && !os.IsNotExist(err) {
 			slog.Debug("datadir: cache temp left in place", "name", entry.Name(), "error", err)
 		}
 	}
