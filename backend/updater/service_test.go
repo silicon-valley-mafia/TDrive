@@ -318,7 +318,7 @@ func TestFullLifecycle(t *testing.T) {
 	}
 	if len(f.installer.installed) != 1 ||
 		filepath.Dir(f.installer.installed[0]) != filepath.Dir(f.installer.target.Path) ||
-		!strings.HasPrefix(filepath.Base(f.installer.installed[0]), stagingPrefix+"verified-") {
+		!strings.HasPrefix(filepath.Base(f.installer.installed[0]), verifiedPayloadStagingPrefix) {
 		t.Fatalf("installer did not receive a private staged payload beside its target: %v", f.installer.installed)
 	}
 	if exists(f.installer.installed[0]) {

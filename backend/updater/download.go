@@ -519,7 +519,7 @@ func stageVerifiedPayloadFromCache(dir, name, installDir string, wantSize int64,
 		}
 	}
 
-	temporary, err := os.CreateTemp(installDir, stagingPrefix+"verified-*.tmp")
+	temporary, err := os.CreateTemp(installDir, verifiedPayloadStagingPrefix+"*.tmp")
 	if err != nil {
 		return "", nil, fmt.Errorf("stage verified update beside install target: %w", err)
 	}
