@@ -300,6 +300,9 @@ func ensurePhotoBackupCacheRoot(cacheRoot string) (string, error) {
 
 func removePhotoBackupCachePath(cacheRoot, path string) error {
 	root, err := openPhotoBackupStagingRoot(cacheRoot)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -438,11 +441,6 @@ func stagePhotoBackupFile(ctx context.Context, path string, asset photobackup.As
 			return "", func() {}, err
 		}
 	}
-	if datadir.CustomCacheConfigured() {
-		if err := datadir.ValidateCacheVolume(); err != nil {
-			return "", func() {}, err
-		}
-	}
 	output, err := root.OpenFile(filepath.Join(dirName, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		cleanup()
@@ -461,11 +459,26 @@ func stagePhotoBackupFile(ctx context.Context, path string, asset photobackup.As
 		destination:   output,
 		validateCache: datadir.CustomCacheConfigured(),
 	}, reader, make([]byte, 1<<20))
+	outputInfo, outputStatErr := output.Stat()
 	closeErr := output.Close()
 	after, statErr := source.Stat()
-	if copyErr != nil || closeErr != nil || statErr != nil {
+	if copyErr != nil || outputStatErr != nil || closeErr != nil || statErr != nil {
 		cleanup()
-		return "", func() {}, fmt.Errorf("photo backup: stage source: %w", errors.Join(copyErr, closeErr, statErr))
+		return "", func() {}, fmt.Errorf("photo backup: stage source: %w", errors.Join(copyErr, outputStatErr, closeErr, statErr))
+	}
+	if datadir.CustomCacheConfigured() {
+		if err := datadir.ValidateCacheVolume(); err != nil {
+			cleanup()
+			return "", func() {}, fmt.Errorf("photo backup: cache volume became unavailable after staging: %w", err)
+		}
+	}
+	stagedInfo, stagedErr := os.Lstat(destination)
+	if stagedErr != nil || !stagedInfo.Mode().IsRegular() || !os.SameFile(outputInfo, stagedInfo) {
+		cleanup()
+		if stagedErr == nil {
+			stagedErr = fmt.Errorf("staged file changed before publication")
+		}
+		return "", func() {}, fmt.Errorf("photo backup: staged file identity changed: %w", stagedErr)
 	}
 	if copied > maxPhotoBackupResourceBytes {
 		cleanup()
