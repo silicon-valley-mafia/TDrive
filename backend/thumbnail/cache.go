@@ -1410,17 +1410,6 @@ func (c *Cache) forgetIfAvailable(name string, expected *list.Element) {
 	c.mu.Unlock()
 }
 
-func (c *Cache) touchLocked(name string, now time.Time) {
-	elem, ok := c.entries[name]
-	if !ok {
-		return
-	}
-	e := elem.Value.(entry)
-	e.used = now
-	elem.Value = e
-	c.lru.MoveToFront(elem)
-}
-
 // touchIfCurrentLocked updates recency only when the disk file and index
 // entry still describe the same generation captured by the lookup. A concurrent
 // Put may replace the path while a reader holds the old file descriptor; that
