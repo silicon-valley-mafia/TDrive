@@ -1116,3 +1116,34 @@ func TestLoadCustomCacheLocationRejectsSymlinkedPreference(t *testing.T) {
 	}
 }
 
+func TestRemoveTempFileCleansSourceLocalTempThroughSymlinkedDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating directory symlinks may require elevated privileges on Windows")
+	}
+	clearOverride(t)
+	Set(t.TempDir())
+	targetDir := t.TempDir()
+	linkDir := filepath.Join(t.TempDir(), "source-link")
+	if err := os.Symlink(targetDir, linkDir); err != nil {
+		t.Skipf("create source directory symlink: %v", err)
+	}
+	tmp, err := os.CreateTemp(linkDir, "tdrive-source-stage-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := tmp.Name()
+	if _, err := tmp.WriteString("source-local ciphertext"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := RemoveTempFile(tmp); err != nil {
+		t.Fatalf("remove source-local temp through symlinked directory: %v", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("source-local temp still exists: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(targetDir, filepath.Base(path))); !os.IsNotExist(err) {
+		t.Fatalf("resolved source-local temp still exists: %v", err)
+	}
+}
+

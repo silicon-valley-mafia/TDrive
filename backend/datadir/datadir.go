@@ -599,7 +599,11 @@ func removeTempFile(file *os.File, cacheOnly bool) error {
 	if err != nil {
 		return fmt.Errorf("datadir: inspect opened temp directory: %w", err)
 	}
-	pathParent, err := os.Lstat(parent)
+	// Stat follows a source-directory symlink, then SameFile confirms the
+	// path still resolves to the directory pinned by OpenRoot. If the source
+	// volume was unmounted and its mount point now names another directory,
+	// the identity comparison fails and cleanup leaves that path untouched.
+	pathParent, err := os.Stat(parent)
 	if err != nil || !pathParent.IsDir() || !os.SameFile(openedParent, pathParent) {
 		if err == nil {
 			err = fmt.Errorf("temp file directory changed while opening")
