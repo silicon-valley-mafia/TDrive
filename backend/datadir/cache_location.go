@@ -32,23 +32,35 @@ func LoadCustomCacheLocation() error {
 	if err != nil {
 		return fmt.Errorf("datadir: resolve cache preference directory: %w", err)
 	}
-	payload, err := os.ReadFile(filepath.Join(configDir, CacheLocationConfigName))
+	configPath := filepath.Join(configDir, CacheLocationConfigName)
+	payload, err := os.ReadFile(configPath)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		// Distinguish an absent preference from a dangling symlink. The latter
+		// means a preference exists but cannot be read, so it must not silently
+		// re-enable the OS-default cache.
+		if _, statErr := os.Lstat(configPath); errors.Is(statErr, os.ErrNotExist) {
+			return nil
+		}
+		failClosedCacheLocationPreference(configPath)
+		return fmt.Errorf("datadir: read cache location preference: %w", err)
 	}
 	if err != nil {
+		failClosedCacheLocationPreference(configPath)
 		return fmt.Errorf("datadir: read cache location preference: %w", err)
 	}
 	var saved cacheLocationPreference
 	if err := json.Unmarshal(payload, &saved); err != nil {
+		failClosedCacheLocationPreference(configPath)
 		return fmt.Errorf("datadir: parse cache location preference: %w", err)
 	}
 	if saved.Base == "" {
-		return nil
+		failClosedCacheLocationPreference(configPath)
+		return fmt.Errorf("datadir: cache location preference has an empty base path")
 	}
 
 	base, err := filepath.Abs(saved.Base)
 	if err != nil {
+		failClosedCacheLocationPreference(configPath)
 		return fmt.Errorf("datadir: resolve configured cache location: %w", err)
 	}
 	// Set the explicit override before touching the selected volume. If it has
@@ -111,6 +123,15 @@ func LoadCustomCacheLocation() error {
 		return fmt.Errorf("datadir: configured cache volume validation failed: %w", err)
 	}
 	return nil
+}
+
+
+// failClosedCacheLocationPreference installs an override that cannot be used
+// as a cache root. It is used when a preference file exists but cannot be
+// trusted or read, preventing startup from silently falling back to the
+// operating-system cache. A missing preference file is handled separately.
+func failClosedCacheLocationPreference(configPath string) {
+	SetCustomCache(configPath, "")
 }
 
 func cacheLocationPathsOverlap(a, b string) bool {

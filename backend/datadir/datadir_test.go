@@ -1009,3 +1009,38 @@ func TestRemoveTempFilePreservesCacheTempWhenVolumeIdentityChanges(t *testing.T)
 		t.Fatalf("cache temp was removed after volume identity changed: %v", err)
 	}
 }
+
+func TestLoadCustomCacheLocationFailsClosedForMalformedPreference(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+	configDir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(configDir, CacheLocationConfigName)
+	if err := os.WriteFile(configPath, []byte(`{"base":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := LoadCustomCacheLocation(); err == nil {
+		t.Fatal("expected malformed cache location preference to be rejected")
+	}
+	if !CustomCacheConfigured() || CacheBase() != configPath {
+		t.Fatalf("malformed preference override = (%q, %v), want fail-closed path %q", CacheBase(), CustomCacheConfigured(), configPath)
+	}
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("malformed preference unexpectedly enabled a cache root")
+	}
+}
+
+func TestLoadCustomCacheLocationKeepsDefaultWhenPreferenceIsAbsent(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+
+	if err := LoadCustomCacheLocation(); err != nil {
+		t.Fatal(err)
+	}
+	if CustomCacheConfigured() || CacheBase() != "" {
+		t.Fatalf("absent preference selected a custom cache: base=%q configured=%v", CacheBase(), CustomCacheConfigured())
+	}
+}
