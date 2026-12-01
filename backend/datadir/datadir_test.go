@@ -45,17 +45,16 @@ func TestDefaultCacheDirRejectsMissingChildBelowSymlinkIntoPersistentData(t *tes
 	}
 	clearOverride(t)
 	dataBase := t.TempDir()
-	cacheParent := filepath.Join(t.TempDir(), "cache-alias")
-	if err := os.Symlink(dataBase, cacheParent); err != nil {
-		t.Skipf("create cache parent symlink: %v", err)
-	}
 	t.Setenv("XDG_CONFIG_HOME", dataBase)
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(cacheParent, "not-created-yet"))
-
 	dataDir, err := Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
+	cacheParent := filepath.Join(t.TempDir(), "cache-alias")
+	if err := os.Symlink(dataDir, cacheParent); err != nil {
+		t.Skipf("create cache parent symlink: %v", err)
+	}
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(cacheParent, "not-created-yet"))
 	cacheRoot := filepath.Join(cacheParent, "not-created-yet", appDir)
 	if _, err := os.Lstat(cacheRoot); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("test setup unexpectedly created the cache path: %v", err)
