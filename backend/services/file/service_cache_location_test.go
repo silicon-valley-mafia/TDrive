@@ -76,6 +76,84 @@ func TestOpenUploadSourcePinsConfiguredCacheFile(t *testing.T) {
 	}
 }
 
+func TestOpenUploadSourceTreatsExternalSymlinkToCacheAsCacheOwned(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks may require elevated privileges on Windows")
+	}
+	base := t.TempDir()
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(base, datadir.CacheVolumeMarkerName), []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	datadir.SetCustomCache(base, marker)
+	t.Cleanup(func() { datadir.SetCache("") })
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(cacheDir, "photo-backup-desktop", "resource-1", "photo.jpg")
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("selected cache source"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "photo.jpg")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	file, cacheOwned, err := openUploadSource(link)
+	if err != nil {
+		t.Fatalf("open symlink to cache source: %v", err)
+	}
+	defer file.Close()
+	if !cacheOwned {
+		t.Fatal("symlink resolving into the cache was treated as an external source")
+	}
+	got, err := io.ReadAll(file)
+	if err != nil || string(got) != "selected cache source" {
+		t.Fatalf("opened symlink source = %q err=%v", got, err)
+	}
+}
+
+func TestOpenUploadSourceRejectsCacheSymlinkToOutside(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks may require elevated privileges on Windows")
+	}
+	base := t.TempDir()
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(base, datadir.CacheVolumeMarkerName), []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	datadir.SetCustomCache(base, marker)
+	t.Cleanup(func() { datadir.SetCache("") })
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "outside.jpg")
+	if err := os.WriteFile(outside, []byte("outside cache"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(cacheDir, "photo.jpg")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	file, cacheOwned, err := openUploadSource(link)
+	if file != nil {
+		_ = file.Close()
+		t.Fatal("cache symlink to an outside file unexpectedly opened")
+	}
+	if err == nil {
+		t.Fatal("expected cache symlink to outside file to be rejected")
+	}
+	if cacheOwned {
+		t.Fatal("rejected cache symlink was marked as cache-owned")
+	}
+}
+
 func TestOpenUploadSourceFallsBackForExternalPath(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "external.jpg")
 	if err := os.WriteFile(path, []byte("external"), 0o600); err != nil {
