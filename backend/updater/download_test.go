@@ -168,6 +168,54 @@ func TestDownloadFileStopsWritingWhenCacheVolumeDisappears(t *testing.T) {
 	}
 }
 
+func TestOpenDownloadPartPinsParentAgainstPathReplacement(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("renaming an opened update directory is not supported on Windows")
+	}
+	parent := filepath.Join(t.TempDir(), "updates")
+	if err := os.Mkdir(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	part := filepath.Join(parent, "update.zip.part")
+	openedParent := parent + "-opened"
+	calls := 0
+	validate := func() error {
+		calls++
+		if calls == 4 {
+			if err := os.Rename(parent, openedParent); err != nil {
+				return err
+			}
+			if err := os.Mkdir(parent, 0o700); err != nil {
+				return err
+			}
+			if err := os.WriteFile(part, []byte("underlying replacement"), 0o600); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	file, root, name, err := openDownloadPartRooted(part, validate)
+	if err != nil {
+		t.Fatalf("open rooted download part: %v", err)
+	}
+	defer root.Close()
+	if _, err := file.WriteString("selected-volume payload"); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	underlying, err := os.ReadFile(part)
+	if err != nil || string(underlying) != "underlying replacement" {
+		t.Fatalf("underlying replacement changed: contents=%q err=%v", underlying, err)
+	}
+	selected, err := os.ReadFile(filepath.Join(openedParent, name))
+	if err != nil || string(selected) != "selected-volume payload" {
+		t.Fatalf("selected-volume file = %q err=%v", selected, err)
+	}
+}
 func TestVerifyFileRejectsSymlinkedPayload(t *testing.T) {
 	if goruntime.GOOS == "windows" {
 		t.Skip("creating symlinks may require elevated privileges on Windows")

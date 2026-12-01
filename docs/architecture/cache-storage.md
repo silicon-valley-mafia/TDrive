@@ -76,9 +76,11 @@ mount-point directory after an unmount.
 Updater checks, downloads, cache pruning and installation validate it as well.
 Pruning removes entries relative to an opened cache-root handle after checking
 the selected volume and file identity; a download that loses its selected volume
-stops before writing the next chunk. Partial updater files are left untouched
-while the volume identity is invalid, because the same path may then point at an
-unrelated underlying directory.
+stops before writing the next chunk. Partial-file creation, stale-part removal,
+error cleanup and final publication are relative to the same opened updater
+cache root, with file identity checked before cleanup. Partial updater files are
+left untouched while the volume identity is invalid, because the same path may
+then point at an unrelated underlying directory.
 
 ## Platform and RAM behavior
 

@@ -69,39 +69,99 @@ func fetchSmall(ctx context.Context, client *http.Client, userAgent, url string)
 // a file that exists at dest has always been verified. progress receives
 // cumulative byte counts; total is 0 when the server did not announce one.
 func openDownloadPart(part string, validateCache func() error) (*os.File, error) {
+	file, root, _, err := openDownloadPartRooted(part, validateCache)
+	if err != nil {
+		return nil, err
+	}
+	// The caller only needs the descriptor; the download path keeps the root
+	// open for the full transfer through openDownloadPartRooted.
+	_ = root.Close()
+	return file, nil
+}
+
+func openDownloadPartRooted(part string, validateCache func() error) (*os.File, *os.Root, string, error) {
+	root, err := openValidatedCacheRoot(filepath.Dir(part), validateCache)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	name := filepath.Base(part)
 	for attempt := 0; attempt < 2; attempt++ {
 		if validateCache != nil {
 			if err := validateCache(); err != nil {
-				return nil, fmt.Errorf("download: cache volume is unavailable: %w", err)
+				_ = root.Close()
+				return nil, nil, "", fmt.Errorf("download: cache volume is unavailable: %w", err)
 			}
 		}
-		file, err := os.OpenFile(part, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err == nil {
-			return file, nil
+		file, openErr := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if openErr == nil {
+			openedInfo, statErr := file.Stat()
+			pathInfo, pathErr := root.Lstat(name)
+			if statErr != nil || pathErr != nil || !openedInfo.Mode().IsRegular() || !pathInfo.Mode().IsRegular() || !os.SameFile(openedInfo, pathInfo) {
+				_ = file.Close()
+				_ = root.Close()
+				if statErr != nil {
+					return nil, nil, "", fmt.Errorf("download: inspect newly created partial file: %w", statErr)
+				}
+				if pathErr != nil {
+					return nil, nil, "", fmt.Errorf("download: inspect partial file path: %w", pathErr)
+				}
+				return nil, nil, "", fmt.Errorf("download: partial path changed while opening")
+			}
+			if validateCache != nil {
+				if err := validateCache(); err != nil {
+					_ = file.Close()
+					_ = root.Close()
+					return nil, nil, "", fmt.Errorf("download: cache volume became unavailable after opening partial file: %w", err)
+				}
+			}
+			return file, root, name, nil
 		}
-		if !errors.Is(err, os.ErrExist) {
-			return nil, err
+		if !errors.Is(openErr, os.ErrExist) {
+			_ = root.Close()
+			return nil, nil, "", openErr
 		}
-		info, statErr := os.Lstat(part)
+		info, statErr := root.Lstat(name)
+		if errors.Is(statErr, os.ErrNotExist) {
+			continue
+		}
 		if statErr != nil {
-			if errors.Is(statErr, os.ErrNotExist) {
-				continue
-			}
-			return nil, statErr
+			_ = root.Close()
+			return nil, nil, "", statErr
 		}
 		if !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("download: partial path is not a regular file")
+			_ = root.Close()
+			return nil, nil, "", fmt.Errorf("download: partial path is not a regular file")
 		}
 		if validateCache != nil {
 			if err := validateCache(); err != nil {
-				return nil, fmt.Errorf("download: cache volume is unavailable: %w", err)
+				_ = root.Close()
+				return nil, nil, "", fmt.Errorf("download: cache volume is unavailable: %w", err)
 			}
 		}
-		if err := os.Remove(part); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
+		currentInfo, err := root.Lstat(name)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil || !os.SameFile(info, currentInfo) {
+			_ = root.Close()
+			if err == nil {
+				err = fmt.Errorf("partial file changed while replacing stale partial")
+			}
+			return nil, nil, "", fmt.Errorf("download: inspect stale partial: %w", err)
+		}
+		if validateCache != nil {
+			if err := validateCache(); err != nil {
+				_ = root.Close()
+				return nil, nil, "", fmt.Errorf("download: cache volume is unavailable: %w", err)
+			}
+		}
+		if err := root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+			_ = root.Close()
+			return nil, nil, "", err
 		}
 	}
-	return nil, fmt.Errorf("download: could not create a fresh partial file")
+	_ = root.Close()
+	return nil, nil, "", fmt.Errorf("download: could not create a fresh partial file")
 }
 
 func downloadFile(ctx context.Context, client *http.Client, userAgent, url, dest string, wantSize int64, wantSHA string, progress func(done, total int64)) error {
@@ -206,17 +266,36 @@ func downloadFileWithLimitsAndValidator(ctx context.Context, client *http.Client
 		}
 	}
 	part := dest + partSuffix
-	f, err := openDownloadPart(part, validateCache)
+	f, root, partName, err := openDownloadPartRooted(part, validateCache)
 	if err != nil {
 		return err
+	}
+	defer root.Close()
+	partInfo, statErr := f.Stat()
+	if statErr != nil {
+		_ = f.Close()
+		return fmt.Errorf("download: inspect open partial file: %w", statErr)
+	}
+	if !partInfo.Mode().IsRegular() {
+		_ = f.Close()
+		return fmt.Errorf("download: opened partial path is not a regular file")
 	}
 	defer func() {
 		if err != nil {
 			_ = f.Close()
-			// Do not touch the path after a selected volume disappears: on
-			// Unix an unmounted mount point may expose unrelated files beneath it.
-			if validateCache == nil || validateCache() == nil {
-				_ = os.Remove(part)
+			if validateCache != nil && validateCache() != nil {
+				return
+			}
+			currentInfo, statErr := root.Lstat(partName)
+			if statErr != nil || !currentInfo.Mode().IsRegular() || !os.SameFile(partInfo, currentInfo) {
+				return
+			}
+			if validateCache != nil && validateCache() != nil {
+				return
+			}
+			latestInfo, statErr := root.Lstat(partName)
+			if statErr == nil && latestInfo.Mode().IsRegular() && os.SameFile(partInfo, latestInfo) {
+				_ = root.Remove(partName)
 			}
 		}
 	}()
@@ -282,9 +361,6 @@ func downloadFileWithLimitsAndValidator(ctx context.Context, client *http.Client
 		return err
 	}
 	if sum := hex.EncodeToString(hasher.Sum(nil)); sum != wantSHA {
-		if validateCache == nil || validateCache() == nil {
-			_ = os.Remove(part)
-		}
 		return ErrChecksumMismatch
 	}
 	if validateCache != nil {
@@ -292,10 +368,7 @@ func downloadFileWithLimitsAndValidator(ctx context.Context, client *http.Client
 			return fmt.Errorf("download: cache volume became unavailable before publishing payload: %w", err)
 		}
 	}
-	if err := os.Rename(part, dest); err != nil {
-		if validateCache == nil || validateCache() == nil {
-			_ = os.Remove(part)
-		}
+	if err := root.Rename(partName, filepath.Base(dest)); err != nil {
 		return err
 	}
 	return nil
