@@ -57,6 +57,13 @@ start; optional cache cleanup is skipped and automatic updates are disabled
 until the volume is available again. Restart TDrive after reconnecting the
 selected volume.
 
+If TDrive cannot resolve or read the persistent directory that contains the
+cache-location preference, it also disables cache-backed operations instead of
+assuming that no custom selection exists and falling back to the OS cache.
+The app and daemon can still run operations that do not require disposable cache
+storage; cache-dependent uploads and automatic updates remain unavailable until
+the preference can be read again.
+
 Cache-owned scratch files are removed through `datadir.RemoveCacheTemp`.
 It validates the selected-volume marker and confirms the pathname still
 identifies the file descriptor being cleaned up. When either identity check

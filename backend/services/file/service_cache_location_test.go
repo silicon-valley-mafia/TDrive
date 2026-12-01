@@ -204,6 +204,23 @@ func TestCreateTempWithFallbackUsesConfiguredCacheRoot(t *testing.T) {
 	}
 }
 
+func TestCreateTempWithFallbackDoesNotUseSourceWhenCachePreferenceIsUnavailable(t *testing.T) {
+	datadir.SetCacheUnavailable()
+	t.Cleanup(func() { datadir.SetCache("") })
+	sourceDir := t.TempDir()
+
+	if _, err := createTempWithFallback(sourceDir, ".tdrive-test-*"); err == nil {
+		t.Fatal("expected upload staging to fail while cache preference is unavailable")
+	}
+	entries, err := os.ReadDir(sourceDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("upload staging bypassed the unavailable cache and used the source directory: %v", entries)
+	}
+}
+
 func TestDiscardStagedTempLeavesFileWhenCustomCacheVolumeChanges(t *testing.T) {
 	cacheBase := t.TempDir()
 	marker := "selected-volume-token"
