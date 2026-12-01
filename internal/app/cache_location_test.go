@@ -218,10 +218,8 @@ func TestLoadCacheLocationWithLegacyPreferenceFailsClosed(t *testing.T) {
 	if err := loadCacheLocation(); err == nil {
 		t.Fatal("expected a cache preference without a volume marker to require re-selection")
 	}
-	if got, err := filepath.Abs(base); err != nil {
-		t.Fatal(err)
-	} else if datadir.CacheBase() != got {
-		t.Fatalf("legacy cache base = %q, want fail-closed override %q", datadir.CacheBase(), got)
+	if want := canonicalTestPath(t, base); datadir.CacheBase() != want {
+		t.Fatalf("legacy cache base = %q, want fail-closed override %q", datadir.CacheBase(), want)
 	}
 	if _, err := datadir.CacheDir(); err == nil {
 		t.Fatal("legacy cache preference without a marker must not use the system cache")
