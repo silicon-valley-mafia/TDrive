@@ -182,6 +182,41 @@ func TestCacheOpenRootPinsDirectoryAgainstPathReplacement(t *testing.T) {
 	}
 }
 
+func TestCachePutRejectsReplacedParentBeforeWriting(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming an opened thumbnail cache parent is not supported on Windows")
+	}
+	parent := filepath.Join(t.TempDir(), "TDrive")
+	if err := os.Mkdir(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(parent, "thumbnails")
+	openedParent := parent + "-opened"
+	calls := 0
+	cache := NewCacheWithValidator(dir, 1<<20, func() error {
+		calls++
+		if calls == 4 {
+			if err := os.Rename(parent, openedParent); err != nil {
+				return err
+			}
+			if err := os.Mkdir(parent, 0o700); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	cache.inited = true
+
+	if err := cache.Put("entry", []byte("must stay on opened cache root")); err == nil {
+		t.Fatal("expected Put to reject the replaced cache parent")
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "00")); !os.IsNotExist(err) {
+		t.Fatalf("replacement cache path received a shard: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(openedParent, "thumbnails")); err != nil {
+		t.Fatalf("opened cache parent did not receive the cache root: %v", err)
+	}
+}
 func TestCacheUsageAndClear(t *testing.T) {
 	cache := NewCache(t.TempDir(), 100)
 	if err := cache.Put("entry", []byte("value")); err != nil {

@@ -73,6 +73,10 @@ Thumbnail cache eviction, crash-temp cleanup and Clear remove entries relative t
 opened directory roots after checking path and file identity. This prevents a
 late path resolution from redirecting a destructive operation to the underlying
 mount-point directory after an unmount.
+
+Thumbnail shard directories and cache entries are created, renamed, secured and
+timestamped relative to opened roots as well. A write that loses its selected
+cache path during setup fails before publishing data on a replacement path.
 Updater checks, downloads, cache pruning and installation validate it as well.
 Pruning removes entries relative to an opened cache-root handle after checking
 the selected volume and file identity; a download that loses its selected volume
