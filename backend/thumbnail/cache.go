@@ -838,9 +838,21 @@ func (c *Cache) Put(key string, data []byte) error {
 	if err := removeFileIdentityCheck(entryRoot, tmpName, tmpInfo); err != nil {
 		return errors.Join(err, discardTemp())
 	}
-	if err := entryRoot.Rename(tmpName, fileName); err != nil {
+
+	// Serialize publication with eviction. The rename and the corresponding
+	// index update must be one critical section: otherwise removeLocked can
+	// validate the old file, a concurrent Put can replace it, and the pending
+	// eviction can unlink the newly published generation by pathname.
+	c.mu.Lock()
+	if err := c.checkDir(); err != nil {
+		c.mu.Unlock()
 		return errors.Join(err, discardTemp())
 	}
+	if err := entryRoot.Rename(tmpName, fileName); err != nil {
+		c.mu.Unlock()
+		return errors.Join(err, discardTemp())
+	}
+
 	// Rename stays within the opened shard root. Confirm that the new name
 	// still identifies the file before accounting or touching its timestamps.
 	info, err := entryRoot.Lstat(fileName)
@@ -848,40 +860,43 @@ func (c *Cache) Put(key string, data []byte) error {
 		if err == nil {
 			err = errors.New("published thumbnail is not a regular file")
 		}
-		c.markIndexDirty()
+		c.indexDirty = true
+		c.forgetLocked(name)
+		c.mu.Unlock()
 		return fmt.Errorf("thumbnail cache: published entry changed: %w", err)
 	}
 	if err := c.checkDir(); err != nil {
-		c.markIndexDirty()
+		c.indexDirty = true
+		c.forgetLocked(name)
 		_ = removeFileIfSameOnRoot(c, entryRoot, fileName, info)
+		c.mu.Unlock()
 		return err
 	}
 	_ = chmodFileOnRoot(entryRoot, fileName, info, cacheFileMode)
 	now := time.Now()
 	_ = touchFileOnRoot(c, entryRoot, fileName, info, now)
 	if err := c.checkDir(); err != nil {
-		c.markIndexDirty()
+		c.indexDirty = true
+		c.forgetLocked(name)
 		_ = removeFileIfSameOnRoot(c, entryRoot, fileName, info)
+		c.mu.Unlock()
 		return err
 	}
 
-	c.mu.Lock()
-	c.ensureInitLocked()
-	// Rename consumed the temporary reservation. Count the published file only
-	// once before deciding whether any other entries must be evicted.
-	c.pending -= int64(len(data))
-	reserved = false
 	currentInfo, statErr := entryRoot.Lstat(fileName)
 	if statErr != nil {
 		c.indexDirty = true
 		c.forgetLocked(name)
+		c.mu.Unlock()
 		if os.IsNotExist(statErr) {
-			c.mu.Unlock()
 			return nil
 		}
-		c.mu.Unlock()
 		return statErr
 	}
+	// Rename consumed the temporary reservation. Count the published file only
+	// once before deciding whether any other entries must be evicted.
+	c.pending -= int64(len(data))
+	reserved = false
 	c.forgetLocked(name)
 	legacy := legacyFileName(key)
 	if legacy != name {

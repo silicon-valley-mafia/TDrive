@@ -1221,6 +1221,120 @@ func TestCacheRemoveLockedPreservesIndexWhenVolumeDisappearsDuringLookup(t *test
 	}
 }
 
+func TestCacheEvictionCannotRemoveConcurrentUnindexedReplacement(t *testing.T) {
+	dir := t.TempDir()
+	entryPath := filepath.Join(dir, cacheRelativeName("shared"))
+	var pauseFirst atomic.Bool
+	var pauseClaimed atomic.Bool
+	var resumeExpected atomic.Bool
+	firstTempReady := make(chan struct{})
+	firstResumed := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var releaseFirstOnce sync.Once
+	defer releaseFirstOnce.Do(func() { close(releaseFirst) })
+	var evictionOnce sync.Once
+	evictionStarted := make(chan struct{})
+	releaseEviction := make(chan struct{})
+	var releaseEvictionOnce sync.Once
+	defer releaseEvictionOnce.Do(func() { close(releaseEviction) })
+	publishedReplacement := make(chan struct{})
+	var publishedOnce sync.Once
+
+	cache := NewCacheWithValidator(dir, 10, func() error {
+		if data, err := os.ReadFile(entryPath); err == nil && string(data) == "new!!" {
+			publishedOnce.Do(func() { close(publishedReplacement) })
+		}
+		if pauseFirst.Load() && !pauseClaimed.Load() {
+			foundTemp := false
+			if err := filepath.WalkDir(dir, func(_ string, entry os.DirEntry, walkErr error) error {
+				if walkErr != nil {
+					return walkErr
+				}
+				if !entry.IsDir() && strings.HasPrefix(entry.Name(), cacheTempPrefix) {
+					foundTemp = true
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+			if foundTemp && pauseClaimed.CompareAndSwap(false, true) {
+				close(firstTempReady)
+				<-releaseFirst
+				if resumeExpected.CompareAndSwap(true, false) {
+					close(firstResumed)
+				}
+			}
+		}
+		return nil
+	})
+	if err := cache.Put("shared", []byte("old!!")); err != nil {
+		t.Fatal(err)
+	}
+	cache.removeFile = func(path string) error {
+		evictionOnce.Do(func() {
+			close(evictionStarted)
+			<-releaseEviction
+		})
+		return os.Remove(path)
+	}
+
+	pauseFirst.Store(true)
+	firstResult := make(chan error, 1)
+	go func() { firstResult <- cache.Put("shared", []byte("new!!")) }()
+	select {
+	case <-firstTempReady:
+	case <-time.After(5 * time.Second):
+		t.Fatal("replacement Put did not pause with its temp file ready")
+	}
+
+	secondResult := make(chan error, 1)
+	go func() { secondResult <- cache.Put("other", []byte("third")) }()
+	select {
+	case <-evictionStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("competing Put did not begin evicting the old indexed generation")
+	}
+
+	// Resume the replacement writer while eviction is paused after checking the
+	// old file identity but before unlinking it. It must not publish until that
+	// eviction has released the cache mutex.
+	resumeExpected.Store(true)
+	releaseFirstOnce.Do(func() { close(releaseFirst) })
+	select {
+	case <-firstResumed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("replacement writer did not resume its pre-publication check")
+	}
+	select {
+	case <-publishedReplacement:
+		t.Fatal("replacement was published while eviction held the cache mutex")
+	case <-time.After(150 * time.Millisecond):
+	}
+	current, err := os.ReadFile(entryPath)
+	if err != nil || string(current) != "old!!" {
+		t.Fatalf("on-disk entry during serialized eviction = %q, %v; want old generation", current, err)
+	}
+
+	releaseEvictionOnce.Do(func() { close(releaseEviction) })
+	for name, result := range map[string]<-chan error{"replacement Put": firstResult, "competing Put": secondResult} {
+		select {
+		case err := <-result:
+			if err != nil {
+				t.Fatalf("%s failed: %v", name, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s did not finish after eviction resumed", name)
+		}
+	}
+
+	if got, ok := cache.Get("shared"); !ok || string(got) != "new!!" {
+		t.Fatalf("shared entry after competing eviction = %q,%v; want new generation", got, ok)
+	}
+	if got, ok := cache.Get("other"); !ok || string(got) != "third" {
+		t.Fatalf("competing entry after replacement = %q,%v; want third", got, ok)
+	}
+}
+
 func TestCacheEvictionDoesNotRemoveConcurrentUnindexedReplacement(t *testing.T) {
 	dir := t.TempDir()
 	key := "shared"
