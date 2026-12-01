@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -872,6 +873,73 @@ func TestCachePreservesIndexWhenVolumeDisappearsDuringPathLookup(t *testing.T) {
 			got, ok := cache.Get("preserve-index-during-lookup")
 			if !ok || string(got) != "cached bytes" {
 				t.Fatalf("%s did not recover the indexed entry after remount: %q,%v", operation, got, ok)
+			}
+		})
+	}
+}
+
+func TestCacheDoesNotForgetConcurrentReplacementAfterLookupFailure(t *testing.T) {
+	for _, operation := range []string{"Has", "GetLimited"} {
+		t.Run(operation, func(t *testing.T) {
+			dir := t.TempDir()
+			key := "concurrent-replacement"
+			var checks atomic.Int32
+			var pause atomic.Bool
+			entered := make(chan struct{})
+			release := make(chan struct{})
+			var releaseOnce sync.Once
+			defer releaseOnce.Do(func() { close(release) })
+
+			cache := NewCacheWithValidator(dir, 1<<20, func() error {
+				if pause.Load() && checks.Add(1) == 3 {
+					close(entered)
+					<-release
+				}
+				return nil
+			})
+			if err := cache.Put(key, []byte("old bytes")); err != nil {
+				t.Fatal(err)
+			}
+			entryPath := filepath.Join(dir, cacheRelativeName(key))
+			if err := os.Remove(entryPath); err != nil {
+				t.Fatal(err)
+			}
+
+			pause.Store(true)
+			lookupDone := make(chan bool, 1)
+			go func() {
+				if operation == "Has" {
+					lookupDone <- cache.Has(key)
+					return
+				}
+				_, ok := cache.GetLimited(key, 1024)
+				lookupDone <- ok
+			}()
+
+			select {
+			case <-entered:
+			case <-time.After(5 * time.Second):
+				t.Fatal("lookup did not reach the stale-entry cleanup check")
+			}
+
+			// Publish a replacement while cleanup is paused after its own
+			// volume validation but before it takes the index lock.
+			if err := cache.Put(key, []byte("replacement bytes")); err != nil {
+				t.Fatalf("publish replacement entry: %v", err)
+			}
+			releaseOnce.Do(func() { close(release) })
+			select {
+			case result := <-lookupDone:
+				if result {
+					t.Fatal("lookup unexpectedly succeeded after the original file was removed")
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("lookup did not finish after stale-entry cleanup resumed")
+			}
+
+			got, ok := cache.Get(key)
+			if !ok || string(got) != "replacement bytes" {
+				t.Fatalf("replacement entry was lost after %s cleanup: %q,%v", operation, got, ok)
 			}
 		})
 	}

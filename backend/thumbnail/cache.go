@@ -584,6 +584,10 @@ func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
 	c.mu.Lock()
 	c.ensureInitLocked()
 	name, known := c.lookupNameLocked(key)
+	var expected *list.Element
+	if known {
+		expected = c.entries[name]
+	}
 	c.mu.Unlock()
 	if !known || c.checkDir() != nil {
 		return nil, false
@@ -591,7 +595,7 @@ func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
 
 	file, _, err := c.openEntryFile(name)
 	if errors.Is(err, os.ErrNotExist) {
-		c.forgetIfAvailable(name)
+		c.forgetIfAvailable(name, expected)
 		return nil, false
 	}
 	if err != nil {
@@ -613,7 +617,7 @@ func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
 		return nil, false
 	}
 	if err != nil {
-		c.forgetIfAvailable(name)
+		c.forgetIfAvailable(name, expected)
 		return nil, false
 	}
 
@@ -642,6 +646,7 @@ func (c *Cache) Has(key string) bool {
 		c.mu.Unlock()
 		return false
 	}
+	expected := c.entries[name]
 	c.mu.Unlock()
 	if c.checkDir() != nil {
 		return false
@@ -649,7 +654,7 @@ func (c *Cache) Has(key string) bool {
 
 	path, err := c.checkEntryFile(name)
 	if err != nil {
-		c.forgetIfAvailable(name)
+		c.forgetIfAvailable(name, expected)
 		return false
 	}
 	// A transient volume-validation failure is not evidence that this entry
@@ -658,7 +663,7 @@ func (c *Cache) Has(key string) bool {
 		return false
 	}
 	if _, err := os.Lstat(path); err != nil {
-		c.forgetIfAvailable(name)
+		c.forgetIfAvailable(name, expected)
 		return false
 	}
 	now := time.Now()
@@ -1166,12 +1171,17 @@ func (c *Cache) forgetLocked(name string) {
 // volume. A path lookup can fail because the selected volume disappeared
 // between the caller's earlier check and its filesystem operation; that is not
 // evidence that the entry is stale on the selected volume.
-func (c *Cache) forgetIfAvailable(name string) {
-	if c.checkDir() != nil {
+func (c *Cache) forgetIfAvailable(name string, expected *list.Element) {
+	if expected == nil || c.checkDir() != nil {
 		return
 	}
 	c.mu.Lock()
-	c.forgetLocked(name)
+	// The failed lookup may race with a Put that has already published a new
+	// entry under the same key. Never discard that replacement based on a
+	// failure observed against the older indexed entry.
+	if current, ok := c.entries[name]; ok && current == expected {
+		c.forgetLocked(name)
+	}
 	c.mu.Unlock()
 }
 
