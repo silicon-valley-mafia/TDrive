@@ -650,9 +650,19 @@ jobs:
           export TDRIVE_LINUXDEPLOY="$RUNNER_TEMP/appimage-tools/linuxdeploy-x86_64.AppImage"
           export TDRIVE_APPIMAGETOOL="$RUNNER_TEMP/appimage-tools/appimagetool-x86_64.AppImage"
           bash scripts/package-appimage.sh build/bin/TDrive ci dist
-          # Use the runner's working network route for package installation in
-          # the smoke image. The image itself is later executed with --network none.
-          docker build --network host -f .github/appimage-smoke.Dockerfile -t tdrive-appimage-smoke scripts
+          # Use a short-lived BuildKit builder with the host-network entitlement
+          # for package installation. The image itself is later executed with
+          # --network none, preserving the offline AppImage runtime check.
+          builder="tdrive-appimage-smoke-${GITHUB_RUN_ID}"
+          docker buildx create --name "$builder" --driver docker-container \
+            --buildkitd-flags '--allow-insecure-entitlement network.host' --use
+          cleanup_builder() {
+            docker buildx rm "$builder" >/dev/null 2>&1 || true
+          }
+          trap cleanup_builder EXIT
+          docker buildx inspect --bootstrap
+          docker buildx build --allow network.host --network host --load \
+            -f .github/appimage-smoke.Dockerfile -t tdrive-appimage-smoke scripts
           mkdir -p appimage-smoke-artifacts
           chmod 777 appimage-smoke-artifacts
           docker run --rm --network none --security-opt seccomp=unconfined \
