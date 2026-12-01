@@ -108,11 +108,13 @@ type PhotoBackupPolicy struct {
 
 func (a *App) initPhotoBackup() error {
 	// No worker exists yet; remove only this feature's private crash leftovers.
-	cache, err := datadir.CacheDir()
-	if err != nil {
-		return err
-	}
-	if err := removePhotoBackupCacheRoot(cache); err != nil {
+	cache, cacheErr := datadir.CacheDir()
+	if cacheErr != nil {
+		if !datadir.CustomCacheConfigured() {
+			return cacheErr
+		}
+		slog.Warn("photo backup: skip interrupted staging cleanup because the selected cache volume is unavailable", "error", cacheErr)
+	} else if err := removePhotoBackupCacheRoot(cache); err != nil {
 		if datadir.CustomCacheConfigured() && datadir.ValidateCacheVolume() != nil {
 			slog.Warn("photo backup: skip interrupted staging cleanup because the selected cache volume is unavailable", "error", err)
 		} else {
