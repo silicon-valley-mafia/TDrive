@@ -1108,3 +1108,64 @@ func TestCacheRemoveLockedPreservesIndexWhenVolumeDisappearsDuringLookup(t *test
 	}
 }
 
+func TestCacheEvictionDoesNotRemoveConcurrentUnindexedReplacement(t *testing.T) {
+	dir := t.TempDir()
+	key := "shared"
+	entryPath := filepath.Join(dir, cacheRelativeName(key))
+	var armed atomic.Bool
+	var blocked atomic.Bool
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	defer releaseOnce.Do(func() { close(release) })
+
+	cache := NewCacheWithValidator(dir, 10, func() error {
+		if armed.Load() && !blocked.Load() {
+			if data, err := os.ReadFile(entryPath); err == nil && string(data) == "new!!" &&
+				blocked.CompareAndSwap(false, true) {
+				close(entered)
+				<-release
+			}
+		}
+		return nil
+	})
+	if err := cache.Put(key, []byte("old!!")); err != nil {
+		t.Fatal(err)
+	}
+
+	armed.Store(true)
+	firstPut := make(chan error, 1)
+	go func() { firstPut <- cache.Put(key, []byte("new!!")) }()
+
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("replacement Put did not pause after publishing its file")
+	}
+
+	// The first Put has replaced the on-disk file but has not yet updated the
+	// index. A second Put needs space and will try to evict the old index entry.
+	secondErr := cache.Put("other", []byte("third"))
+	if !errors.Is(secondErr, ErrCacheFull) {
+		t.Fatalf("competing Put error = %v, want ErrCacheFull while the prior entry is replaced but unindexed", secondErr)
+	}
+
+	releaseOnce.Do(func() { close(release) })
+	select {
+	case err := <-firstPut:
+		if err != nil {
+			t.Fatalf("replacement Put failed after eviction was refused: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("replacement Put did not finish")
+	}
+
+	got, ok := cache.Get(key)
+	if !ok || string(got) != "new!!" {
+		t.Fatalf("concurrent replacement was lost: %q,%v", got, ok)
+	}
+	if _, ok := cache.Get("other"); ok {
+		t.Fatal("competing Put unexpectedly published despite the full cache budget")
+	}
+}
+

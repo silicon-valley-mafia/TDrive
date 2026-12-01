@@ -74,9 +74,10 @@ type Cache struct {
 }
 
 type entry struct {
-	name string
-	size int64
-	used time.Time
+	name     string
+	size     int64
+	used     time.Time
+	fileInfo os.FileInfo // identity of the published file represented by this index entry
 }
 
 // NewCache returns a cache rooted at dir, holding at most maxBytes of
@@ -864,7 +865,7 @@ func (c *Cache) Put(key string, data []byte) error {
 	if legacy != name {
 		c.removeLocked(legacy)
 	}
-	elem := c.lru.PushFront(entry{name: name, size: currentInfo.Size(), used: now})
+	elem := c.lru.PushFront(entry{name: name, size: currentInfo.Size(), used: now, fileInfo: currentInfo})
 	c.entries[name] = elem
 	c.used += currentInfo.Size()
 	c.evictLocked()
@@ -1059,7 +1060,7 @@ func (c *Cache) ensureInitLocked() {
 		if err != nil || relative == "." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 			return nil
 		}
-		candidate := entry{name: relative, size: info.Size(), used: info.ModTime()}
+		candidate := entry{name: relative, size: info.Size(), used: info.ModTime(), fileInfo: info}
 		heap.Push(&found, candidate)
 		foundBytes += candidate.size
 		for len(found) > 1 && (len(found) > c.entryLimit() || foundBytes > c.maxBytes) {
@@ -1155,8 +1156,15 @@ func (c *Cache) entryLimit() int {
 }
 
 func (c *Cache) removeLocked(name string) bool {
-	if _, ok := c.entries[name]; !ok {
+	elem, ok := c.entries[name]
+	if !ok {
 		return true
+	}
+	indexed := elem.Value.(entry)
+	if indexed.fileInfo == nil {
+		// Entries created before file identity was recorded should not authorize
+		// deletion of a path that may already have been replaced.
+		return false
 	}
 	// Pin the selected cache root before classifying a missing entry. A
 	// path-based ENOENT can be caused by an unmount exposing an empty
@@ -1182,7 +1190,10 @@ func (c *Cache) removeLocked(name string) bool {
 		c.forgetLocked(name)
 		return true
 	}
-	if err != nil || !info.Mode().IsRegular() {
+	if err != nil || !info.Mode().IsRegular() || !os.SameFile(indexed.fileInfo, info) {
+		// The path may already contain a newer Put's published file while the
+		// newer writer is still waiting to update the in-memory index. Do not
+		// evict it using metadata belonging to the older indexed generation.
 		_ = root.Close()
 		return false
 	}
