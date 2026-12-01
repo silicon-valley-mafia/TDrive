@@ -2,9 +2,9 @@ package app
 
 import (
 	"os"
-	"strings"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"TDrive/backend/datadir"
