@@ -45,8 +45,8 @@ type Installer interface {
 }
 
 const (
-	previousSuffix             = ".previous"
-	stagingPrefix              = ".tdrive-update-"
+	previousSuffix               = ".previous"
+	stagingPrefix                = ".tdrive-update-"
 	verifiedPayloadStagingPrefix = ".tdrive-verified-update-"
 )
 
