@@ -141,6 +141,47 @@ func TestCacheEvictionPinsRootAgainstPathReplacement(t *testing.T) {
 		t.Fatalf("underlying replacement changed: contents=%q err=%v", got, err)
 	}
 }
+func TestCacheOpenRootPinsDirectoryAgainstPathReplacement(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming an opened cache directory is not supported on Windows")
+	}
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "thumbnails")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cache := NewCache(dir, 1<<20)
+	root, err := cache.openCacheRoot(false)
+	if err != nil {
+		t.Fatalf("open cache root: %v", err)
+	}
+	defer root.Close()
+	openedDir := dir + "-opened"
+	if err := os.Rename(dir, openedDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file, err := root.OpenFile("probe.tmp", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.WriteString("selected cache root"); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "probe.tmp")); !os.IsNotExist(err) {
+		t.Fatalf("replacement cache directory received a file: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(openedDir, "probe.tmp")); err != nil || string(got) != "selected cache root" {
+		t.Fatalf("opened cache root file = %q err=%v", got, err)
+	}
+}
+
 func TestCacheUsageAndClear(t *testing.T) {
 	cache := NewCache(t.TempDir(), 100)
 	if err := cache.Put("entry", []byte("value")); err != nil {

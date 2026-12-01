@@ -3,6 +3,7 @@ package thumbnail
 import (
 	"container/heap"
 	"container/list"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -111,20 +112,64 @@ func (c *Cache) checkDir() error {
 // Once returned, all destructive operations can stay relative to this root
 // even if the selected volume disappears.
 func (c *Cache) openPinnedRoot() (*os.Root, error) {
+	return c.openCacheRoot(false)
+}
+
+// openCacheRoot pins the cache directory through its parent. With create=true,
+// the child is created relative to the opened parent rather than by resolving
+// the full cache path after a removable volume may have disappeared.
+func (c *Cache) openCacheRoot(create bool) (*os.Root, error) {
 	if c == nil || c.dir == "" {
 		return nil, errors.New("thumbnail cache: cache root is unavailable")
 	}
 	if err := c.checkDir(); err != nil {
 		return nil, err
 	}
-	root, err := os.OpenRoot(c.dir)
+	parentPath := filepath.Dir(c.dir)
+	baseName := filepath.Base(c.dir)
+	parent, err := os.OpenRoot(parentPath)
 	if err != nil {
+		return nil, fmt.Errorf("thumbnail cache: open cache parent: %w", err)
+	}
+	defer parent.Close()
+	parentInfo, err := parent.Stat(".")
+	if err != nil {
+		return nil, fmt.Errorf("thumbnail cache: inspect cache parent: %w", err)
+	}
+	pathParentInfo, err := os.Lstat(parentPath)
+	if err != nil || !pathParentInfo.IsDir() || !os.SameFile(parentInfo, pathParentInfo) {
+		if err == nil {
+			err = errors.New("cache parent changed while opening")
+		}
+		return nil, fmt.Errorf("thumbnail cache: cache parent changed: %w", err)
+	}
+	if err := c.checkDir(); err != nil {
 		return nil, err
+	}
+	if create {
+		if err := parent.Mkdir(baseName, cacheDirMode); err != nil && !os.IsExist(err) {
+			return nil, fmt.Errorf("thumbnail cache: create cache root: %w", err)
+		}
+	}
+	childInfo, err := parent.Lstat(baseName)
+	if err != nil {
+		return nil, fmt.Errorf("thumbnail cache: inspect cache root: %w", err)
+	}
+	if !childInfo.IsDir() {
+		return nil, errors.New("thumbnail cache: cache root is not a real directory")
+	}
+	root, err := parent.OpenRoot(baseName)
+	if err != nil {
+		return nil, fmt.Errorf("thumbnail cache: open cache root: %w", err)
 	}
 	openedInfo, err := root.Stat(".")
 	if err != nil {
 		_ = root.Close()
 		return nil, err
+	}
+	if !os.SameFile(childInfo, openedInfo) {
+		_ = root.Close()
+		return nil, errors.New("thumbnail cache: cache root changed while opening")
 	}
 	pathInfo, err := os.Lstat(c.dir)
 	if err != nil || !pathInfo.IsDir() || !os.SameFile(openedInfo, pathInfo) {
@@ -139,6 +184,145 @@ func (c *Cache) openPinnedRoot() (*os.Root, error) {
 		return nil, err
 	}
 	return root, nil
+}
+
+func thumbnailRelativePath(rootPath, path string) (string, error) {
+	relative, err := filepath.Rel(rootPath, path)
+	if err != nil || relative == "." || relative == ".." || filepath.IsAbs(relative) ||
+		strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return "", errors.New("thumbnail cache: path escapes cache root")
+	}
+	return relative, nil
+}
+
+func checkDirectoryOnRoot(root *os.Root, name string) (os.FileInfo, error) {
+	info, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.New("thumbnail cache: shard path contains a non-directory or symlink")
+	}
+	return info, nil
+}
+
+func chmodDirectoryOnRoot(root *os.Root, name string) error {
+	expected, err := checkDirectoryOnRoot(root, name)
+	if err != nil {
+		return err
+	}
+	directory, err := root.Open(name)
+	if err != nil {
+		return err
+	}
+	defer directory.Close()
+	opened, err := directory.Stat()
+	if err != nil {
+		return err
+	}
+	current, err := root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !opened.IsDir() || !os.SameFile(expected, opened) || !os.SameFile(opened, current) {
+		return errors.New("thumbnail cache: directory changed while opening for chmod")
+	}
+	return directory.Chmod(cacheDirMode)
+}
+
+func createTempOnRoot(root *os.Root, pattern string) (*os.File, string, error) {
+	if strings.ContainsAny(pattern, `/\\`) {
+		return nil, "", errors.New("thumbnail cache: temp pattern contains a path separator")
+	}
+	prefix, suffix := pattern, ""
+	if index := strings.LastIndex(pattern, "*"); index >= 0 {
+		prefix, suffix = pattern[:index], pattern[index+1:]
+	}
+	for attempt := 0; attempt < 100; attempt++ {
+		var token [16]byte
+		if _, err := rand.Read(token[:]); err != nil {
+			return nil, "", fmt.Errorf("thumbnail cache: generate temp name: %w", err)
+		}
+		name := prefix + hex.EncodeToString(token[:]) + suffix
+		file, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR, cacheFileMode)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		return file, name, nil
+	}
+	return nil, "", errors.New("thumbnail cache: could not allocate a unique temp name")
+}
+
+func removeFileIfSameOnRoot(c *Cache, root *os.Root, name string, expected os.FileInfo) error {
+	current, err := root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !current.Mode().IsRegular() || !os.SameFile(expected, current) {
+		return errors.New("thumbnail cache: file changed before cleanup")
+	}
+	if err := c.checkDir(); err != nil {
+		return err
+	}
+	latest, err := root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !latest.Mode().IsRegular() || !os.SameFile(expected, latest) {
+		return errors.New("thumbnail cache: file changed before cleanup")
+	}
+	return root.Remove(name)
+}
+
+func touchFileOnRoot(c *Cache, root *os.Root, name string, expected os.FileInfo, now time.Time) error {
+	current, err := root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !current.Mode().IsRegular() || !os.SameFile(expected, current) {
+		return errors.New("thumbnail cache: file changed before timestamp update")
+	}
+	if err := c.checkDir(); err != nil {
+		return err
+	}
+	latest, err := root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !latest.Mode().IsRegular() || !os.SameFile(expected, latest) {
+		return errors.New("thumbnail cache: file changed before timestamp update")
+	}
+	return root.Chtimes(name, now, now)
+}
+
+func chmodFileOnRoot(root *os.Root, name string, expected os.FileInfo, mode os.FileMode) error {
+	current, err := root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !current.Mode().IsRegular() || !os.SameFile(expected, current) {
+		return errors.New("thumbnail cache: file changed before chmod")
+	}
+	file, err := root.Open(name)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	latest, err := root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(expected, opened) || !os.SameFile(expected, latest) {
+		return errors.New("thumbnail cache: file changed while opening for chmod")
+	}
+	return file.Chmod(mode)
 }
 
 func (c *Cache) removeRelativeFile(name, path string) error {
@@ -198,14 +382,8 @@ func (c *Cache) removeEmptyDirectory(name string) {
 // point rather than the removable filesystem that owns the cache.
 func (c *Cache) removeIfAvailable(path string) {
 	relative, err := filepath.Rel(c.dir, path)
-	if err != nil {
-		return
-	}
-	if _, err := c.checkEntryParent(relative); err != nil {
-		return
-	}
-	expectedInfo, err := os.Lstat(path)
-	if err != nil || !expectedInfo.Mode().IsRegular() {
+	if err != nil || relative == "." || relative == ".." || filepath.IsAbs(relative) ||
+		strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 		return
 	}
 	root, err := c.openPinnedRoot()
@@ -213,13 +391,46 @@ func (c *Cache) removeIfAvailable(path string) {
 		return
 	}
 	defer root.Close()
-	currentInfo, err := root.Lstat(relative)
-	if err != nil || !currentInfo.Mode().IsRegular() || !os.SameFile(expectedInfo, currentInfo) {
+	if _, err := c.checkEntryParentOnRoot(root, relative); err != nil {
 		return
 	}
-	if c.checkDir() == nil {
-		_ = root.Remove(relative)
+	expectedInfo, err := root.Lstat(relative)
+	if err != nil || !expectedInfo.Mode().IsRegular() {
+		return
 	}
+	_ = removeFileIfSameOnRoot(c, root, relative, expectedInfo)
+}
+
+func (c *Cache) chmodDirectory(name string) error {
+	root, err := c.openPinnedRoot()
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return chmodDirectoryOnRoot(root, name)
+}
+
+func (c *Cache) checkEntryParentOnRoot(root *os.Root, name string) (string, error) {
+	clean := filepath.Clean(name)
+	if clean == "." || clean == ".." || filepath.IsAbs(clean) ||
+		strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return "", errors.New("thumbnail cache: invalid relative entry path")
+	}
+	current := ""
+	for _, component := range strings.Split(filepath.Dir(clean), string(filepath.Separator)) {
+		if component == "" || component == "." {
+			continue
+		}
+		if current == "" {
+			current = component
+		} else {
+			current = filepath.Join(current, component)
+		}
+		if _, err := checkDirectoryOnRoot(root, current); err != nil {
+			return "", errors.New("thumbnail cache: entry path contains a non-directory or symlink")
+		}
+	}
+	return clean, nil
 }
 
 func (c *Cache) checkEntryParent(name string) (string, error) {
@@ -297,44 +508,38 @@ func (c *Cache) openEntryFile(name string) (*os.File, string, error) {
 }
 
 func (c *Cache) ensureEntryDirectory(path string) error {
-	relative, err := filepath.Rel(c.dir, path)
-	if err != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return errors.New("thumbnail cache: entry directory escapes cache root")
-	}
-
-	rootInfo, err := os.Lstat(c.dir)
-	if errors.Is(err, os.ErrNotExist) {
-		// The parent TDrive cache directory is created by datadir.CacheDir.
-		// A single-level Mkdir avoids recursively following a replaced parent
-		// path while recreating the thumbnail cache root.
-		if err := os.Mkdir(c.dir, cacheDirMode); err != nil && !os.IsExist(err) {
-			return err
-		}
-		rootInfo, err = os.Lstat(c.dir)
-	}
+	relative, err := thumbnailRelativePath(c.dir, path)
 	if err != nil {
 		return err
 	}
-	if !rootInfo.IsDir() {
-		return errors.New("thumbnail cache: cache root is not a real directory")
+	root, err := c.openCacheRoot(true)
+	if err != nil {
+		return err
 	}
-
-	current := c.dir
-	for _, component := range strings.Split(relative, string(filepath.Separator)) {
+	defer root.Close()
+	parts := strings.Split(relative, string(filepath.Separator))
+	var current string
+	for _, component := range parts {
 		if component == "" || component == "." {
 			continue
 		}
-		current = filepath.Join(current, component)
-		if err := os.Mkdir(current, cacheDirMode); err != nil && !os.IsExist(err) {
+		if current == "" {
+			current = component
+		} else {
+			current = filepath.Join(current, component)
+		}
+		if err := c.checkDir(); err != nil {
 			return err
 		}
-		info, err := os.Lstat(current)
-		if err != nil {
+		if err := root.Mkdir(current, cacheDirMode); err != nil && !errors.Is(err, os.ErrExist) {
 			return err
 		}
-		if !info.IsDir() {
-			return errors.New("thumbnail cache: shard path contains a non-directory or symlink")
+		if _, err := checkDirectoryOnRoot(root, current); err != nil {
+			return err
 		}
+	}
+	if err := c.checkDir(); err != nil {
+		return err
 	}
 	return nil
 }
@@ -390,8 +595,9 @@ func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
 	c.mu.Lock()
 	c.touchLocked(name, now)
 	c.mu.Unlock()
-	if c.checkDir() == nil {
-		_ = os.Chtimes(path, now, now)
+	if root, err := c.openPinnedRoot(); err == nil {
+		_ = touchFileOnRoot(c, root, name, info, now)
+		_ = root.Close()
 	}
 	return data, true
 }
@@ -432,8 +638,11 @@ func (c *Cache) Has(key string) bool {
 	c.mu.Lock()
 	c.touchLocked(name, now)
 	c.mu.Unlock()
-	if c.checkDir() == nil {
-		_ = os.Chtimes(path, now, now)
+	if root, err := c.openPinnedRoot(); err == nil {
+		if info, statErr := root.Lstat(name); statErr == nil {
+			_ = touchFileOnRoot(c, root, name, info, now)
+		}
+		_ = root.Close()
 	}
 	return true
 }
@@ -482,78 +691,124 @@ func (c *Cache) Put(key string, data []byte) error {
 	if err := c.checkDir(); err != nil {
 		return err
 	}
-	name := cacheRelativeName(key)
 
+	name := cacheRelativeName(key)
 	path := filepath.Join(c.dir, name)
 	entryDir := filepath.Dir(path)
 	if err := c.ensureEntryDirectory(entryDir); err != nil {
 		return err
 	}
-	if err := c.checkDir(); err != nil {
-		return err
-	}
-	// Chmod after MkdirAll repairs directories created by older versions or a
-	// process umask while retaining private cache contents.
-	_ = os.Chmod(c.dir, cacheDirMode)
-	_ = os.Chmod(filepath.Dir(entryDir), cacheDirMode)
-	_ = os.Chmod(entryDir, cacheDirMode)
-
-	if err := c.checkDir(); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(entryDir, cacheTempPrefix+"*")
+	relativeDir, err := thumbnailRelativePath(c.dir, entryDir)
 	if err != nil {
 		return err
 	}
-	tmpPath := tmp.Name()
-	if err := tmp.Chmod(cacheFileMode); err != nil {
-		_ = tmp.Close()
-		c.removeIfAvailable(tmpPath)
+	root, err := c.openPinnedRoot()
+	if err != nil {
 		return err
 	}
-	if _, err := tmp.Write(data); err != nil {
+	defer root.Close()
+	if err := c.checkDir(); err != nil {
+		return err
+	}
+	entryDirInfo, err := checkDirectoryOnRoot(root, relativeDir)
+	if err != nil {
+		return err
+	}
+	entryRoot, err := root.OpenRoot(relativeDir)
+	if err != nil {
+		return err
+	}
+	defer entryRoot.Close()
+	openedEntryDir, err := entryRoot.Stat(".")
+	if err != nil || !os.SameFile(entryDirInfo, openedEntryDir) {
+		if err == nil {
+			err = errors.New("entry directory changed while opening")
+		}
+		return fmt.Errorf("thumbnail cache: entry directory changed: %w", err)
+	}
+
+	// Repair private directory modes through open handles, not path re-resolution.
+	if err := chmodDirectoryOnRoot(root, "."); err != nil {
+		return err
+	}
+	if parentDir := filepath.Dir(relativeDir); parentDir != "." {
+		if err := chmodDirectoryOnRoot(root, parentDir); err != nil {
+			return err
+		}
+	}
+	if err := chmodDirectoryOnRoot(root, relativeDir); err != nil {
+		return err
+	}
+	if err := c.checkDir(); err != nil {
+		return err
+	}
+
+	fileName := filepath.Base(name)
+	tmp, tmpName, err := createTempOnRoot(entryRoot, cacheTempPrefix+"*")
+	if err != nil {
+		return err
+	}
+	tmpInfo, err := tmp.Stat()
+	if err != nil {
 		_ = tmp.Close()
-		c.removeIfAvailable(tmpPath)
+		return err
+	}
+	removeTemp := func() {
+		_ = tmp.Close()
+		_ = removeFileIfSameOnRoot(c, entryRoot, tmpName, tmpInfo)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		removeTemp()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		removeTemp()
 		return err
 	}
 	if err := tmp.Close(); err != nil {
-		c.removeIfAvailable(tmpPath)
+		_ = removeFileIfSameOnRoot(c, entryRoot, tmpName, tmpInfo)
 		return err
 	}
 	if err := c.checkDir(); err != nil {
-		c.removeIfAvailable(tmpPath)
+		_ = removeFileIfSameOnRoot(c, entryRoot, tmpName, tmpInfo)
 		return err
 	}
-
-	if err := os.Rename(tmpPath, path); err != nil {
-		c.removeIfAvailable(tmpPath)
+	if err := removeFileIdentityCheck(entryRoot, tmpName, tmpInfo); err != nil {
+		_ = removeFileIfSameOnRoot(c, entryRoot, tmpName, tmpInfo)
 		return err
+	}
+	if err := entryRoot.Rename(tmpName, fileName); err != nil {
+		_ = removeFileIfSameOnRoot(c, entryRoot, tmpName, tmpInfo)
+		return err
+	}
+	// Rename stays within the opened shard root. Confirm that the new name
+	// still identifies the file before accounting or touching its timestamps.
+	info, err := entryRoot.Lstat(fileName)
+	if err != nil || !info.Mode().IsRegular() || !os.SameFile(tmpInfo, info) {
+		if err == nil {
+			err = errors.New("published thumbnail changed while renaming")
+		}
+		return fmt.Errorf("thumbnail cache: published entry changed: %w", err)
 	}
 	if err := c.checkDir(); err != nil {
-		c.removeIfAvailable(path)
+		_ = removeFileIfSameOnRoot(c, entryRoot, fileName, info)
 		return err
 	}
-	_ = os.Chmod(path, cacheFileMode)
-
+	_ = chmodFileOnRoot(entryRoot, fileName, info, cacheFileMode)
 	now := time.Now()
-	if c.checkDir() == nil {
-		_ = os.Chtimes(path, now, now)
-	}
-
+	_ = touchFileOnRoot(c, entryRoot, fileName, info, now)
 	if err := c.checkDir(); err != nil {
-		c.removeIfAvailable(path)
+		_ = removeFileIfSameOnRoot(c, entryRoot, fileName, info)
 		return err
 	}
+
 	c.mu.Lock()
 	c.ensureInitLocked()
 	// Rename consumed the temporary reservation. Count the published file only
 	// once before deciding whether any other entries must be evicted.
 	c.pending -= int64(len(data))
 	reserved = false
-	// Another Put for this key may have published after our rename. Account the
-	// file that is actually on disk, rather than this caller's input length, so
-	// concurrent same-key writes cannot drift the byte budget.
-	info, statErr := os.Stat(path)
+	currentInfo, statErr := entryRoot.Lstat(fileName)
 	if statErr != nil {
 		c.forgetLocked(name)
 		if os.IsNotExist(statErr) {
@@ -568,11 +823,22 @@ func (c *Cache) Put(key string, data []byte) error {
 	if legacy != name {
 		c.removeLocked(legacy)
 	}
-	elem := c.lru.PushFront(entry{name: name, size: info.Size(), used: now})
+	elem := c.lru.PushFront(entry{name: name, size: currentInfo.Size(), used: now})
 	c.entries[name] = elem
-	c.used += info.Size()
+	c.used += currentInfo.Size()
 	c.evictLocked()
 	c.mu.Unlock()
+	return nil
+}
+
+func removeFileIdentityCheck(root *os.Root, name string, expected os.FileInfo) error {
+	current, err := root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !current.Mode().IsRegular() || !os.SameFile(expected, current) {
+		return errors.New("thumbnail cache: temp file changed before publish")
+	}
 	return nil
 }
 
@@ -694,7 +960,14 @@ func (c *Cache) ensureInitLocked() {
 			return err
 		}
 		if de.IsDir() {
-			_ = os.Chmod(path, cacheDirMode)
+			relative, err := filepath.Rel(c.dir, path)
+			if err == nil {
+				if relative == "." {
+					_ = c.chmodDirectory(relative)
+				} else if relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+					_ = c.chmodDirectory(relative)
+				}
+			}
 			return nil
 		}
 		if de.Type()&os.ModeSymlink != 0 {
