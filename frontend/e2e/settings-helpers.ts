@@ -6,13 +6,14 @@ import type { Locator, Page } from '@playwright/test';
  * moves to the section instead: the account menu sits behind the window.
  */
 export async function openSettingsSection(page: Page, section: string): Promise<Locator> {
-    const settings = page.getByRole('dialog', { name: 'Settings' });
+    // Use stable IDs rather than translated accessible names so this helper
+    // remains usable after the workspace language changes.
+    const settings = page.locator('#settings-modal [role="dialog"]');
     if (!(await settings.isVisible())) {
         await page.locator('#profile-trigger').click();
-        // Use the stable menu item hook so this helper also works after the
-        // workspace language has changed.
         await page.locator('#profile-menu-settings').click();
     }
-    await settings.getByRole('button', { name: section, exact: true }).click();
+    const sectionId = section === 'Photo backup' ? 'backup' : section.toLowerCase();
+    await settings.locator(`#settings-nav-${sectionId}`).click();
     return settings;
 }
