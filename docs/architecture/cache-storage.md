@@ -89,8 +89,18 @@ late path resolution from redirecting a destructive operation to the underlying
 mount-point directory after an unmount.
 
 Thumbnail shard directories and cache entries are created, renamed, secured and
-timestamped relative to opened roots as well. A write that loses its selected
-cache path during setup fails before publishing data on a replacement path.
+timestamped relative to opened roots as well. Reads pin the selected cache root
+and open each sharded entry relative to that handle, then compare the opened file
+identity with the entry still named inside the root. A shard replaced by a
+symlink therefore cannot redirect a thumbnail read outside the selected cache.
+A write that loses its selected cache path during setup fails before publishing
+data on a replacement path.
+
+The in-memory thumbnail index is rebuilt from a bounded scan of the selected
+cache. The scan is committed only after directory traversal completes; a
+disappearing shard or another traversal error leaves the index dirty and blocks
+new writes until a complete retry succeeds. This avoids treating a partial scan
+as authoritative and hiding entries that remain on disk.
 Updater checks, downloads, cache pruning and installation validate it as well.
 Pruning removes entries relative to an opened cache-root handle after checking
 the selected volume and file identity; a download that loses its selected volume
