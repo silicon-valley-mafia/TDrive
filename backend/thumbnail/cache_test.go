@@ -1207,11 +1207,13 @@ func TestCacheDoesNotCommitPartialIndexAfterTraversalError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	blockedDir := filepath.Join(dir, "zz-unreadable")
-	if err := os.Mkdir(blockedDir, 0o700); err != nil {
+	hiddenRelative := cacheRelativeName("hidden")
+	firstShard := strings.Split(filepath.Clean(hiddenRelative), string(filepath.Separator))[0]
+	blockedDir := filepath.Join(dir, firstShard)
+	if err := os.MkdirAll(blockedDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	hiddenPath := filepath.Join(blockedDir, cacheRelativeName("hidden"))
+	hiddenPath := filepath.Join(dir, hiddenRelative)
 	if err := os.MkdirAll(filepath.Dir(hiddenPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
