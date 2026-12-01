@@ -239,13 +239,13 @@ func TestPruneCacheRevalidatesBeforeEachDeletion(t *testing.T) {
 	calls := 0
 	pruneCacheWithValidator(dir, mustVersion(t, "1.7.0"), func() error {
 		calls++
-		if calls >= 2 {
+		if calls >= 3 {
 			return errors.New("volume disappeared")
 		}
 		return nil
 	})
-	if calls < 2 {
-		t.Fatalf("validator calls = %d, want revalidation before deletion", calls)
+	if calls < 3 {
+		t.Fatalf("validator calls = %d, want per-entry revalidation before deletion", calls)
 	}
 	if !exists(oldPayload) || !exists(partial) {
 		t.Fatal("prune deleted an entry after the selected cache volume became unavailable")

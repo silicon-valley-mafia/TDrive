@@ -66,10 +66,12 @@ removes owned names relative to that opened directory. Abandoned files that
 cannot be safely removed remain for a later cleanup pass.
 
 Thumbnail cache operations validate the selected volume before disk access.
-Updater checks, downloads, cache pruning and installation validate it as well;
-a download that loses its selected volume stops before writing the next chunk.
-Partial updater files are left untouched while the volume identity is invalid,
-because the same path may then point at an unrelated underlying directory.
+Updater checks, downloads, cache pruning and installation validate it as well.
+Pruning removes entries relative to an opened cache-root handle after checking
+the selected volume and file identity; a download that loses its selected volume
+stops before writing the next chunk. Partial updater files are left untouched
+while the volume identity is invalid, because the same path may then point at an
+unrelated underlying directory.
 
 ## Platform and RAM behavior
 

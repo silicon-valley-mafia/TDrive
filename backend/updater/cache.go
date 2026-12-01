@@ -125,20 +125,21 @@ func cacheEntries(root *os.Root) ([]os.DirEntry, error) {
 	return directory.ReadDir(-1)
 }
 
-func removeCacheEntry(root *os.Root, entry os.DirEntry, validate func() error) {
+func removeCacheEntry(root *os.Root, entry os.DirEntry, validate func() error) bool {
 	name := entry.Name()
 	entryInfo, err := entry.Info()
 	if err != nil {
-		return
+		return false
 	}
 	currentInfo, err := root.Lstat(name)
 	if err != nil || !os.SameFile(entryInfo, currentInfo) {
-		return
+		return false
 	}
 	if validate != nil && validate() != nil {
-		return
+		return true
 	}
 	_ = root.Remove(name)
+	return false
 }
 // pruneCache removes partial downloads and payloads that are no older than
 // what is already running. It runs once at startup, before any download can
@@ -177,8 +178,8 @@ func pruneCacheWithValidator(dir string, current Version, validate func() error)
 			version, parseErr := ParseVersion(match[1])
 			remove = parseErr != nil || !version.Newer(current)
 		}
-		if remove {
-			removeCacheEntry(root, entry, validate)
+		if remove && removeCacheEntry(root, entry, validate) {
+			return
 		}
 	}
 }
@@ -209,6 +210,8 @@ func pruneCacheExceptWithValidator(dir, keep string, validate func() error) {
 		if entry.IsDir() || name == keep || !assetTagPattern.MatchString(name) {
 			continue
 		}
-		removeCacheEntry(root, entry, validate)
+		if removeCacheEntry(root, entry, validate) {
+			return
+		}
 	}
 }
