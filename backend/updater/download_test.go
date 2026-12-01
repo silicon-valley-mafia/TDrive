@@ -216,6 +216,87 @@ func TestOpenDownloadPartPinsParentAgainstPathReplacement(t *testing.T) {
 		t.Fatalf("selected-volume file = %q err=%v", selected, err)
 	}
 }
+func TestDownloadFileLeavesReplacementWhenVolumeDisappearsAfterOpen(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("renaming an opened update directory is not supported on Windows")
+	}
+	payload := []byte("first-second-chunk")
+	allowSecondChunk := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		_, _ = w.Write(payload[:5])
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		select {
+		case <-allowSecondChunk:
+			_, _ = w.Write(payload[5:])
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+
+	parent := filepath.Join(t.TempDir(), "updates")
+	if err := os.Mkdir(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	openedParent := parent + "-opened"
+	dest := filepath.Join(parent, "update.zip")
+	mounted := true
+	validate := func() error {
+		if !mounted {
+			return errors.New("selected cache volume disappeared")
+		}
+		return nil
+	}
+	var replacementErr error
+	errDone := make(chan error, 1)
+	go func() {
+		errDone <- downloadFileWithLimitsAndValidator(
+			context.Background(), server.Client(), "", server.URL, dest, int64(len(payload)), sha256Hex(payload),
+			func(done, _ int64) {
+				if done == 0 || !mounted {
+					return
+				}
+				if err := os.Rename(parent, openedParent); err != nil {
+					replacementErr = err
+					mounted = false
+					close(allowSecondChunk)
+					return
+				}
+				if err := os.Mkdir(parent, 0o700); err != nil {
+					replacementErr = err
+					mounted = false
+					close(allowSecondChunk)
+					return
+				}
+				if err := os.WriteFile(dest+partSuffix, []byte("underlying replacement"), 0o600); err != nil {
+					replacementErr = err
+					mounted = false
+					close(allowSecondChunk)
+					return
+				}
+				mounted = false
+				close(allowSecondChunk)
+			},
+			downloadLimits{responseHeaderTimeout: time.Second, maxBytes: int64(len(payload))}, validate,
+		)
+	}()
+	if err := <-errDone; err == nil {
+		t.Fatal("download continued after the selected cache volume disappeared")
+	}
+	if replacementErr != nil {
+		t.Fatalf("replace cache directory: %v", replacementErr)
+	}
+	underlying, err := os.ReadFile(dest + partSuffix)
+	if err != nil || string(underlying) != "underlying replacement" {
+		t.Fatalf("underlying replacement changed: contents=%q err=%v", underlying, err)
+	}
+	partial, err := os.ReadFile(filepath.Join(openedParent, filepath.Base(dest)+partSuffix))
+	if err != nil || string(partial) != string(payload[:5]) {
+		t.Fatalf("opened-volume partial = %q err=%v; want first chunk only", partial, err)
+	}
+}
 func TestVerifyFileRejectsSymlinkedPayload(t *testing.T) {
 	if goruntime.GOOS == "windows" {
 		t.Skip("creating symlinks may require elevated privileges on Windows")
