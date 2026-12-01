@@ -447,6 +447,33 @@ func TestCacheClearPinsParentAgainstPathReplacement(t *testing.T) {
 		t.Fatalf("underlying replacement changed: contents=%q err=%v", got, err)
 	}
 }
+func TestCacheRemovalRejectsSymlinkedShardParent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating directory symlinks may require elevated privileges on Windows")
+	}
+	dir := t.TempDir()
+	cache := NewCache(dir, 1<<20)
+	outside := t.TempDir()
+	name := filepath.Join("ab", "cd", "victim.bin")
+	if err := os.MkdirAll(filepath.Join(outside, "cd"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	outsideFile := filepath.Join(outside, "cd", "victim.bin")
+	if err := os.WriteFile(outsideFile, []byte("keep outside cache"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "ab")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	if err := cache.removeRelativeFile(name, filepath.Join(dir, name)); err == nil {
+		t.Fatal("expected removal through a symlinked shard parent to fail")
+	}
+	if got, err := os.ReadFile(outsideFile); err != nil || string(got) != "keep outside cache" {
+		t.Fatalf("outside cache file changed: contents=%q err=%v", got, err)
+	}
+}
+
 func TestCachePutRejectsSymlinkedShardDirectory(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "cache")
 	outside := t.TempDir()

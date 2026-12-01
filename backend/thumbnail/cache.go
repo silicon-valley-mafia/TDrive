@@ -278,7 +278,11 @@ func removeFileIfSameOnRoot(c *Cache, root *os.Root, name string, expected os.Fi
 }
 
 func touchFileOnRoot(c *Cache, root *os.Root, name string, expected os.FileInfo, now time.Time) error {
-	current, err := root.Lstat(name)
+	clean, err := c.checkEntryParentOnRoot(root, name)
+	if err != nil {
+		return err
+	}
+	current, err := root.Lstat(clean)
 	if err != nil {
 		return err
 	}
@@ -288,14 +292,14 @@ func touchFileOnRoot(c *Cache, root *os.Root, name string, expected os.FileInfo,
 	if err := c.checkDir(); err != nil {
 		return err
 	}
-	latest, err := root.Lstat(name)
+	latest, err := root.Lstat(clean)
 	if err != nil {
 		return err
 	}
 	if !latest.Mode().IsRegular() || !os.SameFile(expected, latest) {
 		return errors.New("thumbnail cache: file changed before timestamp update")
 	}
-	return root.Chtimes(name, now, now)
+	return root.Chtimes(clean, now, now)
 }
 
 func chmodFileOnRoot(root *os.Root, name string, expected os.FileInfo, mode os.FileMode) error {
@@ -329,19 +333,26 @@ func (c *Cache) removeRelativeFile(name, path string) error {
 	if c.removeFile != nil {
 		return c.removeFile(path)
 	}
-	expectedInfo, err := os.Lstat(path)
+	root, err := c.openPinnedRoot()
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	clean, err := c.checkEntryParentOnRoot(root, name)
+	if err != nil {
+		return err
+	}
+	expectedInfo, err := root.Lstat(clean)
 	if err != nil {
 		return err
 	}
 	if !expectedInfo.Mode().IsRegular() {
 		return errors.New("thumbnail cache: refusing to remove a non-regular entry")
 	}
-	root, err := c.openPinnedRoot()
-	if err != nil {
+	if err := c.checkDir(); err != nil {
 		return err
 	}
-	defer root.Close()
-	currentInfo, err := root.Lstat(name)
+	currentInfo, err := root.Lstat(clean)
 	if err != nil {
 		return err
 	}
@@ -351,16 +362,11 @@ func (c *Cache) removeRelativeFile(name, path string) error {
 	if err := c.checkDir(); err != nil {
 		return err
 	}
-	return root.Remove(name)
+	return root.Remove(clean)
 }
 
 func (c *Cache) removeEmptyDirectory(name string) {
 	if name == "" || name == "." || name == ".." || filepath.IsAbs(name) || strings.HasPrefix(name, ".."+string(filepath.Separator)) {
-		return
-	}
-	path := filepath.Join(c.dir, name)
-	expectedInfo, err := os.Lstat(path)
-	if err != nil || !expectedInfo.IsDir() {
 		return
 	}
 	root, err := c.openPinnedRoot()
@@ -368,12 +374,23 @@ func (c *Cache) removeEmptyDirectory(name string) {
 		return
 	}
 	defer root.Close()
-	currentInfo, err := root.Lstat(name)
+	clean, err := c.checkEntryParentOnRoot(root, name)
+	if err != nil {
+		return
+	}
+	expectedInfo, err := root.Lstat(clean)
+	if err != nil || !expectedInfo.IsDir() {
+		return
+	}
+	if c.checkDir() != nil {
+		return
+	}
+	currentInfo, err := root.Lstat(clean)
 	if err != nil || !currentInfo.IsDir() || !os.SameFile(expectedInfo, currentInfo) {
 		return
 	}
 	if c.checkDir() == nil {
-		_ = root.Remove(name)
+		_ = root.Remove(clean)
 	}
 }
 
@@ -754,10 +771,6 @@ func (c *Cache) Put(key string, data []byte) error {
 		_ = removeFileIfSameOnRoot(c, entryRoot, tmpName, tmpInfo)
 	}
 	if _, err := tmp.Write(data); err != nil {
-		removeTemp()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
 		removeTemp()
 		return err
 	}
