@@ -356,7 +356,7 @@ func (s *Service) resolve(ctx context.Context, release Release) (resolution, err
 		return res, fmt.Errorf("update cache is unavailable: %w", err)
 	}
 	dest := s.payloadPath(name)
-	if verifyFile(dest, asset.Size, want) == nil {
+	if verifyFileWithValidator(s.opts.CacheDir, filepath.Base(dest), asset.Size, want, s.opts.CacheValidator) == nil {
 		res.payload = dest
 	} else {
 		if err := s.validateCacheDir(); err != nil {
@@ -557,7 +557,7 @@ func (s *Service) Install() error {
 	s.emitLocked()
 	s.mu.Unlock()
 
-	if err := verifyFile(payload, asset.Size, want); err != nil {
+	if err := verifyFileWithValidator(s.opts.CacheDir, filepath.Base(payload), asset.Size, want, s.opts.CacheValidator); err != nil {
 		verificationErr := err
 		if !errors.Is(err, ErrChecksumMismatch) {
 			verificationErr = fmt.Errorf("%w: %v", ErrChecksumMismatch, err)
@@ -585,7 +585,7 @@ func (s *Service) Install() error {
 	}
 	// Re-verify immediately before handing the path to the platform installer.
 	// The cached payload may have been replaced after the first verification.
-	if err := verifyFile(payload, asset.Size, want); err != nil {
+	if err := verifyFileWithValidator(s.opts.CacheDir, filepath.Base(payload), asset.Size, want, s.opts.CacheValidator); err != nil {
 		s.mu.Lock()
 		s.state.Phase = PhaseReady
 		s.state.Error = userMessage(err)

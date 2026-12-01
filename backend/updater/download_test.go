@@ -297,6 +297,46 @@ func TestDownloadFileLeavesReplacementWhenVolumeDisappearsAfterOpen(t *testing.T
 		t.Fatalf("opened-volume partial = %q err=%v; want first chunk only", partial, err)
 	}
 }
+func TestVerifyFileWithValidatorReadsOpenedRootAfterPathReplacement(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("renaming an opened updater cache directory is not supported on Windows")
+	}
+	dir := filepath.Join(t.TempDir(), "updates")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("selected release payload")
+	name := "TDrive-v1.8.0-linux-amd64.AppImage"
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	openedDir := dir + "-opened"
+	calls := 0
+	validate := func() error {
+		calls++
+		if calls == 3 {
+			if err := os.Rename(dir, openedDir); err != nil {
+				return err
+			}
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				return err
+			}
+			if err := os.WriteFile(path, []byte("underlying replacement"), 0o600); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	if err := verifyFileWithValidator(dir, name, int64(len(payload)), sha256Hex(payload), validate); err != nil {
+		t.Fatalf("verify opened payload after path replacement: %v", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "underlying replacement" {
+		t.Fatalf("underlying replacement changed: contents=%q err=%v", got, err)
+	}
+}
+
 func TestVerifyFileRejectsSymlinkedPayload(t *testing.T) {
 	if goruntime.GOOS == "windows" {
 		t.Skip("creating symlinks may require elevated privileges on Windows")

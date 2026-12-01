@@ -377,28 +377,48 @@ func downloadFileWithLimitsAndValidator(ctx context.Context, client *http.Client
 
 // verifyFile re-checks a payload left in the cache by an earlier session.
 func verifyFile(path string, wantSize int64, wantSHA string) error {
-	pathInfo, err := os.Lstat(path)
+	return verifyFileWithValidator(filepath.Dir(path), filepath.Base(path), wantSize, wantSHA, nil)
+}
+
+// verifyFileWithValidator verifies one payload relative to an opened cache
+// root. The validator runs around the read so a disappeared selected volume
+// cannot be mistaken for a file at its underlying mount-point path.
+func verifyFileWithValidator(dir, name string, wantSize int64, wantSHA string, validate func() error) error {
+	if name == "" || name == "." || name == ".." || filepath.Base(name) != name {
+		return fmt.Errorf("verify: invalid payload name")
+	}
+	root, err := openValidatedCacheRoot(dir, validate)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	pathInfo, err := root.Lstat(name)
 	if err != nil {
 		return err
 	}
 	if !pathInfo.Mode().IsRegular() {
-		return fmt.Errorf("verify: %s is not a regular file", path)
+		return fmt.Errorf("verify: %s is not a regular file", name)
 	}
-	f, err := os.Open(path)
+	f, err := root.Open(name)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-
-	// Lstat rejects a symlink already present at path; SameFile closes the
-	// remaining check/open race if another process swaps the path between the
-	// two syscalls.
 	fileInfo, err := f.Stat()
 	if err != nil {
 		return err
 	}
-	if !fileInfo.Mode().IsRegular() || !os.SameFile(pathInfo, fileInfo) {
-		return fmt.Errorf("verify: %s changed while opening", path)
+	currentInfo, err := root.Lstat(name)
+	if err != nil || !fileInfo.Mode().IsRegular() || !os.SameFile(pathInfo, fileInfo) || !os.SameFile(fileInfo, currentInfo) {
+		if err == nil {
+			err = fmt.Errorf("payload changed while opening")
+		}
+		return fmt.Errorf("verify: %s changed while opening: %w", name, err)
+	}
+	if validate != nil {
+		if err := validate(); err != nil {
+			return fmt.Errorf("verify: cache volume became unavailable after opening payload: %w", err)
+		}
 	}
 	if wantSize > 0 && fileInfo.Size() != wantSize {
 		return fmt.Errorf("verify: size %d, expected %d", fileInfo.Size(), wantSize)
@@ -406,6 +426,18 @@ func verifyFile(path string, wantSize int64, wantSHA string) error {
 	hasher := sha256.New()
 	if _, err := io.Copy(hasher, f); err != nil {
 		return err
+	}
+	if validate != nil {
+		if err := validate(); err != nil {
+			return fmt.Errorf("verify: cache volume became unavailable while reading payload: %w", err)
+		}
+	}
+	latestInfo, err := root.Lstat(name)
+	if err != nil || !latestInfo.Mode().IsRegular() || !os.SameFile(fileInfo, latestInfo) {
+		if err == nil {
+			err = fmt.Errorf("payload changed while reading")
+		}
+		return fmt.Errorf("verify: %s changed while reading: %w", name, err)
 	}
 	if hex.EncodeToString(hasher.Sum(nil)) != wantSHA {
 		return ErrChecksumMismatch
