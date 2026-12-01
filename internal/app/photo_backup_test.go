@@ -89,6 +89,64 @@ func TestValidatePhotoBackupPathRequiresRegularExactSourceFile(t *testing.T) {
 	}
 }
 
+func TestPhotoBackupWriterRejectsUnavailableCustomCacheVolume(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	base := t.TempDir()
+	marker, err := ensureCacheVolumeMarker(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	datadir.SetCustomCache(base, marker)
+
+	var destination bytes.Buffer
+	writer := photoBackupWriter{destination: &destination, validateCache: true}
+	if err := os.WriteFile(filepath.Join(base, datadir.CacheVolumeMarkerName), []byte("replaced-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := writer.Write([]byte("must not be written")); err == nil || n != 0 {
+		t.Fatalf("Write = (%d, %v), want (0, volume validation error)", n, err)
+	}
+	if destination.Len() != 0 {
+		t.Fatalf("wrote %d bytes after the selected volume changed", destination.Len())
+	}
+}
+
+func TestRemovePhotoBackupCachePathPreservesDataWhenVolumeUnavailable(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	base := t.TempDir()
+	marker, err := ensureCacheVolumeMarker(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	datadir.SetCustomCache(base, marker)
+	cache, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := ensurePhotoBackupCacheRoot(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staging := filepath.Join(root, "resource-test")
+	if err := os.Mkdir(staging, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	payload := filepath.Join(staging, "media.bin")
+	if err := os.WriteFile(payload, []byte("retain on unmount"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, datadir.CacheVolumeMarkerName), []byte("different-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := removePhotoBackupCachePath(cache, staging); err == nil {
+		t.Fatal("expected cleanup to reject an unavailable selected volume")
+	}
+	if got, err := os.ReadFile(payload); err != nil || string(got) != "retain on unmount" {
+		t.Fatalf("staged data changed during unavailable-volume cleanup: contents=%q err=%v", got, err)
+	}
+}
+
 func TestStagePhotoBackupFileCreatesPrivateNamedSnapshot(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "holiday.jpg")
 	if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
