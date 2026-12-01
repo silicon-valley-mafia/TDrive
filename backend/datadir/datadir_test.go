@@ -1,6 +1,7 @@
 package datadir
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -20,6 +21,167 @@ func clearOverride(t *testing.T) {
 		Set("")
 		SetCache("")
 	})
+}
+
+
+func saveCacheLocationPreferenceForTest(t *testing.T, base, marker string) {
+	t.Helper()
+	configDir, err := Dir()
+	if err != nil {
+		t.Fatalf("resolve config directory: %v", err)
+	}
+	payload, err := json.Marshal(cacheLocationPreference{Base: base, Marker: marker})
+	if err != nil {
+		t.Fatalf("encode cache location preference: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(configDir, CacheLocationConfigName), payload, 0o600); err != nil {
+		t.Fatalf("write cache location preference: %v", err)
+	}
+}
+
+func TestLoadCustomCacheLocationAppliesSavedBase(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+	base := t.TempDir()
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	saveCacheLocationPreferenceForTest(t, base, marker)
+
+	if err := LoadCustomCacheLocation(); err != nil {
+		t.Fatalf("load saved cache location: %v", err)
+	}
+	canonical, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !CustomCacheConfigured() || CacheBase() != canonical {
+		t.Fatalf("loaded cache override = (%q, %v), want (%q, true)", CacheBase(), CustomCacheConfigured(), canonical)
+	}
+	got, err := CacheDir()
+	if err != nil {
+		t.Fatalf("resolve selected cache directory: %v", err)
+	}
+	if want := filepath.Join(canonical, "TDrive"); got != want {
+		t.Fatalf("cache directory = %q, want %q", got, want)
+	}
+}
+
+func TestLoadCustomCacheLocationKeepsUnavailableOverrideFailClosed(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+	base := filepath.Join(t.TempDir(), "offline-volume")
+	saveCacheLocationPreferenceForTest(t, base, "selected-volume-token")
+
+	if err := LoadCustomCacheLocation(); err == nil {
+		t.Fatal("expected unavailable selected volume to be reported")
+	}
+	absolute, err := filepath.Abs(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !CustomCacheConfigured() || CacheBase() != absolute {
+		t.Fatalf("unavailable cache override = (%q, %v), want (%q, true)", CacheBase(), CustomCacheConfigured(), absolute)
+	}
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("cache resolution silently fell back while selected volume was unavailable")
+	}
+}
+
+func TestLoadCustomCacheLocationRejectsMarkerMismatchWithoutFallback(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+	base := t.TempDir()
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte("actual-volume-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	saveCacheLocationPreferenceForTest(t, base, "different-volume-token")
+
+	if err := LoadCustomCacheLocation(); err == nil {
+		t.Fatal("expected a mismatched volume marker to be rejected")
+	}
+	if !CustomCacheConfigured() {
+		t.Fatal("mismatched cache preference was cleared and could fall back to the OS cache")
+	}
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("mismatched cache preference resolved successfully")
+	}
+}
+
+func TestLoadCustomCacheLocationRejectsPersistentDataOverlap(t *testing.T) {
+	clearOverride(t)
+	dataRoot := t.TempDir()
+	Set(dataRoot)
+	dataDir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(dataDir, CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	saveCacheLocationPreferenceForTest(t, dataDir, marker)
+
+	if err := LoadCustomCacheLocation(); err == nil {
+		t.Fatal("expected cache location overlapping persistent application data to be rejected")
+	}
+	if CustomCacheConfigured() || CacheBase() != "" {
+		t.Fatalf("unsafe cache override remained active: base=%q configured=%v", CacheBase(), CustomCacheConfigured())
+	}
+}
+
+func TestLoadCustomCacheLocationRejectsCacheSymlinkIntoPersistentData(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating directory symlinks may require elevated privileges on Windows")
+	}
+	clearOverride(t)
+	Set(t.TempDir())
+	dataDir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := t.TempDir()
+	if err := os.Symlink(dataDir, filepath.Join(base, appDir)); err != nil {
+		t.Skipf("creating directory symlink: %v", err)
+	}
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	saveCacheLocationPreferenceForTest(t, base, marker)
+
+	if err := LoadCustomCacheLocation(); err == nil {
+		t.Fatal("expected cache directory symlink into persistent application data to be rejected")
+	}
+	if CustomCacheConfigured() || CacheBase() != "" {
+		t.Fatalf("unsafe cache override remained active: base=%q configured=%v", CacheBase(), CustomCacheConfigured())
+	}
+}
+
+func TestLoadCustomCacheLocationRejectsSymlinkedBase(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating directory symlinks may require elevated privileges on Windows")
+	}
+	clearOverride(t)
+	Set(t.TempDir())
+	target := t.TempDir()
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(target, CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "cache-link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("creating directory symlink: %v", err)
+	}
+	saveCacheLocationPreferenceForTest(t, link, marker)
+
+	if err := LoadCustomCacheLocation(); err == nil {
+		t.Fatal("expected symlinked cache base to be rejected")
+	}
+	if !CustomCacheConfigured() {
+		t.Fatal("invalid selected cache base was cleared and could fall back to the OS cache")
+	}
 }
 
 func TestDirDefaultsToUserConfigDir(t *testing.T) {

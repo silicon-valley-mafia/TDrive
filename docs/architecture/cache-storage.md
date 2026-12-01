@@ -20,8 +20,10 @@ application storage.
 
 On desktop, the profile menu exposes **Cache location**. The native directory
 picker accepts a writable directory and stores its canonical path in
-cache-location.json under TDrive's persistent data directory. TDrive creates
-a private TDrive child beneath that directory and leaves existing cache files
+cache-location.json under TDrive's persistent data directory. Both the GUI
+backend and the standalone CLI daemon load this shared preference, so upload
+scratch files use the selected volume in either desktop mode. TDrive creates a
+private TDrive child beneath that directory and leaves existing cache files
 where they were; it does not migrate or delete the old cache. New cache entries
 are created in the selected location after the user restarts the application.
 

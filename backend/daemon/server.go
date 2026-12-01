@@ -40,6 +40,7 @@ package daemon
 import (
 	"TDrive/backend/applog"
 	"TDrive/backend/core"
+	"TDrive/backend/datadir"
 	"TDrive/backend/mountlifecycle"
 	"TDrive/backend/processlock"
 	"context"
@@ -137,6 +138,13 @@ func Run(ctx context.Context, cfg ServerConfig) error {
 	}()
 	applog.Init()
 	defer applog.Close()
+
+	// The CLI daemon shares the persistent desktop cache preference with the
+	// GUI. Keep an unavailable selected volume explicit so cache operations
+	// fail closed rather than writing to the system cache.
+	if err := datadir.LoadCustomCacheLocation(); err != nil {
+		s.warnf("daemon: configured cache location could not be loaded: %v\n", err)
+	}
 
 	engine, err := core.New(runCtx, cfg.CoreConfig)
 	if err != nil {

@@ -15,7 +15,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-const cacheLocationConfigName = "cache-location.json"
+const cacheLocationConfigName = datadir.CacheLocationConfigName
 
 var errUnsafeCacheLocation = errors.New("cache location overlaps or resolves into persistent application data")
 
@@ -96,86 +96,17 @@ func loadCacheLocation() error {
 	if application.System.IsMobile() {
 		return nil
 	}
-
-	configDir, err := datadir.Dir()
-	if err != nil {
-		return fmt.Errorf("resolve TDrive config directory: %w", err)
+	if err := datadir.LoadCustomCacheLocation(); err != nil {
+		return err
 	}
-	payload, err := os.ReadFile(filepath.Join(configDir, cacheLocationConfigName))
-	if errors.Is(err, os.ErrNotExist) {
+	if !datadir.CustomCacheConfigured() {
 		return nil
 	}
-	if err != nil {
-		return fmt.Errorf("read cache location: %w", err)
-	}
 
-	var saved savedCacheLocation
-	if err := json.Unmarshal(payload, &saved); err != nil {
-		return fmt.Errorf("parse cache location: %w", err)
-	}
-	if saved.Base == "" {
-		return nil
-	}
-	base, err := filepath.Abs(saved.Base)
-	if err != nil {
-		return fmt.Errorf("resolve configured cache location: %w", err)
-	}
-	// Keep the explicit override active before probing it. CacheDir checks
-	// the marker every time, so an unmounted mount-point directory cannot be
-	// mistaken for the selected volume on the underlying filesystem. A legacy
-	// setting without a marker also fails closed until the user selects again.
-	datadir.SetCustomCache(base, saved.Marker)
-	if saved.Marker == "" {
-		return fmt.Errorf("configured cache location has no volume identity marker; select the location again")
-	}
-	if len(saved.Marker) > datadir.CacheVolumeMarkerMaxBytes {
-		return fmt.Errorf("configured cache location volume identity exceeds %d bytes", datadir.CacheVolumeMarkerMaxBytes)
-	}
-	info, statErr := os.Lstat(base)
-	if statErr != nil {
-		return fmt.Errorf("configured cache location is unavailable: %w", statErr)
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("configured cache location is not a real directory")
-	}
-	markerPath := filepath.Join(base, datadir.CacheVolumeMarkerName)
-	markerInfo, markerErr := os.Lstat(markerPath)
-	if markerErr != nil {
-		return fmt.Errorf("configured cache volume identity is unavailable: %w", markerErr)
-	}
-	if !markerInfo.Mode().IsRegular() {
-		return fmt.Errorf("configured cache volume marker is not a regular file")
-	}
-	markerFile, markerErr := os.Open(markerPath)
-	if markerErr != nil {
-		return fmt.Errorf("configured cache volume identity is unavailable: %w", markerErr)
-	}
-	openedMarkerInfo, markerErr := markerFile.Stat()
-	if markerErr != nil {
-		_ = markerFile.Close()
-		return fmt.Errorf("inspect configured cache volume identity: %w", markerErr)
-	}
-	if !openedMarkerInfo.Mode().IsRegular() || !os.SameFile(markerInfo, openedMarkerInfo) {
-		_ = markerFile.Close()
-		return fmt.Errorf("configured cache volume identity changed while opening")
-	}
-	markerContents, readErr := datadir.ReadCacheVolumeMarker(markerFile)
-	closeErr := markerFile.Close()
-	if readErr != nil {
-		return fmt.Errorf("configured cache volume identity is invalid: %w", readErr)
-	}
-	if closeErr != nil {
-		return fmt.Errorf("close configured cache volume identity: %w", closeErr)
-	}
-	currentMarkerInfo, markerErr := os.Lstat(markerPath)
-	if markerErr != nil || !os.SameFile(openedMarkerInfo, currentMarkerInfo) {
-		return fmt.Errorf("configured cache volume identity changed while reading")
-	}
-	if markerContents != saved.Marker {
-		return fmt.Errorf("configured cache volume identity does not match the selected volume")
-	}
-	// This validation is read-only: it rejects app-data overlap and symlinked
-	// cache roots before the explicit override is retained.
+	// The shared loader verifies the persisted volume identity and prevents
+	// overlap with durable application data. The desktop UI also probes
+	// writability here so an unusable selection is reported before restart.
+	base := datadir.CacheBase()
 	validatedBase, _, err := validateCacheBase(base)
 	if err != nil {
 		if errors.Is(err, errUnsafeCacheLocation) {
@@ -183,11 +114,10 @@ func loadCacheLocation() error {
 		}
 		return fmt.Errorf("configured cache location is invalid: %w", err)
 	}
-	datadir.SetCustomCache(validatedBase, saved.Marker)
-	if err := datadir.ValidateCacheVolume(); err != nil {
-		return fmt.Errorf("configured cache volume validation failed: %w", err)
+	if filepath.Clean(validatedBase) != filepath.Clean(base) {
+		return fmt.Errorf("configured cache location changed during validation")
 	}
-	return nil
+	return datadir.ValidateCacheVolume()
 }
 
 func validateCacheBase(selected string) (string, string, error) {
