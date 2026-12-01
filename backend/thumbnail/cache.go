@@ -647,12 +647,11 @@ func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
 	if err != nil || info.Size() <= 0 || info.Size() > limit {
 		return nil, false
 	}
-	data, err := io.ReadAll(io.LimitReader(file, limit+1))
-	if int64(len(data)) > limit {
-		return nil, false
-	}
+	data, err := readCacheEntryLimited(file, info.Size(), limit)
 	if err != nil {
-		c.forgetIfAvailable(name, expected)
+		// The file descriptor was successfully opened and identity-checked.
+		// A read error or short read does not prove the indexed file vanished;
+		// preserve the entry so a transient I/O problem can be retried.
 		return nil, false
 	}
 
@@ -665,6 +664,26 @@ func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
 		_ = root.Close()
 	}
 	return data, true
+}
+
+// readCacheEntryLimited returns bytes only when the opened file yields its
+// complete stat-reported size. A concurrent truncation can make io.ReadAll
+// return a shorter slice with a nil error at EOF; that is not a valid cache hit.
+func readCacheEntryLimited(reader io.Reader, expectedSize, limit int64) ([]byte, error) {
+	if reader == nil || expectedSize <= 0 || limit <= 0 {
+		return nil, errors.New("thumbnail cache: invalid entry read bounds")
+	}
+	data, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, errors.New("thumbnail cache: entry exceeds read limit")
+	}
+	if int64(len(data)) != expectedSize {
+		return nil, errors.New("thumbnail cache: entry changed while reading")
+	}
+	return data, nil
 }
 
 // Has reports whether key is present and refreshes recency without reading the

@@ -661,6 +661,30 @@ func TestCacheCleansStrayTempFiles(t *testing.T) {
 	}
 }
 
+type cacheReadErrorReader struct{ err error }
+
+func (r cacheReadErrorReader) Read([]byte) (int, error) { return 0, r.err }
+
+func TestReadCacheEntryLimitedRequiresCompleteContents(t *testing.T) {
+	got, err := readCacheEntryLimited(strings.NewReader("complete"), int64(len("complete")), 32)
+	if err != nil || string(got) != "complete" {
+		t.Fatalf("complete read = %q, %v", got, err)
+	}
+
+	if got, err := readCacheEntryLimited(strings.NewReader("short"), int64(len("expected")), 32); err == nil || got != nil {
+		t.Fatalf("short read = %q, %v; want a size-change error", got, err)
+	}
+
+	readErr := errors.New("temporary storage read failure")
+	if got, err := readCacheEntryLimited(cacheReadErrorReader{err: readErr}, 8, 32); !errors.Is(err, readErr) || got != nil {
+		t.Fatalf("failed read = %q, %v; want preserved read error", got, err)
+	}
+
+	if got, err := readCacheEntryLimited(strings.NewReader("too large"), 9, 4); err == nil || got != nil {
+		t.Fatalf("oversized read = %q, %v; want limit error", got, err)
+	}
+}
+
 func TestCacheGetLimitedRejectsOversizedEntry(t *testing.T) {
 	cache := NewCache(t.TempDir(), 1<<20)
 	if err := cache.Put("large", []byte("12345")); err != nil {
