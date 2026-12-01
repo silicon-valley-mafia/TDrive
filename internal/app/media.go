@@ -79,13 +79,9 @@ func thumbnailCacheBudget() int64 {
 func thumbnailCacheDir() string {
 	base, err := datadir.CacheDir()
 	if err != nil || base == "" {
-		if runtime.GOOS == "ios" || runtime.GOOS == "android" || datadir.CacheOverrideConfigured() {
-			// A missing mobile cache root must disable the disposable cache. A
-			// configured desktop cache must also fail closed rather than silently
-			// spilling data onto the system temp volume when its drive is missing.
-			return ""
-		}
-		base = filepath.Join(os.TempDir(), "TDrive")
+		// Thumbnail data is disposable. Do not spill into a shared system-temp
+		// directory when the selected or default cache root is unavailable.
+		return ""
 	}
 	return filepath.Join(base, "thumbnails")
 }

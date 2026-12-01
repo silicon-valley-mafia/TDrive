@@ -139,6 +139,26 @@ func TestThumbnailCacheDoesNotFallbackWhenConfiguredDriveIsUnavailable(t *testin
 	}
 }
 
+func TestThumbnailCacheDisablesDiskCacheWhenDefaultCacheRootIsUnavailable(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	switch runtime.GOOS {
+	case "windows":
+		t.Setenv("LocalAppData", "")
+	case "linux":
+		t.Setenv("XDG_CACHE_HOME", "relative-cache-root")
+	case "darwin":
+		t.Setenv("HOME", "")
+	default:
+		t.Skip("unsupported default cache environment for this regression")
+	}
+	if _, err := os.UserCacheDir(); err == nil {
+		t.Fatal("test setup did not make the OS cache root unavailable")
+	}
+	if got := thumbnailCacheDir(); got != "" {
+		t.Fatalf("thumbnail cache path = %q, want disabled instead of shared temp fallback", got)
+	}
+}
+
 func TestThumbnailCacheDoesNotFallbackWhenPreferenceDirectoryIsUnavailable(t *testing.T) {
 	isolateCacheLocationConfig(t)
 	datadir.SetCacheUnavailable()

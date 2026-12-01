@@ -151,6 +151,10 @@ application disables cache-backed work rather than falling back to the OS
 default. This fail-closed state is process-local and does not rewrite either
 environment variable.
 
+If the default cache root itself cannot be resolved with no custom selection,
+the disk thumbnail cache remains disabled rather than spilling into a shared
+system temporary directory.
+
 ## Platform and RAM behavior
 
 Custom directory selection is desktop-only. Android continues to use its
