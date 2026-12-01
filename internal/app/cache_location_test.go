@@ -149,7 +149,7 @@ func TestCacheLocationDirectoriesAndPreferenceArePrivate(t *testing.T) {
 	if err := loadCacheLocation(); err != nil {
 		t.Fatal(err)
 	}
-	directory, err = datadir.CacheDir()
+	directory, err := datadir.CacheDir()
 	if err != nil {
 		t.Fatal(err)
 	}
