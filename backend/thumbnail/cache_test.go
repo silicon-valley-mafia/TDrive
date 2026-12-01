@@ -1458,3 +1458,52 @@ func TestCacheDoesNotCommitPartialIndexAfterTraversalError(t *testing.T) {
 	}
 }
 
+
+func TestCacheGetRejectsSymlinkedShardParent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating directory symlinks may require elevated privileges on Windows")
+	}
+	dir := t.TempDir()
+	cache := NewCache(dir, 1<<20)
+	key := "read-through-symlinked-shard"
+	if err := cache.Put(key, []byte("selected cache bytes")); err != nil {
+		t.Fatal(err)
+	}
+
+	parts := strings.Split(filepath.Clean(cacheRelativeName(key)), string(filepath.Separator))
+	if len(parts) != 3 {
+		t.Fatalf("cache relative path = %q, want three components", cacheRelativeName(key))
+	}
+	shard := filepath.Join(dir, parts[0])
+	relocatedShard := shard + "-selected-volume"
+	externalRoot := t.TempDir()
+	externalEntryDir := filepath.Join(externalRoot, parts[1])
+	if err := os.MkdirAll(externalEntryDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	externalEntry := filepath.Join(externalEntryDir, parts[2])
+	if err := os.WriteFile(externalEntry, []byte("outside cache root"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Preserve the cache's indexed entry, then replace its shard path with a
+	// symlink to an unrelated directory containing a same-named file.
+	if err := os.Rename(shard, relocatedShard); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(externalRoot, shard); err != nil {
+		t.Skipf("create shard symlink: %v", err)
+	}
+
+	if got, ok := cache.Get(key); ok {
+		t.Fatalf("Get followed a symlinked shard and returned %q", got)
+	}
+	if got, err := os.ReadFile(externalEntry); err != nil || string(got) != "outside cache root" {
+		t.Fatalf("external entry changed during cache lookup: %q, %v", got, err)
+	}
+	originalEntry := filepath.Join(relocatedShard, parts[1], parts[2])
+	if got, err := os.ReadFile(originalEntry); err != nil || string(got) != "selected cache bytes" {
+		t.Fatalf("selected cache entry was changed: %q, %v", got, err)
+	}
+}
+

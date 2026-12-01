@@ -523,15 +523,28 @@ func (c *Cache) checkEntryFile(name string) (string, error) {
 	return path, nil
 }
 
-// openEntryFile pins the verified cache entry to the file descriptor it opens.
-// The post-open Lstat + SameFile comparison detects a symlink or file swap
-// between path validation and Open.
+// openEntryFile opens a cache entry relative to a pinned cache root. Resolving
+// the full absolute path after checking its parents would let a concurrent shard
+// replacement redirect the read through a symlink outside the selected cache.
 func (c *Cache) openEntryFile(name string) (*os.File, string, error) {
-	path, err := c.checkEntryFile(name)
+	root, err := c.openPinnedRoot()
 	if err != nil {
 		return nil, "", err
 	}
-	file, err := os.Open(path)
+	defer root.Close()
+
+	clean, err := c.checkEntryParentOnRoot(root, name)
+	if err != nil {
+		return nil, "", err
+	}
+	pathInfo, err := root.Lstat(clean)
+	if err != nil {
+		return nil, "", err
+	}
+	if !pathInfo.Mode().IsRegular() {
+		return nil, "", errors.New("thumbnail cache: entry is not a regular file")
+	}
+	file, err := root.Open(clean)
 	if err != nil {
 		return nil, "", err
 	}
@@ -540,16 +553,17 @@ func (c *Cache) openEntryFile(name string) (*os.File, string, error) {
 		_ = file.Close()
 		return nil, "", err
 	}
-	pathInfo, err := os.Lstat(path)
+	currentInfo, err := root.Lstat(clean)
 	if err != nil {
 		_ = file.Close()
 		return nil, "", err
 	}
-	if !openedInfo.Mode().IsRegular() || !pathInfo.Mode().IsRegular() || !os.SameFile(openedInfo, pathInfo) {
+	if !openedInfo.Mode().IsRegular() || !currentInfo.Mode().IsRegular() ||
+		!os.SameFile(pathInfo, openedInfo) || !os.SameFile(openedInfo, currentInfo) {
 		_ = file.Close()
 		return nil, "", errors.New("thumbnail cache: entry changed while opening")
 	}
-	return file, path, nil
+	return file, filepath.Join(c.dir, clean), nil
 }
 
 func (c *Cache) ensureEntryDirectory(path string) error {
