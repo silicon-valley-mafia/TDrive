@@ -399,25 +399,41 @@ func (c *Cache) removeEmptyDirectory(name string) {
 // removeIfAvailable never unlinks a path after the selected volume's identity
 // check fails. The same absolute path may now refer to the underlying mount
 // point rather than the removable filesystem that owns the cache.
-func (c *Cache) removeIfAvailable(path string) {
+func (c *Cache) removeIfAvailable(path string) error {
 	relative, err := filepath.Rel(c.dir, path)
-	if err != nil || relative == "." || relative == ".." || filepath.IsAbs(relative) ||
+	if err != nil {
+		return err
+	}
+	if relative == "." || relative == ".." || filepath.IsAbs(relative) ||
 		strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return
+		return errors.New("thumbnail cache: cleanup path escapes cache root")
 	}
 	root, err := c.openPinnedRoot()
 	if err != nil {
-		return
+		return err
 	}
 	defer root.Close()
-	if _, err := c.checkEntryParentOnRoot(root, relative); err != nil {
-		return
+	clean, err := c.checkEntryParentOnRoot(root, relative)
+	if err != nil {
+		return err
 	}
-	expectedInfo, err := root.Lstat(relative)
-	if err != nil || !expectedInfo.Mode().IsRegular() {
-		return
+	expectedInfo, err := root.Lstat(clean)
+	if err != nil {
+		return err
 	}
-	_ = removeFileIfSameOnRoot(c, root, relative, expectedInfo)
+	if !expectedInfo.Mode().IsRegular() {
+		return errors.New("thumbnail cache: refusing to remove a non-regular cleanup entry")
+	}
+	if c.removeFile != nil {
+		if err := removeFileIdentityCheck(root, clean, expectedInfo); err != nil {
+			return err
+		}
+		if err := c.checkDir(); err != nil {
+			return err
+		}
+		return c.removeFile(filepath.Join(c.dir, clean))
+	}
+	return removeFileIfSameOnRoot(c, root, clean, expectedInfo)
 }
 
 func (c *Cache) chmodDirectory(name string) error {
@@ -1012,7 +1028,17 @@ func (c *Cache) ensureInitLocked() {
 	volumeUnavailable := false
 	err := filepath.WalkDir(c.dir, func(path string, de os.DirEntry, walkErr error) error {
 		if walkErr != nil {
-			return nil
+			if err := c.checkDir(); err != nil {
+				volumeUnavailable = true
+				return err
+			}
+			if errors.Is(walkErr, os.ErrNotExist) {
+				// A cache directory or entry may have been removed concurrently.
+				// A missing root is an empty cache, but other traversal errors
+				// must not be committed as a complete partial index.
+				return nil
+			}
+			return walkErr
 		}
 		if err := c.checkDir(); err != nil {
 			volumeUnavailable = true
@@ -1034,11 +1060,32 @@ func (c *Cache) ensureInitLocked() {
 		}
 		name := de.Name()
 		if strings.HasPrefix(name, cacheTempPrefix) {
+			info, infoErr := de.Info()
+			if infoErr != nil {
+				if err := c.checkDir(); err != nil {
+					volumeUnavailable = true
+					return err
+				}
+				if errors.Is(infoErr, os.ErrNotExist) {
+					return nil
+				}
+				return infoErr
+			}
 			if err := c.checkDir(); err != nil {
 				volumeUnavailable = true
 				return err
 			}
-			c.removeIfAvailable(path)
+			if removeErr := c.removeIfAvailable(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+				if err := c.checkDir(); err != nil {
+					volumeUnavailable = true
+					return err
+				}
+				// A crash-residue file that cannot be removed still occupies disk.
+				// Track its footprint and block admission instead of silently
+				// rebuilding an index that undercounts the selected cache volume.
+				c.overflowBytes += max(info.Size(), 0)
+				c.overflowEntries++
+			}
 			return nil
 		}
 		if !strings.HasSuffix(name, cacheFileSuffix) {
@@ -1046,14 +1093,27 @@ func (c *Cache) ensureInitLocked() {
 		}
 		info, err := de.Info()
 		if err != nil {
-			return nil
+			if checkErr := c.checkDir(); checkErr != nil {
+				volumeUnavailable = true
+				return checkErr
+			}
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
 		}
 		if info.Size() <= 0 {
 			if err := c.checkDir(); err != nil {
 				volumeUnavailable = true
 				return err
 			}
-			c.removeIfAvailable(path)
+			if removeErr := c.removeIfAvailable(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+				if err := c.checkDir(); err != nil {
+					volumeUnavailable = true
+					return err
+				}
+				c.overflowEntries++
+			}
 			return nil
 		}
 		relative, err := filepath.Rel(c.dir, path)
@@ -1100,7 +1160,12 @@ func (c *Cache) ensureInitLocked() {
 		return
 	}
 	if err != nil {
-		return // a missing directory is an empty cache
+		// Do not admit new writes against an index built from only part of the
+		// on-disk cache. The next access retries the scan; reserveLocked keeps
+		// the cache fail-closed until a complete index is available.
+		c.inited = false
+		c.indexDirty = true
+		return
 	}
 	// Most recently used first, so the LRU list is rebuilt newest to oldest.
 	slices.SortFunc(found, func(a, b entry) int {
@@ -1140,6 +1205,9 @@ func (c *Cache) evictLocked() bool {
 }
 
 func (c *Cache) reserveLocked(size int64) bool {
+	if !c.inited || c.indexDirty {
+		return false
+	}
 	c.pending += size
 	if c.evictLocked() {
 		return true

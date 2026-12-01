@@ -1169,3 +1169,78 @@ func TestCacheEvictionDoesNotRemoveConcurrentUnindexedReplacement(t *testing.T) 
 	}
 }
 
+func TestCacheBlocksWritesWhenStaleTempCannotBeRemoved(t *testing.T) {
+	dir := t.TempDir()
+	stalePath := filepath.Join(dir, cacheTempPrefix+"stale")
+	staleBytes := bytes.Repeat([]byte("x"), 96)
+	if err := os.WriteFile(stalePath, staleBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cache := NewCache(dir, 128)
+	cache.removeFile = func(string) error {
+		return errors.New("stale cache temp is still in use")
+	}
+
+	if cache.Has("missing") {
+		t.Fatal("unexpected cache hit")
+	}
+	if err := cache.Put("new", bytes.Repeat([]byte("y"), 64)); !errors.Is(err, ErrCacheFull) {
+		t.Fatalf("Put with an undeletable stale temp = %v, want ErrCacheFull", err)
+	}
+	if _, err := os.Stat(stalePath); err != nil {
+		t.Fatalf("undeletable stale temp unexpectedly disappeared: %v", err)
+	}
+	used, maxBytes, entries := cache.Usage()
+	if used != int64(len(staleBytes)) || maxBytes != 128 || entries != 1 {
+		t.Fatalf("usage after stale-temp cleanup failure = (%d,%d,%d), want (%d,128,1)",
+			used, maxBytes, entries, len(staleBytes))
+	}
+}
+
+func TestCacheDoesNotCommitPartialIndexAfterTraversalError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("directory permission checks differ on Windows")
+	}
+	dir := t.TempDir()
+	cache := NewCache(dir, 1<<20)
+	if err := cache.Put("known", []byte("known bytes")); err != nil {
+		t.Fatal(err)
+	}
+
+	blockedDir := filepath.Join(dir, "zz-unreadable")
+	if err := os.Mkdir(blockedDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	hiddenPath := filepath.Join(blockedDir, cacheRelativeName("hidden"))
+	if err := os.MkdirAll(filepath.Dir(hiddenPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hiddenPath, []byte("hidden bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(blockedDir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(blockedDir, 0o700) })
+	if _, err := os.ReadDir(blockedDir); err == nil {
+		t.Skip("test process can still read mode-000 directories")
+	}
+
+	cache.mu.Lock()
+	cache.indexDirty = true
+	cache.mu.Unlock()
+	if err := cache.Put("must-not-be-admitted", []byte("new bytes")); !errors.Is(err, ErrCacheFull) {
+		t.Fatalf("Put after incomplete cache scan = %v, want ErrCacheFull", err)
+	}
+
+	if err := os.Chmod(blockedDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := cache.Get("known"); !ok || string(got) != "known bytes" {
+		t.Fatalf("known entry after a complete retry = %q,%v", got, ok)
+	}
+	if got, ok := cache.Get("hidden"); !ok || string(got) != "hidden bytes" {
+		t.Fatalf("entry in previously unreadable directory = %q,%v", got, ok)
+	}
+}
+
