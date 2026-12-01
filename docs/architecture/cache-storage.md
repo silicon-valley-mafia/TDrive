@@ -1,0 +1,81 @@
+# Cache storage
+
+## Scope and ownership
+
+TDrive keeps durable application state and disposable cache data separate.
+The persistent data directory contains the SQLite projection, Telegram session
+and authentication state, encryption metadata, mount journals, transfer
+recovery records, and the preference that records the cache location. Those
+files are not moved when the cache location changes and are never treated as
+evictable cache.
+
+The datadir.CacheDir() function is the common root for disposable disk data.
+The current cache-backed users include the thumbnail cache, photo-backup staging,
+app-owned upload scratch files, and desktop updater payloads. Temporary download
+files that sit beside the user's selected destination remain there so download
+replacement stays atomic. Durable upload/recovery staging remains in persistent
+application storage.
+
+## Selecting a location
+
+On desktop, the profile menu exposes **Cache location**. The native directory
+picker accepts a writable directory and stores its canonical path in
+cache-location.json under TDrive's persistent data directory. TDrive creates
+a private TDrive child beneath that directory and leaves existing cache files
+where they were; it does not migrate or delete the old cache. New cache entries
+are created in the selected location after the user restarts the application.
+
+![TDrive account menu showing the Cache location action](../screenshots/cache-location-menu-preview.svg)
+
+*Feature UI preview. The surrounding account and file-list content is illustrative; the control placement and styling follow the current profile menu.*
+
+The preference file and cache directories are owner-only where the platform
+supports POSIX modes (0600 for the preference and volume marker, 0700 for the
+TDrive cache directory). The selected root must not overlap the persistent
+application-data directory. The TDrive cache child and thumbnail shards are
+checked as real directories rather than followed through symlinks.
+
+## Detecting a missing or replaced volume
+
+A mount-point directory can remain present on the underlying filesystem after
+a removable volume is unmounted. Checking only that the selected path exists
+would then allow TDrive to create cache directories on the system disk.
+
+To avoid that fallback, the selected volume receives a private
+.tdrive-cache-volume marker containing a random identity token. The token is
+stored alongside the selected base in TDrive's persistent preference. At
+startup and during cache-backed operations, TDrive verifies the base directory,
+the marker file type and contents, and the cache-root directory before writing.
+
+If the volume is missing, read-only, replaced, or its marker no longer matches,
+the selected base remains an explicit override and cache operations fail closed.
+TDrive does not silently switch to the OS cache directory or create an empty
+mount-point tree on the underlying filesystem. The rest of the app can still
+start; optional cache cleanup is skipped and automatic updates are disabled
+until the volume is available again. Restart TDrive after reconnecting the
+selected volume.
+
+Thumbnail cache operations validate the selected volume before disk access.
+Updater checks, downloads, cache pruning and installation validate it as well;
+a download that loses its selected volume stops before writing the next chunk.
+Partial updater files are left untouched while the volume identity is invalid,
+because the same path may then point at an unrelated underlying directory.
+
+## Platform and RAM behavior
+
+Custom directory selection is desktop-only. Android continues to use its
+app-private cache directory; iOS continues to use its platform cache location.
+
+A mounted RAM disk can be selected as the custom directory. This is filesystem
+backed and follows the same volume-marker checks. TDrive does not add a separate
+in-process, bounded RAM-only cache in this change. If a RAM disk is recreated
+without its previous contents, its marker is absent and the user must select
+that RAM disk again before cache writes resume.
+
+## Tests
+
+The data-directory tests cover missing and mismatched markers, replaced roots,
+symlinked roots, and the no-recreate behavior. App tests cover preference loading,
+writable-path checks, persistent-data overlap, and marker permissions. Thumbnail
+and updater tests cover volume loss during cache reads/writes, pruning, and
+streamed update downloads.

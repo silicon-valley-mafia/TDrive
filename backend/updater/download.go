@@ -68,8 +68,51 @@ func fetchSmall(ctx context.Context, client *http.Client, userAgent, url string)
 // only renamed into place once both the size and the SHA-256 digest match, so
 // a file that exists at dest has always been verified. progress receives
 // cumulative byte counts; total is 0 when the server did not announce one.
+func openDownloadPart(part string, validateCache func() error) (*os.File, error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		if validateCache != nil {
+			if err := validateCache(); err != nil {
+				return nil, fmt.Errorf("download: cache volume is unavailable: %w", err)
+			}
+		}
+		file, err := os.OpenFile(part, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			return file, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return nil, err
+		}
+		info, statErr := os.Lstat(part)
+		if statErr != nil {
+			if errors.Is(statErr, os.ErrNotExist) {
+				continue
+			}
+			return nil, statErr
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("download: partial path is not a regular file")
+		}
+		if validateCache != nil {
+			if err := validateCache(); err != nil {
+				return nil, fmt.Errorf("download: cache volume is unavailable: %w", err)
+			}
+		}
+		if err := os.Remove(part); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	}
+	return nil, fmt.Errorf("download: could not create a fresh partial file")
+}
+
 func downloadFile(ctx context.Context, client *http.Client, userAgent, url, dest string, wantSize int64, wantSHA string, progress func(done, total int64)) error {
-	return downloadFileWithLimits(
+	return downloadFileWithValidator(ctx, client, userAgent, url, dest, wantSize, wantSHA, progress, nil)
+}
+
+// downloadFileWithValidator is downloadFile with a caller-provided cache-volume
+// check. It is invoked before opening the staging file, before each body write,
+// and before publishing the verified payload.
+func downloadFileWithValidator(ctx context.Context, client *http.Client, userAgent, url, dest string, wantSize int64, wantSHA string, progress func(done, total int64), validateCache func() error) error {
+	return downloadFileWithLimitsAndValidator(
 		ctx,
 		client,
 		userAgent,
@@ -82,10 +125,20 @@ func downloadFile(ctx context.Context, client *http.Client, userAgent, url, dest
 			responseHeaderTimeout: downloadResponseHeaderTimeout,
 			maxBytes:              maxDownloadBytes,
 		},
+		validateCache,
 	)
 }
 
-func downloadFileWithLimits(ctx context.Context, client *http.Client, userAgent, url, dest string, wantSize int64, wantSHA string, progress func(done, total int64), limits downloadLimits) (err error) {
+func downloadFileWithLimits(ctx context.Context, client *http.Client, userAgent, url, dest string, wantSize int64, wantSHA string, progress func(done, total int64), limits downloadLimits) error {
+	return downloadFileWithLimitsAndValidator(ctx, client, userAgent, url, dest, wantSize, wantSHA, progress, limits, nil)
+}
+
+func downloadFileWithLimitsAndValidator(ctx context.Context, client *http.Client, userAgent, url, dest string, wantSize int64, wantSHA string, progress func(done, total int64), limits downloadLimits, validateCache func() error) (err error) {
+	if validateCache != nil {
+		if err := validateCache(); err != nil {
+			return fmt.Errorf("download: cache volume is unavailable: %w", err)
+		}
+	}
 	if wantSHA == "" {
 		return errors.New("download: no expected checksum")
 	}
@@ -147,15 +200,24 @@ func downloadFileWithLimits(ctx context.Context, client *http.Client, userAgent,
 		total = wantSize
 	}
 
+	if validateCache != nil {
+		if err := validateCache(); err != nil {
+			return fmt.Errorf("download: cache volume is unavailable: %w", err)
+		}
+	}
 	part := dest + partSuffix
-	f, err := os.OpenFile(part, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	f, err := openDownloadPart(part, validateCache)
 	if err != nil {
 		return err
 	}
 	defer func() {
 		if err != nil {
 			_ = f.Close()
-			_ = os.Remove(part)
+			// Do not touch the path after a selected volume disappears: on
+			// Unix an unmounted mount point may expose unrelated files beneath it.
+			if validateCache == nil || validateCache() == nil {
+				_ = os.Remove(part)
+			}
 		}
 	}()
 
@@ -177,6 +239,11 @@ func downloadFileWithLimits(ctx context.Context, client *http.Client, userAgent,
 	for {
 		n, readErr := body.Read(buf)
 		if n > 0 {
+			if validateCache != nil {
+				if err := validateCache(); err != nil {
+					return fmt.Errorf("download: cache volume became unavailable: %w", err)
+				}
+			}
 			if int64(n) > streamLimit-done {
 				if wantSize > 0 {
 					return fmt.Errorf("download: response exceeds expected size of %d bytes", wantSize)
@@ -215,11 +282,20 @@ func downloadFileWithLimits(ctx context.Context, client *http.Client, userAgent,
 		return err
 	}
 	if sum := hex.EncodeToString(hasher.Sum(nil)); sum != wantSHA {
-		_ = os.Remove(part)
+		if validateCache == nil || validateCache() == nil {
+			_ = os.Remove(part)
+		}
 		return ErrChecksumMismatch
 	}
+	if validateCache != nil {
+		if err := validateCache(); err != nil {
+			return fmt.Errorf("download: cache volume became unavailable before publishing payload: %w", err)
+		}
+	}
 	if err := os.Rename(part, dest); err != nil {
-		_ = os.Remove(part)
+		if validateCache == nil || validateCache() == nil {
+			_ = os.Remove(part)
+		}
 		return err
 	}
 	return nil
@@ -227,21 +303,32 @@ func downloadFileWithLimits(ctx context.Context, client *http.Client, userAgent,
 
 // verifyFile re-checks a payload left in the cache by an earlier session.
 func verifyFile(path string, wantSize int64, wantSHA string) error {
-	info, err := os.Stat(path)
+	pathInfo, err := os.Lstat(path)
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() {
+	if !pathInfo.Mode().IsRegular() {
 		return fmt.Errorf("verify: %s is not a regular file", path)
-	}
-	if wantSize > 0 && info.Size() != wantSize {
-		return fmt.Errorf("verify: size %d, expected %d", info.Size(), wantSize)
 	}
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
+
+	// Lstat rejects a symlink already present at path; SameFile closes the
+	// remaining check/open race if another process swaps the path between the
+	// two syscalls.
+	fileInfo, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !fileInfo.Mode().IsRegular() || !os.SameFile(pathInfo, fileInfo) {
+		return fmt.Errorf("verify: %s changed while opening", path)
+	}
+	if wantSize > 0 && fileInfo.Size() != wantSize {
+		return fmt.Errorf("verify: size %d, expected %d", fileInfo.Size(), wantSize)
+	}
 	hasher := sha256.New()
 	if _, err := io.Copy(hasher, f); err != nil {
 		return err

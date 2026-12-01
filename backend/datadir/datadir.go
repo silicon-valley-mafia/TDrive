@@ -19,6 +19,12 @@ import (
 // same across platforms so the on-disk layout matches everywhere.
 const appDir = "TDrive"
 
+// CacheVolumeMarkerName identifies the filesystem selected for custom cache
+// storage. It lives in the selected base directory, outside TDrive's cache
+// subdirectory, so a disappeared mount cannot masquerade as its empty mount
+// point on the underlying filesystem.
+const CacheVolumeMarkerName = ".tdrive-cache-volume"
+
 // dirMode is the private mode TDrive's data directories are created with,
 // matching every caller's historical 0700.
 const dirMode os.FileMode = 0o700
@@ -32,9 +38,11 @@ var cacheTempPrefixes = [...]string{
 }
 
 var (
-	mu            sync.RWMutex
-	dataOverride  string
-	cacheOverride string
+	mu                  sync.RWMutex
+	dataOverride        string
+	cacheOverride       string
+	cacheMarker         string
+	cacheMarkerRequired bool
 )
 
 // Set overrides the base Dir builds on, replacing the os.UserConfigDir default.
@@ -47,13 +55,44 @@ func Set(dir string) {
 }
 
 // SetCache overrides the base CacheDir builds on, replacing the
-// os.UserCacheDir default. Android needs it (no usable home dir); iOS keeps the
-// default, which already resolves to the app's Library/Caches and stays out of
-// backups. An empty dir clears the override.
+// os.UserCacheDir default and clearing any volume-identity requirement.
+// Android needs it (no usable home dir); iOS keeps the default, which already
+// resolves to the app's Library/Caches and stays out of backups. An empty dir
+// clears the override.
 func SetCache(dir string) {
 	mu.Lock()
 	cacheOverride = dir
+	cacheMarker = ""
+	cacheMarkerRequired = false
 	mu.Unlock()
+}
+
+// SetCustomCache selects a cache base that must contain the matching volume
+// marker. The marker lets CacheDir distinguish a mounted filesystem from an
+// empty mount-point directory left behind after a removable volume disappears.
+func SetCustomCache(dir, marker string) {
+	mu.Lock()
+	cacheOverride = dir
+	cacheMarker = marker
+	cacheMarkerRequired = true
+	mu.Unlock()
+}
+
+// CustomCacheConfigured reports whether the current override carries a
+// selected-volume identity marker. Platform-owned SetCache overrides (such as
+// Android's app-private cache) do not require removable-volume validation.
+func CustomCacheConfigured() bool {
+	mu.RLock()
+	defer mu.RUnlock()
+	return cacheOverride != "" && cacheMarkerRequired
+}
+
+// CacheBase returns the configured cache base directory without creating it.
+// An empty string means the operating-system default is in use.
+func CacheBase() string {
+	mu.RLock()
+	defer mu.RUnlock()
+	return cacheOverride
 }
 
 // Dir returns TDrive's data/config directory, creating it 0700. Defaults to
@@ -65,13 +104,103 @@ func Dir() (string, error) {
 	return resolve(root, os.UserConfigDir)
 }
 
+// ValidateCacheVolume verifies the selected cache root and its identity marker
+// without creating or chmodding directories. Long-lived cache services use it
+// before disk operations so validation does not mutate the filesystem.
+func ValidateCacheVolume() error {
+	mu.RLock()
+	root := cacheOverride
+	marker := cacheMarker
+	markerRequired := cacheMarkerRequired
+	mu.RUnlock()
+	if root == "" {
+		return nil
+	}
+	return validateCacheRoot(root, marker, markerRequired)
+}
+
+func validateCacheRoot(root, marker string, markerRequired bool) error {
+	info, err := os.Lstat(root)
+	if err != nil {
+		return fmt.Errorf("datadir: configured cache base is unavailable: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("datadir: configured cache base is not a real directory")
+	}
+	if markerRequired && marker == "" {
+		return fmt.Errorf("datadir: configured cache volume has no recorded identity marker")
+	}
+	if markerRequired {
+		markerPath := filepath.Join(root, CacheVolumeMarkerName)
+		markerInfo, err := os.Lstat(markerPath)
+		if err != nil {
+			return fmt.Errorf("datadir: configured cache volume marker is unavailable: %w", err)
+		}
+		if !markerInfo.Mode().IsRegular() {
+			return fmt.Errorf("datadir: configured cache volume marker is not a regular file")
+		}
+		contents, err := os.ReadFile(markerPath)
+		if err != nil {
+			return fmt.Errorf("datadir: configured cache volume marker is unavailable: %w", err)
+		}
+		if strings.TrimSpace(string(contents)) != marker {
+			return fmt.Errorf("datadir: configured cache volume identity does not match the selected volume")
+		}
+	}
+
+	cachePath := filepath.Join(root, appDir)
+	if info, err := os.Lstat(cachePath); err == nil {
+		if !info.IsDir() {
+			return fmt.Errorf("datadir: configured cache directory is not a real directory")
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("datadir: inspect configured cache directory: %w", err)
+	}
+	return nil
+}
+
 // CacheDir returns TDrive's cache directory, creating it 0700. Defaults to
-// os.UserCacheDir()/TDrive; SetCache replaces the base.
+// os.UserCacheDir()/TDrive; SetCache or SetCustomCache replaces the base.
 func CacheDir() (string, error) {
 	mu.RLock()
 	root := cacheOverride
+	marker := cacheMarker
+	markerRequired := cacheMarkerRequired
 	mu.RUnlock()
-	return resolve(root, os.UserCacheDir)
+	if root == "" {
+		return resolve("", os.UserCacheDir)
+	}
+	if err := validateCacheRoot(root, marker, markerRequired); err != nil {
+		return "", err
+	}
+
+	// The cache directory is a direct child of the selected base. Use Mkdir
+	// rather than MkdirAll so a path replaced with a symlink cannot be followed
+	// during creation; the subsequent Lstat verifies an existing child.
+	resolved := filepath.Join(root, appDir)
+	if err := os.Mkdir(resolved, dirMode); err != nil && !os.IsExist(err) {
+		return "", fmt.Errorf("datadir: create configured cache directory: %w", err)
+	}
+	// Recheck immediately after the create. If the mount changed in the
+	// narrow interval around Mkdir, stop here and leave any ambiguous empty
+	// path untouched rather than risking deletion of an underlying directory.
+	if err := validateCacheRoot(root, marker, markerRequired); err != nil {
+		return "", fmt.Errorf("datadir: configured cache volume changed during cache directory creation: %w", err)
+	}
+	info, err := os.Lstat(resolved)
+	if err != nil {
+		return "", fmt.Errorf("datadir: inspect configured cache directory: %w", err)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("datadir: configured cache directory is not a real directory")
+	}
+	if err := os.Chmod(resolved, dirMode); err != nil {
+		return "", fmt.Errorf("datadir: secure configured cache directory: %w", err)
+	}
+	if err := validateCacheRoot(root, marker, markerRequired); err != nil {
+		return "", fmt.Errorf("datadir: configured cache volume changed while securing cache directory: %w", err)
+	}
+	return resolved, nil
 }
 
 // CreateCacheTemp creates a private, app-owned temporary file. It is the
@@ -82,7 +211,20 @@ func CreateCacheTemp(pattern string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return os.CreateTemp(dir, pattern)
+	if err := ValidateCacheVolume(); err != nil {
+		return nil, err
+	}
+	file, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return nil, err
+	}
+	if err := ValidateCacheVolume(); err != nil {
+		// Do not unlink the path after volume identity is lost: the same path
+		// may now name the underlying mount-point filesystem.
+		_ = file.Close()
+		return nil, err
+	}
+	return file, nil
 }
 
 // CleanupCacheTemps removes app-owned scratch files left by an interrupted
@@ -107,6 +249,15 @@ func CleanupCacheTemps() error {
 	for _, entry := range entries {
 		if entry.IsDir() || !isOwnedCacheTemp(entry.Name()) {
 			continue
+		}
+		if err := ValidateCacheVolume(); err != nil {
+			return fmt.Errorf("datadir: cache volume became unavailable during cleanup: %w", err)
+		}
+		if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+			if err == nil {
+				err = fmt.Errorf("cache root is not a real directory")
+			}
+			return fmt.Errorf("datadir: cache root changed during cleanup: %w", err)
 		}
 		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil && !os.IsNotExist(err) {
 			slog.Debug("datadir: cache temp left in place", "name", entry.Name(), "error", err)

@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"TDrive/backend"
 	"TDrive/backend/core"
 	"TDrive/backend/datadir"
 	"TDrive/backend/processlock"
@@ -115,15 +116,78 @@ func TestBackendStartupLockFailureReleasesReadiness(t *testing.T) {
 	}
 }
 
-func TestBackendConstructionFailureReleasesReadinessAndLock(t *testing.T) {
+func TestUnavailableCustomCacheDoesNotBlockBackendStartup(t *testing.T) {
 	datadir.Set(t.TempDir())
 	t.Cleanup(func() { datadir.Set("") })
 	cacheBase := filepath.Join(t.TempDir(), "cache-blocker")
 	if err := os.WriteFile(cacheBase, []byte("not a directory"), 0o600); err != nil {
 		t.Fatalf("write cache blocker: %v", err)
 	}
-	datadir.SetCache(cacheBase)
-	t.Cleanup(func() { datadir.SetCache("") })
+	if err := saveCacheLocation(cacheBase, "test-volume-marker"); err != nil {
+		t.Fatalf("save unavailable cache preference: %v", err)
+	}
+	datadir.SetCache("")
+
+	app := NewApp("test")
+	if err := app.ServiceStartup(t.Context(), application.ServiceOptions{}); err != nil {
+		t.Fatalf("startup: %v", err)
+	}
+	stopped := false
+	t.Cleanup(func() {
+		if !stopped {
+			if err := app.ServiceShutdown(); err != nil {
+				t.Errorf("shutdown: %v", err)
+			}
+		}
+		// The production process exits after ServiceShutdown, but the test
+		// runner continues and must explicitly release SQLite's file handle
+		// before testing.T removes the temporary data directory (notably on
+		// Windows, where an open database prevents TempDir cleanup).
+		if backend.DB != nil {
+			if err := backend.DB.Close(); err != nil {
+				t.Errorf("close test database: %v", err)
+			}
+			backend.DB = nil
+		}
+	})
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := app.WaitForBackendReady(ctx); err != nil {
+		t.Fatalf("backend readiness with unavailable cache = %v, want success", err)
+	}
+	if got := datadir.CacheBase(); got != cacheBase {
+		t.Fatalf("unavailable cache base = %q, want retained override %q", got, cacheBase)
+	}
+	if _, err := datadir.CacheDir(); err == nil {
+		t.Fatal("cache operations should fail closed while the selected volume is unavailable")
+	}
+	if _, err := processlock.Acquire("replacement"); !errors.Is(err, processlock.ErrAlreadyRunning) {
+		t.Fatalf("backend lock error = %v, want existing backend owner", err)
+	}
+
+	if err := app.ServiceShutdown(); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	stopped = true
+	lock, err := processlock.Acquire("replacement")
+	if err != nil {
+		t.Fatalf("shutdown retained backend lock: %v", err)
+	}
+	if err := lock.Release(); err != nil {
+		t.Fatalf("release replacement owner: %v", err)
+	}
+}
+
+func TestBackendConstructionFailureReleasesReadinessAndLock(t *testing.T) {
+	dataRoot := t.TempDir()
+	datadir.Set(dataRoot)
+	t.Cleanup(func() { datadir.Set("") })
+	// A directory at the SQLite file path makes the post-lock database open
+	// fail, without relying on the cache behavior this PR changes.
+	if err := os.Mkdir(filepath.Join(dataRoot, "tdrive.db"), 0o700); err != nil {
+		t.Fatalf("create database path blocker: %v", err)
+	}
 	app := NewApp("test")
 	if err := app.ServiceStartup(t.Context(), application.ServiceOptions{}); err != nil {
 		t.Fatalf("startup: %v", err)

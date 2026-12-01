@@ -47,8 +47,9 @@ const (
 // as a disabled cache (Get always misses, Put is a no-op), which lets the
 // caller treat caching as optional.
 type Cache struct {
-	dir        string
-	maxBytes   int64
+	dir          string
+	validateDir  func() error
+	maxBytes     int64
 	maxEntries int
 
 	mu      sync.Mutex
@@ -78,16 +79,164 @@ type entry struct {
 // NewCache returns a cache rooted at dir, holding at most maxBytes of
 // thumbnails. The directory is created lazily on first write.
 func NewCache(dir string, maxBytes int64) *Cache {
+	return NewCacheWithValidator(dir, maxBytes, nil)
+}
+
+// NewCacheWithValidator is NewCache with a check that runs before each disk
+// operation. It is useful when the directory is on removable storage whose
+// mount point can remain as an ordinary directory after the volume disappears.
+func NewCacheWithValidator(dir string, maxBytes int64, validateDir func() error) *Cache {
 	c := &Cache{
-		dir:        dir,
-		maxBytes:   maxBytes,
-		maxEntries: defaultMaxCacheEntries,
-		entries:    make(map[string]*list.Element),
-		lru:        list.New(),
-		removeFile: os.Remove,
+		dir:         dir,
+		validateDir: validateDir,
+		maxBytes:    maxBytes,
+		maxEntries:  defaultMaxCacheEntries,
+		entries:     make(map[string]*list.Element),
+		lru:         list.New(),
+		removeFile:  os.Remove,
 	}
 	c.cond = sync.NewCond(&c.mu)
 	return c
+}
+
+func (c *Cache) checkDir() error {
+	if c == nil || c.validateDir == nil {
+		return nil
+	}
+	return c.validateDir()
+}
+
+// removeIfAvailable never unlinks a path after the selected volume's identity
+// check fails. The same absolute path may now refer to the underlying mount
+// point rather than the removable filesystem that owns the cache.
+func (c *Cache) removeIfAvailable(path string) {
+	relative, err := filepath.Rel(c.dir, path)
+	if err != nil {
+		return
+	}
+	if _, err := c.checkEntryParent(relative); err != nil {
+		return
+	}
+	if c.checkDir() == nil {
+		_ = os.Remove(path)
+	}
+}
+
+func (c *Cache) checkEntryParent(name string) (string, error) {
+	clean := filepath.Clean(name)
+	if clean == "." || clean == ".." || filepath.IsAbs(clean) || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return "", errors.New("thumbnail cache: invalid relative entry path")
+	}
+	rootInfo, err := os.Lstat(c.dir)
+	if err != nil {
+		return "", err
+	}
+	if !rootInfo.IsDir() {
+		return "", errors.New("thumbnail cache: cache root is not a real directory")
+	}
+
+	current := c.dir
+	for _, component := range strings.Split(filepath.Dir(clean), string(filepath.Separator)) {
+		if component == "" || component == "." {
+			continue
+		}
+		current = filepath.Join(current, component)
+		info, err := os.Lstat(current)
+		if err != nil {
+			return "", err
+		}
+		if !info.IsDir() {
+			return "", errors.New("thumbnail cache: entry path contains a non-directory or symlink")
+		}
+	}
+	return filepath.Join(c.dir, clean), nil
+}
+
+func (c *Cache) checkEntryFile(name string) (string, error) {
+	path, err := c.checkEntryParent(name)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("thumbnail cache: entry is not a regular file")
+	}
+	return path, nil
+}
+
+// openEntryFile pins the verified cache entry to the file descriptor it opens.
+// The post-open Lstat + SameFile comparison detects a symlink or file swap
+// between path validation and Open.
+func (c *Cache) openEntryFile(name string) (*os.File, string, error) {
+	path, err := c.checkEntryFile(name)
+	if err != nil {
+		return nil, "", err
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, "", err
+	}
+	openedInfo, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return nil, "", err
+	}
+	pathInfo, err := os.Lstat(path)
+	if err != nil {
+		_ = file.Close()
+		return nil, "", err
+	}
+	if !openedInfo.Mode().IsRegular() || !pathInfo.Mode().IsRegular() || !os.SameFile(openedInfo, pathInfo) {
+		_ = file.Close()
+		return nil, "", errors.New("thumbnail cache: entry changed while opening")
+	}
+	return file, path, nil
+}
+
+func (c *Cache) ensureEntryDirectory(path string) error {
+	relative, err := filepath.Rel(c.dir, path)
+	if err != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return errors.New("thumbnail cache: entry directory escapes cache root")
+	}
+
+	rootInfo, err := os.Lstat(c.dir)
+	if errors.Is(err, os.ErrNotExist) {
+		// The parent TDrive cache directory is created by datadir.CacheDir.
+		// A single-level Mkdir avoids recursively following a replaced parent
+		// path while recreating the thumbnail cache root.
+		if err := os.Mkdir(c.dir, cacheDirMode); err != nil && !os.IsExist(err) {
+			return err
+		}
+		rootInfo, err = os.Lstat(c.dir)
+	}
+	if err != nil {
+		return err
+	}
+	if !rootInfo.IsDir() {
+		return errors.New("thumbnail cache: cache root is not a real directory")
+	}
+
+	current := c.dir
+	for _, component := range strings.Split(relative, string(filepath.Separator)) {
+		if component == "" || component == "." {
+			continue
+		}
+		current = filepath.Join(current, component)
+		if err := os.Mkdir(current, cacheDirMode); err != nil && !os.IsExist(err) {
+			return err
+		}
+		info, err := os.Lstat(current)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return errors.New("thumbnail cache: shard path contains a non-directory or symlink")
+		}
+	}
+	return nil
 }
 
 // Get returns the cached bytes for key and refreshes its recency. The boolean
@@ -100,23 +249,25 @@ func (c *Cache) Get(key string) ([]byte, bool) {
 // GetLimited bounds disk input before allocation, including files modified after
 // the LRU index was built. Corrupt or oversized entries behave as a cache miss.
 func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
-	if c == nil || c.dir == "" || limit <= 0 || limit > 64<<20 {
+	if c == nil || c.dir == "" || limit <= 0 || limit > 64<<20 || c.checkDir() != nil {
 		return nil, false
 	}
 	c.mu.Lock()
 	c.ensureInitLocked()
 	name, known := c.lookupNameLocked(key)
 	c.mu.Unlock()
-	if !known {
+	if !known || c.checkDir() != nil {
 		return nil, false
 	}
 
-	path := filepath.Join(c.dir, name)
-	file, err := os.Open(path)
-	if err != nil {
+	file, path, err := c.openEntryFile(name)
+	if errors.Is(err, os.ErrNotExist) {
 		c.mu.Lock()
 		c.forgetLocked(name)
 		c.mu.Unlock()
+		return nil, false
+	}
+	if err != nil || c.checkDir() != nil {
 		return nil, false
 	}
 	defer file.Close()
@@ -139,7 +290,9 @@ func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
 	c.mu.Lock()
 	c.touchLocked(name, now)
 	c.mu.Unlock()
-	_ = os.Chtimes(path, now, now)
+	if c.checkDir() == nil {
+		_ = os.Chtimes(path, now, now)
+	}
 	return data, true
 }
 
@@ -147,7 +300,7 @@ func (c *Cache) GetLimited(key string, limit int64) ([]byte, bool) {
 // value. It is used by background schedulers that only need to avoid duplicate
 // work; callers that need bytes should still use Get.
 func (c *Cache) Has(key string) bool {
-	if c == nil || c.dir == "" {
+	if c == nil || c.dir == "" || c.checkDir() != nil {
 		return false
 	}
 	c.mu.Lock()
@@ -158,9 +311,18 @@ func (c *Cache) Has(key string) bool {
 		return false
 	}
 	c.mu.Unlock()
+	if c.checkDir() != nil {
+		return false
+	}
 
-	path := filepath.Join(c.dir, name)
-	if _, err := os.Stat(path); err != nil {
+	path, err := c.checkEntryFile(name)
+	if err != nil || c.checkDir() != nil {
+		c.mu.Lock()
+		c.forgetLocked(name)
+		c.mu.Unlock()
+		return false
+	}
+	if _, err := os.Lstat(path); err != nil {
 		c.mu.Lock()
 		c.forgetLocked(name)
 		c.mu.Unlock()
@@ -170,7 +332,9 @@ func (c *Cache) Has(key string) bool {
 	c.mu.Lock()
 	c.touchLocked(name, now)
 	c.mu.Unlock()
-	_ = os.Chtimes(path, now, now)
+	if c.checkDir() == nil {
+		_ = os.Chtimes(path, now, now)
+	}
 	return true
 }
 
@@ -181,6 +345,9 @@ func (c *Cache) Has(key string) bool {
 func (c *Cache) Put(key string, data []byte) error {
 	if c == nil || c.dir == "" || len(data) == 0 {
 		return nil
+	}
+	if err := c.checkDir(); err != nil {
+		return err
 	}
 	c.mu.Lock()
 	if c.maxBytes <= 0 {
@@ -212,11 +379,17 @@ func (c *Cache) Put(key string, data []byte) error {
 		c.cond.Broadcast()
 		c.mu.Unlock()
 	}()
+	if err := c.checkDir(); err != nil {
+		return err
+	}
 	name := cacheRelativeName(key)
 
 	path := filepath.Join(c.dir, name)
 	entryDir := filepath.Dir(path)
-	if err := os.MkdirAll(entryDir, cacheDirMode); err != nil {
+	if err := c.ensureEntryDirectory(entryDir); err != nil {
+		return err
+	}
+	if err := c.checkDir(); err != nil {
 		return err
 	}
 	// Chmod after MkdirAll repairs directories created by older versions or a
@@ -225,6 +398,9 @@ func (c *Cache) Put(key string, data []byte) error {
 	_ = os.Chmod(filepath.Dir(entryDir), cacheDirMode)
 	_ = os.Chmod(entryDir, cacheDirMode)
 
+	if err := c.checkDir(); err != nil {
+		return err
+	}
 	tmp, err := os.CreateTemp(entryDir, cacheTempPrefix+"*")
 	if err != nil {
 		return err
@@ -232,28 +408,42 @@ func (c *Cache) Put(key string, data []byte) error {
 	tmpPath := tmp.Name()
 	if err := tmp.Chmod(cacheFileMode); err != nil {
 		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
+		c.removeIfAvailable(tmpPath)
 		return err
 	}
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
+		c.removeIfAvailable(tmpPath)
 		return err
 	}
 	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
+		c.removeIfAvailable(tmpPath)
+		return err
+	}
+	if err := c.checkDir(); err != nil {
+		c.removeIfAvailable(tmpPath)
 		return err
 	}
 
 	if err := os.Rename(tmpPath, path); err != nil {
-		_ = os.Remove(tmpPath)
+		c.removeIfAvailable(tmpPath)
+		return err
+	}
+	if err := c.checkDir(); err != nil {
+		c.removeIfAvailable(path)
 		return err
 	}
 	_ = os.Chmod(path, cacheFileMode)
 
 	now := time.Now()
-	_ = os.Chtimes(path, now, now)
+	if c.checkDir() == nil {
+		_ = os.Chtimes(path, now, now)
+	}
 
+	if err := c.checkDir(); err != nil {
+		c.removeIfAvailable(path)
+		return err
+	}
 	c.mu.Lock()
 	c.ensureInitLocked()
 	// Rename consumed the temporary reservation. Count the published file only
@@ -289,7 +479,7 @@ func (c *Cache) Put(key string, data []byte) error {
 // Usage returns the indexed bytes, configured byte budget, and entry count.
 // It is safe while reads, writes, and clearing are in progress.
 func (c *Cache) Usage() (used, maxBytes int64, entries int) {
-	if c == nil {
+	if c == nil || c.checkDir() != nil {
 		return 0, 0, 0
 	}
 	c.mu.Lock()
@@ -307,9 +497,16 @@ func (c *Cache) Clear() error {
 	if c == nil || c.dir == "" {
 		return nil
 	}
+	if err := c.checkDir(); err != nil {
+		return err
+	}
 	c.mu.Lock()
 	for c.active > 0 {
 		c.cond.Wait()
+	}
+	if err := c.checkDir(); err != nil {
+		c.mu.Unlock()
+		return err
 	}
 	err := os.RemoveAll(c.dir)
 	c.entries = make(map[string]*list.Element)
@@ -327,16 +524,21 @@ func (c *Cache) Clear() error {
 // in-memory index. It also recognizes legacy flat entries so upgrades keep
 // their warm cache. Stray temporary and zero-byte files are removed.
 func (c *Cache) ensureInitLocked() {
-	if c.inited {
+	if c.inited || c.dir == "" || c.checkDir() != nil {
 		return
 	}
 	c.inited = true
 
 	found := make(entryHeap, 0, min(c.entryLimit(), 1024))
 	var foundBytes int64
+	volumeUnavailable := false
 	err := filepath.WalkDir(c.dir, func(path string, de os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return nil
+		}
+		if err := c.checkDir(); err != nil {
+			volumeUnavailable = true
+			return err
 		}
 		if de.IsDir() {
 			_ = os.Chmod(path, cacheDirMode)
@@ -347,7 +549,11 @@ func (c *Cache) ensureInitLocked() {
 		}
 		name := de.Name()
 		if strings.HasPrefix(name, cacheTempPrefix) {
-			_ = os.Remove(path)
+			if err := c.checkDir(); err != nil {
+				volumeUnavailable = true
+				return err
+			}
+			c.removeIfAvailable(path)
 			return nil
 		}
 		if !strings.HasSuffix(name, cacheFileSuffix) {
@@ -358,7 +564,11 @@ func (c *Cache) ensureInitLocked() {
 			return nil
 		}
 		if info.Size() <= 0 {
-			_ = os.Remove(path)
+			if err := c.checkDir(); err != nil {
+				volumeUnavailable = true
+				return err
+			}
+			c.removeIfAvailable(path)
 			return nil
 		}
 		relative, err := filepath.Rel(c.dir, path)
@@ -370,6 +580,10 @@ func (c *Cache) ensureInitLocked() {
 		foundBytes += candidate.size
 		for len(found) > 1 && (len(found) > c.entryLimit() || foundBytes > c.maxBytes) {
 			oldest := heap.Pop(&found).(entry)
+			if err := c.checkDir(); err != nil {
+				volumeUnavailable = true
+				return err
+			}
 			if err := c.removeFile(filepath.Join(c.dir, oldest.name)); err != nil && !os.IsNotExist(err) {
 				// An undeletable file still occupies disk. Track its aggregate
 				// footprint without retaining every path from a failed cleanup.
@@ -384,6 +598,17 @@ func (c *Cache) ensureInitLocked() {
 		}
 		return nil
 	})
+	if volumeUnavailable {
+		// Discard a partial in-memory index. A later access will retry only
+		// after the selected volume identity is available again.
+		c.entries = make(map[string]*list.Element)
+		c.lru.Init()
+		c.used = 0
+		c.overflowBytes = 0
+		c.overflowEntries = 0
+		c.inited = false
+		return
+	}
 	if err != nil {
 		return // a missing directory is an empty cache
 	}
@@ -444,17 +669,32 @@ func (c *Cache) removeLocked(name string) bool {
 	if _, ok := c.entries[name]; !ok {
 		return true
 	}
-	if err := c.removeFile(filepath.Join(c.dir, name)); err != nil && !os.IsNotExist(err) {
+	if err := c.checkDir(); err != nil {
+		return false
+	}
+	path, err := c.checkEntryFile(name)
+	if errors.Is(err, os.ErrNotExist) {
+		c.forgetLocked(name)
+		return true
+	}
+	if err != nil || c.checkDir() != nil {
+		return false
+	}
+	if err := c.removeFile(path); err != nil && !os.IsNotExist(err) {
 		return false
 	}
 	c.forgetLocked(name)
 	// Best-effort cleanup prevents empty hash directories from accumulating.
-	parent := filepath.Dir(filepath.Join(c.dir, name))
-	if parent != c.dir {
-		_ = c.removeFile(parent)
+	parent := filepath.Dir(path)
+	if parent != c.dir && c.checkDir() == nil {
+		if info, err := os.Lstat(parent); err == nil && info.IsDir() {
+			_ = c.removeFile(parent)
+		}
 		grandparent := filepath.Dir(parent)
-		if grandparent != c.dir {
-			_ = c.removeFile(grandparent)
+		if grandparent != c.dir && c.checkDir() == nil {
+			if info, err := os.Lstat(grandparent); err == nil && info.IsDir() {
+				_ = c.removeFile(grandparent)
+			}
 		}
 	}
 	return true

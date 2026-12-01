@@ -36,6 +36,15 @@ export interface BiometricStatus {
 }
 
 /**
+ * CacheLocation reports both the user-selected base and TDrive's actual cache
+ * directory beneath it. Base is empty while the platform default is in use.
+ */
+export interface CacheLocation {
+    "directory": string;
+    "base": string;
+}
+
+/**
  * ChannelInfo is the Wails-bound DTO for a drive listed in the sidebar.
  */
 export interface ChannelInfo {

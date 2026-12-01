@@ -1,6 +1,7 @@
 package datadir
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -98,6 +99,210 @@ func TestOverridesAreIndependent(t *testing.T) {
 	assertPrivateDir(t, got)
 }
 
+func TestValidateCacheVolumeIsReadOnlyAndChecksMarker(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	markerPath := filepath.Join(base, CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte("selected-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, "selected-volume-token")
+
+	if err := ValidateCacheVolume(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("read-only volume validation created the cache directory: %v", err)
+	}
+
+	if err := os.WriteFile(markerPath, []byte("different-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateCacheVolume(); err == nil {
+		t.Fatal("expected changed volume marker to fail read-only validation")
+	}
+}
+
+func TestCacheDirDoesNotRecreateMissingCustomBase(t *testing.T) {
+	clearOverride(t)
+	missing := filepath.Join(t.TempDir(), "unmounted-cache-volume")
+	SetCache(missing)
+
+	if _, err := CacheDir(); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("CacheDir error = %v, want os.ErrNotExist", err)
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Fatalf("missing cache base was recreated: %v", err)
+	}
+}
+
+func TestCacheDirRequiresMatchingVolumeMarker(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	SetCustomCache(base, "selected-volume-token")
+
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("expected cache resolution to fail when the volume marker is missing")
+	}
+	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("cache directory was created without a matching volume marker: %v", err)
+	}
+}
+
+func TestCacheDirRejectsCustomRootWithoutRecordedMarker(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	SetCustomCache(base, "")
+
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("expected a custom cache root without a recorded marker to fail closed")
+	}
+	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("cache directory was created without a recorded marker: %v", err)
+	}
+}
+
+func TestCacheDirRejectsSelectedBaseSymlink(t *testing.T) {
+	clearOverride(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("creating directory symlinks may require elevated privileges on Windows")
+	}
+	base := t.TempDir()
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte("selected-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "cache-alias")
+	if err := os.Symlink(base, alias); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	SetCustomCache(alias, "selected-volume-token")
+
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("expected a symlinked selected cache base to be rejected")
+	}
+	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("cache directory was created through the symlinked base: %v", err)
+	}
+}
+
+func TestCacheDirRejectsMarkerSymlink(t *testing.T) {
+	clearOverride(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks may require elevated privileges on Windows")
+	}
+	base := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "marker")
+	if err := os.WriteFile(outside, []byte("selected-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(base, CacheVolumeMarkerName)); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	SetCustomCache(base, "selected-volume-token")
+
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("expected a symlinked volume marker to be rejected")
+	}
+	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("cache directory was created with a symlinked marker: %v", err)
+	}
+}
+
+func TestCacheDirRejectsCacheRootSymlink(t *testing.T) {
+	clearOverride(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("creating directory symlinks may require elevated privileges on Windows")
+	}
+	base := t.TempDir()
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte("selected-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(base, "TDrive")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	SetCustomCache(base, "selected-volume-token")
+
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("expected a symlinked TDrive cache root to be rejected")
+	}
+	entries, err := os.ReadDir(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("outside cache target was modified: %v", entries)
+	}
+}
+
+func TestCacheDirAcceptsMatchingVolumeMarker(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte("selected-volume-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, "selected-volume-token")
+
+	got, err := CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(base, "TDrive"); got != want {
+		t.Fatalf("CacheDir = %q, want %q", got, want)
+	}
+}
+
+func TestCacheDirRejectsDifferentVolumeMarker(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	markerPath := filepath.Join(base, CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte("original-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, "original-volume-token")
+
+	// Simulate the mount point now exposing another filesystem (or the
+	// underlying directory after the original volume has disappeared).
+	if err := os.WriteFile(markerPath, []byte("different-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("expected a different volume marker to be rejected")
+	}
+	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("cache directory was created on a different volume: %v", err)
+	}
+}
+
+func TestCustomCacheConfiguredDistinguishesPlatformOverrides(t *testing.T) {
+	clearOverride(t)
+	if CustomCacheConfigured() {
+		t.Fatal("default cache must not require custom-volume validation")
+	}
+
+	SetCache(t.TempDir())
+	if CustomCacheConfigured() {
+		t.Fatal("platform-owned cache override must not require custom-volume validation")
+	}
+
+	SetCustomCache(t.TempDir(), "volume-token")
+	if !CustomCacheConfigured() {
+		t.Fatal("custom cache selection must require volume validation")
+	}
+}
+
+func TestCacheBaseReportsConfiguredOverride(t *testing.T) {
+	clearOverride(t)
+	if got := CacheBase(); got != "" {
+		t.Fatalf("default CacheBase = %q, want empty", got)
+	}
+	base := t.TempDir()
+	SetCache(base)
+	if got := CacheBase(); got != base {
+		t.Fatalf("CacheBase = %q, want %q", got, base)
+	}
+}
+
 func TestOverrideResolvedAtCallTime(t *testing.T) {
 	clearOverride(t)
 	first := t.TempDir()
@@ -125,6 +330,57 @@ func TestCreateCacheTempUsesPrivateCacheOverride(t *testing.T) {
 	defer file.Close()
 	if got, want := filepath.Dir(file.Name()), filepath.Join(base, "TDrive"); got != want {
 		t.Fatalf("temp parent = %q, want %q", got, want)
+	}
+}
+
+func TestCleanupCacheTempsStopsWhenCustomVolumeIdentityChanges(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	markerPath := filepath.Join(base, CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte("selected-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, "selected-volume-token")
+	cacheDir, err := CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tempPath := filepath.Join(cacheDir, "tdrive-upload-orphan")
+	if err := os.WriteFile(tempPath, []byte("retain while volume unavailable"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(markerPath, []byte("different-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := CleanupCacheTemps(); err == nil {
+		t.Fatal("expected cache cleanup to stop when volume identity changes")
+	}
+	if got, err := os.ReadFile(tempPath); err != nil || string(got) != "retain while volume unavailable" {
+		t.Fatalf("cache temp changed during unavailable-volume cleanup: contents=%q err=%v", got, err)
+	}
+}
+
+func TestCreateCacheTempRejectsUnavailableCustomVolume(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	markerPath := filepath.Join(base, CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte("selected-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, "selected-volume-token")
+	if err := os.WriteFile(markerPath, []byte("different-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if file, err := CreateCacheTemp("should-not-create-*"); err == nil {
+		_ = file.Close()
+		_ = os.Remove(file.Name())
+		t.Fatal("CreateCacheTemp succeeded after the selected volume identity changed")
+	}
+	entries, err := os.ReadDir(filepath.Join(base, "TDrive"))
+	if !os.IsNotExist(err) && (err != nil || len(entries) != 0) {
+		t.Fatalf("cache path should remain absent after early validation failure: entries=%v err=%v", entries, err)
 	}
 }
 

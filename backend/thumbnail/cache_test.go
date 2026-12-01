@@ -161,6 +161,105 @@ func TestCachePutGetRoundTrip(t *testing.T) {
 	}
 }
 
+func TestCacheGetAndHasRejectEntrySymlink(t *testing.T) {
+	dir := t.TempDir()
+	cache := NewCache(dir, 1<<20)
+	key := "entry-symlink"
+	if err := cache.Put(key, []byte("cached")); err != nil {
+		t.Fatal(err)
+	}
+	entryPath := filepath.Join(dir, cacheRelativeName(key))
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := os.WriteFile(outside, []byte("private external file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(entryPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, entryPath); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	if _, ok := cache.Get(key); ok {
+		t.Fatal("Get followed a symlinked cache entry")
+	}
+	if cache.Has(key) {
+		t.Fatal("Has accepted a symlinked cache entry")
+	}
+	contents, err := os.ReadFile(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(contents) != "private external file" {
+		t.Fatalf("external file was modified: %q", contents)
+	}
+}
+
+func TestCacheValidatorStopsDiskAccessAfterVolumeDisappears(t *testing.T) {
+	dir := t.TempDir()
+	mounted := true
+	cache := NewCacheWithValidator(dir, 1<<20, func() error {
+		if !mounted {
+			return errors.New("selected cache volume is no longer mounted")
+		}
+		return nil
+	})
+
+	if err := cache.Put("before-unmount", []byte("cached")); err != nil {
+		t.Fatal(err)
+	}
+	beforePath := filepath.Join(dir, cacheRelativeName("before-unmount"))
+	if _, err := os.Stat(beforePath); err != nil {
+		t.Fatalf("expected initial cache entry: %v", err)
+	}
+
+	mounted = false
+	if _, ok := cache.Get("before-unmount"); ok {
+		t.Fatal("cache read succeeded after the selected volume became unavailable")
+	}
+	if cache.Has("before-unmount") {
+		t.Fatal("cache Has succeeded after the selected volume became unavailable")
+	}
+	if err := cache.Put("after-unmount", []byte("must-not-write")); err == nil {
+		t.Fatal("cache write succeeded after the selected volume became unavailable")
+	}
+	if err := cache.Clear(); err == nil {
+		t.Fatal("cache clear succeeded after the selected volume became unavailable")
+	}
+	if _, err := os.Stat(beforePath); err != nil {
+		t.Fatalf("unavailable cache was modified while unmounted: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, cacheRelativeName("after-unmount"))); !os.IsNotExist(err) {
+		t.Fatalf("cache entry was written after unmount: %v", err)
+	}
+}
+
+func TestCachePutRejectsSymlinkedShardDirectory(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "cache")
+	outside := t.TempDir()
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	key := "symlinked-shard"
+	relative := cacheRelativeName(key)
+	firstShard := filepath.Join(root, strings.Split(relative, string(filepath.Separator))[0])
+	if err := os.Symlink(outside, firstShard); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	cache := NewCache(root, 1<<20)
+	if err := cache.Put(key, []byte("must stay in cache root")); err == nil {
+		t.Fatal("Put accepted a cache shard that redirects through a symlink")
+	}
+	entries, err := os.ReadDir(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("outside symlink target was modified: %v", entries)
+	}
+}
+
 func TestCacheConcurrentSameKeyWritesKeepAccurateAccounting(t *testing.T) {
 	cache := NewCache(t.TempDir(), 1<<20)
 	const writers = 64

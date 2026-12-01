@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -61,6 +63,130 @@ func TestDownloadFileVerifiesAndRenames(t *testing.T) {
 	}
 	if err := verifyFile(dest, int64(len(payload)), sha256Hex([]byte("other"))); !errors.Is(err, ErrChecksumMismatch) {
 		t.Fatalf("verifyFile with wrong digest = %v", err)
+	}
+}
+
+func TestOpenDownloadPartRejectsSymlink(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("creating symlinks may require elevated privileges on Windows")
+	}
+	part := filepath.Join(t.TempDir(), "update.zip.part")
+	outside := filepath.Join(t.TempDir(), "outside")
+	original := []byte("do not truncate the symlink target")
+	if err := os.WriteFile(outside, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, part); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	if file, err := openDownloadPart(part, nil); err == nil {
+		_ = file.Close()
+		t.Fatal("openDownloadPart followed an existing symlink")
+	}
+	if got, err := os.ReadFile(outside); err != nil || string(got) != string(original) {
+		t.Fatalf("symlink target changed: contents=%q err=%v", got, err)
+	}
+}
+
+func TestOpenDownloadPartReplacesStaleRegularPartial(t *testing.T) {
+	part := filepath.Join(t.TempDir(), "update.zip.part")
+	if err := os.WriteFile(part, []byte("stale partial"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	file, err := openDownloadPart(part, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.Write([]byte("fresh")); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(part); err != nil || string(got) != "fresh" {
+		t.Fatalf("partial file = %q, err=%v; want fresh contents", got, err)
+	}
+}
+
+func TestDownloadFileStopsWritingWhenCacheVolumeDisappears(t *testing.T) {
+	payload := []byte("first-second-chunk")
+	allowSecondChunk := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		_, _ = w.Write(payload[:5])
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		select {
+		case <-allowSecondChunk:
+			_, _ = w.Write(payload[5:])
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+
+	mounted := true
+	validate := func() error {
+		if !mounted {
+			return errors.New("selected cache volume disappeared")
+		}
+		return nil
+	}
+	dest := filepath.Join(t.TempDir(), "update.zip")
+	err := downloadFileWithLimitsAndValidator(
+		context.Background(),
+		server.Client(),
+		"",
+		server.URL,
+		dest,
+		int64(len(payload)),
+		sha256Hex(payload),
+		func(done, _ int64) {
+			if done > 0 {
+				mounted = false
+				close(allowSecondChunk)
+			}
+		},
+		downloadLimits{responseHeaderTimeout: time.Second, maxBytes: int64(len(payload))},
+		validate,
+	)
+	if err == nil {
+		t.Fatal("download continued after the selected cache volume disappeared")
+	}
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatalf("unverified payload was published after unmount: %v", err)
+	}
+	partial, err := os.ReadFile(dest + partSuffix)
+	if err != nil {
+		t.Fatalf("partial payload should be left untouched while the volume is unavailable: %v", err)
+	}
+	if string(partial) != string(payload[:5]) {
+		t.Fatalf("partial payload = %q, want only the chunk written before unmount", partial)
+	}
+}
+
+func TestVerifyFileRejectsSymlinkedPayload(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("creating symlinks may require elevated privileges on Windows")
+	}
+	outside := filepath.Join(t.TempDir(), "payload")
+	payload := []byte("verified-looking bytes")
+	if err := os.WriteFile(outside, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "TDrive-v2.0.0-linux-amd64.AppImage")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	if err := verifyFile(link, int64(len(payload)), sha256Hex(payload)); err == nil {
+		t.Fatal("verifyFile followed a symlinked cached payload")
+	}
+	if contents, err := os.ReadFile(outside); err != nil || string(contents) != string(payload) {
+		t.Fatalf("outside target changed: contents=%q err=%v", contents, err)
 	}
 }
 

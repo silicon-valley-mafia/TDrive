@@ -19,6 +19,7 @@ export {
 export type {
     AppVersionInfo,
     BiometricStatus,
+    CacheLocation,
     ChannelInfo,
     DownloadResult,
     EncryptionStatus,

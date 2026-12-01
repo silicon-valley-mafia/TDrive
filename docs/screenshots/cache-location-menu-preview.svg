@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" role="img" aria-labelledby="title desc">
+  <title id="title">TDrive desktop account menu with Cache location action</title>
+  <desc id="desc">Dark TDrive desktop interface. The account dropdown is open in the upper right and shows Settings, Check for updates, Cache location, and Log out. The Cache location action is highlighted.</desc>
+  <defs>
+    <linearGradient id="window" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#111315"/><stop offset="1" stop-color="#090a0c"/></linearGradient>
+    <linearGradient id="logo" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#79b8f5"/><stop offset="1" stop-color="#398bd8"/></linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="180%"><feGaussianBlur stdDeviation="18"/></filter>
+    <filter id="menu-shadow" x="-30%" y="-30%" width="160%" height="180%"><feGaussianBlur stdDeviation="16"/></filter>
+    <clipPath id="window-clip"><rect x="18" y="18" width="1404" height="864" rx="18"/></clipPath>
+  </defs>
+  <rect width="1440" height="900" fill="#08090a"/>
+  <rect x="18" y="18" width="1404" height="864" rx="18" fill="#000" opacity=".32" filter="url(#shadow)"/>
+  <rect x="18" y="18" width="1404" height="864" rx="18" fill="url(#window)" stroke="#242629"/>
+  <g clip-path="url(#window-clip)">
+    <rect x="18" y="18" width="224" height="864" fill="#0f1011"/>
+    <path d="M242 18V882" stroke="#222427"/>
+    <g transform="translate(42 40)">
+      <rect width="36" height="30" rx="9" fill="url(#logo)"/>
+      <path d="M11 8h14v4H15v4h8v4h-8v4h-4z" fill="#08111a"/>
+      <text x="48" y="22" fill="#f2f4f6" font-family="Inter,Segoe UI,sans-serif" font-size="23" font-weight="650" letter-spacing="-.5">TDrive</text>
+    </g>
+    <text x="42" y="119" fill="#747b86" font-family="Inter,Segoe UI,sans-serif" font-size="11" font-weight="600" letter-spacing=".7">YOUR DRIVES</text>
+    <rect x="32" y="134" width="194" height="38" rx="7" fill="#202326"/>
+    <rect x="45" y="146" width="14" height="12" rx="2" fill="none" stroke="#82b8ef" stroke-width="1.6"/>
+    <path d="M45 150h14" stroke="#82b8ef" stroke-width="1.4"/>
+    <text x="70" y="158" fill="#edf1f5" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="560">My Drive</text>
+    <text x="42" y="216" fill="#747b86" font-family="Inter,Segoe UI,sans-serif" font-size="11" font-weight="600" letter-spacing=".7">LIBRARY</text>
+    <g fill="#a7adb6" font-family="Inter,Segoe UI,sans-serif" font-size="13">
+      <path d="M47 239h14v11H47z M47 239l3-3h6l3 3" fill="none" stroke="#89919a" stroke-width="1.4" stroke-linejoin="round"/><text x="70" y="250">Shared with me</text>
+      <rect x="47" y="273" width="14" height="12" rx="2" fill="none" stroke="#89919a" stroke-width="1.4"/><path d="M50 270h8v3" fill="none" stroke="#89919a" stroke-width="1.4"/><text x="70" y="284">Media</text>
+      <path d="M49 308h11v13H49z M52 304h5" fill="none" stroke="#89919a" stroke-width="1.4"/><text x="70" y="319">Trash</text>
+    </g>
+    <path d="M32 814H226" stroke="#25282b"/>
+    <text x="42" y="843" fill="#777e88" font-family="Inter,Segoe UI,sans-serif" font-size="11">STORAGE</text>
+    <text x="42" y="861" fill="#c3c8ce" font-family="Inter,Segoe UI,sans-serif" font-size="11">12.4 GB of 50 GB</text>
+    <rect x="42" y="869" width="176" height="4" rx="2" fill="#272b30"/>
+    <rect x="42" y="869" width="44" height="4" rx="2" fill="#4ea7f0"/>
+    <rect x="242" y="18" width="1180" height="864" fill="#101214"/>
+    <path d="M242 82H1422" stroke="#24272b"/>
+    <text x="276" y="55" fill="#f0f2f4" font-family="Inter,Segoe UI,sans-serif" font-size="17" font-weight="600">My Drive</text>
+    <path d="M356 47l5 5-5 5" fill="none" stroke="#727983" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="375" y="55" fill="#aeb4bc" font-family="Inter,Segoe UI,sans-serif" font-size="13">All files</text>
+    <rect x="820" y="32" width="222" height="34" rx="7" fill="#171a1d" stroke="#2a2e32"/>
+    <circle cx="839" cy="49" r="5.3" fill="none" stroke="#818994" stroke-width="1.4"/>
+    <path d="M843 53l4 4" stroke="#818994" stroke-width="1.4" stroke-linecap="round"/>
+    <text x="856" y="53" fill="#7f8791" font-family="Inter,Segoe UI,sans-serif" font-size="12">Search files...</text>
+    <rect x="1054" y="32" width="84" height="34" rx="7" fill="#e4e7eb"/>
+    <path d="M1070 49h12m-6-6v12" stroke="#15191e" stroke-width="1.6" stroke-linecap="round"/>
+    <text x="1090" y="53" fill="#14181d" font-family="Inter,Segoe UI,sans-serif" font-size="12" font-weight="600">New</text>
+    <circle cx="1171" cy="49" r="16" fill="#191c20" stroke="#2c3035"/>
+    <path d="M1166 49a5 5 0 0 1 10 0v5l2 2h-14l2-2z M1169 59h4" fill="none" stroke="#b9c0c8" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="1179" cy="37" r="3" fill="#4ea7f0"/>
+    <rect x="1198" y="29" width="194" height="40" rx="9" fill="#1a1d20" stroke="#2b3035"/>
+    <circle cx="1219" cy="49" r="13" fill="#344b62"/>
+    <text x="1219" y="53" fill="#e7f2fc" font-family="Inter,Segoe UI,sans-serif" font-size="10" font-weight="650" text-anchor="middle">DM</text>
+    <text x="1241" y="53" fill="#e7ebef" font-family="Inter,Segoe UI,sans-serif" font-size="12" font-weight="560">Demo account</text>
+    <path d="M1372 46l4 4 4-4" fill="none" stroke="#9aa2ab" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="276" y="129" fill="#f3f5f7" font-family="Inter,Segoe UI,sans-serif" font-size="24" font-weight="620">All files</text>
+    <text x="276" y="153" fill="#818993" font-family="Inter,Segoe UI,sans-serif" font-size="12">Browse the files in your drive</text>
+    <path d="M276 188H1388" stroke="#292d31"/>
+    <g fill="#808892" font-family="Inter,Segoe UI,sans-serif" font-size="11" font-weight="600"><text x="292" y="214">NAME</text><text x="1120" y="214">DATE MODIFIED</text><text x="1310" y="214">SIZE</text></g>
+    <path d="M276 228H1388" stroke="#24282c"/>
+    <g font-family="Inter,Segoe UI,sans-serif" font-size="13">
+      <g transform="translate(292 258)"><path d="M0 5h13l4 4h20v22H0z" fill="#c99b54"/><text x="51" y="23" fill="#dfe3e7">Documents</text><text x="828" y="23" fill="#9aa1aa" font-size="12">Today, 10:42 AM</text><text x="1015" y="23" fill="#9aa1aa" font-size="12">—</text></g>
+      <path d="M276 300H1388" stroke="#22262a"/>
+      <g transform="translate(292 318)"><path d="M0 5h13l4 4h20v22H0z" fill="#c99b54"/><text x="51" y="23" fill="#dfe3e7">Photos</text><text x="828" y="23" fill="#9aa1aa" font-size="12">Yesterday</text><text x="1015" y="23" fill="#9aa1aa" font-size="12">—</text></g>
+      <path d="M276 360H1388" stroke="#22262a"/>
+      <g transform="translate(292 378)"><path d="M0 5h13l4 4h20v22H0z" fill="#c99b54"/><text x="51" y="23" fill="#dfe3e7">Project assets</text><text x="828" y="23" fill="#9aa1aa" font-size="12">Nov 28, 2026</text><text x="1015" y="23" fill="#9aa1aa" font-size="12">—</text></g>
+      <path d="M276 420H1388" stroke="#22262a"/>
+      <g transform="translate(292 438)"><rect x="0" y="1" width="33" height="34" rx="4" fill="#293c4d"/><path d="M8 10h17v2H8zm0 6h17v2H8zm0 6h11v2H8z" fill="#85b9e6"/><text x="51" y="23" fill="#dfe3e7">Q4 report.pdf</text><text x="828" y="23" fill="#9aa1aa" font-size="12">Nov 27, 2026</text><text x="1015" y="23" fill="#9aa1aa" font-size="12">2.4 MB</text></g>
+      <path d="M276 480H1388" stroke="#22262a"/>
+      <g transform="translate(292 498)"><rect x="0" y="1" width="33" height="34" rx="4" fill="#29463a"/><path d="M8 10h17v2H8zm0 6h17v2H8zm0 6h11v2H8z" fill="#8ed0ab"/><text x="51" y="23" fill="#dfe3e7">Budget.xlsx</text><text x="828" y="23" fill="#9aa1aa" font-size="12">Nov 25, 2026</text><text x="1015" y="23" fill="#9aa1aa" font-size="12">48 KB</text></g>
+      <path d="M276 540H1388" stroke="#22262a"/>
+    </g>
+    <g transform="translate(42 0)">
+    <rect x="1094" y="78" width="260" height="258" rx="13" fill="#000" opacity=".52" filter="url(#menu-shadow)"/>
+    <rect x="1090" y="76" width="260" height="258" rx="12" fill="#17191c" stroke="#32363b"/>
+    <circle cx="1120" cy="108" r="18" fill="#344b62"/>
+    <text x="1120" y="112" fill="#e7f2fc" font-family="Inter,Segoe UI,sans-serif" font-size="11" font-weight="650" text-anchor="middle">DM</text>
+    <text x="1149" y="105" fill="#f0f2f4" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="620">Demo account</text>
+    <text x="1149" y="122" fill="#9199a3" font-family="Inter,Segoe UI,sans-serif" font-size="11">@demo</text>
+    <path d="M1102 139H1338" stroke="#303439"/>
+    <g transform="translate(1101 145)" fill="none" stroke="#c1c7ce" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="16" r="3.2"/><path d="M12 7.5v2m0 13v2m8.5-8.5h-2m-13 0h-2m14.5-6l-1.4 1.4m-9.2 9.2L6 22m12-0.1l-1.4-1.4M7.4 12.3L6 10.9"/></g>
+    <text x="1140" y="166" fill="#dce0e5" font-family="Inter,Segoe UI,sans-serif" font-size="12.5">Settings…</text>
+    <text x="1330" y="166" fill="#858d97" font-family="Inter,Segoe UI,sans-serif" font-size="10.5" text-anchor="end">Ctrl+,</text>
+    <g transform="translate(1101 184)" fill="none" stroke="#c1c7ce" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v13m-5-5l5 5 5-5M6 23h12"/></g>
+    <text x="1140" y="205" fill="#dce0e5" font-family="Inter,Segoe UI,sans-serif" font-size="12.5">Check for updates</text>
+    <rect x="1097" y="216" width="246" height="36" rx="6" fill="#292d32" stroke="#4b91c5" stroke-width="1"/>
+    <g transform="translate(1101 222)" fill="none" stroke="#cfe5f8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h7l2.5 2.5H23v11H4z"/><path d="M4 10.5h19"/></g>
+    <text x="1140" y="239" fill="#f1f5f8" font-family="Inter,Segoe UI,sans-serif" font-size="12.5" font-weight="600">Cache location</text>
+    <path d="M1102 261H1338" stroke="#303439"/>
+    <g transform="translate(1101 272)" fill="none" stroke="#ec7a7a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8V6H5v20h8v-2M17 12l5 4-5 4m5-4H10"/></g>
+    <text x="1140" y="296" fill="#ec7a7a" font-family="Inter,Segoe UI,sans-serif" font-size="12.5">Log out</text>
+    </g>
+  </g>
+</svg>

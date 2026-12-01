@@ -79,9 +79,10 @@ func thumbnailCacheBudget() int64 {
 func thumbnailCacheDir() string {
 	base, err := datadir.CacheDir()
 	if err != nil || base == "" {
-		if runtime.GOOS == "ios" || runtime.GOOS == "android" {
-			// A missing mobile cache root must disable the disposable cache. The
-			// process-wide temp directory may be shared or unwritable there.
+		if runtime.GOOS == "ios" || runtime.GOOS == "android" || datadir.CacheBase() != "" {
+			// A missing mobile cache root must disable the disposable cache. A
+			// configured desktop cache must also fail closed rather than silently
+			// spilling data onto the system temp volume when its drive is missing.
 			return ""
 		}
 		base = filepath.Join(os.TempDir(), "TDrive")
@@ -90,7 +91,25 @@ func thumbnailCacheDir() string {
 }
 
 func newThumbnailCache() *thumbnail.Cache {
-	return thumbnail.NewCache(thumbnailCacheDir(), thumbnailCacheBudget())
+	dir := thumbnailCacheDir()
+	if dir == "" || !datadir.CustomCacheConfigured() {
+		return thumbnail.NewCache(dir, thumbnailCacheBudget())
+	}
+	return thumbnail.NewCacheWithValidator(dir, thumbnailCacheBudget(), func() error {
+		if err := datadir.ValidateCacheVolume(); err != nil {
+			return err
+		}
+		want := filepath.Join(datadir.CacheBase(), "TDrive", "thumbnails")
+		if filepath.Clean(dir) != filepath.Clean(want) {
+			return fmt.Errorf("thumbnail cache directory changed from %q to %q", dir, want)
+		}
+		if info, err := os.Lstat(dir); err == nil && !info.IsDir() {
+			return fmt.Errorf("thumbnail cache path is not a real directory")
+		} else if err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("inspect thumbnail cache path: %w", err)
+		}
+		return nil
+	})
 }
 
 // ListMedia is the legacy bulk API. The gallery uses GetMediaTimeline and

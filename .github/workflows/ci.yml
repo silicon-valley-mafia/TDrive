@@ -167,6 +167,15 @@ jobs:
         working-directory: frontend
         run: npm run test:e2e -- --project=chromium
 
+      - name: Upload cache location feature screenshot
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: cache-location-feature-demo
+          path: frontend/test-results/**/cache-location-*.png
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Run WebKit gallery contracts
         working-directory: frontend
         run: npx playwright test --config playwright.gallery-webkit.config.ts

@@ -1,11 +1,15 @@
 <script lang="ts">
     import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
     import DownloadIcon from '@lucide/svelte/icons/download';
+    import FolderIcon from '@lucide/svelte/icons/folder';
     import LogOutIcon from '@lucide/svelte/icons/log-out';
     import SettingsIcon from '@lucide/svelte/icons/settings';
     import { tick } from 'svelte';
+    import { isMobilePlatform, selectCacheLocation } from '../../api';
+    import { notify, notifyAppError } from '../../modules/notifications';
     import { isApplePlatform } from '../../utils';
     import { eventOccurredWithin } from '../event-path';
+    import { desktopText } from '../i18n/desktop-copy';
     import { locale } from '../i18n/locale-store';
     import { translate } from '../i18n/messages';
     import { workspaceText } from '../i18n/workspace-messages';
@@ -28,6 +32,7 @@
     let open = $state(false);
     let triggerEl = $state<HTMLButtonElement | null>(null);
     let menuEl = $state<HTMLElement | null>(null);
+    let cacheBusy = $state(false);
 
     const displayName = $derived(
         !$profileLoaded ? translate('loadingAccount', $locale) : $profileUser?.displayName || translate('telegramAccount', $locale),
@@ -47,6 +52,24 @@
         closeMenu();
         openSettings('updates');
     });
+
+    async function chooseCacheLocation(): Promise<void> {
+        if (cacheBusy) return;
+        cacheBusy = true;
+        try {
+            const selected = await selectCacheLocation();
+            if (!selected.base) return;
+            notify({
+                level: 'success',
+                title: desktopText('Restart needed'),
+                body: desktopText('Saved to {path}', { path: selected.directory }),
+            });
+        } catch (error) {
+            notifyAppError(error, { source: 'backend' });
+        } finally {
+            cacheBusy = false;
+        }
+    }
 
     function menuItems(): HTMLElement[] {
         if (!menuEl) return [];
@@ -196,6 +219,19 @@
             {#if $updateBadge === 'ready'}
                 <span class="profile-menu-tag" aria-label={translate('updateReady', $locale)}>{workspaceText('ready', $locale)}</span>
             {/if}
+        </button>
+    {/if}
+    {#if !isMobilePlatform()}
+        <button
+            id="profile-menu-cache-location"
+            class="profile-menu-item"
+            type="button"
+            role="menuitem"
+            disabled={cacheBusy}
+            onclick={() => activate(() => void chooseCacheLocation())}
+        >
+            <FolderIcon size={16} strokeWidth={2} aria-hidden="true" />
+            <span>{workspaceText('cacheLocation', $locale)}</span>
         </button>
     {/if}
     <div class="profile-menu-divider" role="separator"></div>

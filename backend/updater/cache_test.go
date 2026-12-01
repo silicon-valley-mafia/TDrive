@@ -121,6 +121,25 @@ func TestCheckDoesNotReuseWorkingDirectoryPayloadWhenCacheIsUnavailable(t *testi
 	}
 }
 
+func TestNewDoesNotPruneCacheWhenSelectedVolumeIsUnavailable(t *testing.T) {
+	dir := t.TempDir()
+	oldPayload := filepath.Join(dir, "TDrive-v1.6.0-macos-arm64.zip")
+	touch(t, dir, filepath.Base(oldPayload))
+
+	svc := New(Options{
+		CurrentVersion: "1.7.0",
+		CacheDir:       dir,
+		CacheValidator: func() error { return errors.New("selected cache volume is unavailable") },
+		Installer:      &fakeInstaller{},
+		Source:         &fakeSource{},
+	})
+	defer svc.Close()
+
+	if !exists(oldPayload) {
+		t.Fatal("updater constructor pruned cache files while the selected volume was unavailable")
+	}
+}
+
 func TestEnsureCacheDirCreatesOwnerOnlyDirectory(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "TDrive", "updates")
 	if err := ensureCacheDir(dir); err != nil {
@@ -157,6 +176,94 @@ func TestEnsureCacheDirTightensExistingDirectory(t *testing.T) {
 	}
 	if got := info.Mode().Perm(); got != 0o700 {
 		t.Fatalf("legacy cache permissions = %#o, want 0700", got)
+	}
+}
+
+func TestEnsureCacheDirWithValidatorRejectsUpdatesSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating directory symlinks may require elevated privileges on Windows")
+	}
+	parent := t.TempDir()
+	outside := t.TempDir()
+	updates := filepath.Join(parent, "updates")
+	if err := os.Symlink(outside, updates); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	if err := ensureCacheDirWithValidator(updates, func() error { return nil }); err == nil {
+		t.Fatal("expected symlinked updates directory to be rejected")
+	}
+	entries, err := os.ReadDir(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("updates symlink target was modified: %v", entries)
+	}
+}
+
+func TestEnsureCacheDirWithValidatorFailsBeforeCreatingDirectory(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "unmounted", "updates")
+	validate := func() error { return errors.New("selected cache volume is unavailable") }
+
+	if err := ensureCacheDirWithValidator(base, validate); err == nil {
+		t.Fatal("expected unavailable cache volume to prevent directory creation")
+	}
+	if _, err := os.Stat(base); !os.IsNotExist(err) {
+		t.Fatalf("update cache directory was created on an unavailable volume: %v", err)
+	}
+}
+
+func TestPruneCacheWithValidatorDoesNotDeleteWhenVolumeIsUnavailable(t *testing.T) {
+	dir := t.TempDir()
+	oldPayload := filepath.Join(dir, "TDrive-v1.6.0-macos-arm64.zip")
+	partial := filepath.Join(dir, "TDrive-v1.8.0-macos-arm64.zip.part")
+	touch(t, dir, filepath.Base(oldPayload))
+	touch(t, dir, filepath.Base(partial))
+
+	pruneCacheWithValidator(dir, mustVersion(t, "1.7.0"), func() error {
+		return errors.New("selected cache volume is unavailable")
+	})
+	if !exists(oldPayload) || !exists(partial) {
+		t.Fatal("cache pruning modified files while the selected volume was unavailable")
+	}
+}
+
+func TestPruneCacheRevalidatesBeforeEachDeletion(t *testing.T) {
+	dir := t.TempDir()
+	oldPayload := filepath.Join(dir, "TDrive-v1.6.0-macos-arm64.zip")
+	partial := filepath.Join(dir, "TDrive-v1.8.0-macos-arm64.zip.part")
+	touch(t, dir, filepath.Base(oldPayload))
+	touch(t, dir, filepath.Base(partial))
+
+	calls := 0
+	pruneCacheWithValidator(dir, mustVersion(t, "1.7.0"), func() error {
+		calls++
+		if calls >= 2 {
+			return errors.New("volume disappeared")
+		}
+		return nil
+	})
+	if calls < 2 {
+		t.Fatalf("validator calls = %d, want revalidation before deletion", calls)
+	}
+	if !exists(oldPayload) || !exists(partial) {
+		t.Fatal("prune deleted an entry after the selected cache volume became unavailable")
+	}
+}
+
+func TestPruneCacheExceptWithValidatorPreservesFilesWhenUnavailable(t *testing.T) {
+	dir := t.TempDir()
+	oldPayload := filepath.Join(dir, "TDrive-v1.7.0-macos-arm64.zip")
+	keepPayload := filepath.Join(dir, "TDrive-v1.8.0-macos-arm64.zip")
+	touch(t, dir, filepath.Base(oldPayload))
+	touch(t, dir, filepath.Base(keepPayload))
+
+	pruneCacheExceptWithValidator(dir, filepath.Base(keepPayload), func() error {
+		return errors.New("selected cache volume is unavailable")
+	})
+	if !exists(oldPayload) || !exists(keepPayload) {
+		t.Fatal("cache pruning modified files while the selected volume was unavailable")
 	}
 }
 
