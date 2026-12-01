@@ -7,6 +7,8 @@
 package datadir
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"log/slog"
@@ -302,17 +304,77 @@ func CreateCacheTemp(pattern string) (*os.File, error) {
 	if err := ValidateCacheVolume(); err != nil {
 		return nil, err
 	}
-	file, err := os.CreateTemp(dir, pattern)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, fmt.Errorf("datadir: open cache temp directory: %w", err)
+	}
+	defer root.Close()
+	openedInfo, err := root.Stat(".")
+	if err != nil {
+		return nil, fmt.Errorf("datadir: inspect opened cache temp directory: %w", err)
+	}
+	pathInfo, err := os.Lstat(dir)
+	if err != nil || !pathInfo.IsDir() || !os.SameFile(openedInfo, pathInfo) {
+		if err == nil {
+			err = fmt.Errorf("cache temp directory changed while opening")
+		}
+		return nil, fmt.Errorf("datadir: cache temp directory changed: %w", err)
+	}
+	if err := ValidateCacheVolume(); err != nil {
+		return nil, err
+	}
+	file, name, err := createCacheTempOnRoot(root, pattern)
 	if err != nil {
 		return nil, err
 	}
+	fileInfo, statErr := file.Stat()
+	pathInfo, pathErr := root.Lstat(name)
+	if statErr != nil || pathErr != nil || !fileInfo.Mode().IsRegular() || !pathInfo.Mode().IsRegular() || !os.SameFile(fileInfo, pathInfo) {
+		_ = file.Close()
+		if statErr != nil {
+			return nil, fmt.Errorf("datadir: inspect cache temp file: %w", statErr)
+		}
+		if pathErr != nil {
+			return nil, fmt.Errorf("datadir: inspect cache temp path: %w", pathErr)
+		}
+		return nil, fmt.Errorf("datadir: cache temp path changed while creating")
+	}
 	if err := ValidateCacheVolume(); err != nil {
-		// Do not unlink the path after volume identity is lost: the same path
-		// may now name the underlying mount-point filesystem.
+		// Keep the file on the opened cache volume. Do not resolve its former
+		// absolute path after a possible unmount.
 		_ = file.Close()
 		return nil, err
 	}
 	return file, nil
+}
+
+func createCacheTempOnRoot(root *os.Root, pattern string) (*os.File, string, error) {
+	if root == nil {
+		return nil, "", fmt.Errorf("datadir: cache temp root is nil")
+	}
+	if strings.ContainsAny(pattern, `/\\`) {
+		return nil, "", fmt.Errorf("datadir: cache temp pattern contains a path separator")
+	}
+	prefix, suffix := pattern, ""
+	if index := strings.LastIndex(pattern, "*"); index >= 0 {
+		prefix, suffix = pattern[:index], pattern[index+1:]
+	}
+	for attempt := 0; attempt < 100; attempt++ {
+		var token [16]byte
+		if _, err := rand.Read(token[:]); err != nil {
+			return nil, "", fmt.Errorf("datadir: generate cache temp name: %w", err)
+		}
+		name := prefix + hex.EncodeToString(token[:]) + suffix
+		file, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+		if os.IsExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, "", fmt.Errorf("datadir: create cache temp file: %w", err)
+		}
+		return file, name, nil
+	}
+	return nil, "", fmt.Errorf("datadir: could not allocate a unique cache temp name: %w", os.ErrExist)
 }
 
 // RemoveCacheTemp closes and removes a scratch file only while the selected

@@ -184,6 +184,45 @@ func TestCacheDirRejectsReplacedBaseBeforeCreatingCacheChild(t *testing.T) {
 		t.Fatalf("replacement cache base received a TDrive directory: %v", err)
 	}
 }
+func TestCreateCacheTempUsesOpenedCacheDirectoryAfterPathReplacement(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming an opened cache directory is not supported on Windows")
+	}
+	base := filepath.Join(t.TempDir(), "cache")
+	if err := os.Mkdir(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.Close()
+	relocated := base + "-opened"
+	if err := os.Rename(base, relocated); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	file, name, err := createCacheTempOnRoot(opened, "tdrive-test-*")
+	if err != nil {
+		t.Fatalf("create cache temp on opened root: %v", err)
+	}
+	if _, err := file.WriteString("selected cache volume"); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(base, name)); !os.IsNotExist(err) {
+		t.Fatalf("replacement cache directory received a temp file: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(relocated, name)); err != nil || string(got) != "selected cache volume" {
+		t.Fatalf("opened cache directory temp = %q err=%v", got, err)
+	}
+}
 func TestCacheDirRejectsOversizedVolumeMarker(t *testing.T) {
 	clearOverride(t)
 	base := t.TempDir()
