@@ -3,6 +3,7 @@ package updater
 import (
 	"context"
 	"crypto/ed25519"
+	"fmt"
 	"errors"
 	"net/http"
 	"net/http/httptest"
