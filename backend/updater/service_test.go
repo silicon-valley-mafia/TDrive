@@ -454,6 +454,35 @@ func TestInstallUsesPinnedVerifiedPayloadWhenCachePathIsReplaced(t *testing.T) {
 	}
 }
 
+func TestInstallKeepsReadyPayloadWhenLocalStagingDirectoryIsUnavailable(t *testing.T) {
+	f := newFixture(t, "1.7.0", "1.8.0")
+	if state := f.service.Check(context.Background()); state.Phase != PhaseAvailable {
+		t.Fatalf("Check state = %+v, want available", state)
+	}
+	if err := f.service.StartDownload(); err != nil {
+		t.Fatal(err)
+	}
+	f.waitPhase(PhaseReady)
+	payloadPath := filepath.Join(f.cacheDir, f.assetName)
+
+	// Simulate a temporarily unavailable install target directory. This is not
+	// a payload-integrity failure and must not discard the verified download.
+	f.installer.target.Path = filepath.Join(t.TempDir(), "missing-install-dir", "TDrive.app")
+	if err := f.service.Install(); err == nil {
+		t.Fatal("Install succeeded with a missing target directory")
+	}
+	state := f.service.State()
+	if state.Phase != PhaseReady || state.ErrorStage != "install" || state.Error == "" {
+		t.Fatalf("state after local staging failure = %+v, want ready with install error", state)
+	}
+	if _, err := os.Stat(payloadPath); err != nil {
+		t.Fatalf("verified cache payload was discarded after local staging failure: %v", err)
+	}
+	if len(f.installer.installed) != 0 {
+		t.Fatalf("installer was invoked despite local staging failure: %v", f.installer.installed)
+	}
+}
+
 func TestInstallPreservesPayloadWhenVolumeDisappearsDuringInstaller(t *testing.T) {
 	f := newFixture(t, "1.7.0", "1.8.0")
 	mounted := true

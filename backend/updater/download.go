@@ -491,6 +491,9 @@ func stageVerifiedPayloadFromCache(dir, name, installDir string, wantSize int64,
 	defer root.Close()
 
 	pathInfo, err := root.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil, ErrChecksumMismatch
+	}
 	if err != nil {
 		return "", nil, err
 	}
@@ -498,6 +501,9 @@ func stageVerifiedPayloadFromCache(dir, name, installDir string, wantSize int64,
 		return "", nil, ErrChecksumMismatch
 	}
 	source, err := root.Open(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil, ErrChecksumMismatch
+	}
 	if err != nil {
 		return "", nil, err
 	}
@@ -507,11 +513,14 @@ func stageVerifiedPayloadFromCache(dir, name, installDir string, wantSize int64,
 		return "", nil, err
 	}
 	currentInfo, err := root.Lstat(name)
-	if err != nil || !openedInfo.Mode().IsRegular() || !os.SameFile(pathInfo, openedInfo) || !os.SameFile(openedInfo, currentInfo) {
-		if err == nil {
-			err = fmt.Errorf("payload changed while opening")
-		}
-		return "", nil, fmt.Errorf("verify: %s changed while opening: %w", name, err)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil, ErrChecksumMismatch
+	}
+	if err != nil {
+		return "", nil, fmt.Errorf("verify: inspect payload while opening: %w", err)
+	}
+	if !openedInfo.Mode().IsRegular() || !os.SameFile(pathInfo, openedInfo) || !os.SameFile(openedInfo, currentInfo) {
+		return "", nil, fmt.Errorf("%w: payload changed while opening", ErrChecksumMismatch)
 	}
 	if validate != nil {
 		if err := validate(); err != nil {
@@ -552,11 +561,14 @@ func stageVerifiedPayloadFromCache(dir, name, installDir string, wantSize int64,
 		}
 	}
 	latestSourceInfo, err := root.Lstat(name)
-	if err != nil || !latestSourceInfo.Mode().IsRegular() || !os.SameFile(openedInfo, latestSourceInfo) {
-		if err == nil {
-			err = fmt.Errorf("payload changed while staging")
-		}
-		return "", nil, fmt.Errorf("verify: %s changed while staging: %w", name, err)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil, ErrChecksumMismatch
+	}
+	if err != nil {
+		return "", nil, fmt.Errorf("verify: inspect payload after staging: %w", err)
+	}
+	if !latestSourceInfo.Mode().IsRegular() || !os.SameFile(openedInfo, latestSourceInfo) {
+		return "", nil, fmt.Errorf("%w: payload changed while staging", ErrChecksumMismatch)
 	}
 	if err := temporary.Sync(); err != nil {
 		return "", nil, fmt.Errorf("sync staged update: %w", err)
