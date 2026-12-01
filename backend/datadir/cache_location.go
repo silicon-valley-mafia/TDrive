@@ -48,9 +48,13 @@ func LoadCustomCacheLocation() error {
 		failClosedCacheLocationPreference(configPath)
 		return fmt.Errorf("datadir: cache location preference must be a regular file")
 	}
-	if preferenceInfo.Size() <= 0 || preferenceInfo.Size() > maxCacheLocationPreferenceBytes {
+	if preferenceInfo.Size() <= 0 {
 		failClosedCacheLocationPreference(configPath)
 		return fmt.Errorf("datadir: cache location preference size is invalid")
+	}
+	if preferenceInfo.Size() > maxCacheLocationPreferenceBytes {
+		failClosedCacheLocationPreference(configPath)
+		return fmt.Errorf("datadir: cache location preference exceeds %d bytes", maxCacheLocationPreferenceBytes)
 	}
 
 	// Pin the preference file between inspection and reading. A symlink or

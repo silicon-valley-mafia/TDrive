@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -23,8 +24,13 @@ func isolateCacheLocationConfig(t *testing.T) {
 
 func saveTestCacheLocation(t *testing.T, base string) {
 	t.Helper()
-	marker, err := ensureCacheVolumeMarker(base)
+	root, err := os.Open(base)
 	if err != nil {
+		t.Fatal(err)
+	}
+	marker, markerErr := ensureCacheVolumeMarkerOnOpenDirectory(base, root)
+	closeErr := root.Close()
+	if err := errors.Join(markerErr, closeErr); err != nil {
 		t.Fatal(err)
 	}
 	if err := saveCacheLocation(base, marker); err != nil {

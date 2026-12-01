@@ -269,15 +269,6 @@ func validateCacheBaseOnOpenDirectory(selected string, root *os.File) (string, s
 	return absolute, directory, nil
 }
 
-func ensureCacheVolumeMarker(base string) (string, error) {
-	root, err := os.Open(base)
-	if err != nil {
-		return "", fmt.Errorf("open selected cache directory: %w", err)
-	}
-	defer root.Close()
-	return ensureCacheVolumeMarkerOnOpenDirectory(base, root)
-}
-
 // ensureCacheVolumeMarkerOnOpenDirectory binds marker operations to the
 // directory object opened before any marker read or creation. If a removable
 // mount disappears and the same pathname starts resolving to its underlying
