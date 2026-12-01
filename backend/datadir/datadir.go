@@ -123,7 +123,29 @@ func ValidateCacheVolume() error {
 	if root == "" {
 		return nil
 	}
-	return validateCacheRoot(root, marker, markerRequired)
+	base, err := os.OpenRoot(root)
+	if err != nil {
+		return fmt.Errorf("datadir: open configured cache base for validation: %w", err)
+	}
+	defer base.Close()
+	openedInfo, err := base.Stat(".")
+	if err != nil {
+		return fmt.Errorf("datadir: inspect configured cache base for validation: %w", err)
+	}
+	return validateCacheVolumeOnOpenBase(root, base, openedInfo, marker, markerRequired)
+}
+
+func validateCacheVolumeOnOpenBase(path string, base *os.Root, openedInfo os.FileInfo, marker string, markerRequired bool) error {
+	if base == nil || openedInfo == nil {
+		return fmt.Errorf("datadir: configured cache base handle is unavailable")
+	}
+	if err := validateCacheBaseHandle(path, openedInfo); err != nil {
+		return err
+	}
+	if err := validateCacheRoot(path, marker, markerRequired); err != nil {
+		return err
+	}
+	return validateCacheBaseHandle(path, openedInfo)
 }
 
 // ReadCacheVolumeMarker reads a marker with a strict size bound so a damaged or
@@ -409,6 +431,14 @@ func RemoveCacheTemp(file *os.File) error {
 	}
 	if closeErr != nil {
 		return fmt.Errorf("datadir: close cache temp: %w", closeErr)
+	}
+	cacheDir, err := CacheDir()
+	if err != nil {
+		return fmt.Errorf("datadir: resolve cache temp directory: %w", err)
+	}
+	relative, err := filepath.Rel(cacheDir, name)
+	if err != nil || relative == "." || relative == ".." || filepath.IsAbs(relative) || filepath.Dir(relative) != "." {
+		return fmt.Errorf("datadir: cache temp file is outside the configured cache directory")
 	}
 	// Pin the parent directory before validating the selected volume. If the
 	// mount disappears after validation, Root.Remove still operates relative

@@ -150,6 +150,62 @@ func TestCacheDirRequiresMatchingVolumeMarker(t *testing.T) {
 	}
 }
 
+func TestValidateCacheVolumeRejectsReplacedBaseHandle(t *testing.T) {
+	clearOverride(t)
+	basePath := filepath.Join(t.TempDir(), "selected-cache")
+	if err := os.Mkdir(basePath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	marker := "selected-volume-token"
+	markerPath := filepath.Join(basePath, CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := os.OpenRoot(basePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.Close()
+	openedInfo, err := opened.Stat(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	relocated := basePath + "-opened"
+	if err := os.Rename(basePath, relocated); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(basePath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(basePath, CacheVolumeMarkerName), []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := validateCacheVolumeOnOpenBase(basePath, opened, openedInfo, marker, true); err == nil {
+		t.Fatal("expected validation to reject a replaced cache base even with a copied marker")
+	}
+}
+
+func TestRemoveCacheTempRejectsFilesOutsideConfiguredCacheDirectory(t *testing.T) {
+	clearOverride(t)
+	SetCache(t.TempDir())
+	outside := t.TempDir()
+	file, err := os.CreateTemp(outside, "tdrive-outside-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := file.Name()
+	if _, err := file.WriteString("must remain outside cache"); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := RemoveCacheTemp(file); err == nil {
+		t.Fatal("expected cache temp cleanup to reject a file outside the cache directory")
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "must remain outside cache" {
+		t.Fatalf("outside file changed: contents=%q err=%v", got, err)
+	}
+}
 func TestCacheDirRejectsReplacedBaseBeforeCreatingCacheChild(t *testing.T) {
 	clearOverride(t)
 	base := filepath.Join(t.TempDir(), "selected-cache")
