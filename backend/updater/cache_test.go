@@ -203,8 +203,8 @@ func TestEnsureCacheDirWithValidatorPinsParentAgainstPathReplacement(t *testing.
 		return nil
 	}
 
-	if err := ensureCacheDirWithValidator(updates, validate); err != nil {
-		t.Fatalf("ensure cache directory: %v", err)
+	if err := ensureCacheDirWithValidator(updates, validate); err == nil {
+		t.Fatal("expected ensure to reject a cache path replaced during creation")
 	}
 	if info, err := os.Stat(filepath.Join(openedParent, "updates")); err != nil || !info.IsDir() {
 		t.Fatalf("opened cache parent did not receive updates directory: info=%v err=%v", info, err)
