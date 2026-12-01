@@ -1363,6 +1363,52 @@ func TestCacheBlocksWritesWhenStaleTempCannotBeRemoved(t *testing.T) {
 	}
 }
 
+func TestCacheDoesNotCommitIndexWhenShardDisappearsDuringWalk(t *testing.T) {
+	dir := t.TempDir()
+	key := "hidden-after-shard-disappears"
+	relative := cacheRelativeName(key)
+	shard := filepath.Join(dir, strings.Split(filepath.Clean(relative), string(filepath.Separator))[0])
+	relocatedShard := shard + "-selected-volume"
+	path := filepath.Join(dir, relative)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("hidden bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// ensureInitLocked checks the cache root, visits the root directory, pins
+	// it for mode repair, then visits the first shard. Remove that shard during
+	// its callback so WalkDir receives ENOENT while trying to descend into it.
+	checks := 0
+	replaced := false
+	cache := NewCache(dir, 1<<20)
+	cache.validateDir = func() error {
+		checks++
+		if !replaced && checks == 7 {
+			if err := os.Rename(shard, relocatedShard); err != nil {
+				return err
+			}
+			replaced = true
+		}
+		return nil
+	}
+
+	if err := cache.Put("must-not-be-admitted", []byte("new bytes")); !errors.Is(err, ErrCacheFull) {
+		t.Fatalf("Put after a shard disappears during index scan = %v, want ErrCacheFull", err)
+	}
+	if !replaced {
+		t.Fatalf("test did not remove the shard during WalkDir; validator calls=%d", checks)
+	}
+
+	if err := os.Rename(relocatedShard, shard); err != nil {
+		t.Fatalf("restore selected shard: %v", err)
+	}
+	if got, ok := cache.Get(key); !ok || string(got) != "hidden bytes" {
+		t.Fatalf("entry hidden by the interrupted scan = %q,%v; want the surviving on-disk entry", got, ok)
+	}
+}
+
 func TestCacheDoesNotCommitPartialIndexAfterTraversalError(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("directory permission checks differ on Windows")

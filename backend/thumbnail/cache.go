@@ -1053,10 +1053,10 @@ func (c *Cache) ensureInitLocked() {
 				volumeUnavailable = true
 				return err
 			}
-			if errors.Is(walkErr, os.ErrNotExist) {
-				// A cache directory or entry may have been removed concurrently.
-				// A missing root is an empty cache, but other traversal errors
-				// must not be committed as a complete partial index.
+			if errors.Is(walkErr, os.ErrNotExist) && filepath.Clean(path) == filepath.Clean(c.dir) {
+				// A missing cache root is an empty cache. A missing descendant
+				// means WalkDir skipped a shard and would otherwise commit an
+				// incomplete index, hiding entries that still exist on disk.
 				return nil
 			}
 			return walkErr
