@@ -388,6 +388,15 @@ func createPhotoBackupStageDirectory(root *os.Root) (string, error) {
 	return "", fmt.Errorf("photo backup: could not allocate a unique staging directory: %w", os.ErrExist)
 }
 func stagePhotoBackupFile(ctx context.Context, path string, asset photobackup.Asset) (string, func(), error) {
+	return stagePhotoBackupFileWithValidator(ctx, path, asset, func() error {
+		if datadir.CustomCacheConfigured() {
+			return datadir.ValidateCacheVolume()
+		}
+		return nil
+	})
+}
+
+func stagePhotoBackupFileWithValidator(ctx context.Context, path string, asset photobackup.Asset, validateCache func() error) (string, func(), error) {
 	if err := ctx.Err(); err != nil {
 		return "", func() {}, err
 	}
@@ -420,8 +429,8 @@ func stagePhotoBackupFile(ctx context.Context, path string, asset photobackup.As
 		return "", func() {}, err
 	}
 	defer root.Close()
-	if datadir.CustomCacheConfigured() {
-		if err := datadir.ValidateCacheVolume(); err != nil {
+	if validateCache != nil {
+		if err := validateCache(); err != nil {
 			return "", func() {}, err
 		}
 	}
@@ -430,25 +439,41 @@ func stagePhotoBackupFile(ctx context.Context, path string, asset photobackup.As
 		return "", func() {}, err
 	}
 	dir := filepath.Join(cacheRootPath, dirName)
+	stageDirInfo, err := root.Lstat(dirName)
+	if err != nil || !stageDirInfo.IsDir() {
+		if err == nil {
+			err = fmt.Errorf("photo backup: newly created staging path is not a directory")
+		}
+		_ = root.RemoveAll(dirName)
+		return "", func() {}, err
+	}
+	cleanupPinned := func() {
+		current, statErr := root.Lstat(dirName)
+		if statErr == nil && current.IsDir() && os.SameFile(stageDirInfo, current) {
+			_ = root.RemoveAll(dirName)
+		}
+	}
 	cleanup := func() { _ = removePhotoBackupCachePath(cache, dir) }
 	name := filepath.Base(asset.Name)
 	if name == "." || name == "" {
 		name = "photo-backup-media"
 	}
 	destination := filepath.Join(dir, name)
-	if datadir.CustomCacheConfigured() {
-		if err := datadir.ValidateCacheVolume(); err != nil {
+	if validateCache != nil {
+		if err := validateCache(); err != nil {
+			cleanupPinned()
 			return "", func() {}, err
 		}
 	}
 	output, err := root.OpenFile(filepath.Join(dirName, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
-		cleanup()
+		cleanupPinned()
 		return "", func() {}, err
 	}
-	if datadir.CustomCacheConfigured() {
-		if err := datadir.ValidateCacheVolume(); err != nil {
+	if validateCache != nil {
+		if err := validateCache(); err != nil {
 			_ = output.Close()
+			cleanupPinned()
 			return "", func() {}, err
 		}
 	}
@@ -457,36 +482,36 @@ func stagePhotoBackupFile(ctx context.Context, path string, asset photobackup.As
 	// still validating the volume immediately before every disk write.
 	copied, copyErr := io.CopyBuffer(photoBackupWriter{
 		destination:   output,
-		validateCache: datadir.CustomCacheConfigured(),
+		validateCache: validateCache,
 	}, reader, make([]byte, 1<<20))
 	outputInfo, outputStatErr := output.Stat()
 	closeErr := output.Close()
 	after, statErr := source.Stat()
 	if copyErr != nil || outputStatErr != nil || closeErr != nil || statErr != nil {
-		cleanup()
+		cleanupPinned()
 		return "", func() {}, fmt.Errorf("photo backup: stage source: %w", errors.Join(copyErr, outputStatErr, closeErr, statErr))
 	}
-	if datadir.CustomCacheConfigured() {
-		if err := datadir.ValidateCacheVolume(); err != nil {
-			cleanup()
+	if validateCache != nil {
+		if err := validateCache(); err != nil {
+			cleanupPinned()
 			return "", func() {}, fmt.Errorf("photo backup: cache volume became unavailable after staging: %w", err)
 		}
 	}
 	stagedInfo, stagedErr := os.Lstat(destination)
 	if stagedErr != nil || !stagedInfo.Mode().IsRegular() || !os.SameFile(outputInfo, stagedInfo) {
-		cleanup()
+		cleanupPinned()
 		if stagedErr == nil {
 			stagedErr = fmt.Errorf("staged file changed before publication")
 		}
 		return "", func() {}, fmt.Errorf("photo backup: staged file identity changed: %w", stagedErr)
 	}
 	if copied > maxPhotoBackupResourceBytes {
-		cleanup()
+		cleanupPinned()
 		return "", func() {}, fmt.Errorf("photo backup: resource exceeds the 4 GiB limit")
 	}
 	wantVersion := strconv.FormatInt(after.ModTime().UnixNano(), 10) + ":" + strconv.FormatInt(after.Size(), 10)
 	if !os.SameFile(opened, after) || wantVersion != asset.Version || copied != opened.Size() {
-		cleanup()
+		cleanupPinned()
 		return "", func() {}, fmt.Errorf("photo backup: source changed while staging")
 	}
 	return destination, cleanup, nil
@@ -494,12 +519,12 @@ func stagePhotoBackupFile(ctx context.Context, path string, asset photobackup.As
 
 type photoBackupWriter struct {
 	destination   io.Writer
-	validateCache bool
+	validateCache func() error
 }
 
 func (w photoBackupWriter) Write(bytes []byte) (int, error) {
-	if w.validateCache {
-		if err := datadir.ValidateCacheVolume(); err != nil {
+	if w.validateCache != nil {
+		if err := w.validateCache(); err != nil {
 			return 0, fmt.Errorf("photo backup: cache volume became unavailable before staging write: %w", err)
 		}
 	}

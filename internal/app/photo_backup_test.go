@@ -99,7 +99,7 @@ func TestPhotoBackupWriterRejectsUnavailableCustomCacheVolume(t *testing.T) {
 	datadir.SetCustomCache(base, marker)
 
 	var destination bytes.Buffer
-	writer := photoBackupWriter{destination: &destination, validateCache: true}
+	writer := photoBackupWriter{destination: &destination, validateCache: datadir.ValidateCacheVolume}
 	if err := os.WriteFile(filepath.Join(base, datadir.CacheVolumeMarkerName), []byte("replaced-volume-token"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -224,6 +224,58 @@ func TestStagePhotoBackupFileCreatesPrivateNamedSnapshot(t *testing.T) {
 	cleanup()
 	if _, err := os.Stat(stagingDir); !os.IsNotExist(err) {
 		t.Fatalf("staging directory still exists after cleanup: %v", err)
+	}
+}
+
+func TestStagePhotoBackupFileCleansStagingDirectoryOnVolumeLoss(t *testing.T) {
+	for _, failAt := range []int{2, 3} {
+		t.Run(fmt.Sprintf("validation-%d", failAt), func(t *testing.T) {
+			isolateCacheLocationConfig(t)
+			base := t.TempDir()
+			marker, err := ensureCacheVolumeMarker(base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			datadir.SetCustomCache(base, marker)
+
+			source := filepath.Join(t.TempDir(), "photo.jpg")
+			if err := os.WriteFile(source, []byte("photo bytes"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			info, err := os.Stat(source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			asset := photobackup.Asset{
+				Name:    "photo.jpg",
+				Version: fmt.Sprintf("%d:%d", info.ModTime().UnixNano(), info.Size()),
+				Size:    info.Size(),
+			}
+
+			checks := 0
+			validate := func() error {
+				checks++
+				if checks == failAt {
+					return errors.New("selected cache volume became unavailable")
+				}
+				return datadir.ValidateCacheVolume()
+			}
+			if _, _, err := stagePhotoBackupFileWithValidator(context.Background(), source, asset, validate); err == nil {
+				t.Fatal("expected staging to fail when volume validation fails")
+			}
+			cache, err := datadir.CacheDir()
+			if err != nil {
+				t.Fatal(err)
+			}
+			stageRoot := filepath.Join(cache, photoBackupCacheRootName)
+			entries, err := os.ReadDir(stageRoot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != 0 {
+				t.Fatalf("staging directory leaked after volume validation failure: %v", entries)
+			}
+		})
 	}
 }
 
