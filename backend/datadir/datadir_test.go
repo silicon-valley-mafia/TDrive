@@ -126,8 +126,11 @@ func TestLoadCustomCacheLocationRejectsPersistentDataOverlap(t *testing.T) {
 	if err := LoadCustomCacheLocation(); err == nil {
 		t.Fatal("expected cache location overlapping persistent application data to be rejected")
 	}
-	if CustomCacheConfigured() || CacheBase() != "" {
-		t.Fatalf("unsafe cache override remained active: base=%q configured=%v", CacheBase(), CustomCacheConfigured())
+	if !CustomCacheConfigured() || CacheBase() != "" {
+		t.Fatalf("unsafe cache preference was not left fail-closed: base=%q configured=%v", CacheBase(), CustomCacheConfigured())
+	}
+	if _, err := CacheDir(); !errors.Is(err, ErrCacheUnavailable) {
+		t.Fatalf("CacheDir error = %v, want ErrCacheUnavailable", err)
 	}
 }
 
@@ -154,8 +157,11 @@ func TestLoadCustomCacheLocationRejectsCacheSymlinkIntoPersistentData(t *testing
 	if err := LoadCustomCacheLocation(); err == nil {
 		t.Fatal("expected cache directory symlink into persistent application data to be rejected")
 	}
-	if CustomCacheConfigured() || CacheBase() != "" {
-		t.Fatalf("unsafe cache override remained active: base=%q configured=%v", CacheBase(), CustomCacheConfigured())
+	if !CustomCacheConfigured() || CacheBase() != "" {
+		t.Fatalf("unsafe cache preference was not left fail-closed: base=%q configured=%v", CacheBase(), CustomCacheConfigured())
+	}
+	if _, err := CacheDir(); !errors.Is(err, ErrCacheUnavailable) {
+		t.Fatalf("CacheDir error = %v, want ErrCacheUnavailable", err)
 	}
 }
 
