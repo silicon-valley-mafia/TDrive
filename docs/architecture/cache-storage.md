@@ -93,7 +93,11 @@ cache path again for recursive deletion after a volume change.
 File uploads that consume a cache-owned staged source open it relative to the
 cache root and retain that file descriptor for the transfer. A later path
 replacement or mount disappearance therefore cannot redirect the upload to a
-different file at the same absolute pathname.
+different file at the same absolute pathname. On Windows, directory junction
+aliases are also classified by the identity of their opened directory because
+filepath.EvalSymlinks does not resolve junctions. An untrusted preference or
+missing volume identity is not treated as proof that a source is external, so
+upload code cannot fall back to os.Open through a stale mount-point path.
 
 Thumbnail cache eviction, crash-temp cleanup and Clear remove entries relative to
 opened directory roots after checking path and file identity. This prevents a
@@ -204,7 +208,10 @@ that RAM disk again before cache writes resume.
 ## Tests
 
 The data-directory tests cover missing and mismatched markers, replaced roots,
-symlinked roots, and the no-recreate behavior. App tests cover preference loading,
-writable-path checks, persistent-data overlap, and marker permissions. Thumbnail
-and updater tests cover volume loss during cache reads/writes, pruning, and
-streamed update downloads.
+symlinked roots, Windows junction aliases, untrusted preference cleanup, and
+the no-recreate behavior. File-service tests verify uploads fail closed when
+cache ownership cannot be established while ordinary external files retain
+their fallback path. App tests cover preference loading, writable-path checks,
+persistent-data overlap, and marker permissions. Thumbnail and updater tests
+cover volume loss during cache reads/writes, pruning, and streamed update
+downloads.
