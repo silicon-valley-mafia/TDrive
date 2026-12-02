@@ -11,11 +11,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"TDrive/backend/datadir"
 	"TDrive/backend/thumbnail"
 )
 
@@ -24,7 +26,7 @@ const (
 	videoThumbLongInterval     = 20
 	videoThumbVeryLongInterval = 30
 	videoThumbTimeout          = 20 * time.Second
-	videoThumbTempPrefix       = "tdrive-media-thumbs-"
+	videoThumbTempPrefix       = "tdrive-media-thumbs-" // Profile hash and random suffix are appended.
 	videoThumbTempMaxAge       = 24 * time.Hour
 	videoThumbFailureTTL       = 15 * time.Second
 	videoThumbPrecomputeIdle   = 1200 * time.Millisecond
@@ -63,6 +65,28 @@ const (
 	// Anchors fall on the coarse grid; the coarse and fine passes fill in between.
 	precomputeAnchorCount = 16
 )
+
+
+// videoThumbnailTempPrefixForProfile prevents stale-temp cleanup in one
+// Windows APPDATA profile from removing another profile's live session frames.
+// The workspaces remain under os.TempDir because they are session-only plaintext
+// decode output, not persistent cache entries.
+func videoThumbnailTempPrefixForProfile() (string, error) {
+	dataDir, err := datadir.Dir()
+	if err != nil {
+		return "", fmt.Errorf("media: resolve profile data directory for thumbnail workspace: %w", err)
+	}
+	absolute, err := filepath.Abs(dataDir)
+	if err != nil {
+		return "", fmt.Errorf("media: resolve profile path for thumbnail workspace: %w", err)
+	}
+	normalized := filepath.Clean(absolute)
+	if runtime.GOOS == "windows" {
+		normalized = strings.ToLower(normalized)
+	}
+	digest := sha256.Sum256([]byte("tdrive-media-thumbnail-temp-v1\n" + normalized))
+	return videoThumbTempPrefix + hex.EncodeToString(digest[:8]) + "-", nil
+}
 
 var errThumbnailSessionDead = errors.New("media: thumbnail session dead")
 
@@ -635,6 +659,7 @@ func (t *videoThumbnailer) generate(bucket int, background bool) {
 	runCtx, cancel := context.WithTimeout(t.ctx, videoThumbTimeout)
 	defer cancel()
 	if err := t.generateThumbnail(runCtx, sourceURL, outPath, bucket); err != nil {
+		datadir.LogStagingWrite("video-thumbnail-frame", outPath, 0, err)
 		_ = os.Remove(outPath)
 		t.markFailed(bucket, err, background)
 		return
@@ -643,6 +668,7 @@ func (t *videoThumbnailer) generate(bucket int, background bool) {
 
 	data, err := os.ReadFile(outPath)
 	if err != nil || len(data) == 0 {
+		datadir.LogStagingWrite("video-thumbnail-frame", outPath, 0, err)
 		_ = os.Remove(outPath)
 		if err == nil {
 			err = fmt.Errorf("empty output")
@@ -650,6 +676,7 @@ func (t *videoThumbnailer) generate(bucket int, background bool) {
 		t.markFailed(bucket, err, background)
 		return
 	}
+	datadir.LogStagingWrite("video-thumbnail-frame", outPath, int64(len(data)), nil)
 	_ = t.cache.Put(t.cacheKey(bucket), data)
 
 	t.mu.Lock()
@@ -758,10 +785,15 @@ func (t *videoThumbnailer) ensureDir() (string, error) {
 			continue
 		}
 
-		dir, err := os.MkdirTemp("", videoThumbTempPrefix)
+		prefix, err := videoThumbnailTempPrefixForProfile()
 		if err != nil {
 			return "", err
 		}
+		dir, err := os.MkdirTemp("", prefix)
+		if err != nil {
+			return "", err
+		}
+		datadir.LogStagingWrite("video-thumbnail-workspace", dir, 0, nil)
 		info, err := os.Lstat(dir)
 		if err != nil || !info.IsDir() {
 			if err == nil {
@@ -1075,13 +1107,17 @@ func bundledMPVBinaryPath() (string, error) {
 }
 
 func sweepStaleVideoThumbnailDirs() {
+	prefix, err := videoThumbnailTempPrefixForProfile()
+	if err != nil {
+		return
+	}
 	entries, err := os.ReadDir(os.TempDir())
 	if err != nil {
 		return
 	}
 	cutoff := time.Now().Add(-videoThumbTempMaxAge)
 	for _, entry := range entries {
-		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), videoThumbTempPrefix) {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), prefix) {
 			continue
 		}
 		info, err := entry.Info()

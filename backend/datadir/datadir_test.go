@@ -478,12 +478,25 @@ func TestLogTempFileWriteDistinguishesCacheAndSourceLocalStaging(t *testing.T) {
 	if _, err := sourceFile.Write(sourcePayload); err != nil { t.Fatal(err) }
 	sourceName := sourceFile.Name()
 	LogTempFileWrite("upload-part", sourceFile, nil)
+	pathLeakErr := &os.PathError{Op: "write", Path: sourceName, Err: os.ErrPermission}
+	LogTempFileWrite("upload-part", sourceFile, pathLeakErr)
 	_ = sourceFile.Close()
+
+	tempFile, err := os.CreateTemp("", "tdrive-os-temp-trace-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tempFile.Write([]byte("synthetic OS temp frame")); err != nil {
+		t.Fatal(err)
+	}
+	LogTempFileWrite("video-temp-test", tempFile, nil)
+	_ = tempFile.Close()
 
 	got := output.String()
 	for _, want := range []string{"logger-cache-test", "storage=tdrive_cache",
 		"cache_dir="+filepath.Join(base, appDir), "bytes="+fmt.Sprint(len(payload)),
-		"upload-part", "storage=source_local", "bytes="+fmt.Sprint(len(sourcePayload))} {
+		"upload-part", "storage=source_local", "bytes="+fmt.Sprint(len(sourcePayload)),
+		"error_class=permission_denied", "video-temp-test", "storage=os_temp_dir"} {
 		if !strings.Contains(got, want) { t.Errorf("log missing %q:\n%s", want, got) }
 	}
 	if strings.Contains(got, sourceName) || strings.Contains(got, string(payload)) || strings.Contains(got, string(sourcePayload)) {

@@ -150,19 +150,50 @@ func cacheSourceLabel() string {
 	mu.RLock()
 	base, markerRequired, unavailable := cacheOverride, cacheMarkerRequired, cacheUnavailable
 	mu.RUnlock()
-	if unavailable { return "disabled" }
-	if markerRequired { return "selected_volume" }
-	if base != "" { return "platform_override" }
+	if unavailable {
+		return "disabled"
+	}
+	if markerRequired {
+		return "selected_volume"
+	}
+	if base != "" {
+		return "platform_override"
+	}
 	if runtime.GOOS == "windows" {
 		cacheBase, cacheErr := os.UserCacheDir()
 		dataDir, dataErr := Dir()
 		if cacheErr == nil && dataErr == nil {
-			if root, err := defaultCachePath(cacheBase, dataDir); err == nil && filepath.Base(root) != appDir {
-				return "windows_profile_scoped_default"
+			if root, err := defaultCachePath(cacheBase, dataDir); err == nil {
+				if filepath.Base(root) != appDir {
+					return "windows_profile_scoped_default"
+				}
+				return "windows_localappdata_default"
 			}
 		}
 	}
 	return "os_user_cache_dir"
+}
+
+func cacheWriteErrorAttrs(err error) []any {
+	if err == nil {
+		return nil
+	}
+	class := "operation_failed"
+	switch {
+	case errors.Is(err, io.ErrShortWrite):
+		class = "short_write"
+	case os.IsPermission(err):
+		class = "permission_denied"
+	case errors.Is(err, os.ErrNotExist):
+		class = "not_found"
+	case errors.Is(err, os.ErrExist):
+		class = "already_exists"
+	case errors.Is(err, os.ErrClosed):
+		class = "closed"
+	}
+	// Never log an error string here: PathError includes its full pathname, and
+	// a source-local upload may contain a user's private filename.
+	return []any{"error_class", class, "error_type", fmt.Sprintf("%T", err)}
 }
 
 // LogCacheConfiguration records the resolved roots and Windows environment
@@ -173,6 +204,11 @@ func LogCacheConfiguration(process string) {
 	if configDir, err := os.UserConfigDir(); err == nil { attrs = append(attrs, "go_user_config_dir", configDir) }
 	if cacheBase, err := os.UserCacheDir(); err == nil { attrs = append(attrs, "go_user_cache_dir", cacheBase) }
 	if runtime.GOOS == "windows" {
+		if executable, err := os.Executable(); err == nil {
+			if configDir, configErr := os.UserConfigDir(); configErr == nil {
+				attrs = append(attrs, "wails_webview_user_data_default", filepath.Join(configDir, filepath.Base(executable)))
+			}
+		}
 		for _, key := range []string{"APPDATA", "LOCALAPPDATA", "USERPROFILE", "TEMP", "TMP", "XDG_CACHE_HOME"} {
 			value, ok := os.LookupEnv(key)
 			field := strings.ToLower(key)
@@ -197,7 +233,7 @@ func LogCacheWrite(component, cacheDir string, bytes int64, writeErr error) {
 		"cache_source", cacheSourceLabel(), "bytes", bytes}
 	if cacheDir != "" { attrs = append(attrs, "cache_dir", filepath.Clean(cacheDir)) }
 	if writeErr != nil {
-		slog.Warn("datadir: cache write failed", append(attrs, "error", writeErr)...)
+		slog.Warn("datadir: cache write failed", append(attrs, cacheWriteErrorAttrs(writeErr)... )...)
 	} else if CacheTraceEnabled() {
 		slog.Info("datadir: cache write completed", attrs...)
 	}
@@ -207,7 +243,9 @@ func LogCacheWrite(component, cacheDir string, bytes int64, writeErr error) {
 // source paths. Upload-part files outside the cache are source-local fallback.
 func LogTempFileWrite(component string, file *os.File, writeErr error) {
 	if file == nil {
-		if writeErr != nil { slog.Warn("datadir: staging write failed", "component", component, "pid", os.Getpid(), "error", writeErr) }
+		if writeErr != nil {
+			slog.Warn("datadir: staging write failed", "component", component, "pid", os.Getpid(), cacheWriteErrorAttrs(writeErr)...)
+		}
 		return
 	}
 	info, statErr := file.Stat()
@@ -229,13 +267,24 @@ func LogStagingWrite(component, filePath string, bytes int64, writeErr error) {
 			cacheDir, _ = cacheDirectoryPath(base)
 		} else if component == "upload-part" {
 			storage = "source_local"
+		} else if tempDir, tempErr := os.TempDir(); tempErr == nil {
+			tempRoot, rootErr := filepath.Abs(tempDir)
+			if rootErr == nil {
+				if _, insideTemp := relativePath(tempRoot, absolute); insideTemp {
+					storage = "os_temp_dir"
+				}
+			}
 		}
 	}
 	attrs := []any{"component", component, "pid", os.Getpid(), "storage", storage, "bytes", bytes}
-	if cacheSource != "" { attrs = append(attrs, "cache_source", cacheSource) }
-	if cacheDir != "" { attrs = append(attrs, "cache_dir", cacheDir) }
+	if cacheSource != "" {
+		attrs = append(attrs, "cache_source", cacheSource)
+	}
+	if cacheDir != "" {
+		attrs = append(attrs, "cache_dir", cacheDir)
+	}
 	if writeErr != nil {
-		slog.Warn("datadir: staging write failed", append(attrs, "error", writeErr)...)
+		slog.Warn("datadir: staging write failed", append(attrs, cacheWriteErrorAttrs(writeErr)... )...)
 	} else if CacheTraceEnabled() {
 		slog.Info("datadir: staging write completed", attrs...)
 	}

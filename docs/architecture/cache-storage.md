@@ -165,6 +165,22 @@ cache root; they never record file contents or source filenames. Source-local
 upload staging is logged separately from TDrive cache writes. The trace switch
 affects logging only and is inherited by a detached CLI daemon.
 
+Session-only video preview and poster extraction workspaces remain under
+`os.TempDir()` (Windows `TEMP`/`TMP`), and trace as `os_temp_dir`. Generated
+plaintext frames for encrypted or external media stay in those short-lived
+session workspaces instead of the persistent thumbnail cache. The video temp
+prefix includes a hash of the TDrive data-profile path, so stale cleanup only
+scans the current profile's workspaces when several APPDATA profiles share
+one Windows temp directory.
+
+Wails v3.0.0-beta.22 also maintains a separate WebView2 user-data profile. TDrive
+does not override `Windows.WebviewUserDataPath`, so Wails uses its default
+`%APPDATA%\\[BinaryName.exe]` location. This browser profile is persistent
+application state and is not moved by the Cache location setting. The startup
+diagnostic records the expected default path separately from TDrive's resolved
+cache root.
+
+
 
 If the persistent preference directory cannot be resolved or read, the
 application disables cache-backed work rather than falling back to the OS
