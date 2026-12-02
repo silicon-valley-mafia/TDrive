@@ -321,6 +321,28 @@ func LogStagingWrite(component, filePath string, bytes int64, writeErr error) {
 	}
 }
 
+// canonicalExistingDirectory resolves symbolic-link aliases where supported.
+// If EvalSymlinks stops at a Windows junction, os.Stat confirms the existing
+// directory and its original absolute spelling is retained for os.Root.
+func canonicalExistingDirectory(path string) (string, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	resolved, err := filepath.EvalSymlinks(absolute)
+	if err == nil {
+		return filepath.Clean(resolved), nil
+	}
+	info, statErr := os.Stat(absolute)
+	if statErr != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", err
+	}
+	return filepath.Clean(absolute), nil
+}
+
 // OpenCacheFile opens a regular file below TDrive's cache directory through an
 // opened root. It keeps the file descriptor bound to the selected cache volume
 // even if the configured path is later replaced or its mount disappears.
@@ -349,24 +371,24 @@ func OpenCacheFile(path string) (*os.File, error) {
 	}
 	_, lexicallyInside := relativePath(cacheDirSpelled, absolute)
 	resolved, resolveErr := filepath.EvalSymlinks(absolute)
-	if resolveErr != nil {
-		if lexicallyInside {
-			return nil, fmt.Errorf("datadir: resolve cache file path: %w", resolveErr)
-		}
-		return nil, ErrPathOutsideCache
-	}
 	// Only resolve the cache root after confirming the requested path exists.
 	// An unrelated external file must still be classified as outside when the
-	// cache directory has not been created yet.
-	cacheDir, err := filepath.EvalSymlinks(cacheDirSpelled)
+	// cache directory has not been created yet. On Windows, EvalSymlinks can
+	// stop at a directory junction; os.Stat still confirms the directory's
+	// actual identity, which relativePathByIdentity uses below.
+	cacheDir, err := canonicalExistingDirectory(cacheDirSpelled)
 	if err != nil {
 		if lexicallyInside {
 			return nil, fmt.Errorf("datadir: canonicalize TDrive cache directory: %w", err)
 		}
 		return nil, ErrPathOutsideCache
 	}
-	relative, resolvedInside := relativePath(cacheDir, resolved)
-	if !resolvedInside && !lexicallyInside {
+	var relative string
+	resolvedInside := false
+	if resolveErr == nil {
+		relative, resolvedInside = relativePath(cacheDir, resolved)
+	}
+	if !resolvedInside {
 		// Windows directory junctions are not resolved by filepath.EvalSymlinks.
 		// Use directory identity to retain cache ownership through an alias.
 		if identityRelative, ok := relativePathByIdentity(cacheDir, absolute); ok {
@@ -384,7 +406,7 @@ func OpenCacheFile(path string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	resolvedCacheDir, err = filepath.EvalSymlinks(resolvedCacheDir)
+	resolvedCacheDir, err = canonicalExistingDirectory(resolvedCacheDir)
 	if err != nil {
 		return nil, fmt.Errorf("datadir: canonicalize active cache directory: %w", err)
 	}
