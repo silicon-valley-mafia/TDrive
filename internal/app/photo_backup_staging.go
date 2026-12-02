@@ -484,6 +484,8 @@ func stagePhotoBackupFileWithValidator(ctx context.Context, path string, asset p
 	outputInfo, outputStatErr := output.Stat()
 	closeErr := output.Close()
 	after, statErr := source.Stat()
+	stageErr := errors.Join(copyErr, outputStatErr, closeErr, statErr)
+	datadir.LogCacheWrite("photo-backup-stage", cache, copied, stageErr)
 	if copyErr != nil || outputStatErr != nil || closeErr != nil || statErr != nil {
 		cleanupPinned()
 		return "", func() {}, fmt.Errorf("photo backup: stage source: %w", errors.Join(copyErr, outputStatErr, closeErr, statErr))

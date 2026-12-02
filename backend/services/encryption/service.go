@@ -283,13 +283,14 @@ func (s *Service) WriteCiphertextTemp(plain io.Reader, plaintextSize int64, mast
 	if err != nil {
 		return nil, err
 	}
-	if err := tdcrypto.EncryptStream(plain, tmp, masterKey, plaintextSize); err != nil {
-		_ = datadir.RemoveCacheTemp(tmp)
-		return nil, err
+	writeErr := tdcrypto.EncryptStream(plain, tmp, masterKey, plaintextSize)
+	if writeErr == nil {
+		_, writeErr = tmp.Seek(0, io.SeekStart)
 	}
-	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+	datadir.LogTempFileWrite("encryption-ciphertext", tmp, writeErr)
+	if writeErr != nil {
 		_ = datadir.RemoveCacheTemp(tmp)
-		return nil, err
+		return nil, writeErr
 	}
 	return tmp, nil
 }
