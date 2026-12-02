@@ -16,6 +16,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"TDrive/backend/datadir"
 )
 
 const (
@@ -93,6 +95,7 @@ func (s *mpvThumbnailSession) ensureStarted(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	datadir.LogStagingWrite("mpv-thumbnail-session", dir, 0, nil)
 	_ = os.Chmod(dir, videoThumbDirMode)
 	socket := filepath.Join(dir, "mpv.sock")
 
