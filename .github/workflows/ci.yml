@@ -487,8 +487,8 @@ jobs:
 
       # Cache storage uses os.Root and platform-specific filesystem behavior.
       # Exercise the cache directories on every native desktop runner, not only Linux.
-      - name: Run native cache and media workspace tests
-        run: go test -count=1 ./backend/datadir ./backend/thumbnail ./backend/media
+      - name: Run native cache, auth logout, and media workspace tests
+        run: go test -count=1 ./backend/datadir ./backend/auth ./backend/thumbnail ./backend/media
 
       - name: Run Windows native media tests
         if: runner.os == 'Windows'

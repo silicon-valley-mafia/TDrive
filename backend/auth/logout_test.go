@@ -105,16 +105,18 @@ func setupThumbnailCache(t *testing.T) string {
 // itself follows so the production code stays untouched.
 func setupConfigDir(t *testing.T, files ...string) string {
 	t.Helper()
-	root := t.TempDir()
+	dataRoot := t.TempDir()
+	cacheRoot := t.TempDir()
 
-	// Linux + freebsd consult XDG_CONFIG_HOME; darwin synthesises
-	// $HOME/Library/Application Support; windows uses %AppData%. Setting
-	// all three lets the same test pass on every supported platform.
-	t.Setenv("XDG_CONFIG_HOME", root)
-	t.Setenv("XDG_CACHE_HOME", root)
-	t.Setenv("HOME", root)
-	t.Setenv("AppData", root)
-	t.Setenv("LOCALAPPDATA", root)
+	// Keep persistent data and disposable cache roots distinct. Windows reads
+	// %AppData% for UserConfigDir and %LocalAppData% for UserCacheDir; pointing
+	// both at one fixture would now (correctly) trip the production overlap
+	// guard instead of exercising logout behavior.
+	t.Setenv("XDG_CONFIG_HOME", dataRoot)
+	t.Setenv("XDG_CACHE_HOME", cacheRoot)
+	t.Setenv("HOME", dataRoot)
+	t.Setenv("AppData", dataRoot)
+	t.Setenv("LocalAppData", cacheRoot)
 
 	base, err := os.UserConfigDir()
 	if err != nil {
