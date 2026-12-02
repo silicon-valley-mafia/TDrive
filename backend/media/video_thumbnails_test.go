@@ -138,6 +138,7 @@ func TestSweepStaleVideoThumbnailDirsIsolatedByDataProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	datadir.Set(profileA)
+	t.Cleanup(func() { datadir.Set("") })
 	prefixA, err := videoThumbnailTempPrefixForProfile()
 	if err != nil {
 		t.Fatalf("profile A prefix: %v", err)
@@ -153,6 +154,7 @@ func TestSweepStaleVideoThumbnailDirsIsolatedByDataProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = os.RemoveAll(dirA) })
 	datadir.Set(profileB)
 	prefixB, err := videoThumbnailTempPrefixForProfile()
 	if err != nil {
@@ -160,14 +162,9 @@ func TestSweepStaleVideoThumbnailDirsIsolatedByDataProfile(t *testing.T) {
 	}
 	dirB, err := os.MkdirTemp("", prefixB)
 	if err != nil {
-		_ = os.RemoveAll(dirA)
 		t.Fatal(err)
 	}
-	defer func() {
-		datadir.Set("")
-		_ = os.RemoveAll(dirA)
-		_ = os.RemoveAll(dirB)
-	}()
+	t.Cleanup(func() { _ = os.RemoveAll(dirB) })
 	if prefixA == prefixB {
 		t.Fatalf("different APPDATA profiles share a thumbnail temp prefix: %q", prefixA)
 	}

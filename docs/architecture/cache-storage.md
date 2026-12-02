@@ -176,7 +176,7 @@ left to normal OS temp cleanup rather than risking cross-profile deletion.
 
 Wails v3.0.0-beta.22 also maintains a separate WebView2 user-data profile. TDrive
 does not override `Windows.WebviewUserDataPath`, so Wails uses its default
-`%APPDATA%\\[BinaryName.exe]` location. This browser profile is persistent
+`%APPDATA%\[BinaryName.exe]` location. This browser profile is persistent
 application state and is not moved by the Cache location setting. The startup
 diagnostic records the expected default path separately from TDrive's resolved
 cache root.
