@@ -1083,19 +1083,24 @@ func TestOpenCacheFileTreatsWindowsFileSymlinkToJunctionBackedCacheAsCacheOwned(
 		t.Skip("Windows symlink and directory junction behavior is platform-specific")
 	}
 	clearOverride(t)
-	base := t.TempDir()
+	physicalParent := t.TempDir()
+	base := filepath.Join(physicalParent, "cache-base")
+	if err := os.Mkdir(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	marker := "selected-volume-token"
 	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	junction := filepath.Join(t.TempDir(), "cache-base-junction")
-	createWindowsDirectoryJunction(t, junction, base)
-	SetCustomCache(junction, marker)
+	junctionParent := filepath.Join(t.TempDir(), "cache-parent-junction")
+	createWindowsDirectoryJunction(t, junctionParent, physicalParent)
+	junctionBase := filepath.Join(junctionParent, "cache-base")
+	SetCustomCache(junctionBase, marker)
 	cacheDir, err := CacheDir()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(junction, appDir); cacheDir != want {
+	if want := filepath.Join(junctionBase, appDir); cacheDir != want {
 		t.Fatalf("cache directory = %q, want junction-backed path %q", cacheDir, want)
 	}
 	const name = "symlink-cache-source.jpg"
@@ -1124,7 +1129,6 @@ func TestOpenCacheFileTreatsWindowsFileSymlinkToJunctionBackedCacheAsCacheOwned(
 		t.Fatalf("relativeToCacheDir for symlink = (%q, %v, %v), want (%q, true, nil)", relative, owned, err, name)
 	}
 }
-
 func TestOpenCacheFileReportsOutsidePath(t *testing.T) {
 	clearOverride(t)
 	SetCache(t.TempDir())
