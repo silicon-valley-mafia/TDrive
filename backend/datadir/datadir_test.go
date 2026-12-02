@@ -1,9 +1,12 @@
 package datadir
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,7 +14,6 @@ import (
 	"strings"
 	"testing"
 )
-
 // clearOverride resets the package-global override around a test so cases do
 // not leak into each other.
 func clearOverride(t *testing.T) {
@@ -444,6 +446,88 @@ func TestDirDefaultsToUserConfigDir(t *testing.T) {
 		t.Fatalf("Dir = %q, want %q", got, want)
 	}
 	assertPrivateDir(t, got)
+}
+
+
+func captureDatadirTrace(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	previous := slog.Default()
+	var output bytes.Buffer
+	slog.SetDefault(slog.New(slog.NewTextHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return &output
+}
+
+func TestLogTempFileWriteDistinguishesCacheAndSourceLocalStaging(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	SetCache(base)
+	t.Setenv("TDRIVE_CACHE_TRACE", "1")
+	output := captureDatadirTrace(t)
+	cacheFile, err := CreateCacheTemp("tdrive-logger-test-*")
+	if err != nil { t.Fatal(err) }
+	payload := []byte("synthetic cache payload")
+	if _, err := cacheFile.Write(payload); err != nil { t.Fatal(err) }
+	LogTempFileWrite("logger-cache-test", cacheFile, nil)
+	if err := RemoveCacheTemp(cacheFile); err != nil { t.Fatal(err) }
+
+	externalDir := t.TempDir()
+	sourceFile, err := os.CreateTemp(externalDir, "tdrive-source-stage-*")
+	if err != nil { t.Fatal(err) }
+	sourcePayload := []byte("synthetic source-local payload")
+	if _, err := sourceFile.Write(sourcePayload); err != nil { t.Fatal(err) }
+	sourceName := sourceFile.Name()
+	LogTempFileWrite("upload-part", sourceFile, nil)
+	_ = sourceFile.Close()
+
+	got := output.String()
+	for _, want := range []string{"logger-cache-test", "storage=tdrive_cache",
+		"cache_dir="+filepath.Join(base, appDir), "bytes="+fmt.Sprint(len(payload)),
+		"upload-part", "storage=source_local", "bytes="+fmt.Sprint(len(sourcePayload))} {
+		if !strings.Contains(got, want) { t.Errorf("log missing %q:\n%s", want, got) }
+	}
+	if strings.Contains(got, sourceName) || strings.Contains(got, string(payload)) || strings.Contains(got, string(sourcePayload)) {
+		t.Fatalf("log contains a file name or payload: %s", got)
+	}
+}
+
+func TestLogCacheConfigurationReportsWindowsEnvironment(t *testing.T) {
+	if runtime.GOOS != "windows" { t.Skip("Windows cache environment is specific to Windows") }
+	clearOverride(t)
+	home := t.TempDir()
+	appData, localAppData := filepath.Join(home, "Profiles", "A", "Roaming"), filepath.Join(home, "AppData", "Local")
+	t.Setenv("APPDATA", appData)
+	t.Setenv("LOCALAPPDATA", localAppData)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("TEMP", filepath.Join(home, "Temp"))
+	t.Setenv("TMP", filepath.Join(home, "Tmp"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "wrong-xdg-cache"))
+	t.Setenv("TDRIVE_CACHE_TRACE", "1")
+	output := captureDatadirTrace(t)
+	cacheDir, err := CacheDir()
+	if err != nil { t.Fatal(err) }
+	if filepath.Dir(cacheDir) != localAppData || !strings.HasPrefix(filepath.Base(cacheDir), appDir+"-profile-") {
+		t.Fatalf("resolved cache = %q, want profile-scoped child of LOCALAPPDATA %q", cacheDir, localAppData)
+	}
+	LogCacheConfiguration("windows-cache-test")
+	file, err := CreateCacheTemp("tdrive-windows-cache-trace-*")
+	if err != nil { t.Fatal(err) }
+	payload := []byte("windows cache write probe")
+	if _, err := file.Write(payload); err != nil { t.Fatal(err) }
+	LogTempFileWrite("windows-cache-write-test", file, nil)
+	if err := RemoveCacheTemp(file); err != nil { t.Fatal(err) }
+
+	got := output.String()
+	for _, want := range []string{"process=windows-cache-test", "cache_source=windows_profile_scoped_default",
+		"cache_dir="+cacheDir, "go_user_cache_dir="+localAppData, "env_appdata="+appData,
+		"env_localappdata="+localAppData, "env_temp="+filepath.Join(home, "Temp"),
+		"env_tmp="+filepath.Join(home, "Tmp"), "env_xdg_cache_home="+filepath.Join(home, "wrong-xdg-cache"),
+		"windows-cache-write-test", "storage=tdrive_cache", "bytes="+fmt.Sprint(len(payload))} {
+		if !strings.Contains(got, want) { t.Errorf("Windows diagnostic missing %q:\n%s", want, got) }
+	}
+	if _, err := os.Lstat(filepath.Join(localAppData, appDir)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("shared default LOCALAPPDATA cache directory was created: %v", err)
+	}
 }
 
 func TestCacheDirDefaultsToUserCacheDir(t *testing.T) {

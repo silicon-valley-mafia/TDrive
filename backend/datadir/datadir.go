@@ -135,6 +135,112 @@ func CacheBase() string {
 	defer mu.RUnlock()
 	return cacheOverride
 }
+// CacheTraceEnabled enables verbose cache-write telemetry. It never affects
+// cache selection or storage behavior.
+func CacheTraceEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("TDRIVE_CACHE_TRACE"))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+func cacheSourceLabel() string {
+	mu.RLock()
+	base, markerRequired, unavailable := cacheOverride, cacheMarkerRequired, cacheUnavailable
+	mu.RUnlock()
+	if unavailable { return "disabled" }
+	if markerRequired { return "selected_volume" }
+	if base != "" { return "platform_override" }
+	if runtime.GOOS == "windows" {
+		cacheBase, cacheErr := os.UserCacheDir()
+		dataDir, dataErr := Dir()
+		if cacheErr == nil && dataErr == nil {
+			if root, err := defaultCachePath(cacheBase, dataDir); err == nil && filepath.Base(root) != appDir {
+				return "windows_profile_scoped_default"
+			}
+		}
+	}
+	return "os_user_cache_dir"
+}
+
+// LogCacheConfiguration records the resolved roots and Windows environment
+// inputs in the private application log. It never logs file content or names.
+func LogCacheConfiguration(process string) {
+	attrs := []any{"process", process, "pid", os.Getpid(), "goos", runtime.GOOS,
+		"cache_source", cacheSourceLabel(), "cache_trace_enabled", CacheTraceEnabled()}
+	if configDir, err := os.UserConfigDir(); err == nil { attrs = append(attrs, "go_user_config_dir", configDir) }
+	if cacheBase, err := os.UserCacheDir(); err == nil { attrs = append(attrs, "go_user_cache_dir", cacheBase) }
+	if runtime.GOOS == "windows" {
+		for _, key := range []string{"APPDATA", "LOCALAPPDATA", "USERPROFILE", "TEMP", "TMP", "XDG_CACHE_HOME"} {
+			value, ok := os.LookupEnv(key)
+			field := strings.ToLower(key)
+			attrs = append(attrs, "env_"+field, value, "env_"+field+"_set", ok)
+		}
+		attrs = append(attrs, "go_temp_dir", os.TempDir())
+	}
+	if dataDir, err := Dir(); err == nil { attrs = append(attrs, "tdrive_data_dir", dataDir) }
+	cacheDir, err := CacheDir()
+	if err != nil {
+		slog.Warn("datadir: cache location unavailable", append(attrs, "error", err)...)
+		return
+	}
+	attrs = append(attrs, "cache_dir", cacheDir)
+	slog.Info("datadir: cache location resolved", attrs...)
+}
+
+// LogCacheWrite records a write to a known TDrive cache root. Failures are
+// always logged; successful writes require TDRIVE_CACHE_TRACE=1.
+func LogCacheWrite(component, cacheDir string, bytes int64, writeErr error) {
+	attrs := []any{"component", component, "pid", os.Getpid(),
+		"cache_source", cacheSourceLabel(), "bytes", bytes}
+	if cacheDir != "" { attrs = append(attrs, "cache_dir", filepath.Clean(cacheDir)) }
+	if writeErr != nil {
+		slog.Warn("datadir: cache write failed", append(attrs, "error", writeErr)...)
+	} else if CacheTraceEnabled() {
+		slog.Info("datadir: cache write completed", attrs...)
+	}
+}
+
+// LogTempFileWrite classifies staging output without exposing file names or
+// source paths. Upload-part files outside the cache are source-local fallback.
+func LogTempFileWrite(component string, file *os.File, writeErr error) {
+	if file == nil {
+		if writeErr != nil { slog.Warn("datadir: staging write failed", "component", component, "pid", os.Getpid(), "error", writeErr) }
+		return
+	}
+	info, statErr := file.Stat()
+	if statErr != nil {
+		LogStagingWrite(component, file.Name(), 0, errors.Join(writeErr, statErr))
+		return
+	}
+	LogStagingWrite(component, file.Name(), info.Size(), writeErr)
+}
+
+func LogStagingWrite(component, filePath string, bytes int64, writeErr error) {
+	storage, cacheDir, cacheSource := "outside_cache", "", ""
+	if absolute, err := filepath.Abs(filePath); err == nil {
+		if _, owned, ownershipErr := relativeToCacheDir(absolute); ownershipErr == nil && owned {
+			storage, cacheSource = "tdrive_cache", cacheSourceLabel()
+			mu.RLock()
+			base := cacheOverride
+			mu.RUnlock()
+			cacheDir, _ = cacheDirectoryPath(base)
+		} else if component == "upload-part" {
+			storage = "source_local"
+		}
+	}
+	attrs := []any{"component", component, "pid", os.Getpid(), "storage", storage, "bytes", bytes}
+	if cacheSource != "" { attrs = append(attrs, "cache_source", cacheSource) }
+	if cacheDir != "" { attrs = append(attrs, "cache_dir", cacheDir) }
+	if writeErr != nil {
+		slog.Warn("datadir: staging write failed", append(attrs, "error", writeErr)...)
+	} else if CacheTraceEnabled() {
+		slog.Info("datadir: staging write completed", attrs...)
+	}
+}
+
 // OpenCacheFile opens a regular file below TDrive's cache directory through an
 // opened root. It keeps the file descriptor bound to the selected cache volume
 // even if the configured path is later replaced or its mount disappears.

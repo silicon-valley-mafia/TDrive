@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"TDrive/backend/datadir"
 )
 
 var (
@@ -875,9 +877,10 @@ func (c *Cache) Put(key string, data []byte) error {
 		}
 		return removeErr
 	}
-	if _, err := tmp.Write(data); err != nil {
-		return errors.Join(err, discardTemp())
-	}
+	written, writeErr := tmp.Write(data)
+	if writeErr == nil && written != len(data) { writeErr = io.ErrShortWrite }
+	datadir.LogCacheWrite("thumbnail", c.dir, int64(written), writeErr)
+	if writeErr != nil { return errors.Join(writeErr, discardTemp()) }
 	if err := tmp.Close(); err != nil {
 		return errors.Join(err, discardTemp())
 	}

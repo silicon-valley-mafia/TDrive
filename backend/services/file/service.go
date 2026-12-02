@@ -413,13 +413,14 @@ func (s *Service) writeCiphertextTemp(plain io.Reader, plaintextSize int64, mast
 	if err != nil {
 		return nil, err
 	}
-	if err := s.encryptStoredStream(plain, tmp, keyCopy, plaintextSize); err != nil {
-		discardStagedTemp(tmp)
-		return nil, err
+	writeErr := s.encryptStoredStream(plain, tmp, keyCopy, plaintextSize)
+	if writeErr == nil {
+		_, writeErr = tmp.Seek(0, io.SeekStart)
 	}
-	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+	datadir.LogTempFileWrite("upload-ciphertext", tmp, writeErr)
+	if writeErr != nil {
 		discardStagedTemp(tmp)
-		return nil, err
+		return nil, writeErr
 	}
 	return tmp, nil
 }
@@ -435,18 +436,13 @@ func stageUploadPart(ctx context.Context, dir string, source io.Reader, size int
 	remove := func() {
 		discardStagedTemp(tmp)
 	}
-	written, err := io.CopyN(tmp, &contextReader{ctx: ctx, source: source}, size)
-	if err != nil {
+	written, copyErr := io.CopyN(tmp, &contextReader{ctx: ctx, source: source}, size)
+	if copyErr == nil && written != size { copyErr = io.ErrUnexpectedEOF }
+	if copyErr == nil { _, copyErr = tmp.Seek(0, io.SeekStart) }
+	datadir.LogTempFileWrite("upload-part", tmp, copyErr)
+	if copyErr != nil {
 		remove()
-		return nil, err
-	}
-	if written != size {
-		remove()
-		return nil, io.ErrUnexpectedEOF
-	}
-	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
-		remove()
-		return nil, err
+		return nil, copyErr
 	}
 	return tmp, nil
 }

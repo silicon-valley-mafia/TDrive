@@ -868,6 +868,7 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 	if err := loadCacheLocation(); err != nil {
 		fmt.Printf("Warning: configured cache location could not be loaded: %v\n", err)
 	}
+	datadir.LogCacheConfiguration("gui")
 
 	a.updates.initUpdater()
 

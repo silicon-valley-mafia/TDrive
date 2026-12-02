@@ -156,6 +156,16 @@ daemon instances in one profile inherit and load the same preference. Separate
 profiles remain separate even when a launcher intentionally reuses
 LOCALAPPDATA. This is a launch-time profile choice, not a runtime redirection.
 
+For Windows cache diagnostics, set `TDRIVE_CACHE_TRACE=1` before launching
+TDrive. The private `tdrive-dev.log` records the process ID, GUI/daemon role,
+effective `APPDATA`, `LOCALAPPDATA`, `TEMP`, `TMP`, `XDG_CACHE_HOME`,
+Go's resolved config/cache/temp directories, and the final TDrive cache root.
+Cache-write trace events record the component, storage class, byte count and
+cache root; they never record file contents or source filenames. Source-local
+upload staging is logged separately from TDrive cache writes. The trace switch
+affects logging only and is inherited by a detached CLI daemon.
+
+
 If the persistent preference directory cannot be resolved or read, the
 application disables cache-backed work rather than falling back to the OS
 default. This fail-closed state is process-local and does not rewrite either

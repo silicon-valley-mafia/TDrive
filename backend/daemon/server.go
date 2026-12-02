@@ -145,6 +145,7 @@ func Run(ctx context.Context, cfg ServerConfig) error {
 	if err := datadir.LoadCustomCacheLocation(); err != nil {
 		s.warnf("daemon: configured cache location could not be loaded: %v\n", err)
 	}
+	datadir.LogCacheConfiguration("daemon")
 
 	engine, err := core.New(runCtx, cfg.CoreConfig)
 	if err != nil {

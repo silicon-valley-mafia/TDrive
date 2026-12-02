@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"time"
+
+	"TDrive/backend/datadir"
 )
 
 // ErrChecksumMismatch means the payload on disk does not match the digest the
@@ -195,6 +197,12 @@ func downloadFileWithLimits(ctx context.Context, client *http.Client, userAgent,
 }
 
 func downloadFileWithLimitsAndValidator(ctx context.Context, client *http.Client, userAgent, url, dest string, wantSize int64, wantSHA string, progress func(done, total int64), limits downloadLimits, validateCache func() error) (err error) {
+	cacheWriteStarted := false
+	cacheWritePath := dest + partSuffix
+	var cacheWriteBytes int64
+	defer func() {
+		if cacheWriteStarted { datadir.LogStagingWrite("updater-download", cacheWritePath, cacheWriteBytes, err) }
+	}()
 	if validateCache != nil {
 		if err := validateCache(); err != nil {
 			return fmt.Errorf("download: cache volume is unavailable: %w", err)
@@ -268,9 +276,8 @@ func downloadFileWithLimitsAndValidator(ctx context.Context, client *http.Client
 	}
 	part := dest + partSuffix
 	f, root, partName, err := openDownloadPartRooted(part, validateCache)
-	if err != nil {
-		return err
-	}
+	if err != nil { return err }
+	cacheWriteStarted = true
 	defer root.Close()
 	partInfo, statErr := f.Stat()
 	if statErr != nil {
@@ -330,9 +337,9 @@ func downloadFileWithLimitsAndValidator(ctx context.Context, client *http.Client
 				}
 				return fmt.Errorf("download: response exceeds maximum size of %d bytes", limits.maxBytes)
 			}
-			if _, werr := writer.Write(buf[:n]); werr != nil {
-				return werr
-			}
+			written, werr := writer.Write(buf[:n])
+			cacheWriteBytes += int64(written)
+			if werr != nil { return werr }
 			done += int64(n)
 			if progress != nil {
 				progress(done, total)
