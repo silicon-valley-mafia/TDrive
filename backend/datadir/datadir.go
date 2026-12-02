@@ -259,6 +259,9 @@ func LogCacheWrite(component, cacheDir string, bytes int64, writeErr error) {
 // LogTempFileWrite classifies staging output without exposing file names or
 // source paths. Upload-part files outside the cache are source-local fallback.
 func LogTempFileWrite(component string, file *os.File, writeErr error) {
+	if writeErr == nil && !CacheTraceEnabled() {
+		return
+	}
 	if file == nil {
 		if writeErr != nil {
 			attrs := []any{"component", component, "pid", os.Getpid()}
@@ -275,6 +278,9 @@ func LogTempFileWrite(component string, file *os.File, writeErr error) {
 }
 
 func LogStagingWrite(component, filePath string, bytes int64, writeErr error) {
+	if writeErr == nil && !CacheTraceEnabled() {
+		return
+	}
 	storage, cacheDir, cacheSource := "outside_cache", "", ""
 	if component == "updater-install-stage" {
 		// The updater deliberately places this verified handoff beside the app
@@ -289,6 +295,9 @@ func LogStagingWrite(component, filePath string, bytes int64, writeErr error) {
 			cacheDir, _ = cacheDirectoryPath(base)
 		} else if component == "upload-part" {
 			storage = "source_local"
+		} else if component == "download-final" || component == "download-ciphertext" ||
+			component == "download-part" || component == "folder-download-workspace" {
+			storage = "destination_local"
 		} else {
 			tempRoot, rootErr := filepath.Abs(os.TempDir())
 			if rootErr == nil {

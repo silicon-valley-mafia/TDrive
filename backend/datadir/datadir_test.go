@@ -492,14 +492,29 @@ func TestLogTempFileWriteDistinguishesCacheAndSourceLocalStaging(t *testing.T) {
 	LogTempFileWrite("video-temp-test", tempFile, nil)
 	_ = tempFile.Close()
 
+	destinationFile, err := os.CreateTemp(externalDir, "tdrive-download-destination-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	destinationPayload := []byte("synthetic destination-local download")
+	if _, err := destinationFile.Write(destinationPayload); err != nil {
+		t.Fatal(err)
+	}
+	destinationName := destinationFile.Name()
+	LogTempFileWrite("download-final", destinationFile, nil)
+	_ = destinationFile.Close()
+
 	got := output.String()
 	for _, want := range []string{"logger-cache-test", "storage=tdrive_cache",
 		"cache_dir="+filepath.Join(base, appDir), "bytes="+fmt.Sprint(len(payload)),
 		"upload-part", "storage=source_local", "bytes="+fmt.Sprint(len(sourcePayload)),
-		"error_class=permission_denied", "video-temp-test", "storage=os_temp_dir"} {
+		"error_class=permission_denied", "video-temp-test", "storage=os_temp_dir",
+		"download-final", "storage=destination_local", "bytes="+fmt.Sprint(len(destinationPayload))} {
 		if !strings.Contains(got, want) { t.Errorf("log missing %q:\n%s", want, got) }
 	}
-	if strings.Contains(got, sourceName) || strings.Contains(got, string(payload)) || strings.Contains(got, string(sourcePayload)) {
+	if strings.Contains(got, sourceName) || strings.Contains(got, destinationName) ||
+		strings.Contains(got, string(payload)) || strings.Contains(got, string(sourcePayload)) ||
+		strings.Contains(got, string(destinationPayload)) {
 		t.Fatalf("log contains a file name or payload: %s", got)
 	}
 }

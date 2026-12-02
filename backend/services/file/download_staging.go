@@ -3,6 +3,8 @@ package file
 import (
 	"fmt"
 	"os"
+
+	"TDrive/backend/datadir"
 	"path/filepath"
 )
 
@@ -25,6 +27,7 @@ func createFolderDownloadStaging(parentPath string) (resolvedParent, stagingPath
 	if err != nil {
 		return "", "", err
 	}
+	datadir.LogStagingWrite("folder-download-workspace", stagingPath, 0, nil)
 	return resolvedParent, stagingPath, nil
 }
 
