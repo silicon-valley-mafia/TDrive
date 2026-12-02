@@ -330,12 +330,9 @@ func OpenCacheFile(path string) (*os.File, error) {
 		return nil, ErrPathOutsideCache
 	}
 	mu.RLock()
-	unavailable := cacheUnavailable
 	base := cacheOverride
-	marker := cacheMarker
-	markerRequired := cacheMarkerRequired
 	mu.RUnlock()
-	if unavailable || (markerRequired && marker == "") {
+	if cacheLocationUntrusted() {
 		// The cache root is unknown or its persisted volume identity is invalid.
 		// Do not classify any source as external: upload callers would otherwise
 		// fall back to os.Open and could read through a vanished cache mount's
@@ -369,6 +366,13 @@ func OpenCacheFile(path string) (*os.File, error) {
 		return nil, ErrPathOutsideCache
 	}
 	relative, resolvedInside := relativePath(cacheDir, resolved)
+	if !resolvedInside && !lexicallyInside {
+		// Windows directory junctions are not resolved by filepath.EvalSymlinks.
+		// Use directory identity to retain cache ownership through an alias.
+		if identityRelative, ok := relativePathByIdentity(cacheDir, absolute); ok {
+			relative, resolvedInside = identityRelative, true
+		}
+	}
 	if lexicallyInside && !resolvedInside {
 		return nil, fmt.Errorf("datadir: cache file path resolves outside configured cache directory")
 	}
@@ -960,10 +964,7 @@ func removeTempFile(file *os.File, cacheOnly bool) error {
 	if closeErr != nil {
 		return fmt.Errorf("datadir: close temp file: %w", closeErr)
 	}
-	mu.RLock()
-	cacheUnavailable := cacheUnavailable
-	mu.RUnlock()
-	if cacheUnavailable {
+	if cacheLocationUntrusted() {
 		// The selected cache root is unknown. Leaving an owned temp in place is
 		// safer than resolving an old/default cache path and deleting the wrong file.
 		return fmt.Errorf("datadir: leave temp in place while cache is unavailable: %w", ErrCacheUnavailable)
@@ -1096,15 +1097,24 @@ func removeCacheDirOnRoot(root *os.Root, cacheDir, name string, validate func() 
 	return nil
 }
 
+// cacheLocationUntrusted reports states where the persisted cache location
+// cannot be used to classify or remove paths safely. A missing marker on an
+// explicitly selected volume is the sentinel installed for an unreadable or
+// malformed preference.
+func cacheLocationUntrusted() bool {
+	mu.RLock()
+	defer mu.RUnlock()
+	return cacheUnavailable || (cacheMarkerRequired && cacheMarker == "")
+}
+
 // relativeToCacheDir detects cache-owned paths without creating directories.
 // It compares both the configured spelling and resolved filesystem paths so
 // aliases (for example macOS /var -> /private/var) retain the same ownership.
 func relativeToCacheDir(path string) (string, bool, error) {
 	mu.RLock()
-	unavailable := cacheUnavailable
 	base := cacheOverride
 	mu.RUnlock()
-	if unavailable {
+	if cacheLocationUntrusted() {
 		return "", false, nil
 	}
 	cacheDir, err := cacheDirectoryPath(base)
@@ -1129,6 +1139,9 @@ func relativeToCacheDir(path string) (string, bool, error) {
 		if relative, ok := relativePath(resolvedCache, resolvedPath); ok {
 			return relative, true, nil
 		}
+	}
+	if relative, ok := relativePathByIdentity(cacheDir, path); ok {
+		return relative, true, nil
 	}
 	return "", false, nil
 }

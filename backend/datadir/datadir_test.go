@@ -1016,6 +1016,68 @@ func TestOpenCacheFileKeepsSelectedVolumeDescriptorAfterPathReplacement(t *testi
 	}
 }
 
+func TestOpenCacheFileTreatsWindowsJunctionToCacheAsCacheOwned(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows directory junctions are specific to Windows")
+	}
+	clearOverride(t)
+	base := t.TempDir()
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, marker)
+	cacheDir, err := CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "junction-cache-source.jpg"
+	if err := os.WriteFile(filepath.Join(cacheDir, name), []byte("cache-owned bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	junction := filepath.Join(t.TempDir(), "cache-junction")
+	createWindowsDirectoryJunction(t, junction, cacheDir)
+
+	file, err := OpenCacheFile(filepath.Join(junction, name))
+	if err != nil {
+		t.Fatalf("open cache file through a Windows junction: %v", err)
+	}
+	defer file.Close()
+	got, err := io.ReadAll(file)
+	if err != nil || string(got) != "cache-owned bytes" {
+		t.Fatalf("cache file through junction = %q err=%v", got, err)
+	}
+	if relative, owned, err := relativeToCacheDir(filepath.Join(junction, name)); err != nil || !owned || relative != name {
+		t.Fatalf("relativeToCacheDir through junction = (%q, %v, %v), want (%q, true, nil)", relative, owned, err, name)
+	}
+}
+
+func TestRemoveTempFileLeavesCacheFileWhenPreferenceMarkerIsUntrusted(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, marker)
+	tmp, err := CreateCacheTemp("tdrive-untrusted-marker-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := tmp.Name()
+	if _, err := tmp.WriteString("retain cache temp"); err != nil {
+		_ = tmp.Close()
+		t.Fatal(err)
+	}
+	SetCustomCache(base, "")
+	if err := RemoveTempFile(tmp); !errors.Is(err, ErrCacheUnavailable) {
+		t.Fatalf("RemoveTempFile error = %v, want ErrCacheUnavailable", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "retain cache temp" {
+		t.Fatalf("cache temp after untrusted preference = %q err=%v", got, err)
+	}
+}
+
 func TestOpenCacheFileReportsOutsidePath(t *testing.T) {
 	clearOverride(t)
 	SetCache(t.TempDir())

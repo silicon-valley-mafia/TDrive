@@ -281,6 +281,38 @@ func pathIsWithin(parent, child string) bool {
 			!strings.HasPrefix(relative, ".."+string(filepath.Separator))))
 }
 
+// relativePathByIdentity resolves directory aliases such as Windows junctions
+// that filepath.EvalSymlinks deliberately leaves unchanged. It compares the
+// existing directory prefixes by file identity and accepts only descendants
+// of root; unrelated paths sharing an ancestor remain outside.
+func relativePathByIdentity(root, path string) (string, bool) {
+	absoluteRoot, err := filepath.Abs(root)
+	if err != nil {
+		return "", false
+	}
+	absolutePath, err := filepath.Abs(path)
+	if err != nil {
+		return "", false
+	}
+	rootIdentities := existingPathIdentities(absoluteRoot)
+	pathIdentities := existingPathIdentities(absolutePath)
+	for _, rootIdentity := range rootIdentities {
+		for _, pathIdentity := range pathIdentities {
+			if !os.SameFile(rootIdentity.info, pathIdentity.info) {
+				continue
+			}
+			relative, err := filepath.Rel(rootIdentity.suffix, pathIdentity.suffix)
+			if err != nil || relative == "." || relative == ".." ||
+				filepath.IsAbs(relative) ||
+				strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+					continue
+			}
+			return filepath.Clean(relative), true
+		}
+	}
+	return "", false
+}
+
 func cacheLocationPathsOverlap(a, b string) bool {
 	return PathsOverlap(a, b)
 }
