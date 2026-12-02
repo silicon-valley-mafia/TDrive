@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -86,6 +87,41 @@ func TestDefaultCacheDirRejectsMissingChildBelowSymlinkIntoPersistentData(t *tes
 	}
 	if _, err := os.Lstat(cacheRoot); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("overlapping cache path was created through a symlink: %v", err)
+	}
+}
+
+func TestDefaultCacheDirRejectsMissingChildBelowWindowsJunctionIntoPersistentData(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows directory junctions are specific to Windows")
+	}
+	clearOverride(t)
+	Set(t.TempDir())
+	dataDir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Directory junctions can be created without enabling Windows' symbolic
+	// link privilege. They are common in redirected profiles and can make two
+	// different-looking LOCALAPPDATA/APPDATA paths name the same storage.
+	junction := filepath.Join(t.TempDir(), "cache-junction")
+	cmd := exec.Command("cmd.exe", "/c", "mklink", "/J", junction, dataDir)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Skipf("create Windows directory junction: %v: %s", err, output)
+	}
+	t.Cleanup(func() { _ = os.Remove(junction) })
+
+	t.Setenv("LOCALAPPDATA", filepath.Join(junction, "not-created-yet"))
+	cacheRoot := filepath.Join(junction, "not-created-yet", appDir)
+	if _, err := os.Lstat(cacheRoot); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("test setup unexpectedly created the cache path: %v", err)
+	}
+	if _, err := CacheDir(); err == nil || !strings.Contains(err.Error(), "persistent application data") {
+		t.Fatalf("CacheDir error = %v, want Windows junction overlap rejection (dataDir=%q)", err, dataDir)
+	}
+	if _, err := os.Lstat(cacheRoot); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("overlapping cache path was created through a Windows junction: %v", err)
 	}
 }
 
