@@ -1,6 +1,7 @@
 // Package datadir centralizes where TDrive keeps its own files. On desktop,
-// daemon and CLI this stays os.UserConfigDir()/TDrive for data and
-// os.UserCacheDir()/TDrive for cache, exactly as before. On mobile those
+// daemon and CLI use os.UserConfigDir()/TDrive for data and the OS cache base
+// for disposable files. Nonstandard Windows APPDATA profiles receive their
+// own cache directory under LOCALAPPDATA. On mobile those
 // defaults can be wrong -- Go's home dir is /sdcard on Android when HOME is
 // unset, so the OS-convention dirs land on shared external storage -- and the
 // host overrides the bases with the app-private sandbox at startup.
@@ -8,6 +9,7 @@ package datadir
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -15,6 +17,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 )
@@ -149,14 +152,7 @@ func OpenCacheFile(path string) (*os.File, error) {
 		// default cache root. Callers may still open a user-selected external file.
 		return nil, ErrPathOutsideCache
 	}
-	if base == "" {
-		var err error
-		base, err = os.UserCacheDir()
-		if err != nil {
-			return nil, ErrPathOutsideCache
-		}
-	}
-	cacheDirSpelled, err := filepath.Abs(filepath.Join(base, appDir))
+	cacheDirSpelled, err := cacheDirectoryPath(base)
 	if err != nil {
 		return nil, fmt.Errorf("datadir: resolve TDrive cache directory: %w", err)
 	}
@@ -279,6 +275,89 @@ func Dir() (string, error) {
 	root := dataOverride
 	mu.RUnlock()
 	return resolve(root, os.UserConfigDir)
+}
+
+// dataDirectoryPath returns the effective persistent-data path without creating
+// it. Cache ownership checks use this to compute the same Windows profile
+// namespace as CacheDir without touching persistent storage for unrelated files.
+func dataDirectoryPath() (string, error) {
+	mu.RLock()
+	root := dataOverride
+	mu.RUnlock()
+	if root == "" {
+		var err error
+		root, err = os.UserConfigDir()
+		if err != nil {
+			return "", err
+		}
+	}
+	absolute, err := filepath.Abs(filepath.Join(root, appDir))
+	if err != nil {
+		return "", fmt.Errorf("datadir: resolve persistent data path: %w", err)
+	}
+	return filepath.Clean(absolute), nil
+}
+
+// cacheDirectoryPath returns the active cache path spelling without creating it.
+// An empty base means the operating-system default and therefore includes the
+// profile isolation rule used by resolveDefaultCacheDir.
+func cacheDirectoryPath(base string) (string, error) {
+	if base != "" {
+		absolute, err := filepath.Abs(filepath.Join(base, appDir))
+		if err != nil {
+			return "", fmt.Errorf("resolve configured cache directory: %w", err)
+		}
+		return filepath.Clean(absolute), nil
+	}
+	cacheBase, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	dataDir, err := dataDirectoryPath()
+	if err != nil {
+		return "", err
+	}
+	return defaultCachePath(cacheBase, dataDir)
+}
+
+// defaultCachePath preserves the conventional Windows cache path for the
+// normal sibling APPDATA/LOCALAPPDATA profile. When a launcher points APPDATA
+// somewhere else while reusing LOCALAPPDATA, it gives that persistent profile
+// a stable private cache directory. This prevents different TDrive profiles
+// from racing over scratch files or clearing each other's disposable data.
+// If the conventional cache path itself overlaps persistent data, keep that
+// path so the caller's overlap guard fails closed rather than masking a broken
+// environment by moving cache storage beside the data directory.
+func defaultCachePath(cacheBase, dataDir string) (string, error) {
+	absoluteCacheBase, err := filepath.Abs(cacheBase)
+	if err != nil {
+		return "", fmt.Errorf("resolve default cache base: %w", err)
+	}
+	absoluteDataDir, err := filepath.Abs(dataDir)
+	if err != nil {
+		return "", fmt.Errorf("resolve persistent data directory: %w", err)
+	}
+	absoluteCacheBase = filepath.Clean(absoluteCacheBase)
+	absoluteDataDir = filepath.Clean(absoluteDataDir)
+	defaultRoot := filepath.Join(absoluteCacheBase, appDir)
+	if runtime.GOOS != "windows" || cacheLocationPathsOverlap(defaultRoot, absoluteDataDir) {
+		return defaultRoot, nil
+	}
+
+	// Windows' conventional per-user pair is %APPDATA%=...\\AppData\\Roaming
+	// and %LOCALAPPDATA%=...\\AppData\\Local. Keep the historic cache path
+	// when the effective data directory is that profile's Roaming\\TDrive.
+	conventionalDataDir := filepath.Join(filepath.Dir(absoluteCacheBase), "Roaming", appDir)
+	if strings.EqualFold(absoluteDataDir, filepath.Clean(conventionalDataDir)) {
+		return defaultRoot, nil
+	}
+
+	// Hash the normalized absolute data path rather than the user name or any
+	// account material. A short 128-bit prefix is sufficient as a directory
+	// namespace and remains stable across process restarts and path casing.
+	profileDigest := sha256.Sum256([]byte("tdrive-cache-profile-v1\n" + strings.ToLower(absoluteDataDir)))
+	profileDirectory := appDir + "-profile-" + hex.EncodeToString(profileDigest[:16])
+	return filepath.Join(absoluteCacheBase, profileDirectory), nil
 }
 
 // ValidateCacheVolume verifies the selected cache root and its identity marker
@@ -406,8 +485,9 @@ func validateCacheRoot(root, marker string, markerRequired bool) error {
 	return nil
 }
 
-// CacheDir returns TDrive's cache directory, creating it 0700. Defaults to
-// os.UserCacheDir()/TDrive; SetCache or SetCustomCache replaces the base.
+// CacheDir returns TDrive's cache directory, creating it 0700. The default
+// uses os.UserCacheDir(), with Windows profile isolation for nonstandard
+// APPDATA roots; SetCache or SetCustomCache replaces the base.
 func CacheDir() (string, error) {
 	mu.RLock()
 	root := cacheOverride
@@ -437,8 +517,8 @@ func CacheDir() (string, error) {
 }
 
 // resolveDefaultCacheDir keeps disposable cache data separate from TDrive's
-// persistent data even when launchers override the Windows APPDATA and
-// LOCALAPPDATA variables to the same or nested locations.
+// persistent data and isolates nonstandard Windows APPDATA profiles that share
+// one LOCALAPPDATA root.
 func resolveDefaultCacheDir() (string, error) {
 	cacheBase, err := os.UserCacheDir()
 	if err != nil {
@@ -448,7 +528,10 @@ func resolveDefaultCacheDir() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("datadir: resolve persistent data directory before default cache: %w", err)
 	}
-	cacheRoot := filepath.Join(cacheBase, appDir)
+	cacheRoot, err := defaultCachePath(cacheBase, dataDir)
+	if err != nil {
+		return "", fmt.Errorf("datadir: resolve profile cache directory: %w", err)
+	}
 	if cacheLocationPathsOverlap(cacheRoot, dataDir) {
 		return "", fmt.Errorf("datadir: default cache directory overlaps persistent application data")
 	}
@@ -468,7 +551,7 @@ func resolveDefaultCacheDir() (string, error) {
 		cacheLocationPathsOverlap(resolvedCacheRoot, resolvedDataDir) {
 		return "", fmt.Errorf("datadir: default cache directory resolves into persistent application data")
 	}
-	return resolve(cacheBase, func() (string, error) { return cacheBase, nil })
+	return resolveDirectory(cacheRoot)
 }
 
 // resolveExistingPath canonicalizes the longest existing prefix and then
@@ -769,9 +852,18 @@ func relativeToCacheDir(path string) (string, bool, error) {
 			return "", false, fmt.Errorf("datadir: resolve cache base: %w", err)
 		}
 	}
-	cacheDir, err := filepath.Abs(filepath.Join(base, appDir))
+	cacheDir, err := cacheDirectoryPath(base)
 	if err != nil {
 		return "", false, fmt.Errorf("datadir: resolve cache directory: %w", err)
+	}
+	if base == "" {
+		dataDir, dataErr := dataDirectoryPath()
+		if dataErr != nil {
+			return "", false, fmt.Errorf("datadir: resolve persistent data directory for cache ownership: %w", dataErr)
+		}
+		if cacheLocationPathsOverlap(cacheDir, dataDir) {
+			return "", false, nil
+		}
 	}
 	if relative, ok := relativePath(cacheDir, path); ok {
 		return relative, true, nil
@@ -890,7 +982,10 @@ func resolve(root string, base func() (string, error)) (string, error) {
 		}
 	}
 
-	dir := filepath.Join(root, appDir)
+	return resolveDirectory(filepath.Join(root, appDir))
+}
+
+func resolveDirectory(dir string) (string, error) {
 	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return "", err
 	}

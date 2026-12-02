@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"TDrive/backend/datadir"
 )
 
 // assetTagPattern pulls the release tag out of a cached payload name so the
@@ -13,23 +15,14 @@ import (
 var assetTagPattern = regexp.MustCompile(`^TDrive-(v[0-9][^-]*)-`)
 
 func defaultCacheDir() string {
-	return resolveDefaultCacheDir(os.UserCacheDir, os.MkdirTemp)
-}
-
-func resolveDefaultCacheDir(
-	userCacheDir func() (string, error),
-	makeTempDir func(string, string) (string, error),
-) string {
-	base, err := userCacheDir()
-	if err == nil && base != "" {
-		return filepath.Join(base, "TDrive", "updates")
-	}
-
-	dir, err := makeTempDir("", "TDrive-updates-*")
+	cacheDir, err := datadir.CacheDir()
 	if err != nil {
+		// The centralized resolver owns the platform default, custom profile
+		// namespaces, and fail-closed overlap checks. Do not create an unrelated
+		// temp directory or bypass those checks when it is unavailable.
 		return ""
 	}
-	return dir
+	return filepath.Join(cacheDir, "updates")
 }
 
 func ensureCacheDir(dir string) error {

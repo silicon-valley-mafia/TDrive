@@ -10,6 +10,11 @@ files are not moved when the cache location changes and are never treated as
 evictable cache.
 
 The datadir.CacheDir() function is the common root for disposable disk data.
+On Windows, the conventional Roaming/Local profile pair keeps the historical
+%LOCALAPPDATA%\\TDrive path. A nonstandard %APPDATA% profile receives a
+stable profile-specific sibling directory under %LOCALAPPDATA%, so profiles
+that share one OS cache base do not share TDrive's scratch files or disposable
+cache entries.
 The current cache-backed users include the thumbnail cache, photo-backup staging,
 app-owned upload scratch files, and desktop updater payloads. Temporary download
 files that sit beside the user's selected destination remain there so download
@@ -135,16 +140,21 @@ environment/profile that resolves that root. The GUI-launched CLI daemon
 inherits the GUI process environment and loads the same preference before
 constructing the engine.
 
-A separately launched process with a different valid `%APPDATA%` resolves a
-different TDrive data profile and will not see the first profile's
-`cache-location.json`. With no preference in that profile, it uses Go's
-default cache under `%LOCALAPPDATA%\TDrive`. If both profiles share the same
-`%LOCALAPPDATA%`, their default cache paths are shared even though their
-persistent data and process-lock paths differ. Launchers that intentionally
-create separate TDrive profiles should isolate both environment roots when
-those profiles must not share disposable cache files. A child process does not
-change the parent process's environment; this is a launch-time profile choice,
-not a runtime redirection.
+The conventional profile pair is `%APPDATA%=...\AppData\Roaming` and
+`%LOCALAPPDATA%=...\AppData\Local`; this pair retains the established
+`%LOCALAPPDATA%\TDrive` directory. When APPDATA resolves to another location,
+the default cache directory is named
+`%LOCALAPPDATA%\TDrive-profile-<profile-id>`, where the stable profile ID is
+derived from the normalized absolute persistent-data path. Distinct APPDATA
+profiles sharing one LOCALAPPDATA therefore receive distinct cache roots.
+The previous shared `%LOCALAPPDATA%\TDrive` directory is left untouched; it
+is not migrated or deleted. A profile's custom cache-location preference
+continues to use the explicitly selected directory.
+
+A child process does not change the parent process's environment; GUI and
+daemon instances in one profile inherit and load the same preference. Separate
+profiles remain separate even when a launcher intentionally reuses
+LOCALAPPDATA. This is a launch-time profile choice, not a runtime redirection.
 
 If the persistent preference directory cannot be resolved or read, the
 application disables cache-backed work rather than falling back to the OS

@@ -451,13 +451,26 @@ func TestCacheDirDefaultsToUserCacheDir(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
-	t.Setenv("LOCALAPPDATA", filepath.Join(home, "LOCALAPPDATA"))
+	if runtime.GOOS == "windows" {
+		local := filepath.Join(home, "AppData", "Local")
+		t.Setenv("LOCALAPPDATA", local)
+		t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+	} else {
+		t.Setenv("LOCALAPPDATA", filepath.Join(home, "LOCALAPPDATA"))
+	}
 
 	base, err := os.UserCacheDir()
 	if err != nil {
 		t.Fatalf("UserCacheDir: %v", err)
 	}
-	want := filepath.Join(base, "TDrive")
+	dataDir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := defaultCachePath(base, dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	got, err := CacheDir()
 	if err != nil {
@@ -467,6 +480,100 @@ func TestCacheDirDefaultsToUserCacheDir(t *testing.T) {
 		t.Fatalf("CacheDir = %q, want %q", got, want)
 	}
 	assertPrivateDir(t, got)
+}
+
+func TestWindowsDefaultCacheKeepsConventionalProfilePath(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows profile cache conventions are specific to Windows")
+	}
+	clearOverride(t)
+	home := t.TempDir()
+	local := filepath.Join(home, "AppData", "Local")
+	roaming := filepath.Join(home, "AppData", "Roaming")
+	t.Setenv("LOCALAPPDATA", local)
+	t.Setenv("APPDATA", roaming)
+
+	got, err := CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(local, appDir)
+	if got != want {
+		t.Fatalf("default cache directory = %q, want conventional profile path %q", got, want)
+	}
+}
+
+func TestWindowsDefaultCacheSeparatesDifferentAPPDATAProfiles(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows profile cache isolation is specific to Windows")
+	}
+	clearOverride(t)
+	home := t.TempDir()
+	local := filepath.Join(home, "AppData", "Local")
+	profileA := filepath.Join(home, "TDriveProfiles", "A", "Roaming")
+	profileB := filepath.Join(home, "TDriveProfiles", "B", "Roaming")
+	t.Setenv("LOCALAPPDATA", local)
+	t.Setenv("APPDATA", profileA)
+
+	cacheA, err := CacheDir()
+	if err != nil {
+		t.Fatalf("resolve profile A cache: %v", err)
+	}
+	tempA := filepath.Join(cacheA, "tdrive-upload-profile-a")
+	if err := os.WriteFile(tempA, []byte("profile A"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// A separate APPDATA profile launched with the same LOCALAPPDATA must
+	// receive a different default cache directory, just as it receives a
+	// different persistent data directory.
+	t.Setenv("APPDATA", profileB)
+	Set("")
+	SetCache("")
+	cacheB, err := CacheDir()
+	if err != nil {
+		t.Fatalf("resolve profile B cache: %v", err)
+	}
+	if filepath.Clean(cacheA) == filepath.Clean(cacheB) {
+		t.Fatalf("different APPDATA profiles share one cache directory: %q", cacheA)
+	}
+	if filepath.Dir(cacheA) != local || filepath.Dir(cacheB) != local {
+		t.Fatalf("profile caches are not siblings below LOCALAPPDATA: A=%q B=%q", cacheA, cacheB)
+	}
+
+	tempB := filepath.Join(cacheB, "tdrive-upload-profile-b")
+	if err := os.WriteFile(tempB, []byte("profile B"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := CleanupCacheTemps(); err != nil {
+		t.Fatalf("clean profile B cache: %v", err)
+	}
+	if got, err := os.ReadFile(tempA); err != nil || string(got) != "profile A" {
+		t.Fatalf("profile B cleanup touched profile A cache: contents=%q err=%v", got, err)
+	}
+	if _, err := os.Lstat(tempB); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("profile B orphan was not cleaned from its own cache: %v", err)
+	}
+}
+
+func TestWindowsDefaultCacheProfileHashIgnoresPathCase(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows profile paths are case-insensitive")
+	}
+	root := t.TempDir()
+	cacheBase := filepath.Join(root, "AppData", "Local")
+	dataDir := filepath.Join(root, "alternate", "Roaming", appDir)
+	first, err := defaultCachePath(cacheBase, dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := defaultCachePath(cacheBase, strings.ToUpper(dataDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != second {
+		t.Fatalf("case-only APPDATA difference changed profile cache path: %q != %q", first, second)
+	}
 }
 
 func TestOverridesAreIndependent(t *testing.T) {
@@ -486,8 +593,12 @@ func TestOverridesAreIndependent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UserCacheDir: %v", err)
 	}
-	if got, _ := CacheDir(); got != filepath.Join(base, "TDrive") {
-		t.Fatalf("CacheDir after Set = %q, want default under %q", got, base)
+	expected, err := defaultCachePath(base, filepath.Join(data, appDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := CacheDir(); got != expected {
+		t.Fatalf("CacheDir after Set = %q, want default profile cache %q", got, expected)
 	}
 
 	cache := t.TempDir()
@@ -954,11 +1065,11 @@ func TestOpenCacheFileDoesNotUseDefaultCacheWhenPreferenceIsUnavailable(t *testi
 	} else {
 		t.Setenv("XDG_CACHE_HOME", defaultBase)
 	}
-	defaultCache, err := os.UserCacheDir()
+	defaultCacheDirectory, err := cacheDirectoryPath("")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defaultPath := filepath.Join(defaultCache, appDir, "legacy-cache-file")
+	defaultPath := filepath.Join(defaultCacheDirectory, "legacy-cache-file")
 	if err := os.MkdirAll(filepath.Dir(defaultPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -1349,11 +1460,10 @@ func TestLoadCustomCacheLocationDisablesCacheWhenPreferenceDirectoryIsUnavailabl
 		t.Setenv("HOME", cacheBase)
 		t.Setenv("XDG_CACHE_HOME", filepath.Join(cacheBase, "cache"))
 	}
-	defaultCache, err := os.UserCacheDir()
+	defaultTDriveCache, err := cacheDirectoryPath("")
 	if err != nil {
-		t.Fatalf("resolve default cache for assertion: %v", err)
+		t.Fatal(err)
 	}
-	defaultTDriveCache := filepath.Join(defaultCache, appDir)
 
 	invalidDataRoot := filepath.Join(t.TempDir(), "data-root-is-a-file")
 	if err := os.WriteFile(invalidDataRoot, []byte("not a directory"), 0o600); err != nil {

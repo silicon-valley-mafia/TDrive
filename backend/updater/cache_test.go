@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"TDrive/backend/datadir"
 )
 
 func touch(t *testing.T, dir, name string) {
@@ -20,71 +22,32 @@ func exists(path string) bool {
 	return err == nil
 }
 
-func TestResolveDefaultCacheDirKeepsPersistentUserCache(t *testing.T) {
-	tempCalled := false
-	got := resolveDefaultCacheDir(
-		func() (string, error) { return filepath.Join("home", "cache"), nil },
-		func(_, _ string) (string, error) {
-			tempCalled = true
-			return "", nil
-		},
-	)
+func TestDefaultCacheDirUsesCentralCacheResolver(t *testing.T) {
+	dataBase := t.TempDir()
+	cacheBase := t.TempDir()
+	datadir.Set(dataBase)
+	datadir.SetCache(cacheBase)
+	t.Cleanup(func() {
+		datadir.Set("")
+		datadir.SetCache("")
+	})
 
-	want := filepath.Join("home", "cache", "TDrive", "updates")
+	got := defaultCacheDir()
+	want := filepath.Join(cacheBase, "TDrive", "updates")
 	if got != want {
-		t.Fatalf("default cache dir = %q, want %q", got, want)
-	}
-	if tempCalled {
-		t.Fatal("private temporary fallback must not run when the user cache is available")
+		t.Fatalf("default updater cache = %q, want centralized cache path %q", got, want)
 	}
 }
 
-func TestResolveDefaultCacheDirCreatesPrivateUnpredictableFallback(t *testing.T) {
-	tempRoot := t.TempDir()
-	var requestedRoot, requestedPattern string
-	makeTemp := func(root, pattern string) (string, error) {
-		requestedRoot, requestedPattern = root, pattern
-		return os.MkdirTemp(tempRoot, pattern)
-	}
-	userCacheUnavailable := func() (string, error) {
-		return "", errors.New("user cache unavailable")
-	}
+func TestDefaultCacheDirFailsClosedWhenCentralCacheIsUnavailable(t *testing.T) {
+	datadir.SetCacheUnavailable()
+	t.Cleanup(func() {
+		datadir.Set("")
+		datadir.SetCache("")
+	})
 
-	first := resolveDefaultCacheDir(userCacheUnavailable, makeTemp)
-	second := resolveDefaultCacheDir(userCacheUnavailable, makeTemp)
-
-	if first == "" || second == "" {
-		t.Fatal("private temporary fallback must return a usable directory")
-	}
-	if first == second {
-		t.Fatalf("fallback cache directories must be unpredictable, both were %q", first)
-	}
-	if filepath.Dir(first) != tempRoot || filepath.Dir(second) != tempRoot {
-		t.Fatalf("fallback cache directories must come from MkdirTemp: %q and %q", first, second)
-	}
-	if requestedRoot != "" || requestedPattern != "TDrive-updates-*" {
-		t.Fatalf("MkdirTemp called with root %q and pattern %q", requestedRoot, requestedPattern)
-	}
-	if runtime.GOOS != "windows" {
-		for _, dir := range []string{first, second} {
-			info, err := os.Stat(dir)
-			if err != nil {
-				t.Fatalf("stat fallback cache %q: %v", dir, err)
-			}
-			if got := info.Mode().Perm(); got != 0o700 {
-				t.Fatalf("fallback cache permissions = %#o, want 0700", got)
-			}
-		}
-	}
-}
-
-func TestResolveDefaultCacheDirFailsClosedWhenPrivateFallbackFails(t *testing.T) {
-	got := resolveDefaultCacheDir(
-		func() (string, error) { return "", errors.New("user cache unavailable") },
-		func(_, _ string) (string, error) { return "", errors.New("temp unavailable") },
-	)
-	if got != "" {
-		t.Fatalf("cache dir = %q, want empty path so download fails closed", got)
+	if got := defaultCacheDir(); got != "" {
+		t.Fatalf("default updater cache = %q, want empty path when datadir disables cache", got)
 	}
 }
 
