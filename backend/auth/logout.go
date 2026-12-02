@@ -50,13 +50,9 @@ func ClearUserData(mode LogoutMode) error {
 		}
 	}
 	if mode == LogoutFull {
-		cacheDir, err := datadir.CacheDir()
-		if err != nil {
-			return fmt.Errorf("auth: locate cache dir: %w", err)
-		}
 		// Only the disposable thumbnail subtree is account-scoped here. Keep
 		// unrelated application caches intact and make repeated logout safe.
-		if err := os.RemoveAll(filepath.Join(cacheDir, "thumbnails")); err != nil {
+		if err := datadir.RemoveCacheDir("thumbnails"); err != nil {
 			return fmt.Errorf("auth: clear thumbnail cache: %w", err)
 		}
 		if err := datadir.CleanupCacheTemps(); err != nil {
@@ -65,10 +61,10 @@ func ClearUserData(mode LogoutMode) error {
 		// Native backup adapters stage originals in these dedicated directories.
 		// The app drains backup work before calling us, so no worker can recreate
 		// them after logout. Never remove user-selected source folders here.
-		if err := os.RemoveAll(filepath.Join(cacheDir, "photo-backup-stage")); err != nil {
+		if err := datadir.RemoveCacheDir("photo-backup-stage"); err != nil {
 			return fmt.Errorf("auth: clear photo backup staging: %w", err)
 		}
-		if err := os.RemoveAll(filepath.Join(cacheDir, "photo-backup-desktop")); err != nil {
+		if err := datadir.RemoveCacheDir("photo-backup-desktop"); err != nil {
 			return fmt.Errorf("auth: clear desktop photo staging: %w", err)
 		}
 		if runtime.GOOS == "ios" {

@@ -548,6 +548,83 @@ func TestLogCacheConfigurationReportsWindowsEnvironment(t *testing.T) {
 	}
 }
 
+
+func TestRemoveCacheDirRemovesOnlyDirectCacheChildren(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	SetCache(base)
+	cacheDir, err := CacheDir()
+	if err != nil {
+		t.Fatalf("resolve cache directory: %v", err)
+	}
+	target := filepath.Join(cacheDir, "photo-backup-desktop")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "staged.jpg"), []byte("staged photo"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{"", ".", "..", "../outside", "nested/child", `nested\child`, cacheDir} {
+		if err := RemoveCacheDir(invalid); err == nil {
+			t.Errorf("RemoveCacheDir(%q) unexpectedly succeeded", invalid)
+		}
+	}
+	if err := RemoveCacheDir("photo-backup-desktop"); err != nil {
+		t.Fatalf("remove cache directory: %v", err)
+	}
+	if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("cache directory still exists: %v", err)
+	}
+}
+
+func TestRemoveCacheDirStaysBoundToOpenedVolumeDuringMountPathSwap(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming an opened directory is not supported by Windows")
+	}
+	clearOverride(t)
+	base := t.TempDir()
+	SetCache(base)
+	cacheDir, err := CacheDir()
+	if err != nil {
+		t.Fatalf("resolve cache directory: %v", err)
+	}
+	name := "photo-backup-desktop"
+	originalTarget := filepath.Join(cacheDir, name)
+	if err := os.Mkdir(originalTarget, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(originalTarget, "original.jpg"), []byte("mounted volume"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(cacheDir)
+	if err != nil {
+		t.Fatalf("open cache root: %v", err)
+	}
+	defer root.Close()
+
+	detached := cacheDir + "-detached"
+	fallback := filepath.Join(cacheDir, name)
+	validateAndSwap := func() error {
+		if err := os.Rename(cacheDir, detached); err != nil {
+			return fmt.Errorf("simulate selected volume disappearing: %w", err)
+		}
+		if err := os.MkdirAll(fallback, 0o700); err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(fallback, "underlying.jpg"), []byte("underlying mount-point data"), 0o600)
+	}
+	if err := removeCacheDirOnRoot(root, cacheDir, name, validateAndSwap); err != nil {
+		t.Fatalf("remove using pinned cache root: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(detached, name)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("directory in the opened volume was not removed: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(fallback, "underlying.jpg")); err != nil || string(got) != "underlying mount-point data" {
+		t.Fatalf("replacement mount-point data was changed: got=%q err=%v", got, err)
+	}
+}
+
+
 func TestCacheDirDefaultsToUserCacheDir(t *testing.T) {
 	clearOverride(t)
 	home := t.TempDir()

@@ -1011,6 +1011,78 @@ func removeTempFile(file *os.File, cacheOnly bool) error {
 	return nil
 }
 
+// RemoveCacheDir removes one direct child directory of TDrive's cache root.
+// It pins the cache root with os.Root so a removable volume disappearing
+// between validation and deletion cannot redirect RemoveAll to the underlying
+// mount-point directory. The child name must be a single path component.
+func RemoveCacheDir(name string) error {
+	if name == "" || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, `/\\`) {
+		return fmt.Errorf("datadir: cache directory name must be one path component")
+	}
+	cacheDir, err := CacheDir()
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(cacheDir)
+	if err != nil {
+		return fmt.Errorf("datadir: open cache root for directory cleanup: %w", err)
+	}
+	defer root.Close()
+	return removeCacheDirOnRoot(root, cacheDir, name, ValidateCacheVolume)
+}
+
+// removeCacheDirOnRoot validates the pathname against the opened root, runs
+// the volume validator, then performs deletion relative to that still-open
+// root. If the mount path is replaced after validation, Root.RemoveAll remains
+// bound to the original directory rather than following the new pathname.
+func removeCacheDirOnRoot(root *os.Root, cacheDir, name string, validate func() error) error {
+	if root == nil || name == "" || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, `/\\`) {
+		return fmt.Errorf("datadir: invalid pinned cache directory cleanup request")
+	}
+	openedRoot, err := root.Stat(".")
+	if err != nil {
+		return fmt.Errorf("datadir: inspect opened cache root: %w", err)
+	}
+	pathRoot, err := os.Lstat(cacheDir)
+	if err != nil || !pathRoot.IsDir() || !os.SameFile(openedRoot, pathRoot) {
+		if err == nil {
+			err = fmt.Errorf("cache root changed while opening")
+		}
+		return fmt.Errorf("datadir: cache root changed before directory cleanup: %w", err)
+	}
+	childInfo, err := root.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		if validate != nil {
+			return validate()
+		}
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("datadir: inspect cache directory to remove: %w", err)
+	}
+	if !childInfo.IsDir() {
+		return fmt.Errorf("datadir: cache cleanup target is not a real directory")
+	}
+	pathChildInfo, err := os.Lstat(filepath.Join(cacheDir, name))
+	if err != nil || !pathChildInfo.IsDir() || !os.SameFile(childInfo, pathChildInfo) {
+		if err == nil {
+			err = fmt.Errorf("cache cleanup target changed while inspecting")
+		}
+		return fmt.Errorf("datadir: cache cleanup target changed: %w", err)
+	}
+	if validate != nil {
+		if err := validate(); err != nil {
+			return fmt.Errorf("datadir: cache volume unavailable; leaving directory in place: %w", err)
+		}
+	}
+	// This is deliberately the final filesystem operation. Even if the
+	// pathname is replaced after validation, removal is relative to root.
+	if err := root.RemoveAll(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("datadir: remove cache directory: %w", err)
+	}
+	return nil
+}
+
 // relativeToCacheDir detects cache-owned paths without creating directories.
 // It compares both the configured spelling and resolved filesystem paths so
 // aliases (for example macOS /var -> /private/var) retain the same ownership.
