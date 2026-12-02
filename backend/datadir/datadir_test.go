@@ -523,6 +523,10 @@ func TestLogCacheConfigurationReportsWindowsEnvironment(t *testing.T) {
 		t.Fatalf("resolved cache = %q, want profile-scoped child of LOCALAPPDATA %q", cacheDir, localAppData)
 	}
 	LogCacheConfiguration("windows-cache-test")
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatalf("resolve test executable: %v", err)
+	}
 	file, err := CreateCacheTemp("tdrive-windows-cache-trace-*")
 	if err != nil { t.Fatal(err) }
 	payload := []byte("windows cache write probe")
@@ -535,6 +539,7 @@ func TestLogCacheConfigurationReportsWindowsEnvironment(t *testing.T) {
 		"cache_dir="+cacheDir, "go_user_cache_dir="+localAppData, "env_appdata="+appData,
 		"env_localappdata="+localAppData, "env_temp="+filepath.Join(home, "Temp"),
 		"env_tmp="+filepath.Join(home, "Tmp"), "env_xdg_cache_home="+filepath.Join(home, "wrong-xdg-cache"),
+		"wails_webview_user_data_default="+filepath.Join(appData, filepath.Base(executable)),
 		"windows-cache-write-test", "storage=tdrive_cache", "bytes="+fmt.Sprint(len(payload))} {
 		if !strings.Contains(got, want) { t.Errorf("Windows diagnostic missing %q:\n%s", want, got) }
 	}
@@ -597,6 +602,9 @@ func TestWindowsDefaultCacheKeepsConventionalProfilePath(t *testing.T) {
 	want := filepath.Join(local, appDir)
 	if got != want {
 		t.Fatalf("default cache directory = %q, want conventional profile path %q", got, want)
+	}
+	if source := cacheSourceLabel(); source != "windows_localappdata_default" {
+		t.Fatalf("default cache source = %q, want windows_localappdata_default", source)
 	}
 }
 

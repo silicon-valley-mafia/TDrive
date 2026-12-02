@@ -66,7 +66,6 @@ const (
 	precomputeAnchorCount = 16
 )
 
-
 // videoThumbnailTempPrefixForProfile prevents stale-temp cleanup in one
 // Windows APPDATA profile from removing another profile's live session frames.
 // The workspaces remain under os.TempDir because they are session-only plaintext
@@ -667,12 +666,12 @@ func (t *videoThumbnailer) generate(bucket int, background bool) {
 	_ = os.Chmod(outPath, videoThumbFileMode)
 
 	data, err := os.ReadFile(outPath)
-	if err != nil || len(data) == 0 {
+	if err == nil && len(data) == 0 {
+		err = fmt.Errorf("empty output")
+	}
+	if err != nil {
 		datadir.LogStagingWrite("video-thumbnail-frame", outPath, 0, err)
 		_ = os.Remove(outPath)
-		if err == nil {
-			err = fmt.Errorf("empty output")
-		}
 		t.markFailed(bucket, err, background)
 		return
 	}

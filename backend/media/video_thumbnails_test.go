@@ -127,7 +127,6 @@ func TestVideoThumbnailerRecreatesWorkspaceRemovedByAnotherProcess(t *testing.T)
 	}
 }
 
-
 func TestSweepStaleVideoThumbnailDirsIsolatedByDataProfile(t *testing.T) {
 	root := t.TempDir()
 	profileA := filepath.Join(root, "profile-a")
@@ -142,6 +141,13 @@ func TestSweepStaleVideoThumbnailDirsIsolatedByDataProfile(t *testing.T) {
 	prefixA, err := videoThumbnailTempPrefixForProfile()
 	if err != nil {
 		t.Fatalf("profile A prefix: %v", err)
+	}
+	if runtime.GOOS == "windows" {
+		datadir.Set(strings.ToUpper(profileA))
+		caseVariant, variantErr := videoThumbnailTempPrefixForProfile()
+		if variantErr != nil || caseVariant != prefixA {
+			t.Fatalf("case-only profile path changed temp prefix: prefix=%q case=%q err=%v", prefixA, caseVariant, variantErr)
+		}
 	}
 	dirA, err := os.MkdirTemp("", prefixA)
 	if err != nil {

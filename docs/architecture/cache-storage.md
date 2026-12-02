@@ -171,7 +171,8 @@ plaintext frames for encrypted or external media stay in those short-lived
 session workspaces instead of the persistent thumbnail cache. The video temp
 prefix includes a hash of the TDrive data-profile path, so stale cleanup only
 scans the current profile's workspaces when several APPDATA profiles share
-one Windows temp directory.
+one Windows temp directory. Unscoped workspaces created by earlier builds are
+left to normal OS temp cleanup rather than risking cross-profile deletion.
 
 Wails v3.0.0-beta.22 also maintains a separate WebView2 user-data profile. TDrive
 does not override `Windows.WebviewUserDataPath`, so Wails uses its default
@@ -179,8 +180,6 @@ does not override `Windows.WebviewUserDataPath`, so Wails uses its default
 application state and is not moved by the Cache location setting. The startup
 diagnostic records the expected default path separately from TDrive's resolved
 cache root.
-
-
 
 If the persistent preference directory cannot be resolved or read, the
 application disables cache-backed work rather than falling back to the OS

@@ -199,10 +199,19 @@ func cacheWriteErrorAttrs(err error) []any {
 // LogCacheConfiguration records the resolved roots and Windows environment
 // inputs in the private application log. It never logs file content or names.
 func LogCacheConfiguration(process string) {
-	attrs := []any{"process", process, "pid", os.Getpid(), "goos", runtime.GOOS,
-		"cache_source", cacheSourceLabel(), "cache_trace_enabled", CacheTraceEnabled()}
-	if configDir, err := os.UserConfigDir(); err == nil { attrs = append(attrs, "go_user_config_dir", configDir) }
-	if cacheBase, err := os.UserCacheDir(); err == nil { attrs = append(attrs, "go_user_cache_dir", cacheBase) }
+	attrs := []any{
+		"process", process,
+		"pid", os.Getpid(),
+		"goos", runtime.GOOS,
+		"cache_source", cacheSourceLabel(),
+		"cache_trace_enabled", CacheTraceEnabled(),
+	}
+	if configDir, err := os.UserConfigDir(); err == nil {
+		attrs = append(attrs, "go_user_config_dir", configDir)
+	}
+	if cacheBase, err := os.UserCacheDir(); err == nil {
+		attrs = append(attrs, "go_user_cache_dir", cacheBase)
+	}
 	if runtime.GOOS == "windows" {
 		if executable, err := os.Executable(); err == nil {
 			if configDir, configErr := os.UserConfigDir(); configErr == nil {
@@ -216,7 +225,9 @@ func LogCacheConfiguration(process string) {
 		}
 		attrs = append(attrs, "go_temp_dir", os.TempDir())
 	}
-	if dataDir, err := Dir(); err == nil { attrs = append(attrs, "tdrive_data_dir", dataDir) }
+	if dataDir, err := Dir(); err == nil {
+		attrs = append(attrs, "tdrive_data_dir", dataDir)
+	}
 	cacheDir, err := CacheDir()
 	if err != nil {
 		slog.Warn("datadir: cache location unavailable", append(attrs, "error", err)...)
@@ -229,11 +240,17 @@ func LogCacheConfiguration(process string) {
 // LogCacheWrite records a write to a known TDrive cache root. Failures are
 // always logged; successful writes require TDRIVE_CACHE_TRACE=1.
 func LogCacheWrite(component, cacheDir string, bytes int64, writeErr error) {
-	attrs := []any{"component", component, "pid", os.Getpid(),
-		"cache_source", cacheSourceLabel(), "bytes", bytes}
-	if cacheDir != "" { attrs = append(attrs, "cache_dir", filepath.Clean(cacheDir)) }
+	attrs := []any{
+		"component", component,
+		"pid", os.Getpid(),
+		"cache_source", cacheSourceLabel(),
+		"bytes", bytes,
+	}
+	if cacheDir != "" {
+		attrs = append(attrs, "cache_dir", filepath.Clean(cacheDir))
+	}
 	if writeErr != nil {
-		slog.Warn("datadir: cache write failed", append(attrs, cacheWriteErrorAttrs(writeErr)... )...)
+		slog.Warn("datadir: cache write failed", append(attrs, cacheWriteErrorAttrs(writeErr)...)...)
 	} else if CacheTraceEnabled() {
 		slog.Info("datadir: cache write completed", attrs...)
 	}
@@ -244,7 +261,8 @@ func LogCacheWrite(component, cacheDir string, bytes int64, writeErr error) {
 func LogTempFileWrite(component string, file *os.File, writeErr error) {
 	if file == nil {
 		if writeErr != nil {
-			slog.Warn("datadir: staging write failed", "component", component, "pid", os.Getpid(), cacheWriteErrorAttrs(writeErr)...)
+			attrs := []any{"component", component, "pid", os.Getpid()}
+			slog.Warn("datadir: staging write failed", append(attrs, cacheWriteErrorAttrs(writeErr)...)...)
 		}
 		return
 	}
@@ -284,7 +302,7 @@ func LogStagingWrite(component, filePath string, bytes int64, writeErr error) {
 		attrs = append(attrs, "cache_dir", cacheDir)
 	}
 	if writeErr != nil {
-		slog.Warn("datadir: staging write failed", append(attrs, cacheWriteErrorAttrs(writeErr)... )...)
+		slog.Warn("datadir: staging write failed", append(attrs, cacheWriteErrorAttrs(writeErr)...)...)
 	} else if CacheTraceEnabled() {
 		slog.Info("datadir: staging write completed", attrs...)
 	}
