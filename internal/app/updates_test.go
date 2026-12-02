@@ -121,8 +121,8 @@ func TestUpdaterDoesNotFallBackWhenDefaultCacheOverlapsPersistentData(t *testing
 		// Go reads APPDATA for UserConfigDir and LOCALAPPDATA for
 		// UserCacheDir. A launcher or service manager can accidentally make
 		// them equal; updater.New must not bypass datadir's overlap guard.
-		t.Setenv("AppData", root)
-		t.Setenv("LocalAppData", root)
+		t.Setenv("APPDATA", root)
+		t.Setenv("LOCALAPPDATA", root)
 	} else {
 		t.Setenv("XDG_CONFIG_HOME", root)
 		t.Setenv("XDG_CACHE_HOME", root)

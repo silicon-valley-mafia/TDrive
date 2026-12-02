@@ -119,8 +119,8 @@ func TestDefaultCacheDirRejectsPersistentDataOverlap(t *testing.T) {
 			root := t.TempDir()
 			dataBase, cacheBase := tc.dataBase(root), tc.cacheBase(root)
 			if runtime.GOOS == "windows" {
-				t.Setenv("AppData", dataBase)
-				t.Setenv("LocalAppData", cacheBase)
+				t.Setenv("APPDATA", dataBase)
+				t.Setenv("LOCALAPPDATA", cacheBase)
 			} else {
 				t.Setenv("XDG_CONFIG_HOME", dataBase)
 				t.Setenv("XDG_CACHE_HOME", cacheBase)
@@ -144,6 +144,25 @@ func TestDefaultCacheDirRejectsPersistentDataOverlap(t *testing.T) {
 				t.Fatalf("overlapping path is not the persistent directory: info=%v err=%v dataDir=%q", info, err, dataDir)
 			}
 		})
+	}
+}
+
+func TestDefaultCacheDirRejectsCaseInsensitiveWindowsOverlap(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows path casing is case-insensitive")
+	}
+	clearOverride(t)
+	root := t.TempDir()
+	t.Setenv("APPDATA", root)
+	// Different spelling, identical Windows directory. This catches a
+	// launcher that supplies a differently-cased LOCALAPPDATA value.
+	t.Setenv("LOCALAPPDATA", strings.ToUpper(root))
+
+	if _, err := Dir(); err != nil {
+		t.Fatalf("resolve Windows persistent data directory: %v", err)
+	}
+	if _, err := CacheDir(); err == nil || !strings.Contains(err.Error(), "overlap") {
+		t.Fatalf("CacheDir error = %v, want case-insensitive APPDATA/LOCALAPPDATA overlap rejection", err)
 	}
 }
 
@@ -303,7 +322,7 @@ func TestDirDefaultsToUserConfigDir(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
-	t.Setenv("AppData", filepath.Join(home, "AppData"))
+	t.Setenv("APPDATA", filepath.Join(home, "APPDATA"))
 
 	base, err := os.UserConfigDir()
 	if err != nil {
@@ -326,7 +345,7 @@ func TestCacheDirDefaultsToUserCacheDir(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
-	t.Setenv("LocalAppData", filepath.Join(home, "LocalAppData"))
+	t.Setenv("LOCALAPPDATA", filepath.Join(home, "LOCALAPPDATA"))
 
 	base, err := os.UserCacheDir()
 	if err != nil {
@@ -349,7 +368,7 @@ func TestOverridesAreIndependent(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
-	t.Setenv("LocalAppData", filepath.Join(home, "LocalAppData"))
+	t.Setenv("LOCALAPPDATA", filepath.Join(home, "LOCALAPPDATA"))
 
 	data := t.TempDir()
 	Set(data)
@@ -825,7 +844,7 @@ func TestOpenCacheFileDoesNotUseDefaultCacheWhenPreferenceIsUnavailable(t *testi
 	clearOverride(t)
 	defaultBase := t.TempDir()
 	if runtime.GOOS == "windows" {
-		t.Setenv("LocalAppData", defaultBase)
+		t.Setenv("LOCALAPPDATA", defaultBase)
 	} else {
 		t.Setenv("XDG_CACHE_HOME", defaultBase)
 	}
@@ -1219,7 +1238,7 @@ func TestLoadCustomCacheLocationDisablesCacheWhenPreferenceDirectoryIsUnavailabl
 	clearOverride(t)
 	cacheBase := t.TempDir()
 	if runtime.GOOS == "windows" {
-		t.Setenv("LocalAppData", cacheBase)
+		t.Setenv("LOCALAPPDATA", cacheBase)
 	} else {
 		t.Setenv("HOME", cacheBase)
 		t.Setenv("XDG_CACHE_HOME", filepath.Join(cacheBase, "cache"))
@@ -1297,8 +1316,8 @@ func TestLoadCustomCacheLocationOverridesWindowsLocalAppData(t *testing.T) {
 	roamingData := t.TempDir()
 	localCache := t.TempDir()
 	selectedCache := t.TempDir()
-	t.Setenv("AppData", roamingData)
-	t.Setenv("LocalAppData", localCache)
+	t.Setenv("APPDATA", roamingData)
+	t.Setenv("LOCALAPPDATA", localCache)
 
 	marker := "selected-volume-token"
 	if err := os.WriteFile(filepath.Join(selectedCache, CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {

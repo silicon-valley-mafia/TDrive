@@ -135,8 +135,8 @@ func setupConfigDir(t *testing.T, files ...string) string {
 	t.Setenv("XDG_CONFIG_HOME", dataRoot)
 	t.Setenv("XDG_CACHE_HOME", cacheRoot)
 	t.Setenv("HOME", dataRoot)
-	t.Setenv("AppData", dataRoot)
-	t.Setenv("LocalAppData", cacheRoot)
+	t.Setenv("APPDATA", dataRoot)
+	t.Setenv("LOCALAPPDATA", cacheRoot)
 
 	base, err := os.UserConfigDir()
 	if err != nil {
