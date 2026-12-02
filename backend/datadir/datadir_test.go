@@ -1028,8 +1028,8 @@ func TestOpenCacheFileReportsOutsidePath(t *testing.T) {
 		_ = file.Close()
 		t.Fatal("outside path unexpectedly opened as a cache file")
 	}
-	if !errors.Is(err, ErrCacheUnavailable) {
-		t.Fatalf("OpenCacheFile error = %v, want ErrCacheUnavailable", err)
+	if !errors.Is(err, ErrPathOutsideCache) {
+		t.Fatalf("OpenCacheFile error = %v, want ErrPathOutsideCache", err)
 	}
 }
 func TestCreateCacheTempReturnsAbsoluteNameAndRemovesSafely(t *testing.T) {
@@ -1289,8 +1289,8 @@ func TestOpenCacheFileDoesNotUseDefaultCacheWhenPreferenceIsUnavailable(t *testi
 		_ = file.Close()
 		t.Fatal("cache file was opened under the OS default after preference resolution failed")
 	}
-	if !errors.Is(err, ErrPathOutsideCache) {
-		t.Fatalf("OpenCacheFile error = %v, want ErrPathOutsideCache", err)
+	if !errors.Is(err, ErrCacheUnavailable) {
+		t.Fatalf("OpenCacheFile error = %v, want ErrCacheUnavailable", err)
 	}
 	if relative, owned, err := relativeToCacheDir(defaultPath); err != nil || owned || relative != "" {
 		t.Fatalf("relativeToCacheDir = (%q, %v, %v), want (empty, false, nil)", relative, owned, err)
