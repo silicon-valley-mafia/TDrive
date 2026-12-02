@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+
+	"TDrive/backend/datadir"
 )
 
 // generateVideoPoster draws one frame with the mpv that already ships for
@@ -34,6 +36,7 @@ func generateVideoPoster(ctx context.Context, path string, maxEdge int) ([]byte,
 	if err != nil {
 		return nil, fmt.Errorf("thumbnail: poster workspace: %w", err)
 	}
+	datadir.LogStagingWrite("video-poster-workspace", outDir, 0, nil)
 	defer os.RemoveAll(outDir)
 
 	ctx, cancel := context.WithTimeout(ctx, posterTimeout)
@@ -96,6 +99,7 @@ func readSinglePosterFrame(dir string) ([]byte, error) {
 			return nil, fmt.Errorf("thumbnail: read poster frame: %w", err)
 		}
 		if len(raw) > 0 {
+			datadir.LogStagingWrite("video-poster-frame", filepath.Join(dir, entry.Name()), int64(len(raw)), nil)
 			return raw, nil
 		}
 	}

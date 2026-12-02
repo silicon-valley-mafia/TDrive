@@ -1,5 +1,10 @@
 name: CI
 
+# A newer commit on the same pull request supersedes stale validation.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 on:
   pull_request:
     branches:
@@ -36,6 +41,8 @@ env:
     ./backend/mountwrite
     ./backend/photobackup
     ./backend/processlock
+    ./backend/datadir
+    ./backend/thumbnail
     ./backend/projection
     ./backend/services/...
     ./backend/sync
@@ -166,6 +173,15 @@ jobs:
       - name: Run production-build browser contracts
         working-directory: frontend
         run: npm run test:e2e -- --project=chromium
+
+      - name: Upload cache location feature screenshot
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: cache-location-feature-demo
+          path: frontend/test-results/**/cache-location-*.png
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Run WebKit gallery contracts
         working-directory: frontend
@@ -469,6 +485,11 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      # Cache storage uses os.Root and platform-specific filesystem behavior.
+      # Exercise the cache directories on every native desktop runner, not only Linux.
+      - name: Run native cache, auth logout, and media workspace tests
+        run: go test -count=1 ./backend/datadir ./backend/auth ./backend/thumbnail ./backend/media
+
       - name: Run Windows native media tests
         if: runner.os == 'Windows'
         run: go test -count=1 ./backend/nativeplayer
@@ -634,7 +655,20 @@ jobs:
           export TDRIVE_LINUXDEPLOY="$RUNNER_TEMP/appimage-tools/linuxdeploy-x86_64.AppImage"
           export TDRIVE_APPIMAGETOOL="$RUNNER_TEMP/appimage-tools/appimagetool-x86_64.AppImage"
           bash scripts/package-appimage.sh build/bin/TDrive ci dist
-          docker build -f .github/appimage-smoke.Dockerfile -t tdrive-appimage-smoke scripts
+          # Use a short-lived BuildKit builder with the host-network entitlement
+          # for package installation. The image itself is later executed with
+          # --network none, preserving the offline AppImage runtime check.
+          builder="tdrive-appimage-smoke-${GITHUB_RUN_ID}"
+          docker buildx create --name "$builder" --driver docker-container \
+            --driver-opt network=host \
+            --buildkitd-flags '--allow-insecure-entitlement network.host' --use
+          cleanup_builder() {
+            docker buildx rm "$builder" >/dev/null 2>&1 || true
+          }
+          trap cleanup_builder EXIT
+          docker buildx inspect --bootstrap
+          docker buildx build --allow network.host --network host --load \
+            -f .github/appimage-smoke.Dockerfile -t tdrive-appimage-smoke scripts
           mkdir -p appimage-smoke-artifacts
           chmod 777 appimage-smoke-artifacts
           docker run --rm --network none --security-opt seccomp=unconfined \

@@ -1,0 +1,217 @@
+# Cache storage
+
+## Scope and ownership
+
+TDrive keeps durable application state and disposable cache data separate.
+The persistent data directory contains the SQLite projection, Telegram session
+and authentication state, encryption metadata, mount journals, transfer
+recovery records, and the preference that records the cache location. Those
+files are not moved when the cache location changes and are never treated as
+evictable cache.
+
+The datadir.CacheDir() function is the common root for disposable disk data.
+On Windows, the conventional Roaming/Local profile pair keeps the historical
+%LOCALAPPDATA%\\TDrive path. A nonstandard %APPDATA% profile receives a
+stable profile-specific sibling directory under %LOCALAPPDATA%, so profiles
+that share one OS cache base do not share TDrive's scratch files or disposable
+cache entries.
+The current cache-backed users include the thumbnail cache, photo-backup staging,
+app-owned upload scratch files, and desktop updater payloads. Temporary download
+files that sit beside the user's selected destination remain there so download
+replacement stays atomic. Durable upload/recovery staging remains in persistent
+application storage.
+
+## Selecting a location
+
+On desktop, the profile menu exposes **Cache location**. The native directory
+picker accepts a writable directory and stores its canonical path in
+cache-location.json under TDrive's persistent data directory. Both the GUI
+backend and the standalone CLI daemon load this shared preference, so upload
+scratch files use the selected volume in either desktop mode. TDrive creates a
+private TDrive child beneath that directory and leaves existing cache files
+where they were; it does not migrate or delete the old cache. New cache entries
+are created in the selected location after the user restarts the application.
+
+![TDrive account menu showing the Cache location action](../screenshots/cache-location-menu-preview.svg)
+
+*Feature UI preview. The surrounding account and file-list content is illustrative; the control placement and styling follow the current profile menu.*
+
+The preference file and cache directories are owner-only where the platform
+supports POSIX modes (0600 for the preference and volume marker, 0700 for the
+TDrive cache directory). The selected root must not overlap the persistent
+application-data directory. The TDrive cache child and thumbnail shards are
+checked as real directories rather than followed through symlinks.
+
+## Detecting a missing or replaced volume
+
+A mount-point directory can remain present on the underlying filesystem after
+a removable volume is unmounted. Checking only that the selected path exists
+would then allow TDrive to create cache directories on the system disk.
+
+To avoid that fallback, the selected volume receives a private
+.tdrive-cache-volume marker containing a random identity token. The token is
+stored alongside the selected base in TDrive's persistent preference. At
+startup and during cache-backed operations, TDrive verifies the base directory,
+the marker file type and contents, and the cache-root directory before writing.
+
+If the volume is missing, read-only, replaced, or its marker no longer matches,
+the selected base remains an explicit override and cache operations fail closed.
+TDrive does not silently switch to the OS cache directory or create an empty
+mount-point tree on the underlying filesystem. The rest of the app can still
+start; optional cache cleanup is skipped and automatic updates are disabled
+until the volume is available again. Restart TDrive after reconnecting the
+selected volume.
+
+If TDrive cannot resolve or read the persistent directory that contains the
+cache-location preference, it also disables cache-backed operations instead of
+assuming that no custom selection exists and falling back to the OS cache.
+The app and daemon can still run operations that do not require disposable cache
+storage; cache-dependent uploads and automatic updates remain unavailable until
+the preference can be read again.
+
+Cache-owned scratch files are removed through `datadir.RemoveCacheTemp`.
+It validates the selected-volume marker and confirms the pathname still
+identifies the file descriptor being cleaned up. When either identity check
+fails, it leaves the path untouched rather than risking deletion of an
+unrelated file exposed beneath a vanished mount point. Encrypted uploads,
+rendition preparation and unknown-length WebDAV PUT buffering use this path.
+
+On desktop, when no custom cache location is selected, large upload ciphertext
+and multipart staging may be created beside the source file to avoid copying
+large payloads to another filesystem. These source-local files use
+`datadir.RemoveTempFile`: it pins the parent directory and checks that the
+pathname still identifies the opened file, validating the selected-volume
+marker as well when the path resolves inside TDrive's cache. Startup orphan
+cleanup pins the cache directory and removes owned names relative to that
+opened directory. Abandoned files that cannot be safely removed remain for a
+later cleanup pass.
+
+Photo-backup staging creates and removes its private per-resource directories
+relative to an opened cache-root handle. Cleanup does not resolve the selected
+cache path again for recursive deletion after a volume change.
+
+File uploads that consume a cache-owned staged source open it relative to the
+cache root and retain that file descriptor for the transfer. A later path
+replacement or mount disappearance therefore cannot redirect the upload to a
+different file at the same absolute pathname. On Windows, directory junction
+aliases are also classified by the identity of their opened directory because
+filepath.EvalSymlinks does not resolve junctions. An untrusted preference or
+missing volume identity is not treated as proof that a source is external, so
+upload code cannot fall back to os.Open through a stale mount-point path.
+
+Thumbnail cache eviction, crash-temp cleanup and Clear remove entries relative to
+opened directory roots after checking path and file identity. This prevents a
+late path resolution from redirecting a destructive operation to the underlying
+mount-point directory after an unmount.
+
+Thumbnail shard directories and cache entries are created, renamed, secured and
+timestamped relative to opened roots as well. Reads pin the selected cache root
+and open each sharded entry relative to that handle, then compare the opened file
+identity with the entry still named inside the root. A shard replaced by a
+symlink therefore cannot redirect a thumbnail read outside the selected cache.
+A write that loses its selected cache path during setup fails before publishing
+data on a replacement path.
+
+The in-memory thumbnail index is rebuilt from a bounded scan of the selected
+cache. The scan is committed only after directory traversal completes; a
+disappearing shard or another traversal error leaves the index dirty and blocks
+new writes until a complete retry succeeds. This avoids treating a partial scan
+as authoritative and hiding entries that remain on disk.
+Updater checks, downloads, cache pruning and installation validate it as well.
+Pruning removes entries relative to an opened cache-root handle after checking
+the selected volume and file identity; a download that loses its selected volume
+stops before writing the next chunk. Partial-file creation, stale-part removal,
+error cleanup, final publication and cached-payload deletion are relative to
+opened updater-cache roots, with file identity checked before removal. Partial
+updater files are left untouched while the volume identity is invalid, because
+the same path may then point at an unrelated underlying directory.
+
+Immediately before installation, the updater opens the cached payload relative
+to the validated cache-root handle, streams its bytes to a private temporary file
+beside the install target, and verifies the copied size and SHA-256. The platform
+installer consumes this staged copy, not the original cache pathname. This keeps
+the bytes fixed even if the selected cache volume disappears after the copy.
+A local staging failure retains the verified cached payload for retry; a payload
+integrity failure is discarded. Verified-stage temporary files are removed after
+installation, and stale files are included in platform and startup cleanup.
+
+## Windows profile and process boundary
+
+On Windows, Go resolves the persistent configuration root from `%APPDATA%`
+and the OS default cache root from `%LOCALAPPDATA%`. The cache-location
+preference lives under the persistent TDrive data root, so it is scoped to the
+environment/profile that resolves that root. The GUI-launched CLI daemon
+inherits the GUI process environment and loads the same preference before
+constructing the engine.
+
+The conventional profile pair is `%APPDATA%=...\AppData\Roaming` and
+`%LOCALAPPDATA%=...\AppData\Local`; this pair retains the established
+`%LOCALAPPDATA%\TDrive` directory. When APPDATA resolves to another location,
+the default cache directory is named
+`%LOCALAPPDATA%\TDrive-profile-<profile-id>`, where the stable profile ID is
+derived from the normalized absolute persistent-data path. Distinct APPDATA
+profiles sharing one LOCALAPPDATA therefore receive distinct cache roots.
+The previous shared `%LOCALAPPDATA%\TDrive` directory is left untouched; it
+is not migrated or deleted. A profile's custom cache-location preference
+continues to use the explicitly selected directory.
+
+A child process does not change the parent process's environment; GUI and
+daemon instances in one profile inherit and load the same preference. Separate
+profiles remain separate even when a launcher intentionally reuses
+LOCALAPPDATA. This is a launch-time profile choice, not a runtime redirection.
+
+For Windows cache diagnostics, set `TDRIVE_CACHE_TRACE=1` before launching
+TDrive. The private `tdrive-dev.log` records the process ID, GUI/daemon role,
+effective `APPDATA`, `LOCALAPPDATA`, `TEMP`, `TMP`, `XDG_CACHE_HOME`,
+Go's resolved config/cache/temp directories, and the final TDrive cache root.
+Cache-write trace events record the component, storage class, byte count and
+cache root; they never record file contents or source filenames. Source-local
+upload staging is logged separately from TDrive cache writes. The trace switch
+affects logging only and is inherited by a detached CLI daemon.
+
+Session-only video preview and poster extraction workspaces remain under
+`os.TempDir()` (Windows `TEMP`/`TMP`), and trace as `os_temp_dir`. Generated
+plaintext frames for encrypted or external media stay in those short-lived
+session workspaces instead of the persistent thumbnail cache. The video temp
+prefix includes a hash of the TDrive data-profile path, so stale cleanup only
+scans the current profile's workspaces when several APPDATA profiles share
+one Windows temp directory. Unscoped workspaces created by earlier builds are
+left to normal OS temp cleanup rather than risking cross-profile deletion.
+
+Wails v3.0.0-beta.22 also maintains a separate WebView2 user-data profile. TDrive
+does not override `Windows.WebviewUserDataPath`, so Wails uses its default
+`%APPDATA%\[BinaryName.exe]` location. This browser profile is persistent
+application state and is not moved by the Cache location setting. The startup
+diagnostic records the expected default path separately from TDrive's resolved
+cache root.
+
+If the persistent preference directory cannot be resolved or read, the
+application disables cache-backed work rather than falling back to the OS
+default. This fail-closed state is process-local and does not rewrite either
+environment variable.
+
+If the default cache root itself cannot be resolved with no custom selection,
+the disk thumbnail cache remains disabled rather than spilling into a shared
+system temporary directory.
+
+## Platform and RAM behavior
+
+Custom directory selection is desktop-only. Android continues to use its
+app-private cache directory; iOS continues to use its platform cache location.
+
+A mounted RAM disk can be selected as the custom directory. This is filesystem
+backed and follows the same volume-marker checks. TDrive does not add a separate
+in-process, bounded RAM-only cache in this change. If a RAM disk is recreated
+without its previous contents, its marker is absent and the user must select
+that RAM disk again before cache writes resume.
+
+## Tests
+
+The data-directory tests cover missing and mismatched markers, replaced roots,
+symlinked roots, Windows junction aliases, untrusted preference cleanup, and
+the no-recreate behavior. File-service tests verify uploads fail closed when
+cache ownership cannot be established while ordinary external files retain
+their fallback path. App tests cover preference loading, writable-path checks,
+persistent-data overlap, and marker permissions. Thumbnail and updater tests
+cover volume loss during cache reads/writes, pruning, and streamed update
+downloads.

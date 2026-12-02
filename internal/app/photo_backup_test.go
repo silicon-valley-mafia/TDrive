@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +56,51 @@ func TestPhotoBackupAcceptsAndroidNamedStage(t *testing.T) {
 	}
 }
 
+func TestValidateNativePhotoBackupPathDoesNotTrustDesktopCacheDirectory(t *testing.T) {
+	if runtime.GOOS == "ios" || runtime.GOOS == "android" {
+		t.Skip("native staging roots are app-private on mobile")
+	}
+	if runtime.GOOS != "windows" && runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("desktop cache environment is controlled on Windows, Linux, and macOS")
+	}
+
+	home := t.TempDir()
+	nativeCache := filepath.Join(home, "cache")
+	switch runtime.GOOS {
+	case "windows":
+		t.Setenv("LocalAppData", nativeCache)
+	case "linux":
+		t.Setenv("XDG_CACHE_HOME", nativeCache)
+	case "darwin":
+		t.Setenv("HOME", home)
+		nativeCache = filepath.Join(home, "Library", "Caches")
+		if err := os.MkdirAll(nativeCache, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	datadir.Set(t.TempDir())
+	datadir.SetCache(t.TempDir())
+	t.Cleanup(func() {
+		datadir.Set("")
+		datadir.SetCache("")
+	})
+
+	// This is the old iOS-native staging layout. It must not become trusted
+	// merely because the desktop process has a same-named folder under its
+	// default system cache directory.
+	stageDir := filepath.Join(nativeCache, "TDrivePhotoBackup", "123e4567-e89b-12d3-a456-426614174000")
+	if err := os.MkdirAll(stageDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(stageDir, "photo.jpg")
+	if err := os.WriteFile(path, []byte("photo"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateNativePhotoBackupPath(path); err == nil {
+		t.Fatal("desktop process accepted a staging file below the default OS cache directory")
+	}
+}
+
 func TestValidatePhotoBackupPathRequiresRegularExactSourceFile(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "photo.jpg")
@@ -89,6 +135,109 @@ func TestValidatePhotoBackupPathRequiresRegularExactSourceFile(t *testing.T) {
 	}
 }
 
+func TestPhotoBackupWriterRejectsUnavailableCustomCacheVolume(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	base := t.TempDir()
+	marker, err := ensureCacheVolumeMarker(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	datadir.SetCustomCache(base, marker)
+
+	var destination bytes.Buffer
+	writer := photoBackupWriter{destination: &destination, validateCache: datadir.ValidateCacheVolume}
+	if err := os.WriteFile(filepath.Join(base, datadir.CacheVolumeMarkerName), []byte("replaced-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := writer.Write([]byte("must not be written")); err == nil || n != 0 {
+		t.Fatalf("Write = (%d, %v), want (0, volume validation error)", n, err)
+	}
+	if destination.Len() != 0 {
+		t.Fatalf("wrote %d bytes after the selected volume changed", destination.Len())
+	}
+}
+
+func TestRemovePhotoBackupCachePathPreservesDataWhenVolumeUnavailable(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	base := t.TempDir()
+	marker, err := ensureCacheVolumeMarker(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	datadir.SetCustomCache(base, marker)
+	cache, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := ensurePhotoBackupCacheRoot(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staging := filepath.Join(root, "resource-test")
+	if err := os.Mkdir(staging, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	payload := filepath.Join(staging, "media.bin")
+	if err := os.WriteFile(payload, []byte("retain on unmount"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, datadir.CacheVolumeMarkerName), []byte("different-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := removePhotoBackupCachePath(cache, staging); err == nil {
+		t.Fatal("expected cleanup to reject an unavailable selected volume")
+	}
+	if got, err := os.ReadFile(payload); err != nil || string(got) != "retain on unmount" {
+		t.Fatalf("staged data changed during unavailable-volume cleanup: contents=%q err=%v", got, err)
+	}
+}
+
+func TestRemovePhotoBackupCacheRootPreservesDataWhenVolumeUnavailable(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	base := t.TempDir()
+	marker, err := ensureCacheVolumeMarker(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	datadir.SetCustomCache(base, marker)
+	cache, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := ensurePhotoBackupCacheRoot(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := filepath.Join(root, "keep.bin")
+	if err := os.WriteFile(payload, []byte("retain on unmount"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, datadir.CacheVolumeMarkerName), []byte("different-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := removePhotoBackupCacheRoot(cache); err == nil {
+		t.Fatal("expected cleanup to reject an unavailable selected volume")
+	}
+	if got, err := os.ReadFile(payload); err != nil || string(got) != "retain on unmount" {
+		t.Fatalf("staging data changed during unavailable-volume cleanup: contents=%q err=%v", got, err)
+	}
+}
+func TestRemovePhotoBackupCacheCleanupIsIdempotentWithoutStagingRoot(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	cache, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(cache, photoBackupCacheRootName, "resource-missing")
+	if err := removePhotoBackupCachePath(cache, missing); err != nil {
+		t.Fatalf("remove absent resource staging directory: %v", err)
+	}
+	if err := removePhotoBackupCacheRoot(cache); err != nil {
+		t.Fatalf("remove absent photo backup staging root: %v", err)
+	}
+}
 func TestStagePhotoBackupFileCreatesPrivateNamedSnapshot(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "holiday.jpg")
 	if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
@@ -103,7 +252,8 @@ func TestStagePhotoBackupFileCreatesPrivateNamedSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cleanup()
+	t.Cleanup(cleanup)
+	stagingDir := filepath.Dir(staged)
 	if filepath.Base(staged) != "holiday.jpg" || filepath.Dir(staged) == filepath.Dir(path) {
 		t.Fatalf("staged=%q", staged)
 	}
@@ -116,6 +266,62 @@ func TestStagePhotoBackupFileCreatesPrivateNamedSnapshot(t *testing.T) {
 	}
 	if string(content) != "original" {
 		t.Fatalf("snapshot=%q", content)
+	}
+	cleanup()
+	if _, err := os.Stat(stagingDir); !os.IsNotExist(err) {
+		t.Fatalf("staging directory still exists after cleanup: %v", err)
+	}
+}
+
+func TestStagePhotoBackupFileCleansStagingDirectoryOnVolumeLoss(t *testing.T) {
+	for _, failAt := range []int{2, 3} {
+		t.Run(fmt.Sprintf("validation-%d", failAt), func(t *testing.T) {
+			isolateCacheLocationConfig(t)
+			base := t.TempDir()
+			marker, err := ensureCacheVolumeMarker(base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			datadir.SetCustomCache(base, marker)
+
+			source := filepath.Join(t.TempDir(), "photo.jpg")
+			if err := os.WriteFile(source, []byte("photo bytes"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			info, err := os.Stat(source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			asset := photobackup.Asset{
+				Name:    "photo.jpg",
+				Version: fmt.Sprintf("%d:%d", info.ModTime().UnixNano(), info.Size()),
+				Size:    info.Size(),
+			}
+
+			checks := 0
+			validate := func() error {
+				checks++
+				if checks == failAt {
+					return errors.New("selected cache volume became unavailable")
+				}
+				return datadir.ValidateCacheVolume()
+			}
+			if _, _, err := stagePhotoBackupFileWithValidator(context.Background(), source, asset, validate); err == nil {
+				t.Fatal("expected staging to fail when volume validation fails")
+			}
+			cache, err := datadir.CacheDir()
+			if err != nil {
+				t.Fatal(err)
+			}
+			stageRoot := filepath.Join(cache, photoBackupCacheRootName)
+			entries, err := os.ReadDir(stageRoot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != 0 {
+				t.Fatalf("staging directory leaked after volume validation failure: %v", entries)
+			}
+		})
 	}
 }
 

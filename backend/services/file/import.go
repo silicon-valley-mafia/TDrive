@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"TDrive/backend/datadir"
 	"TDrive/backend/projection"
 	"TDrive/backend/tgclient"
 )
@@ -514,6 +515,7 @@ func (s *Service) runImport(ctx context.Context, channelID int64, paths []string
 			if err != nil {
 				return "", err
 			}
+			datadir.LogStagingWrite("archive-import-workspace", dir, 0, nil)
 			tmpRoot = dir
 		}
 		return tmpRoot, nil
@@ -742,6 +744,7 @@ func (s *Service) extractArchiveToTemp(ctx context.Context, archivePath, tmpRoot
 		entryReadLimit := minInt64(readLimit, remainingReadLimit)
 		written, copyErr := io.Copy(f, io.LimitReader(&contextReader{ctx: ctx, source: r}, entryReadLimit))
 		closeErr := f.Close()
+		datadir.LogStagingWrite("archive-import-extraction", actualDest, written, errors.Join(copyErr, closeErr))
 		if copyErr != nil {
 			_ = os.Remove(actualDest)
 			return copyErr

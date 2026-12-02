@@ -413,15 +413,14 @@ func (s *Service) writeCiphertextTemp(plain io.Reader, plaintextSize int64, mast
 	if err != nil {
 		return nil, err
 	}
-	if err := s.encryptStoredStream(plain, tmp, keyCopy, plaintextSize); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmp.Name())
-		return nil, err
+	writeErr := s.encryptStoredStream(plain, tmp, keyCopy, plaintextSize)
+	if writeErr == nil {
+		_, writeErr = tmp.Seek(0, io.SeekStart)
 	}
-	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmp.Name())
-		return nil, err
+	datadir.LogTempFileWrite("upload-ciphertext", tmp, writeErr)
+	if writeErr != nil {
+		discardStagedTemp(tmp)
+		return nil, writeErr
 	}
 	return tmp, nil
 }
@@ -435,30 +434,36 @@ func stageUploadPart(ctx context.Context, dir string, source io.Reader, size int
 		return nil, err
 	}
 	remove := func() {
-		_ = tmp.Close()
-		_ = os.Remove(tmp.Name())
+		discardStagedTemp(tmp)
 	}
-	written, err := io.CopyN(tmp, &contextReader{ctx: ctx, source: source}, size)
-	if err != nil {
+	written, copyErr := io.CopyN(tmp, &contextReader{ctx: ctx, source: source}, size)
+	if copyErr == nil && written != size { copyErr = io.ErrUnexpectedEOF }
+	if copyErr == nil { _, copyErr = tmp.Seek(0, io.SeekStart) }
+	datadir.LogTempFileWrite("upload-part", tmp, copyErr)
+	if copyErr != nil {
 		remove()
-		return nil, err
-	}
-	if written != size {
-		remove()
-		return nil, io.ErrUnexpectedEOF
-	}
-	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
-		remove()
-		return nil, err
+		return nil, copyErr
 	}
 	return tmp, nil
 }
 
+// discardStagedTemp closes and removes a scratch file only while the selected
+// cache volume is still valid and the path still names the file we opened.
+// Without a custom cache volume, validation is a no-op and source-local staging
+// keeps its normal cleanup behavior.
+func discardStagedTemp(tmp *os.File) error {
+	return datadir.RemoveTempFile(tmp)
+}
+
 func createTempWithFallback(dir string, pattern string) (*os.File, error) {
-	// Prefer the source filesystem for multi-gigabyte ciphertext so an upload
-	// from an external volume does not unexpectedly exhaust the system temp
-	// volume. Mobile source paths can be shared storage, so all mobile staging
-	// stays in the app-private cache regardless of its source location.
+	// An explicit cache location takes precedence over source-local staging.
+	// Without a custom location, prefer the source filesystem for multi-gigabyte
+	// ciphertext so an upload from an external volume does not unexpectedly
+	// exhaust the system temp volume. Mobile source paths can be shared storage,
+	// so all mobile staging stays in the app-private cache regardless.
+	if datadir.CacheOverrideConfigured() {
+		return datadir.CreateCacheTemp(pattern)
+	}
 	if runtime.GOOS != "android" && runtime.GOOS != "ios" && dir != "" {
 		if tmp, err := os.CreateTemp(dir, pattern); err == nil {
 			return tmp, nil

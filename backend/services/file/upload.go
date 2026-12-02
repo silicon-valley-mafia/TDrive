@@ -351,8 +351,7 @@ func (s *Service) uploadVisibleSource(ctx context.Context, uploadID int, source 
 			return Metadata{}, projection.Op{}, "", fmt.Errorf("encrypt: %w", err)
 		}
 		defer func() {
-			_ = tempCipher.Close()
-			_ = os.Remove(tempCipher.Name())
+			_ = discardStagedTemp(tempCipher)
 		}()
 		ciphInfo, err := tempCipher.Stat()
 		if err != nil {
@@ -627,10 +626,7 @@ func (s *Service) uploadMultipart(ctx context.Context, uploadID int, plainFile i
 			partOffset = 0
 		}
 		cleanupPart := func() {
-			if stagedPart != nil {
-				_ = stagedPart.Close()
-				_ = os.Remove(stagedPart.Name())
-			}
+			_ = discardStagedTemp(stagedPart)
 		}
 		onProgress := func(sent, total int64) {
 			progressMu.Lock()

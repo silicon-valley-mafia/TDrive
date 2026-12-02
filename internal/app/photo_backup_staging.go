@@ -2,11 +2,14 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -14,7 +17,11 @@ import (
 	"TDrive/backend/photobackup"
 )
 
-const maxPhotoBackupResourceBytes int64 = 4 << 30
+const (
+	maxPhotoBackupResourceBytes int64 = 4 << 30
+	photoBackupCacheRootName = "photo-backup-desktop"
+	photoBackupStageDirAttempts = 10
+)
 
 // photoBackupDeviceFolderKind is a folder the user picked on a phone. It is a
 // separate kind from "folder" on purpose: a desktop folder is a filesystem
@@ -123,8 +130,14 @@ func validatePhotoBackupFolderRoot(root string) (string, error) {
 	if resolved, resolveErr := filepath.EvalSymlinks(absolute); resolveErr == nil {
 		absolute = resolved
 	}
-	dataRoot, _ := datadir.Dir()
-	cacheRoot, _ := datadir.CacheDir()
+	dataRoot, err := datadir.Dir()
+	if err != nil {
+		return "", fmt.Errorf("photo backup: resolve TDrive data directory: %w", err)
+	}
+	cacheRoot, err := datadir.CacheDir()
+	if err != nil {
+		return "", fmt.Errorf("photo backup: cache storage is unavailable: %w", err)
+	}
 	for _, owned := range []string{dataRoot, cacheRoot} {
 		if pathsOverlap(absolute, owned) {
 			return "", fmt.Errorf("photo backup: TDrive data folders cannot be backup sources")
@@ -134,11 +147,7 @@ func validatePhotoBackupFolderRoot(root string) (string, error) {
 }
 
 func pathsOverlap(a, b string) bool {
-	contains := func(parent, child string) bool {
-		rel, err := filepath.Rel(parent, child)
-		return err == nil && (rel == "." || rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
-	}
-	return contains(a, b) || contains(b, a)
+	return datadir.PathsOverlap(a, b)
 }
 
 func validatePhotoBackupPath(path string, asset photobackup.Asset, source photobackup.Source) error {
@@ -177,7 +186,214 @@ func validatePhotoBackupPath(path string, asset photobackup.Asset, source photob
 	return nil
 }
 
+// openPhotoBackupCacheRoot pins the TDrive cache directory before any
+// photo-backup staging mutation. The identity check makes sure the path still
+// names the directory opened before the volume was revalidated.
+func openPhotoBackupCacheRoot(cacheRoot string) (*os.Root, error) {
+	if datadir.CustomCacheConfigured() {
+		if err := datadir.ValidateCacheVolume(); err != nil {
+			return nil, err
+		}
+	}
+	root, err := os.OpenRoot(cacheRoot)
+	if err != nil {
+		return nil, fmt.Errorf("photo backup: open cache directory: %w", err)
+	}
+	openedInfo, err := root.Stat(".")
+	if err != nil {
+		_ = root.Close()
+		return nil, fmt.Errorf("photo backup: inspect opened cache directory: %w", err)
+	}
+	pathInfo, err := os.Lstat(cacheRoot)
+	if err != nil || !pathInfo.IsDir() || !os.SameFile(openedInfo, pathInfo) {
+		_ = root.Close()
+		if err == nil {
+			err = fmt.Errorf("cache directory changed while opening")
+		}
+		return nil, fmt.Errorf("photo backup: cache directory changed: %w", err)
+	}
+	if datadir.CustomCacheConfigured() {
+		if err := datadir.ValidateCacheVolume(); err != nil {
+			_ = root.Close()
+			return nil, err
+		}
+	}
+	return root, nil
+}
+
+func openPhotoBackupStagingRoot(cacheRoot string) (*os.Root, error) {
+	cache, err := openPhotoBackupCacheRoot(cacheRoot)
+	if err != nil {
+		return nil, err
+	}
+	defer cache.Close()
+	rootInfo, err := cache.Lstat(photoBackupCacheRootName)
+	if err != nil {
+		return nil, err
+	}
+	if !rootInfo.IsDir() {
+		return nil, fmt.Errorf("photo backup: staging root is not a real directory")
+	}
+	root, err := cache.OpenRoot(photoBackupCacheRootName)
+	if err != nil {
+		return nil, fmt.Errorf("photo backup: open staging root: %w", err)
+	}
+	openedInfo, err := root.Stat(".")
+	if err != nil || !os.SameFile(rootInfo, openedInfo) {
+		_ = root.Close()
+		if err == nil {
+			err = fmt.Errorf("staging root changed while opening")
+		}
+		return nil, fmt.Errorf("photo backup: staging root changed: %w", err)
+	}
+	if datadir.CustomCacheConfigured() {
+		if err := datadir.ValidateCacheVolume(); err != nil {
+			_ = root.Close()
+			return nil, err
+		}
+	}
+	return root, nil
+}
+
+func ensurePhotoBackupCacheRoot(cacheRoot string) (string, error) {
+	root, err := openPhotoBackupCacheRoot(cacheRoot)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	info, err := root.Lstat(photoBackupCacheRootName)
+	if os.IsNotExist(err) {
+		if datadir.CustomCacheConfigured() {
+			if err := datadir.ValidateCacheVolume(); err != nil {
+				return "", err
+			}
+		}
+		if err := root.Mkdir(photoBackupCacheRootName, 0o700); err != nil && !os.IsExist(err) {
+			return "", err
+		}
+		info, err = root.Lstat(photoBackupCacheRootName)
+	}
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("photo backup: staging root is not a real directory")
+	}
+	if datadir.CustomCacheConfigured() {
+		if err := datadir.ValidateCacheVolume(); err != nil {
+			return "", err
+		}
+	}
+	path := filepath.Join(cacheRoot, photoBackupCacheRootName)
+	pathInfo, err := os.Lstat(path)
+	if err != nil || !pathInfo.IsDir() || !os.SameFile(info, pathInfo) {
+		if err == nil {
+			err = fmt.Errorf("staging root changed while creating")
+		}
+		return "", fmt.Errorf("photo backup: staging root changed: %w", err)
+	}
+	return path, nil
+}
+
+func removePhotoBackupCachePath(cacheRoot, path string) error {
+	root, err := openPhotoBackupStagingRoot(cacheRoot)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	rootPath := filepath.Join(cacheRoot, photoBackupCacheRootName)
+	rel, err := filepath.Rel(rootPath, path)
+	if err != nil || rel == "." || rel == ".." || filepath.IsAbs(rel) || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || strings.Contains(rel, string(filepath.Separator)) {
+		return fmt.Errorf("photo backup: staging cleanup path is outside the owned cache root")
+	}
+	info, err := root.Lstat(rel)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("photo backup: refusing cleanup of a non-directory staging path")
+	}
+	pathInfo, err := os.Lstat(path)
+	if err != nil || !pathInfo.IsDir() || !os.SameFile(info, pathInfo) {
+		if err == nil {
+			err = fmt.Errorf("staging path changed during cleanup")
+		}
+		return fmt.Errorf("photo backup: staging path changed: %w", err)
+	}
+	if datadir.CustomCacheConfigured() {
+		if err := datadir.ValidateCacheVolume(); err != nil {
+			return err
+		}
+	}
+	return root.RemoveAll(rel)
+}
+
+func removePhotoBackupCacheRoot(cacheRoot string) error {
+	root, err := openPhotoBackupCacheRoot(cacheRoot)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	info, err := root.Lstat(photoBackupCacheRootName)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("photo backup: refusing cleanup of a non-directory staging root")
+	}
+	path := filepath.Join(cacheRoot, photoBackupCacheRootName)
+	pathInfo, err := os.Lstat(path)
+	if err != nil || !pathInfo.IsDir() || !os.SameFile(info, pathInfo) {
+		if err == nil {
+			err = fmt.Errorf("staging root changed during cleanup")
+		}
+		return fmt.Errorf("photo backup: staging root changed: %w", err)
+	}
+	if datadir.CustomCacheConfigured() {
+		if err := datadir.ValidateCacheVolume(); err != nil {
+			return err
+		}
+	}
+	return root.RemoveAll(photoBackupCacheRootName)
+}
+
+func createPhotoBackupStageDirectory(root *os.Root) (string, error) {
+	var token [16]byte
+	for range photoBackupStageDirAttempts {
+		if _, err := rand.Read(token[:]); err != nil {
+			return "", fmt.Errorf("photo backup: generate staging directory name: %w", err)
+		}
+		name := "resource-" + hex.EncodeToString(token[:])
+		err := root.Mkdir(name, 0o700)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("photo backup: create staging directory: %w", err)
+		}
+		return name, nil
+	}
+	return "", fmt.Errorf("photo backup: could not allocate a unique staging directory: %w", os.ErrExist)
+}
 func stagePhotoBackupFile(ctx context.Context, path string, asset photobackup.Asset) (string, func(), error) {
+	return stagePhotoBackupFileWithValidator(ctx, path, asset, func() error {
+		if datadir.CustomCacheConfigured() {
+			return datadir.ValidateCacheVolume()
+		}
+		return nil
+	})
+}
+
+func stagePhotoBackupFileWithValidator(ctx context.Context, path string, asset photobackup.Asset, validateCache func() error) (string, func(), error) {
 	if err := ctx.Err(); err != nil {
 		return "", func() {}, err
 	}
@@ -201,42 +417,117 @@ func stagePhotoBackupFile(ctx context.Context, path string, asset photobackup.As
 	if err != nil {
 		return "", func() {}, err
 	}
-	root := filepath.Join(cache, "photo-backup-desktop")
-	if err := os.MkdirAll(root, 0o700); err != nil {
-		return "", func() {}, err
-	}
-	dir, err := os.MkdirTemp(root, "resource-")
+	cacheRootPath, err := ensurePhotoBackupCacheRoot(cache)
 	if err != nil {
 		return "", func() {}, err
 	}
-	cleanup := func() { _ = os.RemoveAll(dir) }
+	root, err := openPhotoBackupStagingRoot(cache)
+	if err != nil {
+		return "", func() {}, err
+	}
+	defer root.Close()
+	if validateCache != nil {
+		if err := validateCache(); err != nil {
+			return "", func() {}, err
+		}
+	}
+	dirName, err := createPhotoBackupStageDirectory(root)
+	if err != nil {
+		return "", func() {}, err
+	}
+	dir := filepath.Join(cacheRootPath, dirName)
+	stageDirInfo, err := root.Lstat(dirName)
+	if err != nil || !stageDirInfo.IsDir() {
+		if err == nil {
+			err = fmt.Errorf("photo backup: newly created staging path is not a directory")
+		}
+		_ = root.RemoveAll(dirName)
+		return "", func() {}, err
+	}
+	cleanupPinned := func() {
+		current, statErr := root.Lstat(dirName)
+		if statErr == nil && current.IsDir() && os.SameFile(stageDirInfo, current) {
+			_ = root.RemoveAll(dirName)
+		}
+	}
+	cleanup := func() { _ = removePhotoBackupCachePath(cache, dir) }
 	name := filepath.Base(asset.Name)
 	if name == "." || name == "" {
 		name = "photo-backup-media"
 	}
 	destination := filepath.Join(dir, name)
-	output, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if validateCache != nil {
+		if err := validateCache(); err != nil {
+			cleanupPinned()
+			return "", func() {}, err
+		}
+	}
+	output, err := root.OpenFile(filepath.Join(dirName, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
-		cleanup()
+		cleanupPinned()
 		return "", func() {}, err
 	}
-	copied, copyErr := io.Copy(output, io.LimitReader(photoBackupReader{ctx, source}, maxPhotoBackupResourceBytes+1))
+	if validateCache != nil {
+		if err := validateCache(); err != nil {
+			_ = output.Close()
+			cleanupPinned()
+			return "", func() {}, err
+		}
+	}
+	reader := io.LimitReader(photoBackupReader{ctx: ctx, source: source}, maxPhotoBackupResourceBytes+1)
+	// A 1 MiB buffer keeps marker checks bounded for large media files while
+	// still validating the volume immediately before every disk write.
+	copied, copyErr := io.CopyBuffer(photoBackupWriter{
+		destination:   output,
+		validateCache: validateCache,
+	}, reader, make([]byte, 1<<20))
+	outputInfo, outputStatErr := output.Stat()
 	closeErr := output.Close()
 	after, statErr := source.Stat()
-	if copyErr != nil || closeErr != nil || statErr != nil {
-		cleanup()
-		return "", func() {}, fmt.Errorf("photo backup: stage source: %w", errors.Join(copyErr, closeErr, statErr))
+	stageErr := errors.Join(copyErr, outputStatErr, closeErr, statErr)
+	datadir.LogCacheWrite("photo-backup-stage", cache, copied, stageErr)
+	if copyErr != nil || outputStatErr != nil || closeErr != nil || statErr != nil {
+		cleanupPinned()
+		return "", func() {}, fmt.Errorf("photo backup: stage source: %w", errors.Join(copyErr, outputStatErr, closeErr, statErr))
+	}
+	if validateCache != nil {
+		if err := validateCache(); err != nil {
+			cleanupPinned()
+			return "", func() {}, fmt.Errorf("photo backup: cache volume became unavailable after staging: %w", err)
+		}
+	}
+	stagedInfo, stagedErr := os.Lstat(destination)
+	if stagedErr != nil || !stagedInfo.Mode().IsRegular() || !os.SameFile(outputInfo, stagedInfo) {
+		cleanupPinned()
+		if stagedErr == nil {
+			stagedErr = fmt.Errorf("staged file changed before publication")
+		}
+		return "", func() {}, fmt.Errorf("photo backup: staged file identity changed: %w", stagedErr)
 	}
 	if copied > maxPhotoBackupResourceBytes {
-		cleanup()
+		cleanupPinned()
 		return "", func() {}, fmt.Errorf("photo backup: resource exceeds the 4 GiB limit")
 	}
 	wantVersion := strconv.FormatInt(after.ModTime().UnixNano(), 10) + ":" + strconv.FormatInt(after.Size(), 10)
 	if !os.SameFile(opened, after) || wantVersion != asset.Version || copied != opened.Size() {
-		cleanup()
+		cleanupPinned()
 		return "", func() {}, fmt.Errorf("photo backup: source changed while staging")
 	}
 	return destination, cleanup, nil
+}
+
+type photoBackupWriter struct {
+	destination   io.Writer
+	validateCache func() error
+}
+
+func (w photoBackupWriter) Write(bytes []byte) (int, error) {
+	if w.validateCache != nil {
+		if err := w.validateCache(); err != nil {
+			return 0, fmt.Errorf("photo backup: cache volume became unavailable before staging write: %w", err)
+		}
+	}
+	return w.destination.Write(bytes)
 }
 
 type photoBackupReader struct {
@@ -261,8 +552,13 @@ func validateNativePhotoBackupPath(path string) error {
 		return err
 	}
 	roots := []string{filepath.Join(cache, "photo-backup-stage")}
-	if userCache, cacheErr := os.UserCacheDir(); cacheErr == nil {
-		roots = append(roots, filepath.Join(userCache, "TDrivePhotoBackup"))
+	// TDrivePhotoBackup is created by the native iOS Photos bridge under the
+	// app's Library/Caches. Desktop and Android must not treat the process
+	// default cache directory as another trusted staging root.
+	if runtime.GOOS == "ios" {
+		if userCache, cacheErr := os.UserCacheDir(); cacheErr == nil {
+			roots = append(roots, filepath.Join(userCache, "TDrivePhotoBackup"))
+		}
 	}
 	for index, root := range roots {
 		resolvedPath, pathErr := filepath.EvalSymlinks(abs)

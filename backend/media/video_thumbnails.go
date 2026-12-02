@@ -11,11 +11,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"TDrive/backend/datadir"
 	"TDrive/backend/thumbnail"
 )
 
@@ -24,7 +26,7 @@ const (
 	videoThumbLongInterval     = 20
 	videoThumbVeryLongInterval = 30
 	videoThumbTimeout          = 20 * time.Second
-	videoThumbTempPrefix       = "tdrive-media-thumbs-"
+	videoThumbTempPrefix       = "tdrive-media-thumbs-" // Profile hash and random suffix are appended.
 	videoThumbTempMaxAge       = 24 * time.Hour
 	videoThumbFailureTTL       = 15 * time.Second
 	videoThumbPrecomputeIdle   = 1200 * time.Millisecond
@@ -64,6 +66,27 @@ const (
 	precomputeAnchorCount = 16
 )
 
+// videoThumbnailTempPrefixForProfile prevents stale-temp cleanup in one
+// Windows APPDATA profile from removing another profile's live session frames.
+// The workspaces remain under os.TempDir because they are session-only plaintext
+// decode output, not persistent cache entries.
+func videoThumbnailTempPrefixForProfile() (string, error) {
+	dataDir, err := datadir.Dir()
+	if err != nil {
+		return "", fmt.Errorf("media: resolve profile data directory for thumbnail workspace: %w", err)
+	}
+	absolute, err := filepath.Abs(dataDir)
+	if err != nil {
+		return "", fmt.Errorf("media: resolve profile path for thumbnail workspace: %w", err)
+	}
+	normalized := filepath.Clean(absolute)
+	if runtime.GOOS == "windows" {
+		normalized = strings.ToLower(normalized)
+	}
+	digest := sha256.Sum256([]byte("tdrive-media-thumbnail-temp-v1\n" + normalized))
+	return videoThumbTempPrefix + hex.EncodeToString(digest[:8]) + "-", nil
+}
+
 var errThumbnailSessionDead = errors.New("media: thumbnail session dead")
 
 // VideoThumbnailGenerator extracts one preview frame from a media URL.
@@ -89,6 +112,7 @@ type videoThumbnailer struct {
 	cache          *thumbnail.Cache
 	generator      VideoThumbnailGenerator
 	dir            string
+	dirInfo        os.FileInfo
 	cacheKeyPrefix string
 
 	ctx            context.Context
@@ -251,13 +275,15 @@ func (t *videoThumbnailer) Close() {
 	}
 	t.mu.Lock()
 	dir := t.dir
+	dirInfo := t.dirInfo
 	t.dir = ""
+	t.dirInfo = nil
 	t.mu.Unlock()
 	t.extractMu.Lock()
 	t.resetPersistent()
 	t.extractMu.Unlock()
 	if dir != "" {
-		_ = os.RemoveAll(dir)
+		removeVideoThumbnailDirIfSame(dir, dirInfo)
 	}
 }
 
@@ -632,6 +658,7 @@ func (t *videoThumbnailer) generate(bucket int, background bool) {
 	runCtx, cancel := context.WithTimeout(t.ctx, videoThumbTimeout)
 	defer cancel()
 	if err := t.generateThumbnail(runCtx, sourceURL, outPath, bucket); err != nil {
+		datadir.LogStagingWrite("video-thumbnail-frame", outPath, 0, err)
 		_ = os.Remove(outPath)
 		t.markFailed(bucket, err, background)
 		return
@@ -639,14 +666,16 @@ func (t *videoThumbnailer) generate(bucket int, background bool) {
 	_ = os.Chmod(outPath, videoThumbFileMode)
 
 	data, err := os.ReadFile(outPath)
-	if err != nil || len(data) == 0 {
+	if err == nil && len(data) == 0 {
+		err = fmt.Errorf("empty output")
+	}
+	if err != nil {
+		datadir.LogStagingWrite("video-thumbnail-frame", outPath, 0, err)
 		_ = os.Remove(outPath)
-		if err == nil {
-			err = fmt.Errorf("empty output")
-		}
 		t.markFailed(bucket, err, background)
 		return
 	}
+	datadir.LogStagingWrite("video-thumbnail-frame", outPath, int64(len(data)), nil)
 	_ = t.cache.Put(t.cacheKey(bucket), data)
 
 	t.mu.Lock()
@@ -737,30 +766,63 @@ func (t *videoThumbnailer) disablePersistent() {
 }
 
 func (t *videoThumbnailer) ensureDir() (string, error) {
-	t.mu.Lock()
-	if t.dir != "" {
-		dir := t.dir
+	for {
+		t.mu.Lock()
+		existing, expectedInfo := t.dir, t.dirInfo
 		t.mu.Unlock()
-		return dir, nil
-	}
-	t.mu.Unlock()
+		if existing != "" {
+			current, err := os.Lstat(existing)
+			if err == nil && current.IsDir() && expectedInfo != nil && os.SameFile(expectedInfo, current) {
+				return existing, nil
+			}
+			t.mu.Lock()
+			if t.dir == existing && t.dirInfo == expectedInfo {
+				t.dir = ""
+				t.dirInfo = nil
+			}
+			t.mu.Unlock()
+			continue
+		}
 
-	dir, err := os.MkdirTemp("", videoThumbTempPrefix)
-	if err != nil {
-		return "", err
-	}
-	_ = os.Chmod(dir, videoThumbDirMode)
+		prefix, err := videoThumbnailTempPrefixForProfile()
+		if err != nil {
+			return "", err
+		}
+		dir, err := os.MkdirTemp("", prefix)
+		if err != nil {
+			return "", err
+		}
+		datadir.LogStagingWrite("video-thumbnail-workspace", dir, 0, nil)
+		info, err := os.Lstat(dir)
+		if err != nil || !info.IsDir() {
+			if err == nil {
+				err = fmt.Errorf("media: thumbnail workspace is not a real directory")
+			}
+			_ = os.RemoveAll(dir)
+			return "", err
+		}
+		_ = os.Chmod(dir, videoThumbDirMode)
 
-	t.mu.Lock()
-	if t.dir == "" {
-		t.dir = dir
+		t.mu.Lock()
+		if t.dir == "" {
+			t.dir = dir
+			t.dirInfo = info
+			t.mu.Unlock()
+			return dir, nil
+		}
 		t.mu.Unlock()
-		return dir, nil
+		removeVideoThumbnailDirIfSame(dir, info)
 	}
-	existing := t.dir
-	t.mu.Unlock()
-	_ = os.RemoveAll(dir)
-	return existing, nil
+}
+
+func removeVideoThumbnailDirIfSame(path string, expected os.FileInfo) {
+	if path == "" || expected == nil {
+		return
+	}
+	current, err := os.Lstat(path)
+	if err == nil && current.IsDir() && os.SameFile(expected, current) {
+		_ = os.RemoveAll(path)
+	}
 }
 
 func (t *videoThumbnailer) markFailed(bucket int, err error, background bool) {
@@ -1044,13 +1106,17 @@ func bundledMPVBinaryPath() (string, error) {
 }
 
 func sweepStaleVideoThumbnailDirs() {
+	prefix, err := videoThumbnailTempPrefixForProfile()
+	if err != nil {
+		return
+	}
 	entries, err := os.ReadDir(os.TempDir())
 	if err != nil {
 		return
 	}
 	cutoff := time.Now().Add(-videoThumbTempMaxAge)
 	for _, entry := range entries {
-		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), videoThumbTempPrefix) {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), prefix) {
 			continue
 		}
 		info, err := entry.Info()

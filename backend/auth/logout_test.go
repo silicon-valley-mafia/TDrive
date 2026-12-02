@@ -3,7 +3,10 @@ package auth
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
+
+	"TDrive/backend/datadir"
 )
 
 func TestClearUserData(t *testing.T) {
@@ -20,11 +23,25 @@ func TestClearUserData(t *testing.T) {
 		dir := setupConfigDir(t, "session.json", "config.json", "tdrive.db", "imp_config.json", "photo-backup.db", "photo-backup.db-wal", "photo-backup.db-shm")
 		cacheDir := setupThumbnailCache(t)
 		cacheRoot := filepath.Dir(cacheDir)
+		stagingRoots := []string{filepath.Join(cacheRoot, "photo-backup-stage"), filepath.Join(cacheRoot, "photo-backup-desktop")}
 		nativeCache, err := os.UserCacheDir()
 		if err != nil {
 			t.Fatal(err)
 		}
-		stagingRoots := []string{filepath.Join(cacheRoot, "photo-backup-stage"), filepath.Join(cacheRoot, "photo-backup-desktop"), filepath.Join(nativeCache, "TDrivePhotoBackup")}
+		nativePhotoStage := filepath.Join(nativeCache, "TDrivePhotoBackup")
+		if runtime.GOOS == "ios" {
+			stagingRoots = append(stagingRoots, nativePhotoStage)
+		} else {
+			// Only the iOS native bridge owns this system-cache directory. A
+			// desktop full logout must not remove a same-named directory from
+			// %LOCALAPPDATA% or another OS cache root.
+			if err := os.MkdirAll(nativePhotoStage, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(nativePhotoStage, "keep.jpg"), []byte("not ours on desktop"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
 		for _, root := range stagingRoots {
 			if err := os.MkdirAll(root, 0o700); err != nil {
 				t.Fatal(err)
@@ -53,6 +70,11 @@ func TestClearUserData(t *testing.T) {
 		for _, root := range stagingRoots {
 			if _, err := os.Stat(root); !os.IsNotExist(err) {
 				t.Errorf("native staging survives full logout: %s, %v", root, err)
+			}
+		}
+		if runtime.GOOS != "ios" {
+			if _, err := os.Stat(filepath.Join(nativePhotoStage, "keep.jpg")); err != nil {
+				t.Errorf("desktop full logout removed an unrelated system-cache directory: %v", err)
 			}
 		}
 	})
@@ -85,11 +107,11 @@ func TestClearUserData(t *testing.T) {
 
 func setupThumbnailCache(t *testing.T) string {
 	t.Helper()
-	base, err := os.UserCacheDir()
+	cacheRoot, err := datadir.CacheDir()
 	if err != nil {
-		t.Fatalf("UserCacheDir: %v", err)
+		t.Fatalf("CacheDir: %v", err)
 	}
-	dir := filepath.Join(base, "TDrive", "thumbnails")
+	dir := filepath.Join(cacheRoot, "thumbnails")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -101,20 +123,22 @@ func setupThumbnailCache(t *testing.T) string {
 
 // setupConfigDir points os.UserConfigDir at a fresh temp directory and
 // seeds the given files inside its TDrive subfolder. Returns the TDrive
-// dir itself. The override mirrors the platform conventions os.UserConfigDir
-// itself follows so the production code stays untouched.
+// dir itself. It also supplies separate cache roots so production's data/cache
+// overlap guard remains active during logout tests.
 func setupConfigDir(t *testing.T, files ...string) string {
 	t.Helper()
-	root := t.TempDir()
+	dataRoot := t.TempDir()
+	cacheRoot := t.TempDir()
 
-	// Linux + freebsd consult XDG_CONFIG_HOME; darwin synthesises
-	// $HOME/Library/Application Support; windows uses %AppData%. Setting
-	// all three lets the same test pass on every supported platform.
-	t.Setenv("XDG_CONFIG_HOME", root)
-	t.Setenv("XDG_CACHE_HOME", root)
-	t.Setenv("HOME", root)
-	t.Setenv("AppData", root)
-	t.Setenv("LOCALAPPDATA", root)
+	// Keep persistent data and disposable cache roots distinct. Windows reads
+	// %AppData% for UserConfigDir and %LocalAppData% for UserCacheDir; pointing
+	// both at one fixture would now (correctly) trip the production overlap
+	// guard instead of exercising logout behavior.
+	t.Setenv("XDG_CONFIG_HOME", dataRoot)
+	t.Setenv("XDG_CACHE_HOME", cacheRoot)
+	t.Setenv("HOME", dataRoot)
+	t.Setenv("APPDATA", dataRoot)
+	t.Setenv("LOCALAPPDATA", cacheRoot)
 
 	base, err := os.UserConfigDir()
 	if err != nil {

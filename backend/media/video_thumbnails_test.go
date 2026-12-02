@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"TDrive/backend/datadir"
 	"TDrive/backend/thumbnail"
 )
 
@@ -96,6 +97,90 @@ func TestFindMPVBinaryFallsBackToSystemPath(t *testing.T) {
 	}
 	if path != fakeMPV {
 		t.Fatalf("findMPVBinary path = %q, want %q", path, fakeMPV)
+	}
+}
+
+func TestVideoThumbnailerRecreatesWorkspaceRemovedByAnotherProcess(t *testing.T) {
+	gen := &recordingVideoThumbGenerator{available: true}
+	session := testVideoThumbSession()
+	thumbs := newVideoThumbnailer(session, thumbnail.NewCache(t.TempDir(), 1<<20), gen)
+	defer thumbs.Close()
+
+	first, err := thumbs.ensureDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(first); err != nil {
+		t.Fatalf("simulate another process removing stale workspace: %v", err)
+	}
+
+	second, err := thumbs.ensureDir()
+	if err != nil {
+		t.Fatalf("recreate removed thumbnail workspace: %v", err)
+	}
+	if second == first {
+		t.Fatalf("workspace path remained stale after external removal: %q", second)
+	}
+	secondInfo, err := os.Lstat(second)
+	if err != nil || !secondInfo.IsDir() {
+		t.Fatalf("replacement workspace is not a directory: info=%v err=%v", secondInfo, err)
+	}
+}
+
+func TestSweepStaleVideoThumbnailDirsIsolatedByDataProfile(t *testing.T) {
+	root := t.TempDir()
+	profileA := filepath.Join(root, "profile-a")
+	profileB := filepath.Join(root, "profile-b")
+	if err := os.MkdirAll(profileA, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(profileB, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	datadir.Set(profileA)
+	t.Cleanup(func() { datadir.Set("") })
+	prefixA, err := videoThumbnailTempPrefixForProfile()
+	if err != nil {
+		t.Fatalf("profile A prefix: %v", err)
+	}
+	if runtime.GOOS == "windows" {
+		datadir.Set(strings.ToUpper(profileA))
+		caseVariant, variantErr := videoThumbnailTempPrefixForProfile()
+		if variantErr != nil || caseVariant != prefixA {
+			t.Fatalf("case-only profile path changed temp prefix: prefix=%q case=%q err=%v", prefixA, caseVariant, variantErr)
+		}
+	}
+	dirA, err := os.MkdirTemp("", prefixA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dirA) })
+	datadir.Set(profileB)
+	prefixB, err := videoThumbnailTempPrefixForProfile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirB, err := os.MkdirTemp("", prefixB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dirB) })
+	if prefixA == prefixB {
+		t.Fatalf("different APPDATA profiles share a thumbnail temp prefix: %q", prefixA)
+	}
+	stale := time.Now().Add(-2 * videoThumbTempMaxAge)
+	for _, path := range []string{dirA, dirB} {
+		if err := os.Chtimes(path, stale, stale); err != nil {
+			t.Fatalf("age temp workspace %q: %v", path, err)
+		}
+	}
+
+	sweepStaleVideoThumbnailDirs()
+	if info, err := os.Stat(dirA); err != nil || !info.IsDir() {
+		t.Fatalf("profile B cleanup removed profile A workspace: info=%v err=%v", info, err)
+	}
+	if _, err := os.Stat(dirB); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("profile B stale workspace was not cleaned: %v", err)
 	}
 }
 
