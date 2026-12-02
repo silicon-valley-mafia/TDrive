@@ -501,7 +501,9 @@ func TestLogTempFileWriteDistinguishesCacheAndSourceLocalStaging(t *testing.T) {
 		t.Fatal(err)
 	}
 	destinationName := destinationFile.Name()
-	LogTempFileWrite("download-final", destinationFile, nil)
+	for _, component := range []string{"download-final", "download-ciphertext", "download-part", "folder-download-workspace"} {
+		LogTempFileWrite(component, destinationFile, nil)
+	}
 	_ = destinationFile.Close()
 
 	got := output.String()
@@ -509,7 +511,8 @@ func TestLogTempFileWriteDistinguishesCacheAndSourceLocalStaging(t *testing.T) {
 		"cache_dir="+filepath.Join(base, appDir), "bytes="+fmt.Sprint(len(payload)),
 		"upload-part", "storage=source_local", "bytes="+fmt.Sprint(len(sourcePayload)),
 		"error_class=permission_denied", "video-temp-test", "storage=os_temp_dir",
-		"download-final", "storage=destination_local", "bytes="+fmt.Sprint(len(destinationPayload))} {
+		"download-final", "download-ciphertext", "download-part", "folder-download-workspace",
+		"storage=destination_local", "bytes="+fmt.Sprint(len(destinationPayload))} {
 		if !strings.Contains(got, want) { t.Errorf("log missing %q:\n%s", want, got) }
 	}
 	if strings.Contains(got, sourceName) || strings.Contains(got, destinationName) ||

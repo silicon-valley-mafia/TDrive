@@ -90,6 +90,7 @@ func (s *Service) downloadProjectedFileToPath(
 		return fmt.Errorf("Disk Error: %w", err)
 	}
 	if err := replaceDownloadedFile(finalTmpPath, destination); err != nil {
+		datadir.LogStagingWrite("download-final", finalTmpPath, finalInfo.Size(), err)
 		return fmt.Errorf("Disk Error: %w", err)
 	}
 	committed = true
