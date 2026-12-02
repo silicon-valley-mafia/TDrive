@@ -155,30 +155,46 @@ func TestOpenUploadSourceRejectsCacheSymlinkToOutside(t *testing.T) {
 	}
 }
 
-func TestOpenUploadSourceDoesNotFallBackWhenCachePreferenceIsUnavailable(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "existing-external-source.jpg")
-	if err := os.WriteFile(path, []byte("source bytes"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	datadir.SetCacheUnavailable()
-	t.Cleanup(func() { datadir.SetCache("") })
+func TestOpenUploadSourceDoesNotFallBackWhenCachePreferenceIsUntrusted(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		configure func()
+	}{
+		{
+			name: "unavailable preference directory",
+			configure: func() { datadir.SetCacheUnavailable() },
+		},
+		{
+			name: "untrusted preference marker",
+			configure: func() { datadir.SetCustomCache(t.TempDir(), "") },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			datadir.SetCache("")
+			t.Cleanup(func() { datadir.SetCache("") })
+			path := filepath.Join(t.TempDir(), "existing-external-source.jpg")
+			if err := os.WriteFile(path, []byte("source bytes"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			tc.configure()
 
-	file, cacheOwned, err := openUploadSource(path)
-	if file != nil {
-		_ = file.Close()
-		t.Fatal("upload source fell back to os.Open while cache preference was unavailable")
-	}
-	if cacheOwned {
-		t.Fatal("source without a trusted cache root was marked cache-owned")
-	}
-	if !errors.Is(err, datadir.ErrCacheUnavailable) {
-		t.Fatalf("openUploadSource error = %v, want ErrCacheUnavailable", err)
-	}
-	if got, err := os.ReadFile(path); err != nil || string(got) != "source bytes" {
-		t.Fatalf("existing source changed after rejected open: got %q err=%v", got, err)
+			file, cacheOwned, err := openUploadSource(path)
+			if file != nil {
+				_ = file.Close()
+				t.Fatal("upload source fell back to os.Open while cache preference was untrusted")
+			}
+			if cacheOwned {
+				t.Fatal("source without a trusted cache root was marked cache-owned")
+			}
+			if !errors.Is(err, datadir.ErrCacheUnavailable) {
+				t.Fatalf("openUploadSource error = %v, want ErrCacheUnavailable", err)
+			}
+			if got, err := os.ReadFile(path); err != nil || string(got) != "source bytes" {
+				t.Fatalf("existing source changed after rejected open: got %q err=%v", got, err)
+			}
+		})
 	}
 }
-
 func TestOpenUploadSourceFallsBackForExternalPath(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "external.jpg")
 	if err := os.WriteFile(path, []byte("external"), 0o600); err != nil {

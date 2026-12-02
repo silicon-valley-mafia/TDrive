@@ -332,12 +332,14 @@ func OpenCacheFile(path string) (*os.File, error) {
 	mu.RLock()
 	unavailable := cacheUnavailable
 	base := cacheOverride
+	marker := cacheMarker
+	markerRequired := cacheMarkerRequired
 	mu.RUnlock()
-	if unavailable {
-		// The cache root is unknown because its persisted preference could not
-		// be trusted. Do not classify any source as external: upload callers
-		// would otherwise fall back to os.Open and could read through a vanished
-		// cache mount's underlying mount-point directory.
+	if unavailable || (markerRequired && marker == "") {
+		// The cache root is unknown or its persisted volume identity is invalid.
+		// Do not classify any source as external: upload callers would otherwise
+		// fall back to os.Open and could read through a vanished cache mount's
+		// underlying mount-point directory.
 		return nil, ErrCacheUnavailable
 	}
 	cacheDirSpelled, err := cacheDirectoryPath(base)
