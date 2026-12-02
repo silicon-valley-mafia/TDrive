@@ -588,7 +588,7 @@ func stageVerifiedPayloadFromCache(dir, name, installDir string, wantSize int64,
 	if err := temporary.Close(); err != nil {
 		return "", nil, fmt.Errorf("close staged update: %w", err)
 	}
-	stagedInfo, err := os.Lstat(temporaryPath)
+	stagedInfo, err = os.Lstat(temporaryPath)
 	if err != nil || !stagedInfo.Mode().IsRegular() || !os.SameFile(temporaryInfo, stagedInfo) {
 		if err == nil {
 			err = fmt.Errorf("staged update path changed")
