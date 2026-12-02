@@ -95,10 +95,12 @@ func (s *UpdateService) initUpdater() {
 		return
 	}
 	cacheDir, cacheErr := datadir.CacheDir()
-	if cacheErr != nil && datadir.CustomCacheConfigured() {
-		// Do not let updater.New select its own OS-cache fallback when the
-		// explicitly selected volume is unavailable.
-		fmt.Printf("Warning: automatic updates disabled because the configured cache location is unavailable: %v\n", cacheErr)
+	if cacheErr != nil {
+		// Do not let updater.New select its own os.UserCacheDir fallback when
+		// TDrive's default cache is unavailable either. On Windows, APPDATA and
+		// LOCALAPPDATA can be overridden by launchers or service managers; if
+		// those roots overlap, the datadir guard must remain authoritative.
+		fmt.Printf("Warning: automatic updates disabled because the cache location is unavailable: %v\n", cacheErr)
 		return
 	}
 	var validateCache func() error

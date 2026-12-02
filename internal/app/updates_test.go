@@ -112,6 +112,44 @@ func TestUpdaterDoesNotFallBackWhenCustomCacheIsUnavailable(t *testing.T) {
 	}
 }
 
+func TestUpdaterDoesNotFallBackWhenDefaultCacheOverlapsPersistentData(t *testing.T) {
+	if goruntime.GOOS != "windows" && goruntime.GOOS != "linux" {
+		t.Skip("environment-controlled default cache roots are tested on Windows and Linux")
+	}
+	root := t.TempDir()
+	if goruntime.GOOS == "windows" {
+		// Go reads APPDATA for UserConfigDir and LOCALAPPDATA for
+		// UserCacheDir. A launcher or service manager can accidentally make
+		// them equal; updater.New must not bypass datadir's overlap guard.
+		t.Setenv("AppData", root)
+		t.Setenv("LocalAppData", root)
+	} else {
+		t.Setenv("XDG_CONFIG_HOME", root)
+		t.Setenv("XDG_CACHE_HOME", root)
+	}
+
+	oldCacheBase := datadir.CacheBase()
+	datadir.Set("")
+	datadir.SetCache("")
+	t.Cleanup(func() {
+		datadir.Set("")
+		datadir.SetCache(oldCacheBase)
+	})
+	dataDir, err := datadir.Dir()
+	if err != nil {
+		t.Fatalf("resolve persistent data directory: %v", err)
+	}
+
+	svc := newUpdateService(nil, &updateTestShell{}, nil, "2.1.0")
+	svc.initUpdater()
+	if svc.service != nil {
+		t.Fatal("updater initialized after the default cache overlap guard rejected the OS cache")
+	}
+	if _, err := os.Lstat(filepath.Join(dataDir, "updates")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("updater bypassed the cache overlap guard and created an updates directory in persistent data: %v", err)
+	}
+}
+
 func TestUnpackagedBuildRetainsGitHubUpdates(t *testing.T) {
 	t.Parallel()
 	svc := newUpdateService(nil, &updateTestShell{}, nil, "2.1.0")
