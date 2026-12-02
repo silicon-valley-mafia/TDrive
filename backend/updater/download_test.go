@@ -1,24 +1,68 @@
 package updater
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
-
 func sha256Hex(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
+
+
+func TestStageVerifiedPayloadLogsInstallTargetSeparatelyFromCache(t *testing.T) {
+	cacheDir := t.TempDir()
+	installDir := t.TempDir()
+	payload := []byte("verified updater payload")
+	name := "TDrive-v1.2.3-windows-amd64.zip"
+	if err := os.WriteFile(filepath.Join(cacheDir, name), payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	previous := slog.Default()
+	var output bytes.Buffer
+	slog.SetDefault(slog.New(slog.NewTextHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	stagedPath, stagedInfo, err := stageVerifiedPayloadFromCache(
+		cacheDir, name, installDir, int64(len(payload)), sha256Hex(payload), nil,
+	)
+	if err != nil {
+		t.Fatalf("stage verified payload: %v", err)
+	}
+	defer os.Remove(stagedPath)
+	if stagedInfo == nil || stagedInfo.Size() != int64(len(payload)) {
+		t.Fatalf("staged info = %v, want %d bytes", stagedInfo, len(payload))
+	}
+
+	got := output.String()
+	for _, want := range []string{
+		"component=updater-install-stage",
+		"storage=install_target",
+		"bytes=" + strconv.Itoa(len(payload)),
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("updater handoff trace missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, stagedPath) || strings.Contains(got, string(payload)) {
+		t.Fatalf("updater handoff trace leaked a path or payload: %s", got)
+	}
+}
+
 
 func TestDownloadFileVerifiesAndRenames(t *testing.T) {
 	payload := make([]byte, 3*downloadBufferSize+17)

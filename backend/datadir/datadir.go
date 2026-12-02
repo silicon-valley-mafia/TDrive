@@ -276,7 +276,11 @@ func LogTempFileWrite(component string, file *os.File, writeErr error) {
 
 func LogStagingWrite(component, filePath string, bytes int64, writeErr error) {
 	storage, cacheDir, cacheSource := "outside_cache", "", ""
-	if absolute, err := filepath.Abs(filePath); err == nil {
+	if component == "updater-install-stage" {
+		// The updater deliberately places this verified handoff beside the app
+		// binary so installation no longer depends on a removable cache volume.
+		storage = "install_target"
+	} else if absolute, err := filepath.Abs(filePath); err == nil {
 		if _, owned, ownershipErr := relativeToCacheDir(absolute); ownershipErr == nil && owned {
 			storage, cacheSource = "tdrive_cache", cacheSourceLabel()
 			mu.RLock()

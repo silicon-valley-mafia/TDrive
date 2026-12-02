@@ -484,7 +484,7 @@ func (ir *idleReader) stop() {
  // install target, and hashes the copied bytes before returning its path. The
  // platform installer can then consume a stable local file without reopening a
  // pathname that may have become the underlying mount-point directory.
-func stageVerifiedPayloadFromCache(dir, name, installDir string, wantSize int64, wantSHA string, validate func() error) (string, os.FileInfo, error) {
+func stageVerifiedPayloadFromCache(dir, name, installDir string, wantSize int64, wantSHA string, validate func() error) (stagedPath string, stagedInfo os.FileInfo, resultErr error) {
 	if name == "" || name == "." || name == ".." || filepath.Base(name) != name {
 		return "", nil, fmt.Errorf("verify: invalid payload name")
 	}
@@ -540,6 +540,10 @@ func stageVerifiedPayloadFromCache(dir, name, installDir string, wantSize int64,
 		return "", nil, fmt.Errorf("stage verified update beside install target: %w", err)
 	}
 	temporaryPath := temporary.Name()
+	var copied int64
+	defer func() {
+		datadir.LogStagingWrite("updater-install-stage", temporaryPath, copied, resultErr)
+	}()
 	temporaryInfo, statErr := temporary.Stat()
 	if statErr != nil {
 		_ = temporary.Close()
@@ -556,6 +560,7 @@ func stageVerifiedPayloadFromCache(dir, name, installDir string, wantSize int64,
 
 	hasher := sha256.New()
 	written, err := io.Copy(io.MultiWriter(temporary, hasher), io.LimitReader(source, wantSize+1))
+	copied = written
 	if err != nil {
 		return "", nil, fmt.Errorf("copy verified update payload: %w", err)
 	}
