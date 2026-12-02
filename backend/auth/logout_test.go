@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"TDrive/backend/datadir"
 )
 
 func TestClearUserData(t *testing.T) {
@@ -105,11 +107,11 @@ func TestClearUserData(t *testing.T) {
 
 func setupThumbnailCache(t *testing.T) string {
 	t.Helper()
-	base, err := os.UserCacheDir()
+	cacheRoot, err := datadir.CacheDir()
 	if err != nil {
-		t.Fatalf("UserCacheDir: %v", err)
+		t.Fatalf("CacheDir: %v", err)
 	}
-	dir := filepath.Join(base, "TDrive", "thumbnails")
+	dir := filepath.Join(cacheRoot, "thumbnails")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -121,8 +123,8 @@ func setupThumbnailCache(t *testing.T) string {
 
 // setupConfigDir points os.UserConfigDir at a fresh temp directory and
 // seeds the given files inside its TDrive subfolder. Returns the TDrive
-// dir itself. The override mirrors the platform conventions os.UserConfigDir
-// itself follows so the production code stays untouched.
+// dir itself. It also supplies separate cache roots so production's data/cache
+// overlap guard remains active during logout tests.
 func setupConfigDir(t *testing.T, files ...string) string {
 	t.Helper()
 	dataRoot := t.TempDir()
