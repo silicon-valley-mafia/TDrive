@@ -387,10 +387,17 @@ func OpenCacheFile(path string) (*os.File, error) {
 	resolvedInside := false
 	if resolveErr == nil {
 		relative, resolvedInside = relativePath(cacheDir, resolved)
+		if !resolvedInside {
+			// An external file symlink can resolve to the physical path behind a
+			// cache-root junction. Compare the resolved target's parent identity
+			// before treating the original path as an ordinary external source.
+			if identityRelative, ok := relativePathByIdentity(cacheDir, resolved); ok {
+				relative, resolvedInside = identityRelative, true
+			}
+		}
 	}
 	if !resolvedInside {
-		// Windows directory junctions are not resolved by filepath.EvalSymlinks.
-		// Use directory identity to retain cache ownership through an alias.
+		// The original path may itself use a directory junction.
 		if identityRelative, ok := relativePathByIdentity(cacheDir, absolute); ok {
 			relative, resolvedInside = identityRelative, true
 		}
@@ -1159,6 +1166,11 @@ func relativeToCacheDir(path string) (string, bool, error) {
 	resolvedPath, pathErr := filepath.EvalSymlinks(path)
 	if cacheErr == nil && pathErr == nil {
 		if relative, ok := relativePath(resolvedCache, resolvedPath); ok {
+			return relative, true, nil
+		}
+	}
+	if pathErr == nil {
+		if relative, ok := relativePathByIdentity(cacheDir, resolvedPath); ok {
 			return relative, true, nil
 		}
 	}
