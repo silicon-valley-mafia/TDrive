@@ -285,8 +285,8 @@ func LogStagingWrite(component, filePath string, bytes int64, writeErr error) {
 			cacheDir, _ = cacheDirectoryPath(base)
 		} else if component == "upload-part" {
 			storage = "source_local"
-		} else if tempDir, tempErr := os.TempDir(); tempErr == nil {
-			tempRoot, rootErr := filepath.Abs(tempDir)
+		} else {
+			tempRoot, rootErr := filepath.Abs(os.TempDir())
 			if rootErr == nil {
 				if _, insideTemp := relativePath(tempRoot, absolute); insideTemp {
 					storage = "os_temp_dir"
