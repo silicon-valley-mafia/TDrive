@@ -105,12 +105,7 @@ func TestDefaultCacheDirRejectsMissingChildBelowWindowsJunctionIntoPersistentDat
 	// link privilege. They are common in redirected profiles and can make two
 	// different-looking LOCALAPPDATA/APPDATA paths name the same storage.
 	junction := filepath.Join(t.TempDir(), "cache-junction")
-	cmd := exec.Command("cmd.exe", "/c", "mklink", "/J", junction, dataDir)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Skipf("create Windows directory junction: %v: %s", err, output)
-	}
-	t.Cleanup(func() { _ = os.Remove(junction) })
+	createWindowsDirectoryJunction(t, junction, dataDir)
 
 	t.Setenv("LOCALAPPDATA", filepath.Join(junction, "not-created-yet"))
 	cacheRoot := filepath.Join(junction, "not-created-yet", appDir)
@@ -122,6 +117,81 @@ func TestDefaultCacheDirRejectsMissingChildBelowWindowsJunctionIntoPersistentDat
 	}
 	if _, err := os.Lstat(cacheRoot); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("overlapping cache path was created through a Windows junction: %v", err)
+	}
+}
+
+func createWindowsDirectoryJunction(t *testing.T, link, target string) {
+	t.Helper()
+	cmd := exec.Command("cmd.exe", "/c", "mklink", "/J", link, target)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Skipf("create Windows directory junction: %v: %s", err, output)
+	}
+	t.Cleanup(func() {
+		if err := os.Remove(link); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("remove Windows junction %q: %v", link, err)
+		}
+	})
+}
+
+func TestLoadCustomCacheLocationRejectsWindowsJunctionBaseIntoPersistentData(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows directory junctions are specific to Windows")
+	}
+	clearOverride(t)
+	Set(t.TempDir())
+	dataDir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(dataDir, CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	junction := filepath.Join(t.TempDir(), "cache-junction")
+	createWindowsDirectoryJunction(t, junction, dataDir)
+	saveCacheLocationPreferenceForTest(t, junction, marker)
+
+	if err := LoadCustomCacheLocation(); err == nil {
+		t.Fatal("expected a selected cache base junction into persistent data to be rejected")
+	}
+	if !CustomCacheConfigured() {
+		t.Fatal("unsafe junction preference did not leave cache access fail-closed")
+	}
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("cache directory resolved through a junction into persistent data")
+	}
+	if _, err := os.Lstat(filepath.Join(dataDir, appDir)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("cache directory was created below persistent data: %v", err)
+	}
+}
+
+func TestLoadCustomCacheLocationRejectsWindowsCacheChildJunctionIntoPersistentData(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows directory junctions are specific to Windows")
+	}
+	clearOverride(t)
+	Set(t.TempDir())
+	dataDir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := t.TempDir()
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	createWindowsDirectoryJunction(t, filepath.Join(base, appDir), dataDir)
+	saveCacheLocationPreferenceForTest(t, base, marker)
+
+	if err := LoadCustomCacheLocation(); err == nil {
+		t.Fatal("expected a TDrive cache child junction into persistent data to be rejected")
+	}
+	if !CustomCacheConfigured() {
+		t.Fatal("unsafe cache-child junction preference did not leave cache access fail-closed")
+	}
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("cache directory resolved through a child junction into persistent data")
 	}
 }
 
