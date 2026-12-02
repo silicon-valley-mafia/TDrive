@@ -1,6 +1,7 @@
 package file
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -151,6 +152,30 @@ func TestOpenUploadSourceRejectsCacheSymlinkToOutside(t *testing.T) {
 	}
 	if cacheOwned {
 		t.Fatal("rejected cache symlink was marked as cache-owned")
+	}
+}
+
+func TestOpenUploadSourceDoesNotFallBackWhenCachePreferenceIsUnavailable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "existing-external-source.jpg")
+	if err := os.WriteFile(path, []byte("source bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	datadir.SetCacheUnavailable()
+	t.Cleanup(func() { datadir.SetCache("") })
+
+	file, cacheOwned, err := openUploadSource(path)
+	if file != nil {
+		_ = file.Close()
+		t.Fatal("upload source fell back to os.Open while cache preference was unavailable")
+	}
+	if cacheOwned {
+		t.Fatal("source without a trusted cache root was marked cache-owned")
+	}
+	if !errors.Is(err, datadir.ErrCacheUnavailable) {
+		t.Fatalf("openUploadSource error = %v, want ErrCacheUnavailable", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "source bytes" {
+		t.Fatalf("existing source changed after rejected open: got %q err=%v", got, err)
 	}
 }
 

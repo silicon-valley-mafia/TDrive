@@ -1028,8 +1028,8 @@ func TestOpenCacheFileReportsOutsidePath(t *testing.T) {
 		_ = file.Close()
 		t.Fatal("outside path unexpectedly opened as a cache file")
 	}
-	if !errors.Is(err, ErrPathOutsideCache) {
-		t.Fatalf("OpenCacheFile error = %v, want ErrPathOutsideCache", err)
+	if !errors.Is(err, ErrCacheUnavailable) {
+		t.Fatalf("OpenCacheFile error = %v, want ErrCacheUnavailable", err)
 	}
 }
 func TestCreateCacheTempReturnsAbsoluteNameAndRemovesSafely(t *testing.T) {

@@ -334,9 +334,11 @@ func OpenCacheFile(path string) (*os.File, error) {
 	base := cacheOverride
 	mu.RUnlock()
 	if unavailable {
-		// The preference could not be resolved, so do not inspect the OS
-		// default cache root. Callers may still open a user-selected external file.
-		return nil, ErrPathOutsideCache
+		// The cache root is unknown because its persisted preference could not
+		// be trusted. Do not classify any source as external: upload callers
+		// would otherwise fall back to os.Open and could read through a vanished
+		// cache mount's underlying mount-point directory.
+		return nil, ErrCacheUnavailable
 	}
 	cacheDirSpelled, err := cacheDirectoryPath(base)
 	if err != nil {
