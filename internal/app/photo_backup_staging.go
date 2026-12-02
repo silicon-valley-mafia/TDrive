@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -553,8 +554,13 @@ func validateNativePhotoBackupPath(path string) error {
 		return err
 	}
 	roots := []string{filepath.Join(cache, "photo-backup-stage")}
-	if userCache, cacheErr := os.UserCacheDir(); cacheErr == nil {
-		roots = append(roots, filepath.Join(userCache, "TDrivePhotoBackup"))
+	// TDrivePhotoBackup is created by the native iOS Photos bridge under the
+	// app's Library/Caches. Desktop and Android must not treat the process
+	// default cache directory as another trusted staging root.
+	if runtime.GOOS == "ios" {
+		if userCache, cacheErr := os.UserCacheDir(); cacheErr == nil {
+			roots = append(roots, filepath.Join(userCache, "TDrivePhotoBackup"))
+		}
 	}
 	for index, root := range roots {
 		resolvedPath, pathErr := filepath.EvalSymlinks(abs)

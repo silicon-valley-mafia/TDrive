@@ -3,6 +3,7 @@ package auth
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -20,11 +21,25 @@ func TestClearUserData(t *testing.T) {
 		dir := setupConfigDir(t, "session.json", "config.json", "tdrive.db", "imp_config.json", "photo-backup.db", "photo-backup.db-wal", "photo-backup.db-shm")
 		cacheDir := setupThumbnailCache(t)
 		cacheRoot := filepath.Dir(cacheDir)
+		stagingRoots := []string{filepath.Join(cacheRoot, "photo-backup-stage"), filepath.Join(cacheRoot, "photo-backup-desktop")}
 		nativeCache, err := os.UserCacheDir()
 		if err != nil {
 			t.Fatal(err)
 		}
-		stagingRoots := []string{filepath.Join(cacheRoot, "photo-backup-stage"), filepath.Join(cacheRoot, "photo-backup-desktop"), filepath.Join(nativeCache, "TDrivePhotoBackup")}
+		nativePhotoStage := filepath.Join(nativeCache, "TDrivePhotoBackup")
+		if runtime.GOOS == "ios" {
+			stagingRoots = append(stagingRoots, nativePhotoStage)
+		} else {
+			// Only the iOS native bridge owns this system-cache directory. A
+			// desktop full logout must not remove a same-named directory from
+			// %LOCALAPPDATA% or another OS cache root.
+			if err := os.MkdirAll(nativePhotoStage, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(nativePhotoStage, "keep.jpg"), []byte("not ours on desktop"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
 		for _, root := range stagingRoots {
 			if err := os.MkdirAll(root, 0o700); err != nil {
 				t.Fatal(err)
@@ -53,6 +68,11 @@ func TestClearUserData(t *testing.T) {
 		for _, root := range stagingRoots {
 			if _, err := os.Stat(root); !os.IsNotExist(err) {
 				t.Errorf("native staging survives full logout: %s, %v", root, err)
+			}
+		}
+		if runtime.GOOS != "ios" {
+			if _, err := os.Stat(filepath.Join(nativePhotoStage, "keep.jpg")); err != nil {
+				t.Errorf("desktop full logout removed an unrelated system-cache directory: %v", err)
 			}
 		}
 	})

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +53,51 @@ func TestPhotoBackupAcceptsAndroidNamedStage(t *testing.T) {
 	}
 	if err := validateNativePhotoBackupPath(path); err != nil {
 		t.Fatalf("native Android staging rejected: %v", err)
+	}
+}
+
+func TestValidateNativePhotoBackupPathDoesNotTrustDesktopCacheDirectory(t *testing.T) {
+	if runtime.GOOS == "ios" || runtime.GOOS == "android" {
+		t.Skip("native staging roots are app-private on mobile")
+	}
+	if runtime.GOOS != "windows" && runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("desktop cache environment is controlled on Windows, Linux, and macOS")
+	}
+
+	home := t.TempDir()
+	nativeCache := filepath.Join(home, "cache")
+	switch runtime.GOOS {
+	case "windows":
+		t.Setenv("LocalAppData", nativeCache)
+	case "linux":
+		t.Setenv("XDG_CACHE_HOME", nativeCache)
+	case "darwin":
+		t.Setenv("HOME", home)
+		nativeCache = filepath.Join(home, "Library", "Caches")
+		if err := os.MkdirAll(nativeCache, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	datadir.Set(t.TempDir())
+	datadir.SetCache(t.TempDir())
+	t.Cleanup(func() {
+		datadir.Set("")
+		datadir.SetCache("")
+	})
+
+	// This is the old iOS-native staging layout. It must not become trusted
+	// merely because the desktop process has a same-named folder under its
+	// default system cache directory.
+	stageDir := filepath.Join(nativeCache, "TDrivePhotoBackup", "123e4567-e89b-12d3-a456-426614174000")
+	if err := os.MkdirAll(stageDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(stageDir, "photo.jpg")
+	if err := os.WriteFile(path, []byte("photo"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateNativePhotoBackupPath(path); err == nil {
+		t.Fatal("desktop process accepted a staging file below the default OS cache directory")
 	}
 }
 

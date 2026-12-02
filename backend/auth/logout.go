@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"TDrive/backend/datadir"
 )
@@ -70,12 +71,14 @@ func ClearUserData(mode LogoutMode) error {
 		if err := os.RemoveAll(filepath.Join(cacheDir, "photo-backup-desktop")); err != nil {
 			return fmt.Errorf("auth: clear desktop photo staging: %w", err)
 		}
-		nativeCache, err := os.UserCacheDir()
-		if err != nil {
-			return fmt.Errorf("auth: locate native cache: %w", err)
-		}
-		if err := os.RemoveAll(filepath.Join(nativeCache, "TDrivePhotoBackup")); err != nil {
-			return fmt.Errorf("auth: clear Photos library staging: %w", err)
+		if runtime.GOOS == "ios" {
+			nativeCache, err := os.UserCacheDir()
+			if err != nil {
+				return fmt.Errorf("auth: locate iOS Photos cache: %w", err)
+			}
+			if err := os.RemoveAll(filepath.Join(nativeCache, "TDrivePhotoBackup")); err != nil {
+				return fmt.Errorf("auth: clear Photos library staging: %w", err)
+			}
 		}
 	}
 	return nil
