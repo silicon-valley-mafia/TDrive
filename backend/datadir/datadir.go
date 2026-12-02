@@ -845,13 +845,6 @@ func relativeToCacheDir(path string) (string, bool, error) {
 	if unavailable {
 		return "", false, nil
 	}
-	if base == "" {
-		var err error
-		base, err = os.UserCacheDir()
-		if err != nil {
-			return "", false, fmt.Errorf("datadir: resolve cache base: %w", err)
-		}
-	}
 	cacheDir, err := cacheDirectoryPath(base)
 	if err != nil {
 		return "", false, fmt.Errorf("datadir: resolve cache directory: %w", err)

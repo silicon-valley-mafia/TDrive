@@ -545,6 +545,12 @@ func TestWindowsDefaultCacheSeparatesDifferentAPPDATAProfiles(t *testing.T) {
 	if err := os.WriteFile(tempB, []byte("profile B"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if relative, owned, err := relativeToCacheDir(tempB); err != nil || !owned || relative != filepath.Base(tempB) {
+		t.Fatalf("profile B cache ownership = (%q, %v, %v), want its isolated cache entry", relative, owned, err)
+	}
+	if _, owned, err := relativeToCacheDir(tempA); err != nil || owned {
+		t.Fatalf("profile B incorrectly claimed profile A cache file: owned=%v err=%v", owned, err)
+	}
 	if err := CleanupCacheTemps(); err != nil {
 		t.Fatalf("clean profile B cache: %v", err)
 	}
