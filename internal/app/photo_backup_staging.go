@@ -147,11 +147,7 @@ func validatePhotoBackupFolderRoot(root string) (string, error) {
 }
 
 func pathsOverlap(a, b string) bool {
-	contains := func(parent, child string) bool {
-		rel, err := filepath.Rel(parent, child)
-		return err == nil && (rel == "." || rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
-	}
-	return contains(a, b) || contains(b, a)
+	return datadir.PathsOverlap(a, b)
 }
 
 func validatePhotoBackupPath(path string, asset photobackup.Asset, source photobackup.Source) error {

@@ -190,12 +190,97 @@ func failClosedCacheLocationPreference(configPath string) {
 	SetCustomCache(configPath, "")
 }
 
-func cacheLocationPathsOverlap(a, b string) bool {
-	contains := func(parent, child string) bool {
-		relative, err := filepath.Rel(parent, child)
-		return err == nil && (relative == "." ||
-			(relative != ".." && !filepath.IsAbs(relative) &&
-				!strings.HasPrefix(relative, ".."+string(filepath.Separator))))
+// PathsOverlap reports whether two directory paths overlap lexically or
+// through an existing filesystem alias such as a symlink, junction, or mount
+// point. The identity check also handles a missing suffix below a junction,
+// where filepath.EvalSymlinks on the complete path cannot resolve the path.
+func PathsOverlap(a, b string) bool {
+	if a == "" || b == "" {
+		return false
 	}
-	return contains(a, b) || contains(b, a)
+	absoluteA, err := filepath.Abs(a)
+	if err != nil {
+		return true
+	}
+	absoluteB, err := filepath.Abs(b)
+	if err != nil {
+		return true
+	}
+	absoluteA = filepath.Clean(absoluteA)
+	absoluteB = filepath.Clean(absoluteB)
+	if pathsOverlapLexically(absoluteA, absoluteB) {
+		return true
+	}
+
+	identitiesA := existingPathIdentities(absoluteA)
+	identitiesB := existingPathIdentities(absoluteB)
+	for _, identityA := range identitiesA {
+		for _, identityB := range identitiesB {
+			if os.SameFile(identityA.info, identityB.info) &&
+				relativePathsOverlap(identityA.suffix, identityB.suffix) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+type existingPathIdentity struct {
+	info   os.FileInfo
+	suffix string
+}
+
+// existingPathIdentities records each existing directory prefix by file
+// identity and the still-missing path suffix below it. os.Stat follows
+// Windows junctions even on Go versions where EvalSymlinks leaves the
+// junction's spelling unchanged.
+func existingPathIdentities(path string) []existingPathIdentity {
+	current := filepath.Clean(path)
+	missing := make([]string, 0, 8)
+	identities := make([]existingPathIdentity, 0, 8)
+	for {
+		if info, err := os.Stat(current); err == nil && info.IsDir() {
+			suffix := "."
+			if len(missing) > 0 {
+				parts := make([]string, len(missing))
+				for i := range missing {
+					parts[len(missing)-1-i] = missing[i]
+				}
+				suffix = filepath.Join(parts...)
+			}
+			identities = append(identities, existingPathIdentity{info: info, suffix: suffix})
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			break
+		}
+		missing = append(missing, filepath.Base(current))
+		current = parent
+	}
+	return identities
+}
+
+func pathsOverlapLexically(a, b string) bool {
+	return pathIsWithin(a, b) || pathIsWithin(b, a)
+}
+
+func relativePathsOverlap(a, b string) bool {
+	if a == "" {
+		a = "."
+	}
+	if b == "" {
+		b = "."
+	}
+	return pathsOverlapLexically(a, b)
+}
+
+func pathIsWithin(parent, child string) bool {
+	relative, err := filepath.Rel(parent, child)
+	return err == nil && (relative == "." ||
+		(relative != ".." && !filepath.IsAbs(relative) &&
+			!strings.HasPrefix(relative, ".."+string(filepath.Separator))))
+}
+
+func cacheLocationPathsOverlap(a, b string) bool {
+	return PathsOverlap(a, b)
 }
