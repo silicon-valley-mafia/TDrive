@@ -43,19 +43,41 @@ func TestDefaultCacheDirRejectsMissingChildBelowSymlinkIntoPersistentData(t *tes
 	if runtime.GOOS == "windows" {
 		t.Skip("creating directory symlinks may require elevated privileges on Windows")
 	}
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("environment-controlled cache roots are tested on Linux and macOS")
+	}
 	clearOverride(t)
 	dataBase := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dataBase)
+	Set(dataBase)
 	dataDir, err := Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
-	cacheParent := filepath.Join(t.TempDir(), "cache-alias")
-	if err := os.Symlink(dataDir, cacheParent); err != nil {
-		t.Skipf("create cache parent symlink: %v", err)
+
+	var cacheRoot string
+	if runtime.GOOS == "darwin" {
+		// macOS ignores XDG_CACHE_HOME. Its UserCacheDir is
+		// $HOME/Library/Caches, so make that platform-defined root a symlink
+		// into TDrive's persistent data directory.
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		library := filepath.Join(home, "Library")
+		if err := os.Mkdir(library, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		cacheParent := filepath.Join(library, "Caches")
+		if err := os.Symlink(dataDir, cacheParent); err != nil {
+			t.Skipf("create macOS cache-root symlink: %v", err)
+		}
+		cacheRoot = filepath.Join(cacheParent, appDir)
+	} else {
+		cacheParent := filepath.Join(t.TempDir(), "cache-alias")
+		if err := os.Symlink(dataDir, cacheParent); err != nil {
+			t.Skipf("create cache parent symlink: %v", err)
+		}
+		t.Setenv("XDG_CACHE_HOME", filepath.Join(cacheParent, "not-created-yet"))
+		cacheRoot = filepath.Join(cacheParent, "not-created-yet", appDir)
 	}
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(cacheParent, "not-created-yet"))
-	cacheRoot := filepath.Join(cacheParent, "not-created-yet", appDir)
 	if _, err := os.Lstat(cacheRoot); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("test setup unexpectedly created the cache path: %v", err)
 	}
