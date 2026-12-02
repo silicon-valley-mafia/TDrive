@@ -1096,7 +1096,10 @@ func TestOpenCacheFileTreatsWindowsFileSymlinkToJunctionBackedCacheAsCacheOwned(
 		t.Fatal(err)
 	}
 	const name = "symlink-cache-source.jpg"
-	target := filepath.Join(cacheDir, name)
+	// Point the file symlink at the physical target spelling while the
+	// configured cache root retains the junction spelling. EvalSymlinks can
+	// therefore return a path that only identity-based containment can match.
+	target := filepath.Join(base, appDir, name)
 	if err := os.WriteFile(target, []byte("junction-backed cache bytes"), 0o600); err != nil {
 		t.Fatal(err)
 	}
