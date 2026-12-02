@@ -32,6 +32,7 @@ func TestStageVerifiedPayloadLogsInstallTargetSeparatelyFromCache(t *testing.T) 
 		t.Fatal(err)
 	}
 
+	t.Setenv("TDRIVE_CACHE_TRACE", "1")
 	previous := slog.Default()
 	var output bytes.Buffer
 	slog.SetDefault(slog.New(slog.NewTextHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug})))

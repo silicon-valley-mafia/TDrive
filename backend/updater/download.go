@@ -596,7 +596,7 @@ func stageVerifiedPayloadFromCache(dir, name, installDir string, wantSize int64,
 		return "", nil, fmt.Errorf("inspect staged update: %w", err)
 	}
 	keep = true
-	return temporaryPath, temporaryInfo, nil
+	return temporaryPath, stagedInfo, nil
 }
 
 // removeStagedPayloadIfSame removes only the exact private file created by
