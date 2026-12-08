@@ -23,18 +23,16 @@ application storage.
 
 ## Selecting a location
 
-On desktop, the profile menu exposes **Cache location**. The native directory
-picker accepts a writable directory and stores its canonical path in
+On desktop, **Settings → Storage** exposes **Cache location**. The native
+directory picker accepts a writable directory and stores its canonical path in
 cache-location.json under TDrive's persistent data directory. Both the GUI
-backend and the standalone CLI daemon load this shared preference, so upload
-scratch files use the selected volume in either desktop mode. TDrive creates a
-private TDrive child beneath that directory and leaves existing cache files
-where they were; it does not migrate or delete the old cache. New cache entries
+backend and the standalone CLI daemon load this shared preference, so cache
+owned upload and mount-write staging use the selected volume in either desktop
+mode. TDrive creates a private TDrive child beneath that directory. Existing
+cache files are not migrated and remain at their old location; new cache entries
 are created in the selected location after the user restarts the application.
-
-![TDrive account menu showing the Cache location action](../screenshots/cache-location-menu-preview.svg)
-
-*Feature UI preview. The surrounding account and file-list content is illustrative; the control placement and styling follow the current profile menu.*
+Settings also provides an explicit **Use default** action and an **Open folder**
+action.
 
 The preference file and cache directories are owner-only where the platform
 supports POSIX modes (0600 for the preference and volume marker, 0700 for the
@@ -199,11 +197,15 @@ system temporary directory.
 Custom directory selection is desktop-only. Android continues to use its
 app-private cache directory; iOS continues to use its platform cache location.
 
-A mounted RAM disk can be selected as the custom directory. This is filesystem
-backed and follows the same volume-marker checks. TDrive does not add a separate
-in-process, bounded RAM-only cache in this change. If a RAM disk is recreated
-without its previous contents, its marker is absent and the user must select
-that RAM disk again before cache writes resume.
+A mounted RAM disk can be selected as the custom directory. This is
+filesystem-backed and follows the same volume-marker checks. TDrive does not add
+a separate in-process, bounded RAM-only cache in this change. If a RAM disk is
+recreated without its previous contents, its marker is absent. TDrive does not
+recreate the marker automatically: an empty, writable mount-point directory on
+the underlying system volume can look identical to a newly mounted empty RAM
+disk, and trusting it could put cache writes on the system disk. The user must
+select the mounted RAM disk again with **Choose again** before cache writes
+resume.
 
 ## Tests
 
