@@ -582,3 +582,21 @@ These findings are queued for U2 after U1 CI run #292 is complete; no product co
 ### U2 pause-semantics qualification 2026-12-08 16:33 UTC
 
 Correction to the pause finding in the preceding U2 audit: the current backend contract explicitly pauses **interactive Telegram upload starts** at `backend/services/file/upload_control.go:12-16,68-96` (through `awaitUploadTurn`), and URL acquisition is a distinct pre-upload stage. Therefore, downloading a URL while uploads are paused is not conclusively a defect until the product contract says Pause Uploads must also stop acquisition/network staging. Keep this as a behavior question/test case, not an unconditional code change: queue a URL import while paused and verify the intended UX (download-while-paused then wait to send, versus hold the entire URL import). Do not broaden pause semantics without confirming that boundary. The separate synchronous queue-overflow error path and aggregate progress accounting findings remain concrete.
+
+
+### CI run 48102973808 / #292 platform result update 2026-12-08 16:37 UTC
+
+Latest job snapshot:
+- **Targeted race detector — completed (success).**
+- **Browser frontend contracts — completed (success).**
+- **Static and vulnerability analysis — completed (success).**
+- **Generated bindings — completed (success).**
+- **Wails build (windows/amd64) — completed (success).**
+- **WebKit media contracts — completed (success).**
+- **Tests and frontend build — completed (success).**
+- **Wails build (darwin/arm64) — completed (cancelled).**
+- **Wails build (linux/amd64) — in_progress.**
+- **Android build (arm64-v8a) — completed (success).**
+- **iOS build (simulator bundle + device archive) — completed (success).**
+
+The iOS simulator/device build has now completed successfully. The macOS Wails build completed as **cancelled**, not passed; the Linux Wails build remains in progress. All other completed jobs remain successful. The workflow is not yet complete, and U1 is not marked DONE because the macOS platform result is still unavailable. No rerun or manual dispatch was made.
