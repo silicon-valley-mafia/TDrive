@@ -239,3 +239,25 @@ Added `t.Cleanup` to the unavailable-volume logout subtest, using the package's 
 The pending cache cleanup journal is now a single `pending-cache-cleanup.json` array. Preference changes append timestamped records; startup skips records matching the active base, validates the exact marker for custom volumes, pins the old base with `os.Root`, and removes only its direct TDrive child. Failed or unavailable roots are retried on subsequent starts and abandoned with an error log after five attempts. Full logout consumes pending entries best-effort after deleting the persistent mount-write database.
 
 The cleaner also defers a previous root if `TDrive/mount-staging/<driveID>` contains any entries. Mount-write recovery is later than cache preference loading and reads staged paths persisted in SQLite; removing the old tree before that recovery would orphan an interrupted write. Empty drive staging directories do not block cleanup. The fourth code commit adds the required journal tests and corrects the marker fixture to write an actual newline.
+
+
+### CI run 263 results — head 15995739cb0543086183f72b68ac6069d49bff9e
+Run: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48022162727
+Overall conclusion: **failure**.
+
+| Job | Conclusion |
+|---|---|
+| Android build (arm64-v8a) | failure |
+| Tests and frontend build | failure |
+| Wails build (linux/amd64) | failure |
+| Targeted race detector | failure |
+| Static and vulnerability analysis | failure |
+| Wails build (windows/amd64) | failure |
+| Browser frontend contracts | success |
+| Generated bindings | success |
+| WebKit media contracts | cancelled |
+| iOS build (simulator bundle + device archive) | cancelled |
+| Wails build (darwin/arm64) | cancelled |
+| Windows Store sideload package | skipped |
+
+The Go compile error repeated across Android, tests, Linux, race, static analysis and Windows: `backend/datadir/cache_cleanup.go:279:5: undefined: runtime`. This was fixed by the replacement cleanup implementation in the current four-commit batch, which imports `runtime`. Android additionally reported `gcc_android.c:6:10: fatal error: android/log.h: No such file or directory`; this is a separate NDK/header environment issue and remains to be distinguished from any source failure in run 264.
