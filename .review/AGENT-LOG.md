@@ -725,3 +725,31 @@ Triggered by code head `0d0b824c9f0fedbe3338f692518670d465c660e8`. At 17:09 UTC:
 - In progress: Tests/frontend, Browser contracts, Static/vulnerability analysis, Android, Targeted race, Linux Wails, Windows Wails, Generated bindings.
 - Queued: WebKit media contracts, macOS Wails, iOS.
 - No completed result is claimed yet. Do not push another code change until this run completes unless a confirmed code-caused failure requires correction.
+
+## R1-CI-3 synctest audit and current CI blocker — 2026-12-08T17:28:22.337Z
+
+### Current tested head and CI
+
+Run 48117569582 is testing code head `267fbdfc7881be2948e453be853e6e6387c19d4f` (`fix: isolate memory budgets used by synctest tests`).
+- Generated bindings: **success**.
+- Static and vulnerability analysis: **failure**. Exact analyzer finding: `backend/services/file/upload_single.go:166:6: func reservePhotoSnapshot is unused (U1000)`. `uploadSingleWithObserver` now calls the injected `reservePhotoSnapshotWithBudget` path through `photoSnapshotBudgetForUploads`; the old process-budget wrapper has no production or test callers. Remove only that dead wrapper as the R1-CI-3 correction.
+- At this poll the following were still in progress: Tests/frontend, targeted race, Wails Linux, Wails Windows, Android, Browser contracts.
+- Queued: macOS Wails, iOS and WebKit. No conclusion is claimed for jobs that have not finished.
+
+### Synctest isolation audit (reviewer request)
+
+I scanned the `_test.go` files under `internal/app` and `backend/services/file` for `synctest.Test`, `ProcessBudget()`, `SetLimit()` and `NewBudget()`, then inspected the matching tests and their code paths.
+
+- `internal/app/auth_startup_test.go`: its four synctest tests are only readiness publication/failure/cancel/shutdown tests. None calls `ServiceStartup`, `applyMemoryLimitPreference` or a path which reserves from `ProcessBudget`. The three startup/memory preference tests that call `ServiceStartup` are outside synctest.
+- `backend/services/file/upload_concurrency_test.go`: all five synctest tests upload `.txt` files (and one `hidden.txt` body); they do not enter the optional photo snapshot branch.
+- `backend/services/file/upload_control_test.go`: three synctest tests use text files. The one import test creates `.jpg` files and now injects `memorylimit.NewBudget(1 << 20)` from inside the synctest bubble via `svc.photoSnapshotBudget`.
+- `backend/services/file/backup_rendition_worker_test.go`: its synctest test uses the worker's own local rendition-byte reservation (`w.reserve`), not `memorylimit.ProcessBudget`.
+- `backend/services/file/upload_memory_budget_test.go` and `preview_memory_budget_test.go`: use standalone `memorylimit.NewBudget` instances outside synctest; neither changes the process singleton.
+- The production photo snapshot path selects `s.photoSnapshotBudget` when injected, otherwise `memorylimit.ProcessBudget`. No other synctest call path found in the two required packages reaches the process singleton's blocking `Reserve`/notification path.
+- `memorylimit.Budget` now uses `sync.Cond`. Its comment explicitly warns that a budget/waiter/signaller used in a synctest bubble must be created and signalled inside that same bubble; it no longer claims cross-bubble signalling is safe. The dedicated `TestBudgetWaiterWakesInsideSynctestBubble` creates its budget inside the bubble and releases it there.
+
+The original fatal finding in run 48114686186 was `fatal error: close of synctest channel from outside bubble` in the process-budget notification path during `TestReservePhotoSnapshotWaitsForBudgetAndReleases`. The test and upload code are now isolated from `ProcessBudget`, and the current race/Go test result is still pending. Do not claim the earlier silent `internal/app` exit is fixed until this run reports its race result.
+
+### Next corrective action
+
+Remove the unused `reservePhotoSnapshot` wrapper only. Keep the injectable helper, its production fallback to `ProcessBudget`, and the tests. No further R2 feature work until Linux and Windows are green.
