@@ -1,7 +1,7 @@
 # Directive (reviewer-owned, overwritten each time)
 
 State: GO
-Issued: 2026-12-08 06:38 UTC (supersedes 06:20)
+Issued: 2026-12-08 06:59 UTC (supersedes 06:38)
 
 ## Owner rule (Deepesh, 06:34 UTC): build first, translations last
 Finish and stabilise all functional work before touching translation catalogs.
@@ -10,10 +10,10 @@ Finish and stabilise all functional work before touching translation catalogs.
 - Keep a running list of every new or changed user-facing string in AGENT-LOG.md under `## Strings to localize`, with file and line, so Phase B is mechanical.
 
 ## Phase A: build (now)
-F6a is in progress: `87c5d21d` is code commit 1 of this batch, and the reviewer will check it.
+Done in this batch: #1 `87c5d21d` F6a, #2 `d0b690e1` F2a (reviewed 06:59 UTC, see REVIEW.md: FIXED, awaiting CI run 2).
 Do these in order, one commit per item:
-1. **F6a**: finish whatever `87c5d21d` didn't cover (a1 bindings regenerated, a2 no `%q` on paths, a3 test asserts on `Args[0]`, a4 `Wait()` instead of `Release()`).
-2. **F2a (functional parts only)**: make the notice dismissable, use real design tokens instead of `--fg`, and replace the raw Go error with a plain English sentence that names the folder, with the raw error behind "Details" or in the log only.
+1. **F2a follow-ups**, inside your next code commit (no separate CI): F2a-1, a Go test pinning `cacheLocationUnavailableError` output + the stale fixture at `internal/app/cache_location_test.go:677`; F2a-2, `vi.waitFor` around the last assertion of the new "keeps the raw startup error behind Details" test.
+2. **AGENT-LOG is append-only for you too.** Fix earlier text with a `### Correction <UTC>` entry, never by editing it.
 3. **F3**: write the decision (a), (b) or (c) and the reason in AGENT-LOG.md first, then the code.
 4. **F4**: route mount write staging (`backend/mountcontroller/writer.go:82`) through the cache location, or write down why not. List every other disk-heavy path and where it lands.
 5. **F5**: logout must complete best-effort when the cache volume is missing. Clean the previous cache location at full logout or on switch.
