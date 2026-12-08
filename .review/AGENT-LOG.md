@@ -105,3 +105,12 @@ Wails beta.22 source and docs reviewed:
 - The previous U1 privacy/progress note described blobs that were not yet present in the branch. At `2089a8d`, the app still had five `NotSentFailures([]string{rawURL})` call sites and no progress event. This correction records that discrepancy instead of treating the changes as committed.
 - This fix applies basename-only failure names, avoids wrapping standard-library HTTP errors that may echo signed query strings, and adds a byte-count-only `url_import_progress` event consumed by existing transfer Activity UI. The frontend no longer logs the raw thrown object for URL imports.
 - U1 remains unverified; no DONE claim until tests, build, and bug hunt run.
+
+
+### U2 review and queue checkpoint 2026-12-08T12:52:54.426Z UTC
+
+- Implemented in pending Git objects (not yet pushed): newline-separated HTTP(S) URL parser, removal of fragment-equivalent duplicates, 20-unique-URL cap, sanitized filename previews, invalid-line/duplicate feedback, removable review rows, and multi-item upload Activity using the existing per-drive upload queue.
+- Batch downloads are intentionally serialized (global concurrency 1; per-host concurrency 1) because the existing app upload bridge owns a single cancellable `uploadTransfer` slot and existing upload scheduling is one active batch per drive. This satisfies the safety bound but is stricter/slower than the proposal's suggested two concurrent downloads; revisit only if the reviewer requires the higher concurrency.
+- Each item retains its original batch index. Structured backend failures are mapped to that row and sanitized preview name; UI cancellation marks remaining items canceled; an HTTP/Wails bridge throw is classified `outcome_unknown` and non-retryable to avoid duplicate Telegram sends. Backend cancellation also stops the remaining list.
+- Parser tests cover multiple links, unsupported schemes/credentials, duplicate fragments, maximum list length, and query/fragment exclusion from filenames. The modal does not yet perform HEAD preflight, so sizes are unknown until download begins and are displayed by Activity progress. This is an explicit limitation to improve if a safe bounded size preflight can reuse SSRF validation.
+- Not yet committed or tested. Go/frontend tests, typecheck, lint, generated binding/build, and bug hunt remain outstanding. U1 remains unverified.
