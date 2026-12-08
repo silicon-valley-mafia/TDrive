@@ -13,6 +13,9 @@ import * as backend$0 from "../../backend/models.js";
 import * as galleryimage$0 from "../../backend/galleryimage/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as memorylimit$0 from "../../backend/memorylimit/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as projection$0 from "../../backend/projection/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -246,6 +249,15 @@ export function GetMediaTimelineAnchors(generation: string): $CancellablePromise
 
 export function GetMediaTimelineSummary(): $CancellablePromise<projection$0.GalleryTimeline> {
     return $Call.ByID(3648692089);
+}
+
+/**
+ * GetMemoryLimit returns the persisted memory preference resolved against this
+ * device's physical RAM. A failed hardware query uses the calculator's safe
+ * platform fallback rather than preventing the app from starting.
+ */
+export function GetMemoryLimit(): $CancellablePromise<memorylimit$0.Effective> {
+    return $Call.ByID(638071014);
 }
 
 export function GetMountDriveLetter(): $CancellablePromise<$models.MountDriveLetterView> {
@@ -651,6 +663,14 @@ export function SetFileDropEnabled(enabled: boolean): $CancellablePromise<void> 
 
 export function SetFileSortPreference(preference: $models.FileSortPreference): $CancellablePromise<void> {
     return $Call.ByID(2611395859, preference);
+}
+
+/**
+ * SetMemoryLimit validates and atomically persists a memory preference, then
+ * applies the new Go soft memory limit immediately in this process.
+ */
+export function SetMemoryLimit(preference: memorylimit$0.Preference): $CancellablePromise<memorylimit$0.Effective> {
+    return $Call.ByID(2475059586, preference);
 }
 
 /**
