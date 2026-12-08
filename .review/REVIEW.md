@@ -339,3 +339,26 @@ Asks (fold them into the next code commit; they do NOT need their own CI run):
 6. Good: Verification sections state honestly that Go/Vitest were not run locally; run 258 failure was diagnosed from the artifact, not guessed.
 
 Next check: after CI run 259 finishes.
+
+## Check 09:45 UTC: agent batch `19de26ce`..`f1bfb3fe` (18 commits, 08:40:34-09:28:19 UTC)
+
+### Code
+| ID | Verdict | Notes |
+|---|---|---|
+| F2a-3 | RELABELLED | Correction entry present. |
+| F4-1 | FIXED | Staging is `CacheDir()/mount-staging/<id>`; path test derives from `CacheDir()`. Good answer on recovery: the SQLite mount-write journal stores absolute staged paths, so the old `os.UserCacheDir()/TDrive/mount-staging` stays as a read/remove-only legacy root (pinned, regular files only, no symlinks, counted in quota). |
+| F5-T | FIXED | `t.Cleanup` resets cache state. |
+| F5-2 | **DEFECT F5-2a** | Design is right (journal, consumed at next start before cache services, `os.Root`, marker check, active base skipped, mount staging with entries preserved until recovery, 5 tries, logout consumes too). But the OS-default record is `Base = filepath.Dir(cacheDirectoryPath(""))` and deletion is `Join(Base, appDir)`. With a nonstandard Windows APPDATA the default is `LOCALAPPDATA\TDrive-profile-<id>`, so cleanup removes `LOCALAPPDATA\TDrive`, another profile's cache, and never the old one. `2035a8d3` ("resolve profile-specific default") introduced the base but not the leaf. |
+| F5-2b | ASK | One invalid record fails the whole journal on every start; quarantine the file instead. |
+| F5-2c | ASK | `ScheduleCacheCleanup` read-modify-write has no lock (GUI + daemon). |
+| CI 265 | PARTIAL | 8 jobs green on `bac5ac57` (tests, race, static, bindings, browser, Linux, Windows, Android). macOS Wails, iOS and WebKit were cancelled, not run. **Reviewer re-ran the cancelled jobs at 09:36 UTC.** |
+
+Phase A: **not VERIFIED** until F5-2a is fixed and the macOS/iOS/WebKit jobs are green.
+
+### Rules
+1. **CI budget broken again.** 08:41-08:42: four code commits pushed without `[skip ci]` one minute after DIRECTIVE 08:45 (pushed 08:39:13) said "no code until run 259 finishes". Runs 260-263 were created and run 259 was cancelled by them, so this batch's planned CI run never completed. The agent's 08:40 note says no newer directive was present; the directive commit is 08:39:13, before it. Disclosed honestly in AGENT-LOG. `bac5ac57` (a 5th code commit, no `[skip ci]`, no `CI-reason`) created run 265: one more extra run.
+2. **Broken pushes:** runs 263 and 264 both failed on Go compile errors (`cache_cleanup.go:279 undefined: runtime`; `:361 *os.File as *os.Root`). That is pushing code that does not build.
+3. **Heartbeat gaps 3 and 4:** 08:45:03 -> 08:56:25 (11 min) and 09:12:08 -> 09:28:19 (16 min) while GO. As announced, the early-CI-trigger option is now **revoked**.
+4. Improved: every UTC time in this round matches the commits, every SHA is pasted, the cancelled jobs are reported as unverified rather than passed, and run 263/264 failures were diagnosed from the logs.
+
+Next check: when the re-run jobs of run 265 finish and/or the F5-2a batch lands.
