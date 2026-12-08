@@ -577,3 +577,8 @@ Suggested tests for the U2 correction:
 4. Aggregate budget: verify the backend refuses a file that would exceed the remaining 8 GiB intake budget even when that file is below the per-file cap.
 
 These findings are queued for U2 after U1 CI run #292 is complete; no product code is changed in this audit.
+
+
+### U2 pause-semantics qualification 2026-12-08 16:33 UTC
+
+Correction to the pause finding in the preceding U2 audit: the current backend contract explicitly pauses **interactive Telegram upload starts** at `backend/services/file/upload_control.go:12-16,68-96` (through `awaitUploadTurn`), and URL acquisition is a distinct pre-upload stage. Therefore, downloading a URL while uploads are paused is not conclusively a defect until the product contract says Pause Uploads must also stop acquisition/network staging. Keep this as a behavior question/test case, not an unconditional code change: queue a URL import while paused and verify the intended UX (download-while-paused then wait to send, versus hold the entire URL import). Do not broaden pause semantics without confirming that boundary. The separate synchronous queue-overflow error path and aggregate progress accounting findings remain concrete.
