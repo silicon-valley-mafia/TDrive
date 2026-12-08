@@ -45,9 +45,6 @@ export function AddPhotoBackupFolder(): $CancellablePromise<$models.PhotoBackupS
 }
 
 /**
- * BeginURLImportBatch creates a backend-owned 8 GiB cumulative acquisition budget.
- */
-/**
  * BeginBrowserFileImport opens backend-owned private staging for one browser
  * File. Its size, item count, cache headroom and drive are checked in Go.
  */
@@ -274,12 +271,6 @@ export function GetStorageUsed(): $CancellablePromise<number> {
     return $Call.ByID(1501433628);
 }
 
-/**
- * ImportPaths recreates the folder structure of the selected paths under
- * parentID and uploads their files. Archives are extracted when extractArchives
- * is set, otherwise uploaded as-is. Progress flows through aggregate import_*
- * events.
- */
 /**
  * ImportBrowserFileToDriveFS uploads a complete browser-file stage with the
  * normal uploader, preserving the original safe display name and destination.
