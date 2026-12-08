@@ -376,7 +376,6 @@ func mountView(status mountcontroller.Status) MountView {
 	}
 }
 
-
 // isLinuxGVFSMountPath recognizes only the POSIX directories exported by
 // gvfsd-fuse. Other absolute mount locations remain useful to callers and must
 // not be replaced with the display label.
