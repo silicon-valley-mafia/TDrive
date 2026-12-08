@@ -193,3 +193,8 @@ Applied the exact one-file Wails-generated diff from job 147489057599:
 - `frontend/bindings/TDrive/internal/app/app.ts`: add `ImportURLToDriveFS(rawURL, parentID, encrypt, expectedChannelID)`, bound by generated method ID `1051156902`, immediately before `UploadToDriveFS`.
 - No other generated files changed in that job's diff.
 - The initial frontend build and typecheck passed on commit `2f0a3a1`; the bindings freshness check then failed only because this generated export was absent. This commit applies that emitted diff verbatim; verify with the next natural CI run.
+
+
+### Generated bindings relocation from job 147492012090 2026-12-08 13:34 UTC
+
+The new CI run 48070568217 showed the previously committed method at the wrong insertion point. Applied the exact generated output from job 147492012090: remove the export below `UnmountDrive`, add the same export immediately after `ImportPathsWithRetryForDrive`. Method ID remains `1051156902`; this is a one-file generated binding relocation only.
