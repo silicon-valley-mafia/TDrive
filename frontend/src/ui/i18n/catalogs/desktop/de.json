@@ -844,7 +844,7 @@
   "Custom limit (MiB)": "Benutzerdefiniertes Limit (MiB)",
   "Enter a whole number from {minimum} to {maximum} MiB.": "Gib eine ganze Zahl zwischen {minimum} und {maximum} MiB ein.",
   "Effective limit: {effective} MiB": "Effektives Limit: {effective} MiB",
-  "Maximum: {maximum} MiB": "Maximum: {maximum} MiB",
+  "Maximum: {maximum} MiB": "Obergrenze: {maximum} MiB",
   "Physical RAM: {physical} MiB": "Physischer RAM: {physical} MiB",
   "Physical memory unavailable; using safe default.": "Physischer Arbeitsspeicher nicht verfügbar; sicherer Standardwert wird verwendet.",
   "Save memory limit": "Speicherlimit speichern",

@@ -844,7 +844,7 @@
   "Custom limit (MiB)": "Aangepaste limiet (MiB)",
   "Enter a whole number from {minimum} to {maximum} MiB.": "Voer een geheel getal in van {minimum} tot {maximum} MiB.",
   "Effective limit: {effective} MiB": "Effectieve limiet: {effective} MiB",
-  "Maximum: {maximum} MiB": "Maximum: {maximum} MiB",
+  "Maximum: {maximum} MiB": "Bovengrens: {maximum} MiB",
   "Physical RAM: {physical} MiB": "Fysiek RAM: {physical} MiB",
   "Physical memory unavailable; using safe default.": "Fysiek geheugen niet beschikbaar; de veilige standaardwaarde wordt gebruikt.",
   "Save memory limit": "Geheugenlimiet opslaan",
