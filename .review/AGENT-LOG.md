@@ -1203,3 +1203,11 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Some browser imports failed
 - {failed} of {total} browser items could not be imported.
 - A browser drop is limited to 20 files, each no larger than 2 GB.
+
+### U3 CI repair 2026-12-08 21:23 UTC
+
+- Reviewer check for run 48159580871 identified three defects: the generated Wails App bindings omitted four browser-staging methods and test mocks did not provide them; malformed streaming base64 errors did not satisfy ErrURLDataURIInvalid; and HTML media src extraction returned no candidates in non-DOM runtimes.
+- Commit e74e0c09d7c85bf1f4205ccc517df46d484b7bb7 adds the four generated binding exports with Wails method IDs from the CI generator output, adds all four methods to eight affected frontend App mocks, wraps streaming decode errors with ErrURLDataURIInvalid, and adds a bounded HTML media-source fallback plus regression tests.
+- Commit bb18e902795f077482e41e1ff4691ae6b9e8e809 corrects the JavaScript regex literal escaping in the HTML fallback. Verified from the branch that the generated methods are present, all eight mocks now include them, and the fallback regex has single backslash escapes in the source.
+- CI run 48163967443 was created for e74e0c09 but is not the final head; CI run 48164098987 was created for corrected head bb18e902. At 21:23 UTC all 11 jobs in 48164098987 were queued; no pass/fail results are available yet. Do not mark these changes CI-verified until the job matrix completes.
+- Prior failed run evidence: run 48159580871 had TypeScript typecheck and lint succeed, frontend coverage fail due four missing mock exports plus the HTML extraction regression, Linux and Windows Wails jobs fail on malformed_base64, Android and static/vulnerability analysis pass, while macOS/iOS/other jobs were cancelled or race detection cancelled. The first generated-bindings job explicitly supplied the four missing methods and IDs copied into e74e0c09.
