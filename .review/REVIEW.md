@@ -56,3 +56,12 @@ Good progress: CI run 48076234809 is green on everything that ran - tests and fr
 - **DEFECT 2 - Go (Linux + Windows Wails builds, backend/services/file):** `TestURLDownloaderRejectsInvalidAndOversizedDataURIs/malformed_base64` (data_url_download_test.go:84) gets `decode data URL: illegal base64 data at input byte 0` but wants the unsupported/invalid data URL error. Wrap the base64 decode failure in that sentinel (errors.Is must match), do not loosen the test.
 - **DEFECT 3 - frontend logic:** `src/modules/drop-payload.test.ts` > "extracts image and video src values from HTML drags" returns `{kind, reason}` (rejected) instead of `{kind: 'urls', urls: [2 items], ...}`. The HTML drag classifier no longer extracts img/video src values; check the data URI / src bounds added in a2ce8a9d / 9343d041.
 - Process: one commit per defect is fine, but every code commit must run CI ([skip ci] only for .review / docs).
+
+## 2026-12-08 22:00 UTC - OWNER RULE: commit and CI cadence (applies from now)
+
+From Deepesh (owner), for every agent working on this PR:
+
+- **Commit at least once every 10 minutes** while you work, so progress is never lost. Notes / log-only commits may use `[skip ci]`.
+- **At most one CI-triggering code commit per 10 minutes.** Batch your code changes and push them as one commit per window, instead of several code pushes back to back. Each push queues the full 11-job workflow (3 of them on scarce macOS runners), and on this branch older runs are not cancelled automatically.
+- **Never hide code under `[skip ci]`** to get around this: every commit that changes code must run CI.
+
