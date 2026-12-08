@@ -329,3 +329,35 @@ F4-1 recovery answer: mount-write staging is read across restarts. The SQLite mo
 F5-2 startup ordering: both GUI and CLI daemon load the cache preference before constructing cache-backed services. The consumer uses `os.Root`, removes only the old direct `TDrive` child, checks the saved marker for custom volumes, skips the active base, and retries unavailable/mismatched roots up to five starts. If the old TDrive cache contains mount staging, it is retained so the subsequent mount-write journal recovery can consume it; the pending cleanup record remains for a later startup. Full logout consumes pending roots best-effort after deleting the durable mount-write database.
 
 The eight successful jobs listed above cover the Linux/Windows/Android builds, generated bindings, Go/frontend test suite, targeted race detector, static/vulnerability analysis and browser contracts. The three cancelled jobs are platform coverage limitations, not claimed passes. Per the current directive, Phase A is complete; stop here and wait for the reviewer’s next directive. Do not begin Phase B/C or the deferred F8/F9/T6 items.
+
+
+## Phase A follow-up: F5-2a, F5-2b, and F5-2c
+
+### F5-2a: journal the exact cache child
+Implemented in `ec2324c5a3da7e146bc82f6c19a2f6faa55dbd32` (2026-12-08 09:47:14 UTC). `CacheCleanupTarget` and the journal now retain both the base directory and the exact child directory. Default Windows cache cleanup therefore removes `TDrive-profile-<profile-id>` when that is the resolved default, not the shared `LOCALAPPDATA/TDrive` child. Active-path deduplication compares the complete base+child pair. The child name is restricted to `TDrive` or the existing 32-character lowercase-hex profile-directory format, while marker, absolute path, `os.Root`, persistent-data overlap, and mount-staging preservation checks remain in place.
+
+Regression test added: `TestCleanupPendingCacheLocationsRemovesOnlyNonstandardWindowsProfileCache`. It creates both `TDrive` and the profile-specific cache and asserts that cleanup removes only the profile-specific cache. `TestCurrentCacheCleanupTargetUsesResolvedDefaultCacheBase` also pins the exact leaf name. This Windows-only regression requires the Windows CI job for runtime verification.
+
+Workflow accounting: this code commit unintentionally omitted `[skip ci]`, creating run 266 on this head. Run 266 was cancelled by the later PR workflow; no job completed successfully. This was a process error and is disclosed here.
+
+### F5-2b: quarantine malformed cleanup journals
+Implemented in `8decd1f00a7681990a1af071f11463c271c31053` (2026-12-08 09:49:02 UTC). Parse and schema/record-validation errors are classified as an invalid journal. Startup renames the invalid file to `pending-cache-cleanup.json.bad-<UTC>`, keeps at most one prior quarantine, logs the quarantine, and continues startup. Journal I/O and identity-change failures remain separate errors. Scheduling a new cleanup also quarantines an invalid existing journal before appending.
+
+Regression test: `TestCleanupPendingCacheLocationsQuarantinesInvalidJournalAndContinues`, covering malformed JSON and a valid JSON array containing an invalid record. It asserts startup continues, the active journal path is cleared, only one quarantine remains, and the original bytes are preserved.
+
+Workflow accounting: this code commit also unintentionally omitted `[skip ci]`, creating run 267 on this head. Run 267 is the only currently active workflow from this batch; it includes F5-2a and F5-2b but not F5-2c. Generated bindings passed; other jobs were still queued/in progress at the time of this entry. No manual dispatch or rerun was issued.
+
+### F5-2c: serialize journal read-modify-write operations
+Implemented in `924c229d08cd9a3be597f2897b3736462b781a48` (2026-12-08 09:50:51 UTC; commit message includes `[skip ci]`). Added `pendingCacheCleanupMu` around `ScheduleCacheCleanup` and the journal consumer, so concurrent in-process Settings actions cannot overwrite one another's read-modify-write updates.
+
+The GUI and CLI daemon also cannot concurrently own the same profile data directory: GUI startup acquires `processlock.Acquire("gui")` in `internal/app/app.go:857`; daemon startup acquires `processlock.Acquire("daemon")` in `backend/daemon/server.go:129`. Both resolve the same `processlock.Path()` via `datadir.Dir()`, and the lock is retained for the lifetime of each owner. The process lock therefore excludes the two processes; the new mutex covers concurrent goroutines within the GUI process.
+
+Regression test: `TestScheduleCacheCleanupPreservesConcurrentAppends`, which starts eight concurrent appenders and asserts all eight distinct records survive. This third code commit correctly carries `[skip ci]`, so it did not create another workflow. Run 267 does not include this commit; this test remains CI-unverified.
+
+### CI run state and budget disclosure
+- Run 265, attempt 2: [workflow](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48026848383). The three reviewer-restarted jobs (WebKit media contracts, macOS Wails, and iOS build) were cancelled again. Windows Store sideload was also cancelled on attempt 2. The other eight jobs remained successful: generated bindings, Windows Wails, Android, race detector, browser contracts, static/vulnerability analysis, tests/frontend build, and Linux Wails.
+- Run 266: [workflow](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48033041635), created on F5-2a commit `ec2324c`; overall cancelled before any job completed successfully.
+- Run 267: [workflow](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48033342526), created on F5-2b commit `8decd1f`; generated bindings passed, remaining jobs were queued/in progress at this check. It does not contain F5-2c.
+- CI budget breach: the first two code commits accidentally omitted `[skip ci]`, creating runs 266 and 267 rather than remaining inert as commits 1 and 2. This is an explicit process error. Code commit 3 includes `[skip ci]`. No workflow was manually dispatched or rerun. No further code commit is being added in this batch just to create another run; run 267 remains the only active CI run, and the reviewer must decide whether a new four-commit batch is warranted for F5-2c verification.
+
+**Phase A is not marked VERIFIED or DONE (2) here.** Run 267 is incomplete, F5-2c is not included in its head, and macOS/iOS/WebKit remain cancelled/unverified. All local Go tests and gofmt checks remain BLOCKED in this GitHub-API-only session; CI is the available execution evidence.
