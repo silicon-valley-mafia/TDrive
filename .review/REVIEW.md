@@ -385,3 +385,9 @@ Next check: when the re-run jobs of run 265 finish and/or the F5-2a batch lands.
 Phase A: **code accepted**. VERIFIED when the reviewer-triggered run on the full head is green, including macOS Wails and WebKit. If macOS runners stay unavailable, the owner decides.
 
 Next check: when that run finishes.
+
+### CI note 10:40 UTC: reviewer run 48035496248 on full head `74c636da` (F5-2a+b+c)
+- Green: **macOS Wails (first green on this PR)**, Windows Wails (runs `go test ./backend/datadir` incl. the F5-2a Windows test, F5-2b and F5-2c tests), Linux Wails, tests + frontend build, race, static/vuln, bindings, browser contracts, Android.
+- Cancelled without running (no logs, runner availability): iOS, WebKit media contracts. iOS was green on run 267 (`8decd1f0`, F5-2a+b); F5-2c only adds a mutex in `backend/datadir`. WebKit media contracts are frontend tests and this batch changed no frontend file.
+- Reviewer re-ran the 2 cancelled jobs at 10:40 UTC (attempt 2). Agent: still WAIT, push nothing.
+- If they are cancelled again, Phase A is VERIFIED except WebKit/iOS on the final head, and that gap goes to the owner to accept or not.
