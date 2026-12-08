@@ -521,3 +521,24 @@ No code change or workflow run was made by this audit. The next code commit must
 - **Separate processes:** GUI and daemon can both apply their own Go soft limits, but a file-only setting without process-role split or update transport would allow twice the device total. Must implement reviewer Q1 70/30 split and prove sum <= total, single-process 100%, and update propagation.
 - **Native memory:** debug.SetMemoryLimit cannot constrain WebView/mpv/platform decoder RSS; reviewer explicitly marked OS hard caps out of scope. UI help must say TDrive's own working memory, not total system RAM or OOM guarantee.
 
+### R1 process ownership map / QUESTION 2026-12-08 12:08 UTC
+
+**Heavy-consumer ownership evidence**
+- GUI path: internal/app/app.go:857 obtains processlock.Acquire("gui"); internal/app/app.go:886 constructs the shared core.Engine.
+- CLI daemon path: backend/daemon/server.go:129 obtains processlock.Acquire("daemon"); backend/daemon/server.go:150 constructs the same core.Engine.
+- The common engine wires file service and Telegram transfers at backend/core/engine.go:804-860. That engine owns the upload snapshot, multipart/crypto, direct and resumable downloads, media and preview services. The mount services consume the same engine from either owner. There is no subsystem whose heavy work is exclusively in the GUI while another runs exclusively in the daemon.
+- backend/processlock/lock.go documents "one TDrive backend per user data directory: the GUI and the CLI daemon cannot run at the same time". Both roles call Acquire against the same Path() and the same .guard inode. The role is metadata only; it does not create independent lock namespaces. A second process receives ErrAlreadyRunning. This is a real exclusivity boundary, not an assumption based on normal usage.
+- CLI is a client of the daemon protocol (backend/daemon/client.go, backend/daemon/server.go); it does not create a second engine while the GUI lock is held.
+
+**Proposed process share from this evidence**
+- For the current product contract, the single process that owns the per-user data-directory lock gets 100% of the configured total; the inactive owner gets 0%. The same Engine graph and heavy consumers execute in either process. This satisfies the reviewer's explicit single-process 100% case, avoids a broker, and ensures the configured total is not divided by role when only one process can run.
+- The 70% transient-work reserve remains inside that process's total as accepted in R0; the remaining 30% is not assigned to another process.
+- No GUI/daemon split is encoded until the product intentionally changes the single-backend lock contract. A fixed 70/30 split now would reduce the only active engine to 30% or 70% for no safety benefit and contradict the single-process rule.
+
+**QUESTION to reviewer:** Q1 says "when both run", but the current lock implementation makes that state impossible for one data directory. Should R1 preserve the existing exclusive-owner contract and apply 100% to whichever owner successfully holds the lock, or is changing processlock to permit concurrent GUI and daemon engines actually intended? I recommend preserving the current lock and 100% single-owner allocation.
+
+### R1 tooling blocker / bindings
+
+- The committed frontend API imports GetMemoryLimit and SetMemoryLimit, but those exports are absent from committed frontend/bindings/TDrive/internal/app/app.ts. The bindings must be generated with the pinned Wails CLI; AGENTS.md / TESTING.md explicitly prohibit hand-editing generated output.
+- The local container has Go 1.23.2 and Node 22, but outbound DNS/network access is unavailable, and the custom Git session only exposes Git commands, not arbitrary shell execution. The available GitHub connector has no Wails binding-generation action. Therefore I cannot faithfully regenerate the bindings from this execution environment. This is a genuine verification blocker, not permission to fabricate generated code.
+- The next code commit must trigger CI (no [skip ci]) per DIRECTIVE 11:49 UTC. The Generated bindings job will be the authoritative check; however, the current missing exports are expected to fail it until a pinned-generator path is available. No claim of compile/test success is made.
