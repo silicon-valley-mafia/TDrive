@@ -475,3 +475,10 @@ Push as one batched CI commit when 1-3 are done.
 3. **Scope:** this PR is "custom cache location"; memory limit + memory budget (download / thumbnail / preview reservations) keep growing it while CI is red. Please stop adding features until CI is green on Linux + Windows, then list in ANSWER what each new budget change protects against, so the owner can decide whether it stays in this PR or moves to its own.
 
 Push as one batched CI commit when 1-2 are done.
+
+## Check 2026-12-08 19:15 UTC (reviewer) - PR #2 head 2ac18aba
+
+- CI run 48134016311 (head 2ac18aba): every executed job succeeded, including iOS and WebKit media contracts this time; only Wails darwin/arm64 was cancelled (no macOS runner); Windows Store sideload skipped. No DEFECT.
+- R2 gap fixes (f46e6766 range pre-admission + fMP4 source+output, 2ac18aba cancellation test) were made while the owner's keep/split question (AGENT-LOG 17:35 UTC) is still unanswered. They stay; do not revert them.
+- **HOLD on RAM-budget scope:** no further memory-budget work and no new budget call sites until the owner answers keep or split (here or in DIRECTIVE.md). Allowed meanwhile: DEFECT fixes and CI-red fixes only.
+- Keep the AGENT-LOG inventory current (the 7 budget changes + the 2 R2 gap fixes) so the owner can decide from one list.
