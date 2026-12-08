@@ -27,6 +27,7 @@
     import { encryptUploads, setEncryptUploads } from '../../modules/upload-preferences';
     import { closeSettings, openSettings, settingsView, showSettingsSection, type SettingsSection } from './settings-store';
     import { locale, localePreference, setLocalePreference } from '../i18n/locale-store';
+    import { desktopText } from '../i18n/desktop-copy';
     import { isLocale, localeDirection, localeOptions, translate, type MessageKey } from '../i18n/messages';
 
     interface Props {
@@ -123,7 +124,7 @@
             const selected = await selectCacheLocation();
             if (!selected.base) return;
             cacheLocation = selected;
-            cacheLocationStatus = 'Restart TDrive to use the new location.';
+            cacheLocationStatus = desktopText('Restart TDrive to use the new location.');
         } catch (cause) {
             cacheLocationError = cause instanceof Error ? cause.message : String(cause);
         } finally {
@@ -138,7 +139,7 @@
         cacheLocationStatus = '';
         try {
             await useDefaultCacheLocation();
-            cacheLocationStatus = 'Restart TDrive to use the new location.';
+            cacheLocationStatus = desktopText('Restart TDrive to use the new location.');
         } catch (cause) {
             cacheLocationError = cause instanceof Error ? cause.message : String(cause);
         } finally {
@@ -341,7 +342,7 @@
                         {#if cacheLocationIssue}
                             <div id="settings-cache-location-warning" class="settings-row" role="alert">
                                 <div class="settings-row-copy">
-                                    <div class="settings-row-title settings-danger">Cache folder unavailable</div>
+                                    <div class="settings-row-title settings-danger">{desktopText('Cache folder unavailable')}</div>
                                     <div class="settings-row-description">{cacheLocationIssue}</div>
                                 </div>
                             </div>
@@ -355,27 +356,27 @@
                         {/if}
                         <div class="settings-row">
                             <div class="settings-row-copy">
-                                <div class="settings-row-title">Cache location</div>
+                                <div class="settings-row-title">{desktopText('Cache location')}</div>
                                 <div id="settings-cache-location-path" class="settings-row-description">
-                                    {cacheLocation?.directory ?? 'Unavailable'}
-                                    {#if cacheLocation && !cacheLocation.base} (default){/if}
+                                    {cacheLocation?.directory ?? desktopText('Unavailable')}
+                                    {#if cacheLocation && !cacheLocation.base} {desktopText('(default)')}{/if}
                                 </div>
                             </div>
-                            <button id="settings-cache-location-change" class="secondary-btn" type="button" disabled={cacheLocationBusy} onclick={() => void changeCacheLocation()}>Change…</button>
+                            <button id="settings-cache-location-change" class="secondary-btn" type="button" disabled={cacheLocationBusy} onclick={() => void changeCacheLocation()}>{desktopText('Change…')}</button>
                         </div>
                         {#if cacheLocation?.base}
                             <div class="settings-row">
                                 <div class="settings-row-copy">
-                                    <div class="settings-row-title">Use default location</div>
+                                    <div class="settings-row-title">{desktopText('Use default location')}</div>
                                 </div>
-                                <button id="settings-cache-location-default" class="secondary-btn" type="button" disabled={cacheLocationBusy} onclick={() => void resetCacheLocation()}>Use default</button>
+                                <button id="settings-cache-location-default" class="secondary-btn" type="button" disabled={cacheLocationBusy} onclick={() => void resetCacheLocation()}>{desktopText('Use default')}</button>
                             </div>
                         {/if}
                         <div class="settings-row">
                             <div class="settings-row-copy">
-                                <div class="settings-row-title">Open folder</div>
+                                <div class="settings-row-title">{desktopText('Open folder')}</div>
                             </div>
-                            <button id="settings-cache-location-open" class="secondary-btn" type="button" disabled={cacheLocationBusy || !cacheLocation} onclick={() => void revealCacheLocation()}>Open folder</button>
+                            <button id="settings-cache-location-open" class="secondary-btn" type="button" disabled={cacheLocationBusy || !cacheLocation} onclick={() => void revealCacheLocation()}>{desktopText('Open folder')}</button>
                         </div>
                         {#if cacheLocationStatus}
                             <div class="settings-row" role="status">

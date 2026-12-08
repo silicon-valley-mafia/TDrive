@@ -821,5 +821,15 @@
   "{start}–{end} of {total}": "第 {start}–{end} 項，共 {total} 項",
   "{title} could not be added. {error}": "{title}無法加入。 {error}",
   "{title} is unavailable": "{title}不可用",
-  "{title} is unavailable to this account.": "{title}此帳號不可用。"
+  "{title} is unavailable to this account.": "{title}此帳號不可用。",
+  "The configured cache folder is unavailable.": "\u8a2d\u5b9a\u7684\u5feb\u53d6\u8cc7\u6599\u593e\u7121\u6cd5\u4f7f\u7528\u3002",
+  "The cache folder {folder} is unavailable.": "\u5feb\u53d6\u8cc7\u6599\u593e {folder} \u7121\u6cd5\u4f7f\u7528",
+  "Dismiss cache location notice": "\u95dc\u9589\u5feb\u53d6\u8cc7\u6599\u593e\u901a\u77e5",
+  "Details": "\u8a73\u7d30\u8cc7\u6599",
+  "Open Settings": "\u958b\u555f\u8a2d\u5b9a",
+  "Cache location": "\u5feb\u53d6\u4f4d\u7f6e",
+  "(default)": "(\u9810\u8a2d)",
+  "Change\u2026": "\u8b8a\u66f4\u2026",
+  "Use default": "\u4f7f\u7528\u9810\u8a2d\u4f4d\u7f6e",
+  "Restart TDrive to use the new location.": "\u91cd\u65b0\u555f\u52d5 TDrive \u4ee5\u4f7f\u7528\u6240\u9078\u7684\u5feb\u53d6\u4f4d\u7f6e\u3002"
 }

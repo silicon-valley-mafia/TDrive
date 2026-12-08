@@ -25,6 +25,19 @@ describe('desktop copy', () => {
         }
     });
 
+    it('localizes the unavailable cache-folder message and preserves its folder placeholder in every locale', () => {
+        const source = 'The cache folder {folder} is unavailable.';
+        const folder = `D:\\cache\\日本語\\${'x'.repeat(180)}\\{literal}`;
+        for (const { id } of localeOptions) {
+            if (id !== 'en') {
+                expect(catalogs[id][source], `${id}: missing cache folder translation`).toBeTruthy();
+            }
+            const translated = desktopCopyFor(id)(source, { folder });
+            expect(translated, id).toContain(folder);
+            expect(translated, id).not.toContain('{folder}');
+        }
+    });
+
     it('uses the active locale for notification copy and live dialogs', () => {
         setLocalePreference('en');
         const titles: string[] = [];

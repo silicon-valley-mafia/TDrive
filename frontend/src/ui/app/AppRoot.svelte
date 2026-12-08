@@ -56,8 +56,8 @@
                     const separatorAt = issue.startsWith(prefix) ? issue.indexOf(separator, prefix.length) : -1;
                     const folder = separatorAt > prefix.length ? issue.slice(prefix.length, separatorAt) : '';
                     const message = !folder || folder === 'the configured cache folder'
-                        ? 'The configured cache folder is unavailable.'
-                        : `The cache folder ${folder} is unavailable.`;
+                        ? desktopText('The configured cache folder is unavailable.')
+                        : desktopText('The cache folder {folder} is unavailable.', { folder });
                     cacheLocationNotice = { kind: 'unavailable', message, details: issue };
                 }
             } catch (cause) {
@@ -176,7 +176,7 @@
             <button
                 class="cache-location-notice-dismiss"
                 type="button"
-                aria-label="Dismiss cache location notice"
+                aria-label={desktopText('Dismiss cache location notice')}
                 onclick={() => cacheLocationNotice = null}
             >
                 <XIcon size={16} aria-hidden="true" />
@@ -185,7 +185,7 @@
         <p>{cacheLocationNotice.message}</p>
         {#if cacheLocationNotice.kind === 'unavailable'}
             <details class="cache-location-notice-details">
-                <summary>Details</summary>
+                <summary>{desktopText('Details')}</summary>
                 <code>{cacheLocationNotice.details}</code>
             </details>
             <div class="cache-location-notice-actions">
@@ -196,7 +196,7 @@
                     {desktopText('Use default location')}
                 </button>
                 <button type="button" onclick={() => openSettings('storage')}>
-                    Open Settings
+                    {desktopText('Open Settings')}
                 </button>
             </div>
         {/if}

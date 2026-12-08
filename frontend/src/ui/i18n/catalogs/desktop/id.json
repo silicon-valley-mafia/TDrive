@@ -821,5 +821,15 @@
   "{start}–{end} of {total}": "{start}–{end} dari {total}",
   "{title} could not be added. {error}": "{title} tidak dapat ditambahkan. {error}",
   "{title} is unavailable": "{title} tidak tersedia",
-  "{title} is unavailable to this account.": "{title} tidak tersedia untuk akun ini."
+  "{title} is unavailable to this account.": "{title} tidak tersedia untuk akun ini.",
+  "The configured cache folder is unavailable.": "Folder cache yang dikonfigurasi tidak tersedia.",
+  "The cache folder {folder} is unavailable.": "Folder cache {folder} tidak tersedia",
+  "Dismiss cache location notice": "Tutup pemberitahuan folder cache",
+  "Details": "Detail",
+  "Open Settings": "Buka Pengaturan",
+  "Cache location": "Lokasi cache",
+  "(default)": "(default)",
+  "Change\u2026": "Ubah\u2026",
+  "Use default": "Gunakan lokasi default",
+  "Restart TDrive to use the new location.": "Mulai ulang TDrive untuk menggunakan lokasi cache yang dipilih."
 }

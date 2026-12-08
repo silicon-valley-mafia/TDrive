@@ -821,5 +821,15 @@
   "{start}–{end} of {total}": "全{total}件中 {start}–{end}件",
   "{title} could not be added. {error}": "{title}は追加できませんでした。 {error}",
   "{title} is unavailable": "{title}は利用できません",
-  "{title} is unavailable to this account.": "{title}は、このアカウントでは利用できません。"
+  "{title} is unavailable to this account.": "{title}は、このアカウントでは利用できません。",
+  "The configured cache folder is unavailable.": "\u8a2d\u5b9a\u3055\u308c\u305f\u30ad\u30e3\u30c3\u30b7\u30e5\u30d5\u30a9\u30eb\u30c0\u30fc\u3092\u5229\u7528\u3067\u304d\u307e\u305b\u3093\u3002",
+  "The cache folder {folder} is unavailable.": "\u30ad\u30e3\u30c3\u30b7\u30e5\u30d5\u30a9\u30eb\u30c0\u30fc {folder} \u3092\u5229\u7528\u3067\u304d\u307e\u305b\u3093",
+  "Dismiss cache location notice": "\u30ad\u30e3\u30c3\u30b7\u30e5\u30d5\u30a9\u30eb\u30c0\u30fc\u306e\u901a\u77e5\u3092\u9589\u3058\u308b",
+  "Details": "\u8a73\u7d30",
+  "Open Settings": "\u8a2d\u5b9a\u3092\u958b\u304f",
+  "Cache location": "\u30ad\u30e3\u30c3\u30b7\u30e5\u306e\u4fdd\u5b58\u5834\u6240",
+  "(default)": "(\u65e2\u5b9a)",
+  "Change\u2026": "\u5909\u66f4\u2026",
+  "Use default": "\u65e2\u5b9a\u306e\u5834\u6240\u3092\u4f7f\u7528",
+  "Restart TDrive to use the new location.": "\u9078\u629e\u3057\u305f\u30ad\u30e3\u30c3\u30b7\u30e5\u4fdd\u5b58\u5834\u6240\u3092\u4f7f\u7528\u3059\u308b\u306b\u306f TDrive \u3092\u518d\u8d77\u52d5\u3057\u3066\u304f\u3060\u3055\u3044\u3002"
 }

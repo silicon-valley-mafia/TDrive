@@ -821,5 +821,15 @@
   "{start}–{end} of {total}": "{start}–{end} z {total}",
   "{title} could not be added. {error}": "{title} nie można dodać. {error}",
   "{title} is unavailable": "{title} jest niedostępny",
-  "{title} is unavailable to this account.": "{title} jest niedostępny dla tego konta."
+  "{title} is unavailable to this account.": "{title} jest niedostępny dla tego konta.",
+  "The configured cache folder is unavailable.": "Skonfigurowany folder pami\u0119ci podr\u0119cznej jest niedost\u0119pny.",
+  "The cache folder {folder} is unavailable.": "Folder pami\u0119ci podr\u0119cznej {folder} jest niedost\u0119pny",
+  "Dismiss cache location notice": "Zamknij komunikat o folderze pami\u0119ci podr\u0119cznej",
+  "Details": "Szczeg\u00f3\u0142y",
+  "Open Settings": "Otw\u00f3rz ustawienia",
+  "Cache location": "Lokalizacja pami\u0119ci podr\u0119cznej",
+  "(default)": "(domy\u015blnie)",
+  "Change\u2026": "Zmie\u0144\u2026",
+  "Use default": "U\u017cyj domy\u015blnej lokalizacji",
+  "Restart TDrive to use the new location.": "Uruchom ponownie TDrive, aby u\u017cywa\u0107 wybranej lokalizacji pami\u0119ci podr\u0119cznej."
 }

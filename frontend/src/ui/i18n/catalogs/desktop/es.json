@@ -821,5 +821,15 @@
   "{start}–{end} of {total}": "{start}-{end} de {total}",
   "{title} could not be added. {error}": "{title} No se pudo agregar. {error}",
   "{title} is unavailable": "{title} no está disponible",
-  "{title} is unavailable to this account.": "{title} no está disponible para esta cuenta."
+  "{title} is unavailable to this account.": "{title} no está disponible para esta cuenta.",
+  "The configured cache folder is unavailable.": "La carpeta de cach\u00e9 configurada no est\u00e1 disponible.",
+  "The cache folder {folder} is unavailable.": "La carpeta de cach\u00e9 {folder} no est\u00e1 disponible",
+  "Dismiss cache location notice": "Descartar aviso de ubicaci\u00f3n de cach\u00e9",
+  "Details": "Detalles",
+  "Open Settings": "Abrir configuraci\u00f3n",
+  "Cache location": "Ubicaci\u00f3n de cach\u00e9",
+  "(default)": "(predeterminado)",
+  "Change\u2026": "Cambiar\u2026",
+  "Use default": "Usar ubicaci\u00f3n predeterminada",
+  "Restart TDrive to use the new location.": "Reinicia TDrive para usar la ubicaci\u00f3n de cach\u00e9 seleccionada."
 }

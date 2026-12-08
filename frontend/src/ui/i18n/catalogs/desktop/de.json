@@ -821,5 +821,15 @@
   "{start}–{end} of {total}": "{start}– {end} von {total}",
   "{title} could not be added. {error}": "{title} konnte nicht hinzugefügt werden. {error}",
   "{title} is unavailable": "{title} ist nicht verfügbar",
-  "{title} is unavailable to this account.": "{title} ist für dieses Konto nicht verfügbar."
+  "{title} is unavailable to this account.": "{title} ist für dieses Konto nicht verfügbar.",
+  "The configured cache folder is unavailable.": "Der konfigurierte Cache-Ordner ist nicht verf\u00fcgbar.",
+  "The cache folder {folder} is unavailable.": "Cache-Ordner {folder} ist nicht verf\u00fcgbar",
+  "Dismiss cache location notice": "Cache-Speicherort-Hinweis schlie\u00dfen",
+  "Details": "Details",
+  "Open Settings": "Einstellungen \u00f6ffnen",
+  "Cache location": "Cache-Speicherort",
+  "(default)": "(Standard)",
+  "Change\u2026": "\u00c4ndern\u2026",
+  "Use default": "Standardort verwenden",
+  "Restart TDrive to use the new location.": "Starte TDrive neu, um den ausgew\u00e4hlten Cache-Speicherort zu verwenden."
 }

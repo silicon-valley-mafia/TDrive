@@ -828,5 +828,15 @@
   "{start}–{end} of {total}": "{total} میں سے {start}–{end}",
   "{title} could not be added. {error}": "{title} کو شامل نہیں کیا جا سکا۔ {error}،",
   "{title} is unavailable": "{title} غیر دستیاب ہے،",
-  "{title} is unavailable to this account.": "{title} اس اکاؤنٹ کے لیے غیر دستیاب ہے۔"
+  "{title} is unavailable to this account.": "{title} اس اکاؤنٹ کے لیے غیر دستیاب ہے۔",
+  "The configured cache folder is unavailable.": "\u062a\u0631\u062a\u06cc\u0628 \u0634\u062f\u06c1 \u06a9\u06cc\u0634 \u0641\u0648\u0644\u0688\u0631 \u062f\u0633\u062a\u06cc\u0627\u0628 \u0646\u06c1\u06cc\u06ba \u06c1\u06d2\u06d4",
+  "The cache folder {folder} is unavailable.": "\u06a9\u06cc\u0634 \u0641\u0648\u0644\u0688\u0631 {folder} \u062f\u0633\u062a\u06cc\u0627\u0628 \u0646\u06c1\u06cc\u06ba \u06c1\u06d2",
+  "Dismiss cache location notice": "\u06a9\u06cc\u0634 \u0641\u0648\u0644\u0688\u0631 \u06a9\u0627 \u0646\u0648\u0679\u0633 \u0628\u0646\u062f \u06a9\u0631\u06cc\u06ba",
+  "Details": "\u062a\u0641\u0635\u06cc\u0644\u0627\u062a",
+  "Open Settings": "\u062a\u0631\u062a\u06cc\u0628\u0627\u062a \u06a9\u06be\u0648\u0644\u06cc\u06ba",
+  "Cache location": "\u06a9\u06cc\u0634 \u06a9\u0627 \u0645\u0642\u0627\u0645",
+  "(default)": "(\u0637\u06d2 \u0634\u062f\u06c1)",
+  "Change\u2026": "\u062a\u0628\u062f\u06cc\u0644 \u06a9\u0631\u06cc\u06ba\u2026",
+  "Use default": "\u0688\u06cc\u0641\u0627\u0644\u0679 \u0645\u0642\u0627\u0645 \u0627\u0633\u062a\u0639\u0645\u0627\u0644 \u06a9\u0631\u06cc\u06ba",
+  "Restart TDrive to use the new location.": "\u0645\u0646\u062a\u062e\u0628 \u06a9\u0631\u062f\u06c1 \u06a9\u06cc\u0634 \u0645\u0642\u0627\u0645 \u0627\u0633\u062a\u0639\u0645\u0627\u0644 \u06a9\u0631\u0646\u06d2 \u06a9\u06d2 \u0644\u06cc\u06d2 TDrive \u062f\u0648\u0628\u0627\u0631\u06c1 \u0634\u0631\u0648\u0639 \u06a9\u0631\u06cc\u06ba\u06d4"
 }

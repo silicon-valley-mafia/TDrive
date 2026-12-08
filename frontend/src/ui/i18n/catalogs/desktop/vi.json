@@ -821,5 +821,15 @@
   "{start}–{end} of {total}": "{start}–{end} của {total}",
   "{title} could not be added. {error}": "{title} không thể được thêm vào. {error}",
   "{title} is unavailable": "{title} không khả dụng",
-  "{title} is unavailable to this account.": "{title} không có sẵn cho tài khoản này."
+  "{title} is unavailable to this account.": "{title} không có sẵn cho tài khoản này.",
+  "The configured cache folder is unavailable.": "Th\u01b0 m\u1ee5c b\u1ed9 nh\u1edb \u0111\u1ec7m \u0111\u00e3 c\u1ea5u h\u00ecnh kh\u00f4ng kh\u1ea3 d\u1ee5ng.",
+  "The cache folder {folder} is unavailable.": "Th\u01b0 m\u1ee5c b\u1ed9 nh\u1edb \u0111\u1ec7m {folder} kh\u00f4ng kh\u1ea3 d\u1ee5ng",
+  "Dismiss cache location notice": "\u0110\u00f3ng th\u00f4ng b\u00e1o th\u01b0 m\u1ee5c b\u1ed9 nh\u1edb \u0111\u1ec7m",
+  "Details": "Chi ti\u1ebft",
+  "Open Settings": "M\u1edf C\u00e0i \u0111\u1eb7t",
+  "Cache location": "V\u1ecb tr\u00ed b\u1ed9 nh\u1edb \u0111\u1ec7m",
+  "(default)": "(m\u1eb7c \u0111\u1ecbnh)",
+  "Change\u2026": "Thay \u0111\u1ed5i\u2026",
+  "Use default": "D\u00f9ng v\u1ecb tr\u00ed m\u1eb7c \u0111\u1ecbnh",
+  "Restart TDrive to use the new location.": "Kh\u1edfi \u0111\u1ed9ng l\u1ea1i TDrive \u0111\u1ec3 s\u1eed d\u1ee5ng v\u1ecb tr\u00ed b\u1ed9 nh\u1edb \u0111\u1ec7m \u0111\u00e3 ch\u1ecdn."
 }

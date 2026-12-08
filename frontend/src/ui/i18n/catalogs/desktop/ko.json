@@ -821,5 +821,15 @@
   "{start}–{end} of {total}": "전체 {total}개 중 {start}–{end}",
   "{title} could not be added. {error}": "{title} 추가할 수 없습니다. {error}",
   "{title} is unavailable": "{title}을 사용할 수 없습니다",
-  "{title} is unavailable to this account.": "{title}은 이 계정에서 사용할 수 없습니다."
+  "{title} is unavailable to this account.": "{title}은 이 계정에서 사용할 수 없습니다.",
+  "The configured cache folder is unavailable.": "\uad6c\uc131\ub41c \uce90\uc2dc \ud3f4\ub354\ub97c \uc0ac\uc6a9\ud560 \uc218 \uc5c6\uc2b5\ub2c8\ub2e4.",
+  "The cache folder {folder} is unavailable.": "\uce90\uc2dc \ud3f4\ub354 {folder}\ub97c \uc0ac\uc6a9\ud560 \uc218 \uc5c6\uc2b5\ub2c8\ub2e4",
+  "Dismiss cache location notice": "\uce90\uc2dc \ud3f4\ub354 \uc54c\ub9bc \ub2eb\uae30",
+  "Details": "\uc138\ubd80\uc815\ubcf4",
+  "Open Settings": "\uc124\uc815 \uc5f4\uae30",
+  "Cache location": "\uce90\uc2dc \uc704\uce58",
+  "(default)": "(\uae30\ubcf8\uac12)",
+  "Change\u2026": "\ubcc0\uacbd\u2026",
+  "Use default": "\uae30\ubcf8 \uc704\uce58 \uc0ac\uc6a9",
+  "Restart TDrive to use the new location.": "\uc120\ud0dd\ud55c \uce90\uc2dc \uc704\uce58\ub97c \uc0ac\uc6a9\ud558\ub824\uba74 TDrive\ub97c \ub2e4\uc2dc \uc2dc\uc791\ud558\uc138\uc694\u3002"
 }

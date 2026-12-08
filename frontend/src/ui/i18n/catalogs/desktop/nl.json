@@ -821,5 +821,15 @@
   "{start}–{end} of {total}": "{start}–{end} van {total}",
   "{title} could not be added. {error}": "{title} Kan niet worden toegevoegd. {error}",
   "{title} is unavailable": "{title} is niet beschikbaar",
-  "{title} is unavailable to this account.": "{title} is niet beschikbaar voor dit account."
+  "{title} is unavailable to this account.": "{title} is niet beschikbaar voor dit account.",
+  "The configured cache folder is unavailable.": "De ingestelde cachemap is niet beschikbaar.",
+  "The cache folder {folder} is unavailable.": "Cachemap {folder} is niet beschikbaar",
+  "Dismiss cache location notice": "Melding over cachemap sluiten",
+  "Details": "Details",
+  "Open Settings": "Instellingen openen",
+  "Cache location": "Cachelocatie",
+  "(default)": "(standaard)",
+  "Change\u2026": "Wijzigen\u2026",
+  "Use default": "Standaardlocatie gebruiken",
+  "Restart TDrive to use the new location.": "Start TDrive opnieuw om de geselecteerde cachelocatie te gebruiken."
 }

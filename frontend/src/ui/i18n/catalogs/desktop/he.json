@@ -821,5 +821,15 @@
   "{start}–{end} of {total}": "{start}–{end} של {total}",
   "{title} could not be added. {error}": "לא ניתן היה להוסיף {title}. {error}",
   "{title} is unavailable": "{title} אינו זמין",
-  "{title} is unavailable to this account.": "{title} אינו זמין לחשבון זה."
+  "{title} is unavailable to this account.": "{title} אינו זמין לחשבון זה.",
+  "The configured cache folder is unavailable.": "\u05ea\u05d9\u05e7\u05d9\u05d9\u05ea \u05d4\u05de\u05d8\u05de\u05d5\u05df \u05e9\u05d4\u05d5\u05d2\u05d3\u05e8\u05d4 \u05d0\u05d9\u05e0\u05d4 \u05d6\u05de\u05d9\u05e0\u05d4.",
+  "The cache folder {folder} is unavailable.": "\u05ea\u05d9\u05e7\u05d9\u05d9\u05ea \u05d4\u05de\u05d8\u05de\u05d5\u05df {folder} \u05d0\u05d9\u05e0\u05d4 \u05d6\u05de\u05d9\u05e0\u05d4",
+  "Dismiss cache location notice": "\u05e1\u05d2\u05d9\u05e8\u05ea \u05d4\u05d5\u05d3\u05e2\u05ea \u05ea\u05d9\u05e7\u05d9\u05d9\u05ea \u05d4\u05de\u05d8\u05de\u05d5\u05df",
+  "Details": "\u05e4\u05e8\u05d8\u05d9\u05dd",
+  "Open Settings": "\u05e4\u05ea\u05d7 \u05d4\u05d2\u05d3\u05e8\u05d5\u05ea",
+  "Cache location": "\u05de\u05d9\u05e7\u05d5\u05dd \u05d4\u05de\u05d8\u05de\u05d5\u05df",
+  "(default)": "(\u05d1\u05e8\u05d9\u05e8\u05ea \u05de\u05d7\u05d3\u05dc)",
+  "Change\u2026": "\u05e9\u05d9\u05e0\u05d5\u05d9\u2026",
+  "Use default": "\u05e9\u05d9\u05de\u05d5\u05e9 \u05d1\u05de\u05d9\u05e7\u05d5\u05dd \u05d1\u05e8\u05d9\u05e8\u05ea \u05d4\u05de\u05d7\u05d3\u05dc",
+  "Restart TDrive to use the new location.": "\u05d4\u05e4\u05e2\u05d9\u05dc\u05d5 \u05de\u05d7\u05d3\u05e9 \u05d0\u05ea TDrive \u05db\u05d3\u05d9 \u05dc\u05d4\u05e9\u05ea\u05de\u05e9 \u05d1\u05de\u05d9\u05e7\u05d5\u05dd \u05d4\u05de\u05d8\u05de\u05d5\u05df \u05e9\u05e0\u05d1\u05d7\u05e8."
 }

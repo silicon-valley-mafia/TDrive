@@ -821,5 +821,15 @@
   "{start}–{end} of {total}": "Toplam {total} öğeden {start}–{end} arası",
   "{title} could not be added. {error}": "{title} eklenemedi. {error}",
   "{title} is unavailable": "{title} kullanılamıyor",
-  "{title} is unavailable to this account.": "{title} bu hesapta kullanılamaz."
+  "{title} is unavailable to this account.": "{title} bu hesapta kullanılamaz.",
+  "The configured cache folder is unavailable.": "Yap\u0131land\u0131r\u0131lan \u00f6nbellek klas\u00f6r\u00fc kullan\u0131lam\u0131yor.",
+  "The cache folder {folder} is unavailable.": "\u00d6nbellek klas\u00f6r\u00fc {folder} kullan\u0131lam\u0131yor",
+  "Dismiss cache location notice": "\u00d6nbellek klas\u00f6r\u00fc bildirimini kapat",
+  "Details": "Ayr\u0131nt\u0131lar",
+  "Open Settings": "Ayarlar\u0131 a\u00e7",
+  "Cache location": "\u00d6nbellek konumu",
+  "(default)": "(varsay\u0131lan)",
+  "Change\u2026": "De\u011fi\u015ftir\u2026",
+  "Use default": "Varsay\u0131lan konumu kullan",
+  "Restart TDrive to use the new location.": "Se\u00e7ilen \u00f6nbellek konumunu kullanmak i\u00e7in TDrive'\u0131 yeniden ba\u015flat\u0131n."
 }
