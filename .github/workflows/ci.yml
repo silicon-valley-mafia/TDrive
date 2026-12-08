@@ -278,7 +278,27 @@ jobs:
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libx11-dev
 
       - name: Run targeted race tests
-        run: go test -race -count=1 $RACE_GO_PACKAGES
+        run: |
+          # Expand the internal wildcard without the app package so its one
+          # diagnostic run below can print individual test names.
+          race_patterns=()
+          while IFS= read -r pattern; do
+            [[ -n "$pattern" ]] && race_patterns+=("$pattern")
+          done < <(printf '%s\n' "$RACE_GO_PACKAGES" | tr -s '[:space:]' '\n')
+
+          race_packages=()
+          for pattern in "${race_patterns[@]}"; do
+            if [[ "$pattern" == "./internal/..." ]]; then
+              while IFS= read -r package; do
+                [[ "$package" == "TDrive/internal/app" ]] || race_packages+=("$package")
+              done < <(go list "$pattern")
+            else
+              race_packages+=("$pattern")
+            fi
+          done
+
+          go test -race -count=1 "${race_packages[@]}"
+          go test -race -v -count=1 ./internal/app
 
   analysis:
     name: Static and vulnerability analysis
