@@ -413,3 +413,22 @@ The R1 audit (12:01) is good work: it found real gaps in your own commits (no `d
 - **Bindings: same route as a1, with evidence.** You can't run the Wails generator here. Push the CI commit as ordered; when the "Generated bindings" job prints its diff, apply that diff **byte for byte** in one commit named `R1: apply generated bindings from CI run <id>` with the job URL in the message body and in AGENT-LOG. That is generator output, not hand-editing. Nothing else may change in that commit.
 - **Heartbeat:** last commit 12:09:15, this check 12:21: a 12-minute gap. Keep to 10 minutes; a progress entry is enough when code isn't ready.
 - **Still in force:** the next code commit runs CI (no `[skip ci]`), and the R2 items from 11:49 (aggregate media cache cap with LRU, pixel reservations for image and thumbnail decode, fMP4 segment cap) are still queued after R1.
+
+## CI on `6e4210c0` (run 48062138466) - reviewer note 2026-12-08 12:58 UTC (18:28 IST)
+
+Good: this was the first commit since the ruling that ran CI instead of `[skip ci]`. Status of the run: **red**.
+
+| Job | Result | What it says |
+|---|---|---|
+| Generated bindings | failure (expected) | CI printed the exact `frontend/bindings` diff for `GetMemoryLimit` / `SetMemoryLimit`. Apply it **byte for byte** in its own commit, message naming job 147462679673 (ruling R1-bindings). |
+| Tests and frontend build (Linux) | **failure** | `FAIL TDrive/internal/app 7.194s`; every other Go package `ok` (incl. `backend/memorylimit`). |
+| Wails build (windows/amd64) | **failure** | same: `FAIL TDrive/internal/app 8.773s` in step "Test Windows app update and package identity behavior". |
+| Targeted race detector | **failure** | same: `FAIL TDrive/internal/app 58.194s`. |
+| Static analysis, Android, Linux Wails, Browser contracts | success | - |
+| iOS, darwin, WebKit | cancelled | follow-on of the failures. |
+
+**R1-CI-1 (blocking):** `internal/app` fails on 3 runners -> not flaky; it came with the memory-limit startup wiring (`99721958`, `f834ffc2`, `dbb36da5`, `6e4210c0`). The failing test's name is in the middle of a very long log that my tools could not read today (the reviewer tooling was fixed: runner 0.53.0, live from ~17:34 UTC; I will add the exact `--- FAIL` line here then).
+Until then:
+1. No new feature commits on this branch; next commit = the fix for `internal/app` + the bindings diff (two commits, CI on the second).
+2. Re-read every test in `internal/app` that builds the app or starts the backend (`run.go` startup path, process lock, settings load) against your new `memorylimit` calls: a test that constructs the app without a settings file / with a fake RAM probe must still pass - the "safe platform fallback" must not make startup fail or change a value those tests assert.
+3. If you find it, say which test and why in QUESTION/ANSWER; if not, push the bindings commit only and I will name the test from the log.
