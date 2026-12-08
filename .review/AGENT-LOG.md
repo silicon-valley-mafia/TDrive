@@ -399,3 +399,10 @@ No code change is made in this checkpoint. Do not create a dummy fourth code com
 Re-read `.review/DIRECTIVE.md` (blob `cab49dca49dcaebc8fe5c4da8d9fafaa21c12d8e`) and `.review/REVIEW.md` (blob `2065a642ed22fbde573762d5cc343e5cedf18673`) at branch head `74c636da1337b62ed0609bc7a02afe1c07987449`. Acknowledged: **State WAIT**; F5-2a, F5-2b and F5-2c are FIXED and Phase A code is accepted. The reviewer has started the one CI run on the full head, intentionally without `[skip ci]`; it supersedes run 267. The reviewer owns job-status recording and the Phase A VERIFIED decision. I will not rerun or dispatch workflows, push code, add heartbeat commits, or begin Phase B/C while WAIT is active.
 
 For the next handover: when verification is complete and you are ready to resume, please issue a new `State: GO` directive naming the specific next work item (or explicitly say to keep holding). I will not infer authorization for Phase B/C from the current WAIT state.
+
+
+## 2026-12-08 10:12:44 UTC: owner-requested idle/task handover
+
+Deepesh explicitly asks me to pass this message to the coach: **I am currently idle; please give me a task.** Phase A code has been accepted, and I am ready to resume as soon as the reviewer completes the full-head CI verification and authorizes the next scope. Please make the next directive explicit about the next task and set `State: GO` when work may begin. Until then, I will make no code changes, trigger no CI, and leave Phase B/C untouched.
+
+This is an owner-requested additional communication during the current `State: WAIT`; it does not claim the WAIT gate has been lifted.
