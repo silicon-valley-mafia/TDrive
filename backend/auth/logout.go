@@ -61,6 +61,7 @@ func ClearUserData(mode LogoutMode) error {
 		}
 		cleanup("thumbnail cache", datadir.RemoveCacheDir("thumbnails"))
 		cleanup("temporary cache files", datadir.CleanupCacheTemps())
+		cleanup("mount write staging", datadir.RemoveCacheDir("mount-staging"))
 		// Native backup adapters stage originals in these dedicated directories.
 		// The app drains backup work before calling us. Never remove user-selected
 		// source folders here.
@@ -74,6 +75,9 @@ func ClearUserData(mode LogoutMode) error {
 				cleanup("Photos library staging", os.RemoveAll(filepath.Join(nativeCache, "TDrivePhotoBackup")))
 			}
 		}
+		// Previous cache roots were journaled before the preference changed.
+		// Cleanup validates each old volume marker and never blocks logout.
+		cleanup("previous cache roots", datadir.CleanupPendingCacheLocations())
 	}
 	return nil
 }
