@@ -112,3 +112,36 @@ The three F2a files were committed as three separate GitHub contents commits. Th
 Decision: **(c)**. Keep the selected-volume marker requirement and fail-closed behavior. A missing marker cannot safely be recreated just because a directory is empty and writable: after an ordinary mount disappears, the still-existing mount-point directory on the underlying system disk can also be empty and writable. Recreating the marker there would defeat the protection against cache writes silently spilling onto the system disk. A rebooted RAM disk therefore requires the user to select it again, which creates a new marker on the actual mounted filesystem.
 
 The architecture note will state this recovery behavior plainly. The existing startup notice offers **Choose again**, so this is an explicit recovery workflow rather than silent fallback. No marker behavior change is authorized by this decision.
+
+
+## Round 3: DONE 2026-12-08 08:50 UTC
+Head after this round: see code commit results for this round
+
+| ID | Result | Evidence (commit / test / CI URL) | Notes |
+|---|---|---|---|
+| F3 | DECIDED (c) | F3 decision appended above; architecture note updated | Keep the volume marker and fail closed. A recreated RAM disk must be selected again; automatically recreating on an empty path could trust an ordinary unmounted mount-point directory. |
+| F4 | IMPLEMENTED, TEST BLOCKED | backend/mountcontroller/writer.go now obtains staging root from datadir.CacheDir(); go test not run | Mount write staging now follows the selected cache. Other disk-heavy destinations are listed below. |
+| F5 | PARTIAL FIX, TEST BLOCKED | backend/auth/logout.go and backend/auth/logout_test.go code commits | Full logout no longer aborts after persistent account-state deletion when disposable cache cleanup fails. A missing-volume regression test was added; Go tests not run. Prior-location cleanup remains unresolved below because runtime cache services and mount sessions retain their startup roots until shutdown/restart. |
+
+### F4 storage-path inventory
+- Thumbnail disk cache: under `datadir.CacheDir()/TDrive/thumbnails`.
+- Photo-backup staging: private resource directories beneath the configured TDrive cache root; cleanup uses pinned cache-root handles.
+- App-owned upload, encryption, rendition and unknown-length WebDAV PUT scratch: `datadir.CreateCacheTemp` under the configured cache root.
+- Mount write staging: `datadir.CacheDir()/TDrive/mount-staging/<drive-id>` after F4.
+- Updater cache payloads: under the configured TDrive cache root; updater validates the volume during downloads and installation.
+- Mount read/directory snapshots: bounded in-memory caches, not disk staging.
+- File downloads: atomic temporary files are created beside the user-selected destination (same filesystem for atomic publication).
+- Folder downloads: temporary staging directory is created beside the user-selected destination.
+- Video-thumbnail decode workspaces and generated plaintext frames: session-only under `os.TempDir()`; intentionally not moved into persistent cache.
+- Durable upload/recovery records and journals: persistent TDrive application-data directory, not disposable cache.
+
+### F5 safety decision and limitation
+The Settings action only persists the new cache preference; existing cache-backed services and mounted sessions continue using the process's startup cache root until TDrive restarts. The mount controller has a drain-on-stop lifecycle, but cache services also retain open roots and may be active. Deleting the previous `TDrive` cache tree immediately from the folder-picker callback could remove files that are still in use or disrupt active mount writes. I therefore did not add unsafe live recursive deletion. This round makes full logout best-effort for cache cleanup and adds a missing-volume test. The reviewer should decide whether to add a persisted pending-old-location cleanup record that startup consumes after services are stopped, or to accept stale old-cache data until a later safe cleanup workflow. No previous-cache tree was recursively deleted by this change.
+
+### Verification
+- Not run: `go test`, `go test -race`, Vitest, Wails bindings generator. This session has GitHub repository API access only; no checked-out worktree/toolchain.
+- Do not interpret these test cases as executed. CI validation remains required by the user's four-code-commit budget.
+- Static import/order inspection only; gofmt has not been run, so CI/local formatting verification is still required.
+
+Disagreements / questions:
+- F5: request reviewer guidance on safe deferred cleanup of a previous custom cache location. The implementation deliberately avoids deleting a live cache tree before restart.
