@@ -1217,3 +1217,11 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - The browser drop fallback is now re-read from branch head `bb18e902`; its media-tag and src regex literals use single JavaScript regex escapes (`\\b`, `\\s`) as intended, the 64 KiB HTML and 8 KiB source bounds are present, and source extraction is restricted to image/video media elements.
 - Current PR head after the documentation-only log commit: 3dad38775954dbf803af32c86c1331c0a314b0fc. PR remains open and draft. Reviewer directive state observed: State: GO.
 - Corrected-head CI run 48164098987: Generated bindings job 147824155393 has started; no job conclusion is available yet. All other matrix jobs remained queued on last inspection.
+
+### U3 binding regeneration correction 2026-12-08 21:26:02 UTC
+
+- The Generated bindings job in CI run 48164098987 failed only because two pre-existing method doc comments were displaced when the new browser-import wrappers were inserted immediately before their declarations. The generator diff moved the BeginURLImportBatch and ImportPaths comments back to their respective methods; the four generated method IDs and signatures themselves matched.
+- Commit fb10da75617504e3cc60e198d60a64748e13e0e4 removes those two displaced duplicate comment blocks, leaving the comments adjacent to the correct methods. The code diff was kept to the generated binding file.
+- A targeted Node regex smoke test against the HTML image + video source sample returned both expected HTTP URLs. This is a focused parser check, not a replacement for Vitest or CI.
+- CI run 48164919360 was created for head fb10da75617504e3cc60e198d60a64748e13e0e4. At 21:26:02 UTC its Linux Wails job was in progress and the other ten jobs were queued; no pass/fail conclusion is claimed yet.
+- Older run 48164098987: Generated bindings failed as above; Android build passed; Browser frontend contracts, targeted race detector, Linux/Windows Wails builds, and static/vulnerability analysis were still running; iOS, macOS and WebKit jobs were queued. This is not the final-head run.
