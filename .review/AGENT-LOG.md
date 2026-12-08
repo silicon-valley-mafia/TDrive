@@ -62,3 +62,28 @@ Branch baseline: `feature/url-import` at `44b53d768ec4e6c1ce578dc2e2bf544b853441
 - Download timed out
 - Download failed
 - File name could not be determined
+
+
+### Timestamp correction
+The Baseline and Design headings above were entered as 13:00 UTC, but their commit was created at 12:15:52 UTC on 2026-12-08. The actual writing time was 12:15 UTC; the 13:00 labels were future timestamps and should be read as 12:15 UTC.
+
+### Research delta 2026-12-08 12:21 UTC
+
+Read directly from `silicon-valley-mafia/public-shed-1`:
+- `jeetrex17/TDrive/Issues/Proposals/URL-Import/04-security-and-reliability.md`
+- `jeetrex17/TDrive/Issues/Proposals/URL-Import/07-verification-matrix.md`
+- `jeetrex17/TDrive/Issues/Proposals/URL-Import/phase-issues/06-browser-file-intake-drag-drop-clipboard.md`
+
+Delta against the current design:
+- Added stable intake IDs and an explicit review model for batch items; cross-origin redirects must strip credentials/authorization headers; Content-Length and actual streamed bytes must both be checked; staging must use random app-owned names and validate paths under the owned root; browser filename/MIME are untrusted hints; disk-full/permission and unknown Telegram outcome safety need explicit tests.
+- Kept deferred: resumable acquisition, Range/ETag identity validation, child downloader processes, yt-dlp/aria2c/FFmpeg, extractor metadata and media variant selection are outside Phase 1/2/06. U1 will do one bounded direct HTTP(S) GET. Existing TDrive upload resumability is separate and remains in the existing uploader.
+- Rejected: no external process or media processor is needed for direct HTTP downloads or browser files; it would add an executable and a new egress policy surface. No background clipboard polling; the dedicated import surface handles user-triggered paste events. No URL/title/filename is trusted as a content digest or stable resume identity.
+- Design correction: URL-only browser drops must inspect sources in REVIEW order: native paths, actual DataTransfer file bytes, uri-list/moz-url/HTML element URL, bounded data URL, then explicit unsupported blob-only/empty. A webpage image drag is only considered supported when a usable payload actually reaches the webview; U3 must test each OS and fail visibly otherwise.
+
+### Drop delivery 2026-12-08 12:22 UTC
+
+Wails beta.22 source and docs reviewed:
+- `v3/pkg/application/window.go` creates/configures the window webview and registers native handlers; `v3/pkg/application/context_window_event.go` adds `DroppedFiles()` and `DropTargetDetails()` to the native `WindowFilesDropped` context. The native file-drop API is not an HTML5 payload adapter.
+- The platform webviews are separate: WebView2 at `v3/internal/frontend/desktop/windows/webview2/webview.go`, WKWebView at `v3/internal/frontend/desktop/darwin/webview.go`, and WebKitGTK at `v3/internal/frontend/desktop/linux/webview.go`. Native Wails file-drop registration is independent of renderer-side DOM `drop` handlers; no renderer listener is added by `EnableFileDrop` that cancels HTML5 drops.
+- Wails beta.22 HTML5 drag/drop docs (`docs/src/content/docs/features/drag-and-drop/html.mdx`) describe standard HTML5 events, while native File Drop docs (`docs/src/content/docs/features/drag-and-drop/files.mdx`) describe native OS paths separately. Thus `EnableFileDrop: true` does not itself mean non-file HTML5 drops are swallowed. Source review does not prove that all OS/browser combinations deliver each webpage image or video drag format; source browser and OS choose files, uri-list, moz-url or HTML. U3 must manually test Windows/WebView2, macOS/WKWebView and Linux/WebKitGTK using a webpage image and video/link. If the DOM drop arrives, classify in the required priority; if no usable payload arrives, show unsupported feedback. Native paths use existing `files_dropped`.
+- Branch hooks: `internal/app/run.go:72-105` (`EnableFileDrop`, `WindowFilesDropped`, `DroppedFiles`, `DropTargetDetails`); `frontend/src/modules/drop-overlay.ts:34-37,170-182` currently only shows the overlay and does not read payloads.
