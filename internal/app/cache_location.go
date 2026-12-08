@@ -123,6 +123,9 @@ func (a *App) UseDefaultCacheLocation() error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("cache location preference at %s is not a regular file", configPath)
 	}
+	if err := scheduleCacheCleanupBeforePreferenceChange(configPath); err != nil {
+		return fmt.Errorf("schedule previous cache cleanup: %w", err)
+	}
 	// Unlinking a directory entry is atomic. Startup sees the complete old
 	// preference or no preference, never a partially-written preference.
 	if err := os.Remove(configPath); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -173,6 +176,13 @@ func (a *App) SelectCacheLocation() (CacheLocation, error) {
 	marker, err := ensureCacheVolumeMarkerOnOpenDirectory(base, selectedRoot)
 	if err != nil {
 		return CacheLocation{}, err
+	}
+	configDir, err := datadir.Dir()
+	if err != nil {
+		return CacheLocation{}, fmt.Errorf("resolve TDrive cache preference directory: %w", err)
+	}
+	if err := scheduleCacheCleanupBeforePreferenceChange(filepath.Join(configDir, cacheLocationConfigName)); err != nil {
+		return CacheLocation{}, fmt.Errorf("schedule previous cache cleanup: %w", err)
 	}
 	if err := saveCacheLocation(base, marker); err != nil {
 		return CacheLocation{}, err
@@ -542,4 +552,53 @@ func saveCacheLocation(base, marker string) error {
 		return fmt.Errorf("save cache location config: %w", err)
 	}
 	return nil
+}
+
+
+// scheduleCacheCleanupBeforePreferenceChange records both the cache root
+// captured by this process and a distinct previously persisted custom root.
+// Preference changes take effect after restart, so neither root is deleted
+// while cache-backed services may still be using it.
+func scheduleCacheCleanupBeforePreferenceChange(configPath string) error {
+	if current, err := datadir.CurrentCacheCleanupTarget(); err == nil {
+		if err := datadir.ScheduleCacheCleanup(current); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, datadir.ErrCacheUnavailable) {
+		return err
+	}
+
+	info, err := os.Lstat(configPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect previous cache location preference: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 4<<10 {
+		return nil
+	}
+	payload, err := os.ReadFile(configPath)
+	if err != nil {
+		return fmt.Errorf("read previous cache location preference: %w", err)
+	}
+	if len(payload) > 4<<10 {
+		return nil
+	}
+	var previous savedCacheLocation
+	if err := json.Unmarshal(payload, &previous); err != nil {
+		// The user is explicitly replacing a preference that startup could not
+		// load. The current process root was still journaled above; do not let
+		// malformed prior bytes block recovery.
+		return nil
+	}
+	if previous.Base == "" || previous.Marker == "" || !filepath.IsAbs(previous.Base) {
+		return nil
+	}
+	return datadir.ScheduleCacheCleanup(datadir.CacheCleanupTarget{
+		Base:           previous.Base,
+		Directory:      filepath.Join(previous.Base, "TDrive"),
+		Marker:         previous.Marker,
+		MarkerRequired: true,
+	})
 }
