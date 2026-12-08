@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+import { readDropPayload } from './drop-payload';
+
+function transfer(values: Record<string, string>, files: File[] = []) {
+    return {
+        files,
+        getData: (format: string) => values[format] ?? '',
+    } as unknown as DataTransfer;
+}
+
+describe('browser drop payload classifier', () => {
+    it('prefers actual file bytes when DataTransfer.files is populated', () => {
+        const file = new File(['image bytes'], 'photo.png', { type: 'image/png' });
+        expect(readDropPayload(transfer({
+            'text/uri-list': 'https://example.test/photo.png',
+        }, [file])).toEqual({ kind: 'files', files: [file] });
+    });
+
+    it('reads multiple HTTP(S) entries from URI lists and ignores comments', () => {
+        expect(readDropPayload(transfer({
+            'text/uri-list': '# browser drag\r\nhttps://cdn.test/a.mp4\r\n\r\nhttps://cdn.test/b.jpg',
+        }))).toEqual({
+            kind: 'urls',
+            urls: ['https://cdn.test/a.mp4', 'https://cdn.test/b.jpg'],
+            source: 'text/uri-list',
+        });
+    });
+
+    it('reads Firefox URL drags from the first text/x-moz-url line', () => {
+        expect(readDropPayload(transfer({
+            'text/x-moz-url': 'https://cdn.test/lecture.mp4\r\nLecture recording',
+        }))).toEqual({
+            kind: 'urls',
+            urls: ['https://cdn.test/lecture.mp4'],
+            source: 'text/x-moz-url',
+        });
+    });
+
+    it('extracts image and video src values from HTML drags', () => {
+        expect(readDropPayload(transfer({
+            'text/html': '<div><img src="https://cdn.test/photo.webp"><video><source src="https://cdn.test/movie.mp4"></video></div>',
+        }))).toEqual({
+            kind: 'urls',
+            urls: ['https://cdn.test/photo.webp', 'https://cdn.test/movie.mp4'],
+            source: 'text/html',
+        });
+    });
+
+    it('accepts image and video data URLs but rejects other data media types', () => {
+        expect(readDropPayload(transfer({
+            'text/plain': 'data:image/png;base64,AAAA',
+        })).kind).toBe('data-uri');
+        expect(readDropPayload(transfer({
+            'text/plain': 'data:video/mp4;base64,AAAA',
+        })).kind).toBe('data-uri');
+        expect(readDropPayload(transfer({
+            'text/plain': 'data:text/html;base64,AAAA',
+        })).kind).toBe('unsupported');
+    });
+
+    it('rejects credentials, non-HTTP schemes and relative HTML sources', () => {
+        expect(readDropPayload(transfer({
+            'text/uri-list': 'ftp://cdn.test/file.mp4\nhttps://user:pass@cdn.test/file.mp4',
+            'text/html': '<img src="/relative/photo.png">',
+        })).kind).toBe('unsupported');
+    });
+
+    it('reports blob-only drops explicitly', () => {
+        expect(readDropPayload(transfer({
+            'text/uri-list': 'blob:https://example.test/123',
+        })).toEqual({ kind: 'unsupported', reason: 'blob' });
+    });
+
+    it('reports empty or unusable payloads explicitly', () => {
+        expect(readDropPayload(transfer({
+            'text/plain': 'hello from the browser',
+        })).toEqual({ kind: 'unsupported', reason: 'empty' });
+    });
+});

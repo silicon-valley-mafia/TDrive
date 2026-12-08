@@ -1,0 +1,117 @@
+export type DropURLSource = 'text/uri-list' | 'text/x-moz-url' | 'text/html' | 'text/plain';
+
+export type DropPayload =
+    | { kind: 'files'; files: File[] }
+    | { kind: 'urls'; urls: string[]; source: DropURLSource }
+    | { kind: 'data-uri'; uri: string; source: DropURLSource }
+    | { kind: 'unsupported'; reason: 'blob' | 'empty' };
+
+type TransferLike = Pick<DataTransfer, 'files' | 'getData'>;
+
+type Candidate =
+    | { kind: 'url'; value: string }
+    | { kind: 'data-uri'; value: string }
+    | { kind: 'blob' }
+    | null;
+
+function candidate(value: string): Candidate {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (/^blob:/i.test(trimmed)) return { kind: 'blob' };
+    if (/^data:/i.test(trimmed)) {
+        // Only image and video data URLs are eligible. The byte ceiling is
+        // enforced by the Go staging API, not by trusting this renderer hint.
+        if (/^data:(?:image|video)\/[a-z0-9.+-]+(?:;[^,]*)?,/i.test(trimmed)) {
+            return { kind: 'data-uri', value: trimmed };
+        }
+        return null;
+    }
+    try {
+        const parsed = new URL(trimmed);
+        if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) {
+            return null;
+        }
+        return { kind: 'url', value: trimmed };
+    } catch {
+        return null;
+    }
+}
+
+function safeGetData(transfer: TransferLike, format: string): string {
+    try {
+        return transfer.getData(format);
+    } catch {
+        return '';
+    }
+}
+
+function fromCandidates(values: string[], source: DropURLSource): DropPayload | null {
+    const urls: string[] = [];
+    const seen = new Set<string>();
+    let dataURI = '';
+    let sawBlob = false;
+    for (const value of values) {
+        const item = candidate(value);
+        if (!item) continue;
+        if (item.kind === 'blob') {
+            sawBlob = true;
+        } else if (item.kind === 'data-uri') {
+            dataURI ||= item.value;
+        } else if (!seen.has(item.value)) {
+            seen.add(item.value);
+            urls.push(item.value);
+        }
+    }
+    if (urls.length) return { kind: 'urls', urls, source };
+    if (dataURI) return { kind: 'data-uri', uri: dataURI, source };
+    if (sawBlob) return { kind: 'unsupported', reason: 'blob' };
+    return null;
+}
+
+function htmlMediaSources(html: string): string[] {
+    if (!html || typeof DOMParser === 'undefined') return [];
+    const document = new DOMParser().parseFromString(html, 'text/html');
+    return Array.from(document.querySelectorAll('img[src], video[src], video source[src]'))
+        .map((element) => element.getAttribute('src') ?? '')
+        .filter(Boolean);
+}
+
+/**
+ * Classify the browser payload at drop/paste time. File objects are copied
+ * while DataTransfer is still readable; MIME and filename fields remain hints.
+ * Network destinations and decoded data-URL byte limits are enforced by Go.
+ */
+export function readDropPayload(transfer: TransferLike): DropPayload {
+    const files = Array.from(transfer.files ?? []);
+    if (files.length) return { kind: 'files', files };
+
+    const uriList = safeGetData(transfer, 'text/uri-list');
+    if (uriList) {
+        const payload = fromCandidates(
+            uriList.split(/\r?\n/).filter((line) => line.trim() && !line.trimStart().startsWith('#')),
+            'text/uri-list'
+        );
+        if (payload) return payload;
+    }
+
+    const mozURL = safeGetData(transfer, 'text/x-moz-url');
+    if (mozURL) {
+        const payload = fromCandidates([mozURL.split(/\r?\n/, 1)[0] ?? ''], 'text/x-moz-url');
+        if (payload) return payload;
+    }
+
+    const html = safeGetData(transfer, 'text/html');
+    if (html) {
+        const payload = fromCandidates(htmlMediaSources(html), 'text/html');
+        if (payload) return payload;
+    }
+
+    const plain = safeGetData(transfer, 'text/plain');
+    if (plain) {
+        const payload = fromCandidates([plain], 'text/plain');
+        if (payload) return payload;
+    }
+
+    const blobOnly = [uriList, mozURL, html, plain].some((value) => /\bblob:/i.test(value));
+    return { kind: 'unsupported', reason: blobOnly ? 'blob' : 'empty' };
+}
