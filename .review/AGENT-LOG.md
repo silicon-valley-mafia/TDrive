@@ -656,3 +656,21 @@ This is a U1 SSRF-policy defect, in addition to the Azure WireServer address rec
 - Regression coverage added/extended: `TestPublicInternetIPPolicy`, `TestURLDownloaderRejectsUnsafeDNSAnswersAtDial`, and `TestURLDownloaderAllowsPublicWellKnownNAT64Destination`. The dial-time test now asserts every blocked resolver answer is rejected before the dial override is called. Without the policy change the Azure, 6to4, reserved IPv6 and private NAT64 cases are accepted; a naive global-prefix gate would also reject the valid public NAT64 case.
 - Static bug hunt cases: Azure literal/resolver address -> blocked; IPv4-mapped loopback -> unmapped then blocked; 6to4 private embedded IPv4 -> blocked; well-known NAT64 private IPv4 -> decoded then blocked; well-known NAT64 public IPv4 -> decoded then allowed; local-use NAT64, documentation, discard-only, SRv6, 6bone and IANA-reserved subranges -> blocked; native public IPv4 and IPv6 -> remain allowed. CI is the verification runner.
 - Local Go execution is unavailable: this checkout requires Go 1.26.11, while the local toolchain is 1.23.2. No local test pass is claimed. The previous targeted macOS attempt on CI #292 was cancelled again; this unsuppressed U1 code commit starts the next scheduled CI batch, including another platform-matrix attempt without a manual rerun.
+
+
+### 17:08 UTC progress
+
+U1 IPv4/IPv6 destination-policy hardening commit `75da4a2b82ded682665660d5e797974ec2bf6a1a` is under CI run [48112722782](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48112722782). Current job snapshot:
+- **Browser frontend contracts: in_progress.**
+- **Android build (arm64-v8a): completed (success).**
+- **Wails build (darwin/arm64): queued.**
+- **Generated bindings: completed (success).**
+- **Static and vulnerability analysis: completed (success).**
+- **Targeted race detector: completed (success).**
+- **Wails build (linux/amd64): in_progress.**
+- **Tests and frontend build: completed (success).**
+- **WebKit media contracts: queued.**
+- **Wails build (windows/amd64): in_progress.**
+- **iOS build (simulator bundle + device archive): queued.**
+
+Tests and frontend build (including Go tests and Go vet), generated bindings, static/vulnerability analysis, Android, and targeted race detector have passed. Linux packaging, Windows build and browser contracts remain active; macOS, WebKit media contracts and iOS remain queued. No failures are reported in the current snapshot. U1 remains open until the platform matrix, particularly macOS, is complete.
