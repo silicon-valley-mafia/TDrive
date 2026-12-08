@@ -673,8 +673,17 @@ func TestUseDefaultCacheLocationIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestCacheLocationUnavailableErrorNamesSelectedFolder(t *testing.T) {
+	base := filepath.Join(string(filepath.Separator), "mnt", "archive")
+	got := cacheLocationUnavailableError(base, errors.New("device is missing"))
+	want := "Cache folder " + filepath.Join(base, "TDrive") + " is unavailable: device is missing"
+	if got == nil || got.Error() != want {
+		t.Fatalf("cache location error = %v, want %q", got, want)
+	}
+}
+
 func TestGetCacheLocationStartupIssueReturnsCapturedIssue(t *testing.T) {
-	want := "Cache folder \"/mnt/archive/TDrive\" is unavailable: device is missing"
+	want := "Cache folder " + filepath.Join(string(filepath.Separator), "mnt", "archive", "TDrive") + " is unavailable: device is missing"
 	a := &App{cacheLocationStartupIssue: want}
 	if got := a.GetCacheLocationStartupIssue(); got != want {
 		t.Fatalf("startup issue = %q, want %q", got, want)
