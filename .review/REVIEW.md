@@ -65,3 +65,11 @@ From Deepesh (owner), for every agent working on this PR:
 - **At most one CI-triggering code commit per 10 minutes.** Batch your code changes and push them as one commit per window, instead of several code pushes back to back. Each push queues the full 11-job workflow (3 of them on scarce macOS runners), and on this branch older runs are not cancelled automatically.
 - **Never hide code under `[skip ci]`** to get around this: every commit that changes code must run CI.
 
+
+## 2026-12-08 22:12 UTC - OWNER RULE: do not wait idle on CI
+
+From Deepesh (owner): **while a CI run is going, do not sit and wait for it.** Push, then keep working in parallel on the next item (next fix, tests, docs, AGENT-LOG notes, reading the next review note) and check the run when it is done. Together with the 22:00 UTC cadence rule this means:
+
+- push one batched code commit -> immediately continue on other work locally -> commit that work at least every 10 minutes (`[skip ci]` only for notes) -> next CI code push no sooner than 10 minutes later, including any fix for what the previous run reported.
+- If the run fails, fold the fix into your next batched code commit instead of a rush push.
+
