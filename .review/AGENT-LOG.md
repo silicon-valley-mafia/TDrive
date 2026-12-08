@@ -1067,3 +1067,56 @@ The wrong aggregate-status assertion was corrected in test-only commit `01e8d9fd
 
 - Upload queue is full
 - Finish or remove a waiting batch before adding another.
+
+
+### CI runs #308/#309 and U2 binding-mock follow-up 2026-12-08 19:36 UTC
+
+#### CI #308 — run 48141561129
+
+Code head: `8a9f1f5b763c5adfe70f331ca37193e161bd1f1f`.
+
+- Tests and frontend build — **FAILED** at frontend coverage. The app-binding change had not yet been reflected in the generated frontend binding or all Vitest module mocks; the run did not complete the remaining main-job steps.
+- Generated bindings — **FAILED** because `frontend/bindings/TDrive/internal/app/app.ts` did not yet include the new batch methods and updated `ImportURLToDriveFS` signature.
+- Browser frontend contracts — **PASS**, including production-build browser contracts and the WebKit gallery-contract step within this job.
+- Wails build (linux/amd64) — **PASS**.
+- Wails build (windows/amd64) — **PASS**.
+- Android build (arm64-v8a) — **PASS**.
+- Static and vulnerability analysis — **PASS**.
+- Targeted race detector — **IN PROGRESS** at the last check; no pass or failure claimed.
+- Standalone WebKit media contracts — **QUEUED**, not run and not a pass.
+- Wails build (darwin/arm64) — **QUEUED**, not run and not a pass.
+- iOS build (simulator bundle + device archive) — **QUEUED**, not run and not a pass.
+
+#### CI #309 — run 48141833731
+
+Code head: `56db9ae56007f265e5ca7ba7b1ada224249df4df`.
+
+- Tests and frontend build — **FAILED** at frontend coverage. Typecheck and lint steps passed. Coverage reported failures across eight test files: seven factories mocked the generated App binding without the newly required `BeginURLImportBatch` / `EndURLImportBatch` exports; the URL dashboard-teardown regression also still expected one lease although the queued second batch correctly began a second lease. No claim that this run verified the batch-budget Go tests; the frontend coverage failure stopped the main job before its remaining test/build steps.
+- Generated bindings — **FAILED** for the same pre-sync binding mismatch described above.
+- Targeted race detector — **PASS**.
+- Browser frontend contracts — **PASS**, including production-build browser contracts and the WebKit gallery-contract step within this job.
+- Wails build (linux/amd64) — **PASS**.
+- Wails build (windows/amd64) — **PASS**.
+- Android build (arm64-v8a) — **PASS**.
+- Static and vulnerability analysis — **PASS**.
+- Standalone WebKit media contracts — **QUEUED**, not run and not a pass.
+- Wails build (darwin/arm64) — **QUEUED**, not run and not a pass.
+- iOS build (simulator bundle + device archive) — **QUEUED**, not run and not a pass.
+
+The generated-binding failure output from job `147745271445` was applied verbatim to `frontend/bindings/TDrive/internal/app/app.ts` in commit `56660ab3efdd8a93675a2e85daf5f107c2dc2e40`: `BeginURLImportBatch` (method ID `3982248209`), `EndURLImportBatch` (method ID `933438785`), and the five-argument `ImportURLToDriveFS` call. The generated-binding change itself has not yet been verified by a later run.
+
+The Vitest fixes were committed after run #309:
+- `ed10ece1d299542e042282440401fc2c7b74429c` adds both lease method exports to the API, Android folder, delete-modal, and main-entry test mock factories.
+- `cf082379d272a404da41497500336932036b9e35` adds both exports to the download-destination, download, and updates test factories, and corrects the teardown test to expect two begins and two ends (first lease release precedes second lease begin).
+- These commits carry `[skip ci]` under the PR's CI-budget rule. No test pass is claimed for the fixes. Current branch head is `cf082379d272a404da41497500336932036b9e35`.
+
+#### CI-budget correction
+
+The four code commits following run #307 were `01e8d9f`, `5b200c7`, `8a9f1f5`, and `56db9ae`. I failed to mark `8a9f1f5` with `[skip ci]`, so it unexpectedly triggered run #308; `56db9ae` then triggered #309 as the fourth commit. This produced two workflow runs in that four-code-commit interval, contrary to the one-run budget. This was an execution error, not a reviewer instruction. I will not manually rerun or dispatch CI. Since #309, the three code commits `56660ab`, `ed10ece`, and `cf08237` are all marked `[skip ci]`; the next fourth code commit is the next budgeted CI checkpoint, subject to the current directive.
+
+### Additional strings to localize 2026-12-08 19:36 UTC
+
+- Upload queue is full
+- Finish or remove a waiting batch before adding another.
+- URL import batch exceeds its 8 GiB cumulative download limit.
+
