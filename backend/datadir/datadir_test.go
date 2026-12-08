@@ -42,6 +42,40 @@ func saveCacheLocationPreferenceForTest(t *testing.T, base, marker string) {
 	}
 }
 
+func TestCurrentCacheCleanupTargetUsesResolvedDefaultCacheBase(t *testing.T) {
+	clearOverride(t)
+	profile := t.TempDir()
+	dataRoot := filepath.Join(profile, "data")
+	cacheRoot := filepath.Join(profile, "local-cache")
+	for _, dir := range []string{dataRoot, cacheRoot} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HOME", profile)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(profile, "config"))
+	t.Setenv("XDG_CACHE_HOME", cacheRoot)
+	t.Setenv("APPDATA", filepath.Join(profile, "roaming-profile"))
+	t.Setenv("LOCALAPPDATA", cacheRoot)
+	Set(dataRoot)
+	SetCache("")
+
+	resolvedDirectory, err := cacheDirectoryPath("")
+	if err != nil {
+		t.Fatalf("resolve default cache directory: %v", err)
+	}
+	got, err := CurrentCacheCleanupTarget()
+	if err != nil {
+		t.Fatalf("resolve current default cache cleanup target: %v", err)
+	}
+	if want := filepath.Dir(resolvedDirectory); got.Base != want {
+		t.Fatalf("cleanup base = %q, want parent of resolved default cache directory %q", got.Base, resolvedDirectory)
+	}
+	if got.Marker != "" || got.MarkerRequired {
+		t.Fatalf("default cleanup target unexpectedly requires volume marker: %+v", got)
+	}
+}
+
 func TestCleanupPendingCacheLocationsRemovesPreviousCustomRoot(t *testing.T) {
 	clearOverride(t)
 	Set(t.TempDir())

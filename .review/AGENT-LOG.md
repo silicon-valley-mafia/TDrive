@@ -261,3 +261,7 @@ Overall conclusion: **failure**.
 | Windows Store sideload package | skipped |
 
 The Go compile error repeated across Android, tests, Linux, race, static analysis and Windows: `backend/datadir/cache_cleanup.go:279:5: undefined: runtime`. This was fixed by the replacement cleanup implementation in the current four-commit batch, which imports `runtime`. Android additionally reported `gcc_android.c:6:10: fatal error: android/log.h: No such file or directory`; this is a separate NDK/header environment issue and remains to be distinguished from any source failure in run 264.
+
+
+### F5-2 correction: resolve the true OS-default cache root
+The cleanup journal now derives the OS-default cleanup base from `cacheDirectoryPath("")` and uses that path's parent. It no longer assumes `os.UserCacheDir()/TDrive`, which would miss Windows' profile-specific default cache directory when APPDATA is nonstandard. Added `TestCurrentCacheCleanupTargetUsesResolvedDefaultCacheBase` with a nonstandard APPDATA/LOCALAPPDATA fixture.

@@ -56,11 +56,14 @@ func CurrentCacheCleanupTarget() (CacheCleanupTarget, error) {
 		return normalizeCacheCleanupTarget(CacheCleanupTarget{Base: base, Marker: marker, MarkerRequired: true})
 	}
 	if base == "" {
-		var err error
-		base, err = os.UserCacheDir()
+		// Resolve the actual default TDrive cache root rather than assuming
+		// os.UserCacheDir()/TDrive. Nonstandard Windows profiles use a
+		// profile-specific directory returned by defaultCachePath.
+		directory, err := cacheDirectoryPath("")
 		if err != nil {
-			return CacheCleanupTarget{}, fmt.Errorf("datadir: resolve OS cache base for cleanup: %w", err)
+			return CacheCleanupTarget{}, fmt.Errorf("datadir: resolve OS cache directory for cleanup: %w", err)
 		}
+		base = filepath.Dir(directory)
 	}
 	return normalizeCacheCleanupTarget(CacheCleanupTarget{Base: base})
 }
