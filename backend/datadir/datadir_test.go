@@ -45,7 +45,7 @@ func saveCacheLocationPreferenceForTest(t *testing.T, base, marker string) {
 func TestScheduleCacheCleanupRejectsRelativeBase(t *testing.T) {
 	clearOverride(t)
 	Set(t.TempDir())
-	if err := ScheduleCacheCleanup(CacheCleanupTarget{Base: filepath.Join("relative", "cache")}); err == nil {
+	if err := ScheduleCacheCleanup(CacheCleanupTarget{Base: filepath.Join("relative", "cache"), Directory: appDir}); err == nil {
 		t.Fatal("expected relative cache cleanup base to be rejected")
 	}
 	if _, err := os.Lstat(filepath.Join(mustDataDir(t), pendingCacheCleanupFileName)); !errors.Is(err, os.ErrNotExist) {
@@ -82,8 +82,45 @@ func TestCurrentCacheCleanupTargetUsesResolvedDefaultCacheBase(t *testing.T) {
 	if want := filepath.Dir(resolvedDirectory); got.Base != want {
 		t.Fatalf("cleanup base = %q, want parent of resolved default cache directory %q", got.Base, resolvedDirectory)
 	}
+	if want := filepath.Base(resolvedDirectory); got.Directory != want {
+		t.Fatalf("cleanup directory = %q, want exact resolved default cache leaf %q", got.Directory, want)
+	}
 	if got.Marker != "" || got.MarkerRequired {
 		t.Fatalf("default cleanup target unexpectedly requires volume marker: %+v", got)
+	}
+}
+
+
+func TestCleanupPendingCacheLocationsRemovesOnlyNonstandardWindowsProfileCache(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows profile-specific default cache paths are Windows-only")
+	}
+	clearOverride(t)
+	profile := t.TempDir()
+	roaming := filepath.Join(profile, "Roaming-Profile")
+	local := filepath.Join(profile, "Local-Profile")
+	for _, dir := range []string{roaming, local} {
+		if err := os.MkdirAll(dir, 0o700); err != nil { t.Fatal(err) }
+	}
+	t.Setenv("APPDATA", roaming)
+	t.Setenv("LOCALAPPDATA", local)
+	target, err := CurrentCacheCleanupTarget()
+	if err != nil { t.Fatalf("resolve previous default cache target: %v", err) }
+	if target.Directory == appDir { t.Fatalf("fixture resolved conventional cache leaf %q", target.Directory) }
+	previousProfileCache := filepath.Join(target.Base, target.Directory)
+	otherProfileCache := filepath.Join(target.Base, appDir)
+	if err := os.MkdirAll(previousProfileCache, 0o700); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(otherProfileCache, 0o700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(previousProfileCache, "old.bin"), []byte("old profile"), 0o600); err != nil { t.Fatal(err) }
+	otherProfileFile := filepath.Join(otherProfileCache, "keep.bin")
+	if err := os.WriteFile(otherProfileFile, []byte("other profile"), 0o600); err != nil { t.Fatal(err) }
+	if err := ScheduleCacheCleanup(target); err != nil { t.Fatalf("schedule previous profile cache cleanup: %v", err) }
+	active := t.TempDir()
+	SetCustomCache(active, "active-volume-token")
+	if err := CleanupPendingCacheLocations(); err != nil { t.Fatalf("cleanup previous profile cache: %v", err) }
+	if _, err := os.Lstat(previousProfileCache); !errors.Is(err, os.ErrNotExist) { t.Fatalf("previous profile cache remains: %v", err) }
+	if got, err := os.ReadFile(otherProfileFile); err != nil || string(got) != "other profile" {
+		t.Fatalf("another profile's TDrive cache was modified: contents=%q err=%v", got, err)
 	}
 }
 
@@ -111,7 +148,7 @@ func TestCleanupPendingCacheLocationsRemovesPreviousCustomRoot(t *testing.T) {
 	}
 
 	if err := ScheduleCacheCleanup(CacheCleanupTarget{
-		Base: previous, Marker: "previous-volume-token", MarkerRequired: true,
+		Base: previous, Directory: appDir, Marker: "previous-volume-token", MarkerRequired: true,
 	}); err != nil {
 		t.Fatalf("schedule previous cache cleanup: %v", err)
 	}
@@ -146,7 +183,7 @@ func TestCleanupPendingCacheLocationsRetainsMarkerMismatchAndRetries(t *testing.
 		t.Fatal(err)
 	}
 	if err := ScheduleCacheCleanup(CacheCleanupTarget{
-		Base: previous, Marker: "previous-volume-token", MarkerRequired: true,
+		Base: previous, Directory: appDir, Marker: "previous-volume-token", MarkerRequired: true,
 	}); err != nil {
 		t.Fatalf("schedule previous cache cleanup: %v", err)
 	}
@@ -221,7 +258,7 @@ func TestCleanupPendingCacheLocationsNeverFollowsSymlinkedTDriveChild(t *testing
 		t.Skipf("directory symlink unavailable: %v", err)
 	}
 	if err := ScheduleCacheCleanup(CacheCleanupTarget{
-		Base: previous, Marker: "previous-volume-token", MarkerRequired: true,
+		Base: previous, Directory: appDir, Marker: "previous-volume-token", MarkerRequired: true,
 	}); err != nil {
 		t.Fatalf("schedule previous cache cleanup: %v", err)
 	}
@@ -252,7 +289,7 @@ func TestCleanupPendingCacheLocationsRetainsUnavailableVolume(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := ScheduleCacheCleanup(CacheCleanupTarget{
-		Base: previous, Marker: "previous-volume-token", MarkerRequired: true,
+		Base: previous, Directory: appDir, Marker: "previous-volume-token", MarkerRequired: true,
 	}); err != nil {
 		t.Fatalf("schedule previous cache cleanup: %v", err)
 	}
@@ -285,7 +322,7 @@ func TestCleanupPendingCacheLocationsDefersWhileMountStagingHasPendingFiles(t *t
 		t.Fatal(err)
 	}
 	if err := ScheduleCacheCleanup(CacheCleanupTarget{
-		Base: previous, Marker: "previous-volume-token", MarkerRequired: true,
+		Base: previous, Directory: appDir, Marker: "previous-volume-token", MarkerRequired: true,
 	}); err != nil {
 		t.Fatalf("schedule previous cache cleanup: %v", err)
 	}
@@ -311,7 +348,7 @@ func TestScheduleCacheCleanupDoesNotDuplicateSameBaseAndMarker(t *testing.T) {
 	clearOverride(t)
 	Set(t.TempDir())
 	previous := t.TempDir()
-	target := CacheCleanupTarget{Base: previous, Marker: "volume-token", MarkerRequired: true}
+	target := CacheCleanupTarget{Base: previous, Directory: appDir, Marker: "volume-token", MarkerRequired: true}
 	if err := ScheduleCacheCleanup(target); err != nil {
 		t.Fatalf("schedule first cleanup: %v", err)
 	}
@@ -340,10 +377,10 @@ func TestScheduleCacheCleanupAppendsRecordsAndDropsAfterFiveFailures(t *testing.
 	SetCache(active)
 	previousA := t.TempDir()
 	previousB := t.TempDir()
-	if err := ScheduleCacheCleanup(CacheCleanupTarget{Base: previousA}); err != nil {
+	if err := ScheduleCacheCleanup(CacheCleanupTarget{Base: previousA, Directory: appDir}); err != nil {
 		t.Fatalf("schedule first cleanup: %v", err)
 	}
-	if err := ScheduleCacheCleanup(CacheCleanupTarget{Base: previousB}); err != nil {
+	if err := ScheduleCacheCleanup(CacheCleanupTarget{Base: previousB, Directory: appDir}); err != nil {
 		t.Fatalf("append second cleanup: %v", err)
 	}
 	if err := os.RemoveAll(previousA); err != nil {

@@ -25,13 +25,18 @@ var errPendingMountStaging = errors.New("datadir: previous cache has staged moun
 // preference change. Base is the directory containing TDrive; Marker is empty
 // for the OS default and is required for a user-selected volume.
 type CacheCleanupTarget struct {
-	Base           string
+	// Base is the directory opened as the cleanup root.
+	Base string
+	// Directory is the exact TDrive cache child beneath Base. It is normally
+	// "TDrive", but Windows profile-isolated defaults use "TDrive-profile-<id>".
+	Directory      string
 	Marker         string
 	MarkerRequired bool
 }
 
 type pendingCacheCleanupRecord struct {
 	Base      string    `json:"base"`
+	Directory string    `json:"directory"`
 	Marker    string    `json:"marker"`
 	Timestamp time.Time `json:"timestamp"`
 	Attempts  int       `json:"attempts"`
@@ -53,7 +58,10 @@ func CurrentCacheCleanupTarget() (CacheCleanupTarget, error) {
 		if base == "" || marker == "" {
 			return CacheCleanupTarget{}, ErrCacheUnavailable
 		}
-		return normalizeCacheCleanupTarget(CacheCleanupTarget{Base: base, Marker: marker, MarkerRequired: true})
+		return normalizeCacheCleanupTarget(CacheCleanupTarget{Base: base, Directory: appDir, Marker: marker, MarkerRequired: true})
+	}
+	if base != "" {
+		return normalizeCacheCleanupTarget(CacheCleanupTarget{Base: base, Directory: appDir})
 	}
 	if base == "" {
 		// Resolve the actual default TDrive cache root rather than assuming
@@ -64,8 +72,9 @@ func CurrentCacheCleanupTarget() (CacheCleanupTarget, error) {
 			return CacheCleanupTarget{}, fmt.Errorf("datadir: resolve OS cache directory for cleanup: %w", err)
 		}
 		base = filepath.Dir(directory)
+		return normalizeCacheCleanupTarget(CacheCleanupTarget{Base: base, Directory: filepath.Base(directory)})
 	}
-	return normalizeCacheCleanupTarget(CacheCleanupTarget{Base: base})
+	return normalizeCacheCleanupTarget(CacheCleanupTarget{Base: base, Directory: appDir})
 }
 
 // ScheduleCurrentCacheCleanup appends the active cache root to the persistent
@@ -98,7 +107,7 @@ func ScheduleCacheCleanup(target CacheCleanupTarget) error {
 		return err
 	}
 	for _, record := range records {
-		if sameCacheCleanupPath(record.Base, target.Base) && record.Marker == target.Marker {
+		if sameCacheCleanupDirectory(record.Base, record.Directory, target.Base, target.Directory) && record.Marker == target.Marker {
 			// Preserve the original timestamp and retry count. Repeated preference
 			// changes must not spend several cleanup attempts in one startup.
 			return nil
@@ -106,6 +115,7 @@ func ScheduleCacheCleanup(target CacheCleanupTarget) error {
 	}
 	records = append(records, pendingCacheCleanupRecord{
 		Base:      target.Base,
+		Directory: target.Directory,
 		Marker:    target.Marker,
 		Timestamp: time.Now().UTC(),
 	})
@@ -154,13 +164,13 @@ func cleanupPendingCacheLocations(preserveMountStaging bool) error {
 	var cleanupErrors []error
 	for _, record := range records {
 		target, targetErr := normalizeCacheCleanupTarget(CacheCleanupTarget{
-			Base: record.Base, Marker: record.Marker, MarkerRequired: record.Marker != "",
+			Base: record.Base, Directory: record.Directory, Marker: record.Marker, MarkerRequired: record.Marker != "",
 		})
 		if targetErr != nil {
 			cleanupErrors = append(cleanupErrors, targetErr)
 			continue
 		}
-		if sameCacheCleanupPath(target.Base, active.Base) {
+		if sameCacheCleanupDirectory(target.Base, target.Directory, active.Base, active.Directory) {
 			continue
 		}
 		cleanupErr := removePendingCacheTree(target, preserveMountStaging)
@@ -189,6 +199,9 @@ func cleanupPendingCacheLocations(preserveMountStaging bool) error {
 func normalizeCacheCleanupTarget(target CacheCleanupTarget) (CacheCleanupTarget, error) {
 	if strings.TrimSpace(target.Base) == "" {
 		return CacheCleanupTarget{}, fmt.Errorf("datadir: cache cleanup base is empty")
+	}
+	if !validCacheCleanupDirectory(target.Directory) {
+		return CacheCleanupTarget{}, fmt.Errorf("datadir: cache cleanup directory %q is not a TDrive cache child", target.Directory)
 	}
 	if !filepath.IsAbs(target.Base) {
 		return CacheCleanupTarget{}, fmt.Errorf("datadir: cache cleanup base must be absolute")
@@ -251,7 +264,7 @@ func readPendingCacheCleanup(path string) ([]pendingCacheCleanupRecord, error) {
 	}
 	for i := range records {
 		target, err := normalizeCacheCleanupTarget(CacheCleanupTarget{
-			Base: records[i].Base, Marker: records[i].Marker, MarkerRequired: records[i].Marker != "",
+			Base: records[i].Base, Directory: records[i].Directory, Marker: records[i].Marker, MarkerRequired: records[i].Marker != "",
 		})
 		if err != nil {
 			return nil, fmt.Errorf("datadir: invalid pending cache cleanup record %d: %w", i, err)
@@ -260,6 +273,7 @@ func readPendingCacheCleanup(path string) ([]pendingCacheCleanupRecord, error) {
 			return nil, fmt.Errorf("datadir: pending cache cleanup record %d has invalid retry metadata", i)
 		}
 		records[i].Base = target.Base
+		records[i].Directory = target.Directory
 	}
 	return records, nil
 }
@@ -321,7 +335,7 @@ func removePendingCacheTree(target CacheCleanupTarget, preserveMountStaging bool
 	if err != nil {
 		return fmt.Errorf("resolve persistent data directory before cleanup: %w", err)
 	}
-	cacheDir := filepath.Join(target.Base, appDir)
+	cacheDir := filepath.Join(target.Base, target.Directory)
 	if cacheLocationPathsOverlap(cacheDir, dataDir) {
 		return fmt.Errorf("refusing to remove a cache path that overlaps persistent application data")
 	}
@@ -354,12 +368,12 @@ func removePendingCacheTree(target CacheCleanupTarget, preserveMountStaging bool
 		return err
 	}
 	if preserveMountStaging {
-		cacheRootInfo, err := root.Lstat(appDir)
+		cacheRootInfo, err := root.Lstat(target.Directory)
 		if err == nil {
 			if !cacheRootInfo.IsDir() {
 				return fmt.Errorf("previous TDrive cache root is not a real directory")
 			}
-			cacheRootPath := filepath.Join(target.Base, appDir)
+			cacheRootPath := filepath.Join(target.Base, target.Directory)
 			cacheRoot, err := os.OpenRoot(cacheRootPath)
 			if err != nil {
 				return fmt.Errorf("open previous TDrive cache root: %w", err)
@@ -387,7 +401,7 @@ func removePendingCacheTree(target CacheCleanupTarget, preserveMountStaging bool
 			return fmt.Errorf("inspect previous TDrive cache root: %w", err)
 		}
 	}
-	return removeCacheDirOnRoot(root, target.Base, appDir, validate)
+	return removeCacheDirOnRoot(root, target.Base, target.Directory, validate)
 }
 
 // hasPendingMountStaging returns true while any old drive staging directory
@@ -452,6 +466,30 @@ func hasPendingMountStaging(cacheRoot *os.Root) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+func validCacheCleanupDirectory(name string) bool {
+	if name == appDir {
+		return true
+	}
+	const profilePrefix = appDir + "-profile-"
+	if !strings.HasPrefix(name, profilePrefix) {
+		return false
+	}
+	suffix := strings.TrimPrefix(name, profilePrefix)
+	if len(suffix) != 32 {
+		return false
+	}
+	for _, char := range suffix {
+		if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameCacheCleanupDirectory(leftBase, leftDirectory, rightBase, rightDirectory string) bool {
+	return sameCacheCleanupPath(filepath.Join(leftBase, leftDirectory), filepath.Join(rightBase, rightDirectory))
 }
 
 func sameCacheCleanupPath(a, b string) bool {

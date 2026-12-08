@@ -597,6 +597,7 @@ func scheduleCacheCleanupBeforePreferenceChange(configPath string) error {
 	}
 	return datadir.ScheduleCacheCleanup(datadir.CacheCleanupTarget{
 		Base:           previous.Base,
+		Directory:      "TDrive",
 		Marker:         previous.Marker,
 		MarkerRequired: true,
 	})
