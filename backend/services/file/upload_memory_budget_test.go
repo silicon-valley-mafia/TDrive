@@ -9,12 +9,7 @@ import (
 )
 
 func TestReservePhotoSnapshotWaitsForBudgetAndReleases(t *testing.T) {
-	budget := memorylimit.ProcessBudget()
-	previousLimit := budget.Limit()
-	previousUsed := budget.Used()
-	budget.SetLimit(previousUsed + 1024)
-	t.Cleanup(func() { budget.SetLimit(previousLimit) })
-
+	budget := memorylimit.NewBudget(1024)
 	held, ok := budget.TryReserve(768)
 	if !ok {
 		t.Fatal("initial reservation was refused")
@@ -26,7 +21,7 @@ func TestReservePhotoSnapshotWaitsForBudgetAndReleases(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		reservation, admitted, err := reservePhotoSnapshot(context.Background(), 512)
+		reservation, admitted, err := reservePhotoSnapshotWithBudget(context.Background(), budget, 512)
 		done <- result{reservation: reservation, admitted: admitted, err: err}
 	}()
 	select {
@@ -45,29 +40,24 @@ func TestReservePhotoSnapshotWaitsForBudgetAndReleases(t *testing.T) {
 		t.Fatalf("reservation result = %+v, want admitted snapshot", got)
 	}
 	got.reservation.Release()
-	if used := budget.Used(); used != previousUsed {
-		t.Fatalf("memory budget use after snapshot release = %d, want baseline %d", used, previousUsed)
+	if used := budget.Used(); used != 0 {
+		t.Fatalf("memory budget use after snapshot release = %d, want 0", used)
 	}
 }
 
 func TestReservePhotoSnapshotSkipsWhenItCanNeverFit(t *testing.T) {
-	budget := memorylimit.ProcessBudget()
-	previousLimit := budget.Limit()
-	previousUsed := budget.Used()
-	budget.SetLimit(previousUsed + 256)
-	t.Cleanup(func() { budget.SetLimit(previousLimit) })
-
-	reservation, admitted, err := reservePhotoSnapshot(context.Background(), 512)
+	budget := memorylimit.NewBudget(256)
+	reservation, admitted, err := reservePhotoSnapshotWithBudget(context.Background(), budget, 512)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if admitted || reservation != nil {
 		t.Fatalf("reservation = %v, admitted = %v; want optional snapshot skipped", reservation, admitted)
 	}
-	if _, _, err := reservePhotoSnapshot(context.Background(), maxPhotoSnapshotBytes+1); err != nil {
+	if _, _, err := reservePhotoSnapshotWithBudget(context.Background(), budget, maxPhotoSnapshotBytes+1); err != nil {
 		t.Fatalf("oversize optional snapshot should be skipped, not fail upload: %v", err)
 	}
-	if _, _, err := reservePhotoSnapshot(context.Background(), 0); err != nil {
+	if _, _, err := reservePhotoSnapshotWithBudget(context.Background(), budget, 0); err != nil {
 		t.Fatalf("zero-size snapshot should be skipped, not fail upload: %v", err)
 	}
 }

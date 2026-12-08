@@ -157,10 +157,19 @@ const maxPhotoSnapshotBytes int64 = 30 << 20
 // the current effective budget, upload continues from the source file without
 // preparing in-memory derivative bytes.
 func reservePhotoSnapshot(ctx context.Context, size int64) (*memorylimit.Reservation, bool, error) {
+	return reservePhotoSnapshotWithBudget(ctx, memorylimit.ProcessBudget(), size)
+}
+
+// reservePhotoSnapshotWithBudget allows deterministic tests to use an isolated
+// Budget instead of mutating the process-wide singleton from test bubbles.
+func reservePhotoSnapshotWithBudget(ctx context.Context, budget *memorylimit.Budget, size int64) (*memorylimit.Reservation, bool, error) {
 	if size <= 0 || size > maxPhotoSnapshotBytes {
 		return nil, false, nil
 	}
-	reservation, err := memorylimit.ProcessBudget().Reserve(ctx, uint64(size))
+	if budget == nil {
+		return nil, false, errors.New("file: photo snapshot memory budget is unavailable")
+	}
+	reservation, err := budget.Reserve(ctx, uint64(size))
 	if errors.Is(err, memorylimit.ErrReservationTooLarge) {
 		return nil, false, nil
 	}
