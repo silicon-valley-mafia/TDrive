@@ -298,3 +298,34 @@ Additional batch corrections after run 264's source head:
 - `bac5ac578432bd14b4ce3fa2c1bf7ec0c2dc23cd`: reject relative cleanup journal bases and add a regression test.
 
 Run 265 was created on head `bac5ac578432bd14b4ce3fa2c1bf7ec0c2dc23cd`: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48026848383. It is queued at the time of this entry. No workflow was manually dispatched or rerun.
+
+
+### CI run 265 results — head `bac5ac578432bd14b4ce3fa2c1bf7ec0c2dc23cd`
+Run: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48026848383
+Run started 2026-12-08 09:11:26 UTC and completed 09:26:31 UTC. Overall conclusion: **failure due to cancelled platform jobs; no job execution failure was reported**.
+
+| Job | Conclusion |
+|---|---|
+| Generated bindings | success |
+| Wails build (windows/amd64) | success |
+| Android build (arm64-v8a) | success |
+| Targeted race detector | success |
+| Browser frontend contracts | success |
+| Static and vulnerability analysis | success |
+| Tests and frontend build | success |
+| Wails build (linux/amd64) | success |
+| WebKit media contracts | cancelled |
+| iOS build (simulator bundle + device archive) | cancelled |
+| Wails build (darwin/arm64) | cancelled |
+| Windows Store sideload package | skipped |
+
+No test/build job reported a failure. The three cancelled macOS/iOS jobs leave those platform checks unverified for this head; Windows Store remained intentionally skipped by the workflow condition. No workflow was manually dispatched or rerun.
+
+### Phase A: DONE 2026-12-08 09:27 UTC
+The four-code-commit batch is complete: F4-1 (`02757a731c47fd2b316b0d61f372a8ff047d9a6e`), F5-T (`cb3fcb8b1063e6eeb1063fc484bdfa6617ac6552`), F5-2 journal (`c31caec08ab67ec2aeae037cd5675145a5db9724`) and F5-2 tests (`f2df4839a224d193517497023a91c63881fcaadd`). Follow-up correctness commits were `[skip ci]`; docs-only log commits do not count toward the CI budget.
+
+F4-1 recovery answer: mount-write staging is read across restarts. The SQLite mount-write journal persists each staged object's absolute path. `mountadapter.New` calls `engine.Recover`, which opens and removes the journaled file through the staging store. The corrected implementation keeps the old `os.UserCacheDir()/TDrive/mount-staging/<driveID>` root as read/remove-only compatibility; it pins that root, accepts journaled files only beneath it, rejects symlinks/non-regular files, and uses the corrected selected-cache root for all new writes.
+
+F5-2 startup ordering: both GUI and CLI daemon load the cache preference before constructing cache-backed services. The consumer uses `os.Root`, removes only the old direct `TDrive` child, checks the saved marker for custom volumes, skips the active base, and retries unavailable/mismatched roots up to five starts. If the old TDrive cache contains mount staging, it is retained so the subsequent mount-write journal recovery can consume it; the pending cleanup record remains for a later startup. Full logout consumes pending roots best-effort after deleting the durable mount-write database.
+
+The eight successful jobs listed above cover the Linux/Windows/Android builds, generated bindings, Go/frontend test suite, targeted race detector, static/vulnerability analysis and browser contracts. The three cancelled jobs are platform coverage limitations, not claimed passes. Per the current directive, Phase A is complete; stop here and wait for the reviewer’s next directive. Do not begin Phase B/C or the deferred F8/F9/T6 items.
