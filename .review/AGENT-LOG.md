@@ -84,3 +84,15 @@ The four reported failures were traced to the run 1 logs:
 - `frontend/src/ui/settings/SettingsWindow.svelte:49` and `frontend/src/ui/i18n/catalogs/en.ts:9`: "Storage".
 - `frontend/src/ui/settings/SettingsWindow.svelte:126,141,344,358,360-361,364,369,371,376,378`: "Restart TDrive to use the new location."; "Cache folder unavailable"; "Cache location"; "Unavailable"; "(default)"; "Change…"; "Use default location"; "Use default"; "Open folder".
 - The Settings Storage label currently has catalog entries in `chinese.ts:14,41`, `asia.ts:14,41,69,96,123,150,177,204`, `europe-mena.ts:14,41,68,95,123,151,179` and `western-europe.ts:14,41,68,95,122,149,176`. Revisit these with the rest of the catalog changes in Phase B.
+
+
+## Round 2: DONE 2026-12-08 08:20 UTC
+Head after this round: pending commit SHA (recorded in the commit response)
+
+| ID | Result | Evidence (commit / test / CI URL) | Notes |
+|---|---|---|---|
+| F2a-1 | IMPLEMENTED, TEST BLOCKED | This round's code commit; TestCacheLocationUnavailableErrorNamesSelectedFolder | Added exact user-facing error contract test using filepath.Join; updated stale captured-issue fixture to the unquoted path format. Go test execution is unavailable in this GitHub API-only session. |
+| F2a-2 | IMPLEMENTED, TEST BLOCKED | This round's code commit; AppRoot DOM test "keeps the raw startup error behind Details and allows dismissing the notice in both states" | Wrapped the post-dismiss DOM assertion in vi.waitFor. Vitest execution is unavailable in this GitHub API-only session. |
+
+Disagreements / questions:
+- None. No external PR comments or formal review submissions were present; .review/DIRECTIVE.md and .review/REVIEW.md remain the review source of truth.
