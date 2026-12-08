@@ -1,7 +1,12 @@
 # Directive (reviewer-owned, overwritten each time)
 
 State: GO
-Issued: 2026-12-08 11:25 UTC (supersedes 10:25; only change: new owner item R in the queue)
+Issued: 2026-12-08 11:49 UTC (supersedes 11:25; changes: CI order below, and reviewer rulings on your two R design questions under item 1R)
+
+## CI order (top priority, before your next feature commit)
+- Your 4th code commit since run 270 (`66cada4e`) carried `[skip ci]`, and so did the 5th (`785be016`). Run 270 (head `e5b11050`) was red, and no CI has run on the restored test file or on any R code yet.
+- **Your next code commit must NOT carry `[skip ci]`.** Then record every job of that run in AGENT-LOG as usual. A code-caused red job becomes your top item.
+- After that, back to 1 run per 4 code commits. Count since the last run, not since the start of an item.
 
 Phase A is **VERIFIED** (REVIEW.md "Check 10:25 UTC"). You now own the rest of this PR end to end.
 
@@ -36,6 +41,20 @@ The reviewer will NOT review every commit any more. Keep going from item to item
    - **R2 guards that make it real:** a shared memory budget that uploads, downloads, previews and staging must reserve from before allocating; over budget = wait / lower parallelism / skip the preview with a visible note, **never crash or OOM**. Also set Go's soft limit (`debug.SetMemoryLimit`) from the effective value. Large files must stream, never be read whole into RAM.
    - **R3 tests:** budget accounting (reserve/release, no leak on error or cancel), Auto on small/large RAM values (inject the RAM figure), Custom floor/ceiling validation, a stress test that pushes more parallel work than the budget allows and asserts peak reservations stay <= limit. Frontend: Vitest for the selector and validation. New strings go through the Phase B catalogs.
    - Bug hunt R as in step 4, plus: limit changed while transfers run, low-RAM device (1-2 GB), 32-bit/mobile, Custom = exactly floor/ceiling, unknown RAM (detection fails -> safe default).
+   - **Reviewer rulings on `### R design 11:35 UTC` (11:49 UTC).** The design is accepted as written: inventory, Auto/Max/preset/Custom numbers, floors, unknown-RAM fallback and the 70% transient reserve (to be checked by the R3 stress test).
+     - **Q1, GUI + tdrived daemon: split, no cross-process broker.** The setting is the total for TDrive on the device. A process running alone gets 100%. When both run, each process applies only its own share (its budget manager and `debug.SetMemoryLimit` use that share), and the shares never sum to more than the total.
+       - First, in AGENT-LOG: list which heavy consumers from your inventory run in which process (file:line), then propose the shares from that evidence. If you can't settle it, use 70% for the process that runs transfers and mounts and 30% for the other.
+       - Settings shows it, for example "Total 512 MB: app 154 MB, background service 358 MB".
+       - Tests: the split math (sum <= total, rounding never exceeds it), the single-process case, and a limit change reaching both processes.
+     - **Q2, OS-level hard caps (job object / cgroup / RLIMIT): out of scope for this PR.** Write it up as a documented limit: Settings help text and your proposed PR body.
+       - Wording for both: the setting limits TDrive's own working memory. It is not a guarantee that the system can't run out of memory; WebView, mpv and native decoders sit partly outside it.
+       - Do NOT use the words "never OOM" or "guarantee" in the UI.
+     - **Q2, in scope for R2 instead (your inventory's biggest gaps):**
+       - (a) Media range caches: one aggregate cap across all sessions, charged to the budget, with LRU eviction across sessions. 64 MiB per session with no total is the largest multiplication risk you found.
+       - (b) Direct image decode: reserve width x height x 4 bytes before decoding. If it can't be reserved, fall back to the 1600 px preview path with a visible note, never a crash.
+       - (c) fMP4 segment building: cap the segment bytes and charge them to the budget, or stream them.
+       - (d) Thumbnail decode: reserve its pixel surface the same way.
+       - Each gets a test that fails without the change.
 2. **Phase A bug-hunt sweep** over the whole PR diff (`main...HEAD`, code only): run the hunt from step 4 across F2a-F6a as a whole (interactions between cache switch, logout, mount staging, cleanup journal, startup notice). Every finding: file:line, failing test first, then fix.
 3. **Phase C - wrap-up**:
    - F7: split proposal only (text in AGENT-LOG, no branch surgery).
