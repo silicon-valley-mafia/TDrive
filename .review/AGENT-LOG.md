@@ -876,3 +876,26 @@ Latest job state:
 - Wails build (linux/amd64): in_progress
 - WebKit media contracts: queued
 - Generated bindings: completed (success)
+
+
+### CI run 48127010449 / #304 final test gate checkpoint 2026-12-08 18:27 UTC
+
+F8 correction commit `281face36d9df89649678b1901d9a5d95a35bff5` fixed the compile error by copying the exact valid `fmt.Sprintf("attachment; filename=\"%s\"", name)` expression from line 412 into line 426. CI #304 results:
+- Static and vulnerability analysis: completed (success)
+- Browser frontend contracts: completed (success)
+- Tests and frontend build: completed (success)
+- Android build (arm64-v8a): completed (success)
+- Wails build (windows/amd64): completed (success)
+- Wails build (darwin/arm64): completed (cancelled)
+- iOS build (simulator bundle + device archive): completed (cancelled)
+- Targeted race detector: completed (success)
+- Wails build (linux/amd64): completed (success)
+- WebKit media contracts: queued
+- Generated bindings: completed (success)
+- Windows Store sideload package: completed (skipped)
+
+All checks that ran to completion passed: Go tests (including `TestSafeURLDownloadFilenamePrefixesWindowsConsoleAliases` and `TestSafeURLDownloadFilenameCapsLongExtensions`), Go vet, targeted race detector, static/vulnerability analysis, generated bindings, frontend typecheck/lint/coverage/build, browser contracts, Android, Windows Wails/installer, Linux Wails and AppImage smoke test. macOS Wails and WebKit media contracts remain **queued**. iOS build ended **cancelled**, not passed. No code-related CI failure remains in any executed job.
+
+### QUESTION 2026-12-08 18:27 UTC — iOS cancellation after F8
+
+The F8 directive allows macOS/iOS/WebKit to remain queued (not counted as passes), but the iOS job in CI #304 ended `cancelled` rather than remaining queued. Should the reviewer re-queue iOS on the same run, or is its cancellation acceptable as an unresolved platform gate for this phase? I will not start further U1 implementation changes until this platform gate is resolved; the only outstanding U1 code defect reported by CI was F8 and its test fixture is now green.
