@@ -95,6 +95,12 @@ func TestClearUserData(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(selected, "TDrive", "thumbnails", "private.bin"), []byte("private"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		// This subtest intentionally poisons the selected volume after logout.
+		// Restore the package's default data/cache overrides for subsequent tests.
+		t.Cleanup(func() {
+			datadir.Set("")
+			datadir.SetCache("")
+		})
 		datadir.SetCustomCache(selected, marker)
 		if err := os.RemoveAll(selected); err != nil {
 			t.Fatal(err)

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"TDrive/backend/datadir"
 	"TDrive/backend/mountdav"
 	"TDrive/backend/mountwrite"
 )
@@ -87,11 +88,23 @@ var _ canonicalWriteSession = (*fakeCanonicalWriteSession)(nil)
 
 
 func TestWriterStagingRootUsesCacheDirectoryWithoutExtraTDrive(t *testing.T) {
-	cacheDirectory := filepath.Join(t.TempDir(), "TDrive-profile-test")
+	// Keep the global datadir overrides isolated from the other tests in this
+	// package. CacheDir returns the final TDrive cache directory, not its base.
+	datadir.Set("")
+	datadir.SetCache("")
+	t.Cleanup(func() {
+		datadir.Set("")
+		datadir.SetCache("")
+	})
+	datadir.SetCache(t.TempDir())
+	cacheDirectory, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve test cache directory: %v", err)
+	}
 	const driveID int64 = 42
 	want := filepath.Join(cacheDirectory, "mount-staging", "42")
 	if got := writerStagingRoot(cacheDirectory, driveID); got != want {
-		t.Fatalf("writer staging root = %q, want %q", got, want)
+		t.Fatalf("writer staging root = %q, want filepath.Join(datadir.CacheDir(), \"mount-staging\", \"42\") = %q", got, want)
 	}
 }
 

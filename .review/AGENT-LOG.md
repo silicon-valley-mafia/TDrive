@@ -224,3 +224,12 @@ After run 259, code commits were pushed without the required `[skip ci]` on non-
 - Run 263: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48022162727 — queued at the time checked, on head `15995739cb0543086183f72b68ac6069d49bff9e`
 
 These additional runs were not manually dispatched or rerun. The latest datadir test commit `c77e640ccdb2c75c30f19be009509d3467f06fd6` used `[skip ci]`. I will respect the revised 4-code-commit batch for subsequent work and will not dispatch any workflow manually.
+
+
+### F4-1 result
+The corrected staging root is `datadir.CacheDir()/mount-staging/<driveID>`; `CacheDir()` already returns the final TDrive cache directory, so the old second `TDrive` component was a real duplicate. The path test now derives its expected path from `datadir.CacheDir()`.
+
+Mount staging **is read across restarts**. The SQLite mount-write journal persists `StagedObject.Path`. During `mountadapter.New`, `engine.Recover` calls the coordinator recovery path; recovery opens the persisted staged object through `DiskStagingStore.Open` and then removes it through `DiskStagingStore.Remove`. New builds now retain a read/remove-only compatibility root for the former `os.UserCacheDir()/TDrive/mount-staging/<driveID>` path. Exact journaled paths are accepted only beneath that known legacy root; the old root is pinned with `os.Root`, roots and files must be real directories/regular files, symlinks are rejected, and new staging writes never use the legacy root. Legacy files are included in staging quota accounting and are released from that accounting when removed.
+
+### F5-T result
+Added `t.Cleanup` to the unavailable-volume logout subtest, using the package's existing reset path (`datadir.Set("")` and `datadir.SetCache("")`) after the test has asserted that the missing custom volume remained configured during logout. This prevents the removed-volume override leaking into later tests.
