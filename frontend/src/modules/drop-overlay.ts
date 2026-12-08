@@ -6,7 +6,7 @@
 import { state } from '../state';
 import { desktopText } from '../ui/i18n/desktop-copy';
 import { notify } from './notifications';
-import { importBrowserFilesForCurrentFolder, importDataURLForCurrentFolder, importURLsForCurrentFolder } from './transfers';
+import { captureBrowserFileImport, importDataURLForCurrentFolder, importURLsForCurrentFolder } from './transfers';
 import { consumeNativeFileDropMatch } from './native-file-drop-state';
 import { readDropPayload } from './drop-payload';
 import {
@@ -22,7 +22,7 @@ const FADE_MS = 180;
 
 let listEl: HTMLElement | null = null;
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
-let browserFileDropTimer: ReturnType<typeof setTimeout> | null = null;
+const browserFileDropTimers = new Set<ReturnType<typeof setTimeout>>();
 let fadeTimer: ReturnType<typeof setTimeout> | null = null;
 let layoutFrame: number | null = null;
 let visible = false;
@@ -61,20 +61,21 @@ function handleDropPayload(event: DragEvent | ClipboardEvent, transfer: DataTran
     if (payload.kind === 'files') {
         event.preventDefault();
         event.stopPropagation();
+        const importFiles = captureBrowserFileImport(payload.files);
         if (typeof DragEvent !== 'undefined' && event instanceof DragEvent && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
             // Wails' native path event wins for ordinary OS file drops. Delay
             // the browser-byte fallback briefly so the native event can arrive.
             if (consumeNativeFileDropMatch(event.clientX, event.clientY)) return;
-            if (browserFileDropTimer !== null) clearTimeout(browserFileDropTimer);
-            const files = payload.files;
             const x = event.clientX;
             const y = event.clientY;
-            browserFileDropTimer = setTimeout(() => {
-                browserFileDropTimer = null;
-                if (!consumeNativeFileDropMatch(x, y)) importBrowserFilesForCurrentFolder(files);
+            let timer: ReturnType<typeof setTimeout>;
+            timer = setTimeout(() => {
+                browserFileDropTimers.delete(timer);
+                if (!consumeNativeFileDropMatch(x, y)) importFiles();
             }, 250);
+            browserFileDropTimers.add(timer);
         } else {
-            importBrowserFilesForCurrentFolder(payload.files);
+            importFiles();
         }
         return;
     }
@@ -266,11 +267,11 @@ export function activateDropOverlay(): () => void {
         window.removeEventListener('resize', onViewportChange);
         window.removeEventListener('scroll', onViewportChange, true);
         if (hideTimer !== null) clearTimeout(hideTimer);
-        if (browserFileDropTimer !== null) clearTimeout(browserFileDropTimer);
+        for (const timer of browserFileDropTimers) clearTimeout(timer);
+        browserFileDropTimers.clear();
         if (fadeTimer !== null) clearTimeout(fadeTimer);
         if (layoutFrame !== null) cancelFrame(layoutFrame);
         hideTimer = null;
-        browserFileDropTimer = null;
         fadeTimer = null;
         layoutFrame = null;
         visible = false;

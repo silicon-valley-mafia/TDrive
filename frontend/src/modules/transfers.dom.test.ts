@@ -96,6 +96,7 @@ vi.mock('../ui/mount', () => ({ mountSvelte: vi.fn() }));
 
 import {
     activateTransferSurfaces,
+    captureBrowserFileImport,
     importBrowserFilesForCurrentFolder,
     importDataURLForCurrentFolder,
     importFolderWithParentID,
@@ -1654,6 +1655,44 @@ describe('browser drop and paste imports', () => {
         expect(get(uploadActivities)[before]?.files[0]).toMatchObject({
             name: 'browser-photo.png', size: 5, status: 'done', progress: 100,
         });
+    });
+
+    it('queues two browser drops captured close together without losing the second batch', async () => {
+        const first = new File(['first'], 'first.png', { type: 'image/png' });
+        const second = new File(['second'], 'second.png', { type: 'image/png' });
+
+        const enqueueFirst = captureBrowserFileImport([first]);
+        const enqueueSecond = captureBrowserFileImport([second]);
+        enqueueFirst();
+        enqueueSecond();
+
+        await vi.waitFor(() => expect(mocks.importBrowserFile).toHaveBeenCalledTimes(2));
+        expect(mocks.importBrowserFile).toHaveBeenNthCalledWith(
+            1, first, '', false, 1, 'test-url-batch-id', expect.any(Function),
+        );
+        expect(mocks.importBrowserFile).toHaveBeenNthCalledWith(
+            2, second, '', false, 1, 'test-url-batch-id', expect.any(Function),
+        );
+        expect(app.BeginURLImportBatch).toHaveBeenCalledTimes(2);
+        expect(app.EndURLImportBatch).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not redirect a delayed browser drop after the selected folder changes', () => {
+        state.currentFolderId = 'folder-before-drop';
+        const enqueueDrop = captureBrowserFileImport([
+            new File(['photo'], 'photo.png', { type: 'image/png' }),
+        ]);
+
+        state.currentFolderId = 'folder-after-drop';
+        enqueueDrop();
+
+        expect(mocks.importBrowserFile).not.toHaveBeenCalled();
+        expect(app.BeginURLImportBatch).not.toHaveBeenCalled();
+        expect(renderedNotices()).toContainEqual(expect.objectContaining({
+            level: 'warning',
+            title: 'Browser item cannot be imported',
+            body: 'The drop destination changed before the file could be imported. Drop it again in the intended folder.',
+        }));
     });
 
     it('uses the bounded browser staging path for a valid pasted image data URL', async () => {

@@ -6,7 +6,45 @@ export type DropPayload =
     | { kind: 'data-uri'; uri: string; source: DropURLSource }
     | { kind: 'unsupported'; reason: 'blob' | 'empty' };
 
-type TransferLike = Pick<DataTransfer, 'files' | 'getData'>;
+type TransferLike = Pick<DataTransfer, 'files' | 'items' | 'getData'>;
+
+// Keep one sentinel beyond the accepted 20-item batch so the importer can
+// report an over-limit drop without retaining an unbounded FileList.
+const MAX_BROWSER_DROP_FILES = 21;
+
+function filesFromList(transfer: TransferLike): File[] {
+    const files: File[] = [];
+    try {
+        const list = transfer.files;
+        for (let index = 0; list && index < list.length && files.length < MAX_BROWSER_DROP_FILES; index += 1) {
+            const file = typeof list.item === 'function' ? list.item(index) : list[index];
+            if (file) files.push(file);
+        }
+    } catch {
+        // A protected or already-consumed DataTransfer can throw while reading.
+    }
+    return files;
+}
+
+function filesFromItems(transfer: TransferLike): File[] {
+    const files: File[] = [];
+    try {
+        const items = transfer.items;
+        for (let index = 0; items && index < items.length && files.length < MAX_BROWSER_DROP_FILES; index += 1) {
+            const item = items[index];
+            if (!item || item.kind !== 'file') continue;
+            try {
+                const file = item.getAsFile();
+                if (file) files.push(file);
+            } catch {
+                // An item may no longer expose its File after the drag event.
+            }
+        }
+    } catch {
+        // Older WebViews can expose an incomplete DataTransferItemList.
+    }
+    return files;
+}
 
 type Candidate =
     | { kind: 'url'; value: string }
@@ -109,8 +147,14 @@ function htmlMediaSources(html: string): string[] {
  * Network destinations and decoded data-URL byte limits are enforced by Go.
  */
 export function readDropPayload(transfer: TransferLike): DropPayload {
-    const files = Array.from(transfer.files ?? []);
+    const files = filesFromList(transfer);
     if (files.length) return { kind: 'files', files };
+
+    // Some clipboard and WebView implementations expose File items even when
+    // DataTransfer.files is empty. Only actual file-kind items qualify; string
+    // items continue through the explicit URL/HTML/plain-text priority below.
+    const itemFiles = filesFromItems(transfer);
+    if (itemFiles.length) return { kind: 'files', files: itemFiles };
 
     const uriList = safeGetData(transfer, 'text/uri-list');
     if (uriList) {

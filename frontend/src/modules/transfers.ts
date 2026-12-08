@@ -932,29 +932,57 @@ function enqueueBrowserImportItems(items: BrowserImportItem[], parentID: string,
     }
 }
 
-export function importBrowserFilesForCurrentFolder(files: File[]): void {
-    if (!state.activeChannel || state.virtualView !== null) return;
-    const selected = files.slice(0, 20).filter((file) => file.size > 0 && file.size <= 2_000_000_000);
-    if (files.length > 20 || selected.length !== files.length) {
-        notify({
-            level: 'warning',
-            title: desktopText('Some dropped items were skipped'),
-            body: desktopText('A browser drop is limited to 20 files, each no larger than 2 GB.'),
-        });
-    }
-    if (!selected.length) return;
+export function captureBrowserFileImport(files: File[]): () => void {
+    // The native Wails file-drop event is allowed a short window to win over
+    // browser bytes. Capture the target now, not when that delayed callback runs.
     const parentID = state.currentFolderId;
-    const destination = captureUploadDestination(parentID);
-    if (!destination) return;
-    const items: BrowserImportItem[] = selected.map((file) => ({
-        name: file.name || 'Browser file',
-        size: file.size,
-        upload: (parent, encrypt, driveId, batchID, progress) =>
-            importBrowserFile(file, parent, encrypt, driveId, batchID, progress),
-    }));
-    void withUploadSelection(async () => {
-        if (isCurrentDestination(destination)) enqueueBrowserImportItems(items, parentID, destination);
-    });
+    const driveId = state.activeChannel?.id ?? null;
+    const destination = state.activeChannel && state.virtualView === null
+        ? captureUploadDestination(parentID)
+        : null;
+    const selected = files.slice(0, 20).filter((file) => file.size > 0 && file.size <= 2_000_000_000);
+    const destinationStillCurrent = () => Boolean(
+        destination
+        && driveId !== null
+        && isCurrentDestination(destination)
+        && state.activeChannel?.id === driveId
+        && state.currentFolderId === parentID
+        && state.virtualView === null
+    );
+
+    return () => {
+        if (!destination || driveId === null) return;
+        if (!destinationStillCurrent()) {
+            notify({
+                level: 'warning',
+                title: desktopText('Browser item cannot be imported'),
+                body: desktopText('The drop destination changed before the file could be imported. Drop it again in the intended folder.'),
+            });
+            return;
+        }
+        if (files.length > 20 || selected.length !== files.length) {
+            notify({
+                level: 'warning',
+                title: desktopText('Some dropped items were skipped'),
+                body: desktopText('A browser drop is limited to 20 files, each no larger than 2 GB.'),
+            });
+        }
+        if (!selected.length) return;
+        const items: BrowserImportItem[] = selected.map((file) => ({
+            name: file.name || 'Browser file',
+            size: file.size,
+            upload: (parent, encrypt, drive, batchID, progress) =>
+                importBrowserFile(file, parent, encrypt, drive, batchID, progress),
+        }));
+        // Browser byte drops have no picker/confirmation phase. Enqueue them
+        // directly so closely spaced drops are serialized rather than rejected
+        // by the single-selection guard used by native pickers and modals.
+        enqueueBrowserImportItems(items, parentID, destination);
+    };
+}
+
+export function importBrowserFilesForCurrentFolder(files: File[]): void {
+    captureBrowserFileImport(files)();
 }
 
 async function uploadURLBatch(items: URLImportItem[], parentID: string, encrypt: boolean, target: UploadDestination, activityId: string): Promise<void> {

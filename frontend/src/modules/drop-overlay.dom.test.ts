@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     importURLsForCurrentFolder: vi.fn(),
     importDataURLForCurrentFolder: vi.fn(),
     importBrowserFilesForCurrentFolder: vi.fn(),
+    captureBrowserFileImport: vi.fn(),
     notify: vi.fn(),
 }));
 
@@ -14,19 +15,24 @@ vi.mock('./transfers', () => ({
     importURLsForCurrentFolder: mocks.importURLsForCurrentFolder,
     importDataURLForCurrentFolder: mocks.importDataURLForCurrentFolder,
     importBrowserFilesForCurrentFolder: mocks.importBrowserFilesForCurrentFolder,
+    captureBrowserFileImport: mocks.captureBrowserFileImport,
 }));
 vi.mock('./notifications', () => ({ notify: mocks.notify }));
 
 import { activateDropOverlay } from './drop-overlay';
+import { resetNativeFileDropState } from './native-file-drop-state';
 
 let disposeDropOverlay: (() => void) | undefined;
 let overlayComponent: Record<string, unknown> | null = null;
 
 function fileDrag(type: string, kinds: string[], values: Record<string, string> = {}, files: File[] = []) {
-    const event = new Event(type, { bubbles: true, cancelable: true });
+    const event = typeof DragEvent !== 'undefined'
+        ? new DragEvent(type, { bubbles: true, cancelable: true, clientX: 240, clientY: 180 })
+        : new Event(type, { bubbles: true, cancelable: true });
     Object.defineProperty(event, 'dataTransfer', { value: {
         types: kinds,
         files,
+        items: files.map((file) => ({ kind: 'file', getAsFile: () => file })),
         getData: (format: string) => values[format] ?? '',
     } });
     return event;
@@ -72,7 +78,12 @@ describe('drop overlay', () => {
         mocks.importURLsForCurrentFolder.mockClear();
         mocks.importDataURLForCurrentFolder.mockClear();
         mocks.importBrowserFilesForCurrentFolder.mockClear();
+        mocks.captureBrowserFileImport.mockReset();
+        mocks.captureBrowserFileImport.mockImplementation((files: File[]) => () => {
+            mocks.importBrowserFilesForCurrentFolder(files);
+        });
         mocks.notify.mockClear();
+        resetNativeFileDropState();
         disposeDropOverlay = activateDropOverlay();
     });
 
@@ -82,6 +93,7 @@ describe('drop overlay', () => {
         if (overlayComponent) void unmount(overlayComponent, { outro: false });
         overlayComponent = null;
         resetDropOverlayState();
+        resetNativeFileDropState();
         vi.useRealTimers();
         state.activeChannel = null;
         state.folderPath = [];
@@ -152,6 +164,20 @@ describe('drop overlay', () => {
         expect(accepted.defaultPrevented).toBe(true);
         vi.advanceTimersByTime(250);
         expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenCalledWith([file]);
+    });
+
+    it('keeps separate delayed fallbacks for two browser File drops close together', () => {
+        const list = document.getElementById('file-list')!;
+        const first = new File(['first'], 'first.png', { type: 'image/png' });
+        const second = new File(['second'], 'second.png', { type: 'image/png' });
+
+        list.dispatchEvent(fileDrag('drop', ['Files'], {}, [first]));
+        list.dispatchEvent(fileDrag('drop', ['Files'], {}, [second]));
+        expect(mocks.captureBrowserFileImport).toHaveBeenCalledTimes(2);
+
+        vi.advanceTimersByTime(250);
+        expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenNthCalledWith(1, [first]);
+        expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenNthCalledWith(2, [second]);
     });
 
     it('accepts a browser File drag over the file list so the DOM drop event can arrive', () => {

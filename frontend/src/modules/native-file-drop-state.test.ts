@@ -20,6 +20,15 @@ describe('native file-drop precedence', () => {
         expect(consumeNativeFileDropMatch(240, 180)).toBe(false);
     });
 
+    it('matches multiple native notifications independently even when callbacks arrive out of order', () => {
+        noteNativeFileDrop(240, 180);
+        noteNativeFileDrop(520, 340);
+
+        expect(consumeNativeFileDropMatch(520, 340)).toBe(true);
+        expect(consumeNativeFileDropMatch(240, 180)).toBe(true);
+        expect(consumeNativeFileDropMatch(240, 180)).toBe(false);
+    });
+
     it('does not match when there is no native path event', () => {
         expect(consumeNativeFileDropMatch(240, 180)).toBe(false);
     });

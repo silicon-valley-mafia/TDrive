@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { readDropPayload } from './drop-payload';
 
-function transfer(values: Record<string, string>, files: File[] = []) {
+function transfer(values: Record<string, string>, files: File[] = [], items: DataTransferItem[] = []) {
     return {
         files,
+        items,
         getData: (format: string) => values[format] ?? '',
     } as unknown as DataTransfer;
 }
@@ -14,6 +15,26 @@ describe('browser drop payload classifier', () => {
         expect(readDropPayload(transfer({
             'text/uri-list': 'https://example.test/photo.png',
         }, [file]))).toEqual({ kind: 'files', files: [file] });
+    });
+
+    it('recovers actual File bytes from file-kind DataTransfer.items when files is empty', () => {
+        const file = new File(['clipboard image'], 'clipboard.png', { type: 'image/png' });
+        const item = { kind: 'file', getAsFile: () => file } as unknown as DataTransferItem;
+        expect(readDropPayload(transfer({
+            'text/uri-list': 'https://cdn.test/fallback.mp4',
+        }, [], [item]))).toEqual({ kind: 'files', files: [file] });
+    });
+
+    it('ignores unavailable or throwing file items and continues with URL formats', () => {
+        const unavailable = { kind: 'file', getAsFile: () => null } as unknown as DataTransferItem;
+        const throwing = { kind: 'file', getAsFile: () => { throw new Error('item expired'); } } as unknown as DataTransferItem;
+        expect(readDropPayload(transfer({
+            'text/uri-list': 'https://cdn.test/available.mp4',
+        }, [], [unavailable, throwing]))).toEqual({
+            kind: 'urls',
+            urls: ['https://cdn.test/available.mp4'],
+            source: 'text/uri-list',
+        });
     });
 
     it('reads multiple HTTP(S) entries from URI lists and ignores comments', () => {
