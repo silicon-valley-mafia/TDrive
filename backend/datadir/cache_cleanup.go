@@ -97,6 +97,13 @@ func ScheduleCacheCleanup(target CacheCleanupTarget) error {
 	} else if err != nil {
 		return err
 	}
+	for _, record := range records {
+		if sameCacheCleanupPath(record.Base, target.Base) && record.Marker == target.Marker {
+			// Preserve the original timestamp and retry count. Repeated preference
+			// changes must not spend several cleanup attempts in one startup.
+			return nil
+		}
+	}
 	records = append(records, pendingCacheCleanupRecord{
 		Base:      target.Base,
 		Marker:    target.Marker,

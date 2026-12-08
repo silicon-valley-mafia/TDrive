@@ -296,6 +296,31 @@ func TestCleanupPendingCacheLocationsDefersWhileMountStagingHasPendingFiles(t *t
 	}
 }
 
+func TestScheduleCacheCleanupDoesNotDuplicateSameBaseAndMarker(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+	previous := t.TempDir()
+	target := CacheCleanupTarget{Base: previous, Marker: "volume-token", MarkerRequired: true}
+	if err := ScheduleCacheCleanup(target); err != nil {
+		t.Fatalf("schedule first cleanup: %v", err)
+	}
+	journalPath := filepath.Join(mustDataDir(t), pendingCacheCleanupFileName)
+	first, err := readPendingCacheCleanup(journalPath)
+	if err != nil || len(first) != 1 {
+		t.Fatalf("first pending journal = %#v, err=%v", first, err)
+	}
+	if err := ScheduleCacheCleanup(target); err != nil {
+		t.Fatalf("schedule duplicate cleanup: %v", err)
+	}
+	second, err := readPendingCacheCleanup(journalPath)
+	if err != nil || len(second) != 1 {
+		t.Fatalf("duplicate cleanup journal = %#v, err=%v; want one record", second, err)
+	}
+	if second[0].Timestamp != first[0].Timestamp || second[0].Attempts != first[0].Attempts {
+		t.Fatalf("duplicate scheduling reset retry metadata: first=%+v second=%+v", first[0], second[0])
+	}
+}
+
 func TestScheduleCacheCleanupAppendsRecordsAndDropsAfterFiveFailures(t *testing.T) {
 	clearOverride(t)
 	dataDirectory := t.TempDir()
