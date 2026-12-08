@@ -18,10 +18,30 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-func preserveGoMemoryLimit(t *testing.T) {
+func preserveGoMemoryLimit(t *testing.T) int64 {
 	t.Helper()
 	previous := debug.SetMemoryLimit(-1)
+	// Reading the previous value temporarily sets the runtime limit to MaxInt64.
+	// Restore it immediately so the test does not discard an existing GOMEMLIMIT.
+	debug.SetMemoryLimit(previous)
 	t.Cleanup(func() { debug.SetMemoryLimit(previous) })
+	return previous
+}
+
+
+func TestPreserveGoMemoryLimitReturnsAndRestoresPreviousValue(t *testing.T) {
+	const configuredLimit = int64(256 << 20)
+	original := debug.SetMemoryLimit(configuredLimit)
+	t.Cleanup(func() { debug.SetMemoryLimit(original) })
+
+	if got := preserveGoMemoryLimit(t); got != configuredLimit {
+		t.Fatalf("captured limit = %d, want pre-existing limit %d", got, configuredLimit)
+	}
+	current := debug.SetMemoryLimit(-1)
+	debug.SetMemoryLimit(current)
+	if current != configuredLimit {
+		t.Fatalf("runtime limit after helper = %d, want preserved limit %d", current, configuredLimit)
+	}
 }
 
 func TestBackendReadinessWaitsForStartupPublication(t *testing.T) {
@@ -125,7 +145,7 @@ func TestBackendStartupLockFailureReleasesReadiness(t *testing.T) {
 }
 
 func TestUnavailableCustomCacheDoesNotBlockBackendStartup(t *testing.T) {
-	preserveGoMemoryLimit(t)
+	previousLimit := preserveGoMemoryLimit(t)
 	datadir.Set(t.TempDir())
 	t.Cleanup(func() { datadir.Set("") })
 	cacheBase := filepath.Join(t.TempDir(), "cache-blocker")
@@ -143,8 +163,8 @@ func TestUnavailableCustomCacheDoesNotBlockBackendStartup(t *testing.T) {
 	}
 	appliedLimit := debug.SetMemoryLimit(-1)
 	debug.SetMemoryLimit(appliedLimit)
-	if appliedLimit <= 0 {
-		t.Fatalf("successful backend startup did not apply a Go memory limit: %d", appliedLimit)
+	if appliedLimit <= 0 || appliedLimit >= previousLimit {
+		t.Fatalf("successful backend startup limit = %d, want a positive value below the previous limit %d", appliedLimit, previousLimit)
 	}
 	stopped := false
 	t.Cleanup(func() {
@@ -194,7 +214,7 @@ func TestUnavailableCustomCacheDoesNotBlockBackendStartup(t *testing.T) {
 }
 
 func TestBackendConstructionFailureReleasesReadinessAndLock(t *testing.T) {
-	preserveGoMemoryLimit(t)
+	previousLimit := preserveGoMemoryLimit(t)
 	dataRoot := t.TempDir()
 	datadir.Set(dataRoot)
 	t.Cleanup(func() { datadir.Set("") })
@@ -217,8 +237,10 @@ func TestBackendConstructionFailureReleasesReadinessAndLock(t *testing.T) {
 	if err == nil || errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("readiness = %v, want backend construction failure", err)
 	}
-	if appliedLimit := debug.SetMemoryLimit(-1); appliedLimit != int64(^uint64(0)>>1) {
-		t.Fatalf("failed backend construction changed the Go memory limit to %d", appliedLimit)
+	appliedLimit := debug.SetMemoryLimit(-1)
+	debug.SetMemoryLimit(appliedLimit)
+	if appliedLimit != previousLimit {
+		t.Fatalf("failed backend construction changed the Go memory limit to %d, want previous value %d", appliedLimit, previousLimit)
 	}
 	if _, err := app.drives.PreparePersonalDrive(ctx); !errors.Is(err, app.backendStartupErr) {
 		t.Fatalf("saved-drive error = %v, want startup cause", err)
