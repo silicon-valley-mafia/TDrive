@@ -675,6 +675,15 @@ export function UnmountDrive(): $CancellablePromise<$models.MountView> {
  * UploadToDriveFS uploads the selected batch. Encryption is chosen per batch;
  * encrypted uploads require an already unlocked vault.
  */
+/**
+ * ImportURLToDriveFS acquires one direct HTTP(S) resource and sends it through
+ * the same upload service as a locally selected file. The upload cancellation
+ * slot covers acquisition and Telegram transfer so CancelUpload stops either.
+ */
+export function ImportURLToDriveFS(rawURL: string, parentID: string, encrypt: boolean, expectedChannelID: number): $CancellablePromise<$models.UploadResult> {
+    return $Call.ByID(1051156902, rawURL, parentID, encrypt, expectedChannelID);
+}
+
 export function UploadToDriveFS(filePaths: string[] | null, parentIDs: string[] | null, encrypt: boolean): $CancellablePromise<$models.UploadResult> {
     return $Call.ByID(4020749391, filePaths, parentIDs, encrypt);
 }

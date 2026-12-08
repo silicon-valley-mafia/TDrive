@@ -185,3 +185,11 @@ The run's latest job-state response:
 - Windows Store sideload — skipped by workflow conditions.
 
 Raw logs checked in jobs 147473901970, 147473902948, 147473902609, 147473902761 and 147473902574. The frontend namespace bootstrap and `get(encryptUploads) ?? false` fallback are already present on current head `fc32627`; the missing-export is expected to be resolved by binding generation on the next successful pre-generation build, then the generated diff must be applied byte-for-byte in a separate job-ID commit. Go filename test URLs are now staged with `/large.bin` and `/slow.bin`; cross-platform permission checks stay conditional on non-Windows. These test fixes are prepared, not yet pushed or re-tested.
+
+
+### Generated bindings job 147489057599 2026-12-08 13:29 UTC
+
+Applied the exact one-file Wails-generated diff from job 147489057599:
+- `frontend/bindings/TDrive/internal/app/app.ts`: add `ImportURLToDriveFS(rawURL, parentID, encrypt, expectedChannelID)`, bound by generated method ID `1051156902`, immediately before `UploadToDriveFS`.
+- No other generated files changed in that job's diff.
+- The initial frontend build and typecheck passed on commit `2f0a3a1`; the bindings freshness check then failed only because this generated export was absent. This commit applies that emitted diff verbatim; verify with the next natural CI run.
