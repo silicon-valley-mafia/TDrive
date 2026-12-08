@@ -638,3 +638,41 @@ Source evidence:
 - Long-lived/idle sessions: server idle sweep/CloseSession removes their session but does not need per-session cache deletion because aggregate LRU evicts by byte demand.
 - Cross-account scope: Service is created per core engine/account, so caches are not shared across independent Service instances.
 - Oversized single entry: retain existing `blockCache.put` rejection; a block larger than cap must not displace valid entries.
+## R2 range-cache integration submitted — 2026-12-08 16:42 UTC
+
+Code commit: `d682179c583f28a657a54661be5377cea55ba74f` (`feat: share and budget media range cache`). It is the fourth code-change commit since run 48104272784 and has triggered CI run **48108843535**.
+
+### Changes
+- `backend/memorylimit.Apply` now updates the process-wide budget to 70% of the effective memory limit as well as updating `debug.SetMemoryLimit`.
+- Added `Budget.Reserve(ctx, bytes)`, `TryReserve`, `SetLimit`, `Limit`, `Used`, and idempotent `Reservation.Release`. Requests larger than the current limit fail immediately; waiting reservations wake on release or limit changes.
+- Added tests for successful admission, release-once behavior, cancellation, impossible requests, limit increase/decrease, and concurrent peak usage / leak-free stress.
+- `blockCache` can now use the process budget. Each resident block owns a reservation; LRU eviction, replacement, and service shutdown release it. A closed cache rejects late writes after shutdown.
+- `Media Service` creates one 64 MiB aggregate LRU backed by `memorylimit.ProcessBudget`, passes it into every normal and raw-drive session, and clears it after closing the session server. Sessions still use their private 64/8 MiB cache when no shared cache is supplied (direct construction/tests). Image sessions keep read-ahead disabled.
+- Added tests for cross-session LRU order, transient-work displacement, reservation release on clear, and sessions reusing one supplied cache.
+- Hardened `Budget.TryReserve` / `Reserve` against unsigned underflow when the limit is lowered below current reservations. Added a regression test for blocking until usage falls under the new limit.
+- Extended `TestApplySetsValidatedGoSoftMemoryLimit` to verify the 70% process budget tracks the effective setting and zero settings do not mutate either limit.
+
+### Source audit / bug hunt
+| Case | Result |
+|---|---|
+| Cross-session residency | One Service-owned `blockCache` is passed to normal and raw-drive `newSession`; 64 MiB cap and LRU now apply across sessions, not per session. |
+| Playback + video thumbnails | Both readers still point at the Session's same RangeCache; no change to thumbnail reader semantics. |
+| Image sessions | The image no-read-ahead setting remains 0; standalone Sessions without a Service cache retain the 8 MiB local cap. Service-owned sessions share the aggregate cap. |
+| Budget pressure | Cache tries `TryReserve`; on denial it evicts its own LRU before retrying; if transient work still consumes capacity it declines to retain the block rather than exceeding the budget. |
+| Lowered memory limit | Existing reservations may temporarily exceed the new limit; new `TryReserve` fails and waiters remain blocked until release. The explicit underflow test covers this. |
+| Close / concurrent range reads | Server closes Sessions first; `clear` marks the shared cache closed and releases residents. Late cache puts after shutdown are rejected. `-race` is pending CI. |
+| Cross-account scope | The cache is owned by a Media Service / Core engine, not package-global; the package-global object is only the process budget. |
+| Oversized block | The existing oversize-before-lock guard remains, so an oversized replacement cannot evict a valid cached entry. Existing regression test remains. |
+| Lock order | Cache operations may enter the budget lock while holding the cache lock. The budget has no callback or path back into the cache, so no reverse lock acquisition was introduced. |
+
+Local Go/gofmt tests are not available in this GitHub-API-only session. Do not claim execution outside CI.
+
+### Run 48108843535 at 16:42 UTC
+- Head: `d682179c583f28a657a54661be5377cea55ba74f`.
+- Jobs currently in progress: Generated bindings, Android, targeted race, static/vulnerability analysis, Windows Wails, Tests/frontend, Linux Wails, Browser contracts.
+- Queued: macOS Wails, iOS, WebKit media contracts.
+- No completed failure reported at this poll; no job is counted PASS until it finishes. No manual dispatch or rerun.
+
+### Workflow accounting
+- Code commits since run 481042: #1 `cb651825`, #2 `94a661da`, #3 `2a0f03c1`, #4 `d682179c` (triggered run 48108843535). Markdown-only agent-log commits do not count.
+- No PR comments were posted; reviewer communication remains in this append-only file.
