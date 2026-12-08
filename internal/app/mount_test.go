@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -416,8 +417,6 @@ func (fake *fakeAppMountController) Close(context.Context) error {
 	fake.closeCalls++
 	return fake.closeErr
 }
-
-
 
 func TestIsLinuxGVFSMountPathMatchesOnlyGVFSRoots(t *testing.T) {
 	if runtime.GOOS != "linux" {
