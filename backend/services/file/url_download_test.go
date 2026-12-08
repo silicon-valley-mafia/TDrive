@@ -306,6 +306,38 @@ func TestURLDownloaderTimeoutAndCancellation(t *testing.T) {
 	}
 }
 
+func TestURLDownloaderMapsMissingHTTPResourcesToNotFound(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusGone} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(status)
+			}))
+			defer server.Close()
+
+			d := testURLDownloader()
+			d.dialOverride = localURLDialer(t, server.Listener)
+			_, err := d.Download(context.Background(), testServerURL(t, server, "missing.test")+"/video.mp4", t.TempDir(), nil)
+			if !errors.Is(err, ErrURLDownloadNotFound) {
+				t.Fatalf("error = %v, want ErrURLDownloadNotFound", err)
+			}
+		})
+	}
+}
+
+func TestURLDownloaderMapsHTTP413ToTooLarge(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+	}))
+	defer server.Close()
+
+	d := testURLDownloader()
+	d.dialOverride = localURLDialer(t, server.Listener)
+	_, err := d.Download(context.Background(), testServerURL(t, server, "large.test")+"/video.mp4", t.TempDir(), nil)
+	if !errors.Is(err, ErrURLDownloadTooLarge) {
+		t.Fatalf("error = %v, want ErrURLDownloadTooLarge", err)
+	}
+}
+
 func TestURLDownloaderRejectsHTMLLandingPage(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -358,6 +390,18 @@ func TestSafeURLDownloadFilename(t *testing.T) {
 	}
 	if got := safeURLDownloadFilename(`attachment; filename="CON .txt"`, source); got != "_CON .txt" {
 		t.Fatalf("reserved name with padding = %q", got)
+	}
+}
+
+func TestSafeURLDownloadFilenamePrefixesWindowsSuperscriptDeviceNames(t *testing.T) {
+	source, _ := url.Parse("https://example.test/video.mp4")
+	for _, name := range []string{"COM¹", "COM².mp4", "COM³.bin", "LPT¹", "LPT².txt", "LPT³.data"} {
+		t.Run(name, func(t *testing.T) {
+			disposition := fmt.Sprintf("attachment; filename=\"%s\"", name)
+			if got, want := safeURLDownloadFilename(disposition, source), "_"+name; got != want {
+				t.Fatalf("safeURLDownloadFilename(%q) = %q, want %q", name, got, want)
+			}
+		})
 	}
 }
 

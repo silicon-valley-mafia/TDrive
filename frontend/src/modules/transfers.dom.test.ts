@@ -1381,6 +1381,41 @@ describe('URL import item cancellation and upload event identity', () => {
         expect(get(uploadActivities)[0].files.map((file) => file.status)).toEqual(['canceled', 'canceled']);
     });
 
+    it('cancels a URL run on dashboard teardown and holds new uploads until it settles', async () => {
+        state.currentFolderId = '';
+        let finishFirst = (_result: unknown) => {};
+        mocks.openURLImportModal.mockResolvedValueOnce(items).mockResolvedValueOnce([items[1]]);
+        app.ImportURLToDriveFS.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }))
+            .mockResolvedValue({ result: { ok: true }, files: [], failures: [] });
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(1));
+
+        deactivateTransfers();
+        await vi.waitFor(() => expect(app.CancelUpload).toHaveBeenCalledOnce());
+        deactivateTransfers = activateTransferSurfaces();
+
+        const { tryWithTransferFlow } = await import('./transfers');
+        const recovery = vi.fn(async () => {});
+        await expect(tryWithTransferFlow(recovery)).resolves.toBe(false);
+        expect(recovery).not.toHaveBeenCalled();
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledTimes(2));
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(1);
+
+        finishFirst({
+            result: { ok: false, error: { code: 'canceled', message: 'Canceled' } },
+            files: [],
+            failures: [canceledBeforeSend],
+        });
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(2));
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        await vi.waitFor(() => expect(get(uploadActivities)[0]?.status).toBe('done'));
+        expect(app.ImportURLToDriveFS).toHaveBeenNthCalledWith(2, items[1].url, '', false, 1);
+        expect(mocks.markTransferDone).toHaveBeenCalledWith(expect.objectContaining({ direction: 'up', status: 'canceled' }));
+    });
+
     it('continues after one URL fails and renders the partial-result counts', async () => {
         mocks.openURLImportModal.mockResolvedValueOnce(items);
         app.ImportURLToDriveFS

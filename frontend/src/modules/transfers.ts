@@ -549,7 +549,7 @@ function isCurrentDestination(destination: UploadDestination): boolean {
     return destination.generation === transferSurfaceGeneration;
 }
 function createSessionUploadQueue() {
-    return createUploadQueue({ canRun: (activity) => !flowBusy && !selectionBusy && state.activeChannel?.id === activity.driveId });
+    return createUploadQueue({ canRun: (activity) => !flowBusy && !selectionBusy && !activeURLImportRun && state.activeChannel?.id === activity.driveId });
 }
 let sessionUploadQueue = createSessionUploadQueue();
 function selectionIsQueued(): boolean { return flowBusy || sessionUploadQueue.pending; }
@@ -599,7 +599,7 @@ export async function withTransferFlow(run: () => Promise<void>): Promise<void> 
 /** Recovery never replaces an active upload or a pending user selection. */
 export async function tryWithTransferFlow(run: () => Promise<void>): Promise<boolean> {
     const waitingForThisDrive = sessionUploadQueue.waitingFor(state.activeChannel?.id);
-    if (flowBusy || selectionBusy || waitingForThisDrive) return false;
+    if (flowBusy || selectionBusy || activeURLImportRun || waitingForThisDrive) return false;
     const generation = transferSurfaceGeneration;
     flowBusy = true;
     try { await run(); return true; }
@@ -631,8 +631,10 @@ let androidRun: { activityId: string; uploadIds: Map<number, number>; canceled: 
 
 interface ActiveURLImportRun {
     activityId: string;
+    transferId: string;
     activeIndex: number | null;
     canceled: Set<number>;
+    cancelRequested: boolean;
 }
 let activeURLImportRun: ActiveURLImportRun | null = null;
 
@@ -696,7 +698,7 @@ function uploadActivity(destination: UploadDestination, paths: string[], encrypt
 async function uploadURLBatch(items: URLImportItem[], parentID: string, encrypt: boolean, target: UploadDestination, activityId: string): Promise<void> {
     const generation = transferSurfaceGeneration;
     const { driveId } = target;
-    const run: ActiveURLImportRun = { activityId, activeIndex: null, canceled: new Set<number>() };
+    const run: ActiveURLImportRun = { activityId, transferId: UPLOAD_BATCH_TRANSFER_ID, activeIndex: null, canceled: new Set<number>(), cancelRequested: false };
     activeURLImportRun = run;
     setTransferDirectionActive('upload', true);
     state.uploadBatch = { total: items.length, done: 0, failed: 0 };
@@ -804,7 +806,19 @@ async function uploadURLBatch(items: URLImportItem[], parentID: string, encrypt:
             }
         }
     } finally {
-        if (activeURLImportRun === run) activeURLImportRun = null;
+        if (activeURLImportRun === run) {
+            activeURLImportRun = null;
+            if (generation !== transferSurfaceGeneration) {
+                // A dashboard teardown cancels this run and may already have
+                // installed a fresh queue. Release the stale bell row before
+                // waking that queue so old ID-0 events cannot be misattributed.
+                markTransferDone({ id: run.transferId, direction: 'up', status: 'canceled' });
+                setTransferDirectionActive('upload', false);
+                state.uploadBatch = null;
+                state.cancelingUpload = false;
+                void sessionUploadQueue.wake();
+            }
+        }
     }
 }
 export function importURLForCurrentFolder(): void {
@@ -2011,6 +2025,14 @@ let transferSurfaceGeneration = 0;
 
 export function teardownTransferSurfaces(): void {
     transferSurfaceGeneration += 1;
+    const detachedURLRun = activeURLImportRun;
+    if (detachedURLRun && !detachedURLRun.cancelRequested) {
+        detachedURLRun.cancelRequested = true;
+        void cancelUpload().catch((error) => {
+            if (activeURLImportRun === detachedURLRun) detachedURLRun.cancelRequested = false;
+            console.error('Could not cancel URL import while leaving the dashboard:', error);
+        });
+    }
     sessionUploadQueue.dispose();
     sessionUploadQueue = createSessionUploadQueue();
     if (get(uploadsPaused)) void resumeUploads().catch(() => {});

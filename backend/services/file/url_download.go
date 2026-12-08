@@ -38,6 +38,7 @@ var (
 	ErrURLDownloadTimeout = errors.New("download timed out")
 	ErrURLDownloadTooManyRedirects = errors.New("too many redirects")
 	ErrURLDownloadNotDirectFile = errors.New("link does not point to a directly downloadable file")
+	ErrURLDownloadNotFound = errors.New("direct file was not found")
 	ErrURLDownloadInsufficientStorage = errors.New("not enough free cache space; keep at least 1 GiB available")
 )
 
@@ -156,6 +157,12 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 		return result, fmt.Errorf("download from %s failed", source.Hostname())
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusGone {
+		return result, fmt.Errorf("%w (HTTP %d)", ErrURLDownloadNotFound, response.StatusCode)
+	}
+	if response.StatusCode == http.StatusRequestEntityTooLarge {
+		return result, ErrURLDownloadTooLarge
+	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return result, fmt.Errorf("download returned HTTP %d", response.StatusCode)
 	}
@@ -376,7 +383,11 @@ func safeURLDownloadFilename(disposition string, source *url.URL) string {
 	if name == "" || name == "." || name == ".." { return "" }
 	stem := strings.ToUpper(strings.TrimRight(strings.TrimSpace(strings.TrimSuffix(name, filepath.Ext(name))), ". "))
 	switch stem {
-	case "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
+	case "CON", "PRN", "AUX", "NUL",
+		"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+		"COM¹", "COM²", "COM³",
+		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+		"LPT¹", "LPT²", "LPT³":
 		name = "_" + name
 	}
 	if len(name) > 180 {

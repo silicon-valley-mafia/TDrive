@@ -168,19 +168,23 @@ func operationErrorCode(err error) OperationErrorCode {
 		return OperationCodeEncryptionPolicyUnavailable
 	case errors.Is(err, context.Canceled):
 		return OperationCodeCanceled
-	case errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, fileservice.ErrURLDownloadTimeout):
 		return OperationCodeDeadlineExceeded
+	case errors.Is(err, fileservice.ErrURLDownloadBlocked):
+		return OperationCodePermissionDenied
 	case errors.Is(err, tgclient.ErrMessageNotFound), errors.Is(err, sql.ErrNoRows), errors.Is(err, fs.ErrNotExist):
 		return OperationCodeNotFound
 	case errors.Is(err, fs.ErrPermission):
 		return OperationCodePermissionDenied
 	case errors.Is(err, fs.ErrExist):
 		return OperationCodeAlreadyExists
+	case errors.Is(err, fileservice.ErrURLDownloadNotFound):
+		return OperationCodeNotFound
 	case errors.Is(err, fileservice.ErrURLDownloadInsufficientStorage):
 		return OperationCodeInsufficientStorage
 	case errors.Is(err, syscall.ENOSPC):
 		return OperationCodeInsufficientStorage
-	case errors.Is(err, fileservice.ErrFileTooLarge):
+	case errors.Is(err, fileservice.ErrFileTooLarge), errors.Is(err, fileservice.ErrURLDownloadTooLarge):
 		return OperationCodeFileTooLarge
 	case errors.Is(err, tgclient.ErrFloodWait), tgclient.IsTransientTransport(err):
 		return OperationCodeNetworkUnavailable
