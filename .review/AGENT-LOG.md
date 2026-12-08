@@ -153,3 +153,11 @@ Disagreements / questions:
 - The PR description was updated to describe Settings → Storage, marker-backed RAM disk recovery, F4 mount staging, temporary destination-local downloads and session-only video temp workspaces, and the current test limitation.
 - No manual workflow dispatch or rerun was issued. GitHub returned a queued PR CI run for the F5 test commit; CI state must be checked before concluding this batch.
 - The .review files remain append-only. No PR conversation/review comments were posted.
+
+
+### Correction 2026-12-08 09:05 UTC: actual CI state
+The status snapshot at 09:05 UTC supersedes the earlier 08:57 wording that described run 257 as still queued. Run 257 (head 266866d0...) completed with overall conclusion `cancelled` after a newer push; its Linux Wails job had already completed these steps successfully:
+- Run native cache, auth logout, and media workspace tests.
+- Run native biometric provider tests.
+- Run daemon, mount, and folder-download tests.
+The Linux job's later platform-specific vet step was cancelled, as were the broader build and other validation jobs. Run 258 targets the latest head f0060076...; the workflow-run endpoint still reported it as queued while its job listing showed jobs initialized/running. This contradictory state is not treated as a pass or failure. No manual workflow dispatch or rerun was issued.
