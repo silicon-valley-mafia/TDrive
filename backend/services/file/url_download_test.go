@@ -428,8 +428,17 @@ func TestURLDownloaderCapsUnknownLengthToPreserveCacheHeadroom(t *testing.T) {
 	dir := t.TempDir()
 	d := testURLDownloader()
 	d.MaxBytes = 3 << 20
+	spaceChecks := 0
 	d.freeSpaceOverride = func(string) (uint64, error) {
-		return urlDownloadMinFreeBytes + (700 << 10), nil
+		spaceChecks++
+		switch spaceChecks {
+		case 1:
+			return urlDownloadMinFreeBytes + (700 << 10), nil // initial preflight
+		case 2:
+			return urlDownloadMinFreeBytes + (256 << 10), nil // before first write
+		default:
+			return urlDownloadMinFreeBytes + (64 << 10), nil // another process consumed space
+		}
 	}
 	d.dialOverride = localURLDialer(t, server.Listener)
 	var stagedBytes int64
@@ -438,6 +447,12 @@ func TestURLDownloaderCapsUnknownLengthToPreserveCacheHeadroom(t *testing.T) {
 	})
 	if stagedBytes == 0 {
 		t.Fatal("expected to stage some bounded bytes before the stream exceeded cache headroom")
+	}
+	if stagedBytes >= (700 << 10) {
+		t.Fatalf("staged %d bytes after free space shrank; want the stream to stop before the initial 700 KiB budget", stagedBytes)
+	}
+	if spaceChecks < 3 {
+		t.Fatalf("free space was checked %d times, want preflight plus per-write checks", spaceChecks)
 	}
 	if !errors.Is(err, ErrURLDownloadInsufficientStorage) {
 		t.Fatalf("error = %v, want ErrURLDownloadInsufficientStorage", err)
@@ -499,5 +514,47 @@ func TestURLDownloaderFailsClosedWhenFreeSpaceCannotBeRead(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Fatalf("staging directory contains entries after free-space query failed: %+v", entries)
+	}
+}
+
+
+func TestURLDownloaderCleansPartialStageWhenFreeSpaceCheckFailsDuringStream(t *testing.T) {
+	body := strings.Repeat("v", 512<<10)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		_, _ = io.WriteString(w, body)
+	}))
+	defer server.Close()
+
+	dir := t.TempDir()
+	d := testURLDownloader()
+	d.MaxBytes = 1 << 20
+	spaceErr := errors.New("statfs failed during stream")
+	spaceChecks := 0
+	d.freeSpaceOverride = func(string) (uint64, error) {
+		spaceChecks++
+		if spaceChecks == 3 {
+			return 0, spaceErr
+		}
+		return urlDownloadMinFreeBytes + (1 << 20), nil
+	}
+	d.dialOverride = localURLDialer(t, server.Listener)
+	var stagedBytes int64
+	_, err := d.Download(context.Background(), testServerURL(t, server, "space.test")+"/stream.bin", dir, func(received, total int64) {
+		stagedBytes = received
+	})
+	if !errors.Is(err, spaceErr) {
+		t.Fatalf("error = %v, want wrapped streaming free-space error %v", err, spaceErr)
+	}
+	if stagedBytes == 0 {
+		t.Fatal("expected some bytes to be staged before the second free-space check failed")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("partial staging data remains after the free-space check failed: %+v", entries)
 	}
 }

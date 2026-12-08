@@ -13,10 +13,10 @@ func availableDiskSpace(path string) (uint64, error) {
 	if err := unix.Statfs(path, &stat); err != nil {
 		return 0, fmt.Errorf("statfs %s: %w", path, err)
 	}
-	blockSize := uint64(stat.Bsize)
-	if blockSize == 0 {
-		return 0, fmt.Errorf("statfs %s returned a zero block size", path)
+	if stat.Bsize <= 0 {
+		return 0, fmt.Errorf("statfs %s returned an invalid block size", path)
 	}
+	blockSize := uint64(stat.Bsize)
 	blocks := uint64(stat.Bavail)
 	if blocks > ^uint64(0)/blockSize {
 		return ^uint64(0), nil

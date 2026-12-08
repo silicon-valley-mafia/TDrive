@@ -453,3 +453,13 @@ GitHub concluded the workflow as `failure` because Darwin, iOS and WebKit were c
 - Added `TestURLDownloaderFailsClosedWhenFreeSpaceCannotBeRead` to verify statfs/API errors do not bypass the reserve and leave no staged files.
 - Added the `URL cache headroom` case to `TestOperationErrorCodes` so the insufficient-storage domain error is confirmed to map to the stable `insufficient_storage` control code.
 - Local build/test limitation: this checkout requires Go `1.26.11` (`go.mod:3`), while the available local toolchain is Go `1.23.2`; the container also cannot resolve github.com to fetch the required toolchain/modules. No local Go build/test result is claimed. The current reviewer F7 hold remains in effect, so the next CI validation is still deferred until the authorized unsuppressed push after 17:45 UTC.
+
+
+### Bug hunt U1 cache-headroom recheck 2026-12-08 15:34 UTC
+
+- Found a race in the first cache reserve implementation: it computed one `effectiveMaxBytes` from the initial statfs result and never refreshed free space while writing. A different process could consume the remaining cache during a long transfer and push the volume below the required 1 GiB reserve.
+- Changed the downloader to re-query available bytes before every fixed 128 KiB write and refuse that write unless the post-write free space will remain at least 1 GiB. The initial check still rejects known Content-Length values before staging; the streaming check also protects known-length responses if another process writes concurrently.
+- Strengthened `TestURLDownloaderCapsUnknownLengthToPreserveCacheHeadroom`: the fake free-space provider now reports 700 KiB at preflight, then 256 KiB before the first write, then 64 KiB before the next; the test verifies it stops below the original budget and removes the partial stage. Without the per-write check, only one space query occurs and the test fails.
+- Added `TestURLDownloaderCleansPartialStageWhenFreeSpaceCheckFailsDuringStream`: the initial and first write checks succeed, the next statfs query fails after some bytes were staged, and the test verifies the partial staging directory is removed.
+- Hardened the Unix statfs helper to reject non-positive block sizes before converting the value to unsigned.
+- No local Go result is claimed: Go 1.23.2 is older than the required 1.26.11 and dependency/toolchain downloads are unavailable. The reviewer F7 hold remains active until 17:45 UTC; this code commit will carry `[skip ci]` and is not being used to trigger a workflow.

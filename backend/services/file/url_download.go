@@ -187,14 +187,7 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 		return result, ErrURLDownloadInsufficientStorage
 	}
 	spaceBudget := available - urlDownloadMinFreeBytes
-	effectiveMaxBytes := maxBytes
-	if spaceBudget < uint64(maxBytes) {
-		effectiveMaxBytes = int64(spaceBudget)
-	}
 	if response.ContentLength > 0 && uint64(response.ContentLength) > spaceBudget {
-		return result, ErrURLDownloadInsufficientStorage
-	}
-	if int64(prefixSize) > effectiveMaxBytes {
 		return result, ErrURLDownloadInsufficientStorage
 	}
 
@@ -231,9 +224,17 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 		}
 		n, readErr := body.Read(buffer)
 		if n > 0 {
-			if int64(n) > effectiveMaxBytes-written {
-				if effectiveMaxBytes < maxBytes { return result, ErrURLDownloadInsufficientStorage }
+			if int64(n) > maxBytes-written {
 				return result, ErrURLDownloadTooLarge
+			}
+			// Re-check before every bounded write: another process can consume
+			// cache space while this response is streaming.
+			available, spaceErr = d.availableFreeSpace(stagingDir)
+			if spaceErr != nil {
+				return result, fmt.Errorf("check URL import cache space while streaming: %w", spaceErr)
+			}
+			if available <= urlDownloadMinFreeBytes || uint64(n) > available-urlDownloadMinFreeBytes {
+				return result, ErrURLDownloadInsufficientStorage
 			}
 			wn, writeErr := staged.Write(buffer[:n])
 			written += int64(wn)
