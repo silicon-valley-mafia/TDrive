@@ -1035,3 +1035,35 @@ No executed job failed. No manual workflow dispatch or rerun was performed. The 
 - To keep progress monotonic across the two sequential stages, each item's acquisition occupies 0–50% and its Telegram upload occupies 50–100%; an upload-start event establishes the stage boundary and subsequent upload percentages advance the same aggregate row. A failed or cancelled attempt is settled once without converting file counts into bytes.
 - Added DOM/store regression coverage for an immediate failure before any byte event, a two-file batch with different sizes, cumulative acquired bytes, and aggregate progress advancing during the second file's Telegram send. The first regression also verifies the rendered detail says `1 of 2 files`, not a byte pair.
 - Verification status at commit time: not run locally; the commit is intended to trigger the next CI batch. No test pass is claimed.
+
+
+### CI run 48136980777 / #307 final results 2026-12-08 19:18 UTC
+
+Code head: `70aa401533331b80fd0b3d0983788fc0ef9777db`.
+
+- Tests and frontend build — **FAILED** at `frontend/src/modules/transfers.dom.test.ts:1501`. The one failing assertion expected the aggregate URL batch to be `done` after the second URL succeeded, despite the first URL having correctly failed. The observed result `failed` is the intended batch state; the per-file expectation was incorrect. The run reported 2,452 passing tests and 1 failing test. Typecheck and lint steps passed; the later test step failed, so this job did not complete its downstream build/Go test steps.
+- Generated bindings — **PASS**.
+- Targeted race detector — **PASS**.
+- Static and vulnerability analysis — **PASS**.
+- Browser frontend contracts — **PASS**.
+- Wails build (linux/amd64) — **PASS**.
+- Wails build (windows/amd64) — **PASS**.
+- Android build (arm64-v8a) — **PASS**.
+- Wails build (darwin/arm64) — **QUEUED**, not run and not a pass.
+- iOS build (simulator bundle + device archive) — **QUEUED**, not run and not a pass.
+- WebKit media contracts — **QUEUED**, not run and not a pass.
+
+The wrong aggregate-status assertion was corrected in test-only commit `01e8d9fdec6fa213090c9f0f3abbb4bda544e202`: it now asserts the second item is done, the aggregate is failed because the first item failed, and the batch reaches 100% settled progress. No CI pass is claimed for that correction yet. No job was manually rerun or dispatched.
+
+### U2 — full URL queue rejection handling 2026-12-08 19:18 UTC
+
+- The URL-import submission path previously called `enqueueUpload` without handling the synchronous exception from `queue.add`. With one active batch and ten waiting batches, an additional selection rejected the detached `withUploadSelection` promise and surfaced no actionable feedback.
+- Added a typed `UploadQueueFullError` at the queue's actual 10-waiting-batch boundary. The queue still rejects before `addUploadActivity`, so an overflow does not create a phantom Activity.
+- The URL import caller now catches the typed capacity error and shows a warning with the action to finish or remove a waiting batch. Stale submissions after a transfer-surface teardown are ignored; unexpected queue errors are shown as errors rather than becoming unhandled rejections.
+- Updated the queue unit test to assert the typed error and that overflow adds no Activity. Added a mounted DOM regression that holds one URL batch active, queues ten further URL batches through the real modal path, submits the twelfth, checks the warning and unchanged 11 Activity rows, then releases the active call and verifies all accepted batches drain.
+- Code commit: `5b200c7da1ecddd0eacdd415e9054da2149cd198`. The test-only correction before it is `01e8d9fdec6fa213090c9f0f3abbb4bda544e202`. Neither has CI verification yet; no test pass is claimed.
+
+### Additional strings to localize 2026-12-08 19:18 UTC
+
+- Upload queue is full
+- Finish or remove a waiting batch before adding another.
