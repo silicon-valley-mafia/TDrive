@@ -493,3 +493,43 @@ Per WAIT, no code changes, heartbeat commits, Phase B/C work, PR comments or CI 
 - The shared in-process budget manager must reserve before TDrive-owned allocations and release exactly once on success, error and cancellation. Requests larger than the entire transient budget must be streamed in smaller chunks or skipped with a visible user-facing reason; never wait forever for an impossible reservation. Long-running work waits with context cancellation or reduces concurrency. Cache residency requires explicit leases/eviction and must be counted too; otherwise per-session 64 MiB caches defeat the cap.
 - debug.SetMemoryLimit(effectiveLimit) is a Go-runtime soft heap target, not an OS-enforced ceiling. It 
 ...[29398 more characters cut]
+
+## R1-CI correction submitted: 2026-12-08 16:12 UTC
+
+Code commit: `0eb76fa594fe5f7a663f4b0612d7152d827d5449` (`fix: apply memory limits after backend initialization`).
+
+Files changed:
+- `internal/app/app.go`: moved the memory-limit application from before `core.New` to after successful engine construction. This prevents the configured Go soft limit from constraining database/core bootstrap.
+- `backend/daemon/server.go`: applied the shared preference after successful `core.New`, consistent with GUI startup.
+- `internal/app/auth_startup_test.go`: added `preserveGoMemoryLimit` to restore process-global runtime state after startup tests. A successful startup asserts that the limit is applied; a failed core construction asserts the limit remains unchanged.
+- `frontend/src/ui/i18n/desktop-copy.test.ts`: reads the locale catalog through `Readonly<Record<string, string>>` to fix TS7053 at the memory-setting source-key lookup.
+
+### Diagnosis and evidence
+
+Run 48097039728 (head `a1da1cfc`) showed TypeScript TS7053 at line 68. It also showed a bare `FAIL TDrive/internal/app` in the race and Windows jobs, without a `--- FAIL` assertion or panic. The same verbose output includes the startup scenario `TestBackendConstructionFailureReleasesReadinessAndLock` logging an SQLite initialization failure, `unable to open database file: out of memory (14)`, after the GUI startup path had already applied the host-derived Go soft limit before `core.New`.
+
+The CI output does not expose a definitive failing-test marker for the bare package failure, so I am not claiming that the log conclusively names the last failing test. The correction moves the process-wide cap beyond the bootstrap path and adds an assertion to the construction-failure test that the cap remains unchanged. The successful-startup test also asserts that the limit is applied. Both test paths restore the prior runtime limit at cleanup, avoiding cross-test leakage.
+
+### Verification state at this checkpoint
+
+Run 48102388719, triggered by code commit `0eb76fa594fe5f7a663f4b0612d7152d827d5449`: pending/in progress.
+- Typecheck frontend: **success**.
+- Lint frontend: **success**.
+- Frontend coverage, Go tests, targeted race, generated bindings, browser contracts, static analysis, Android and desktop builds: still running or queued at this checkpoint; no PASS claimed.
+- Local Go/Vitest/gofmt execution: BLOCKED in this GitHub-API-only session.
+- No workflow was manually dispatched or rerun.
+
+### Bug hunt R1-CI correction
+
+| Case | Result |
+|---|---|
+| Missing memory preference | The loader still resolves Auto; startup application remains best-effort if the preference directory cannot be read. |
+| Malformed preference | Existing Auto fallback and explanatory reason remain unchanged. |
+| Successful GUI startup | Memory limit is applied after `core.New` succeeds; regression assertion checks a positive applied limit. |
+| Failed GUI core initialization | Regression assertion checks the previous Go memory limit remains unchanged. |
+| Successful daemon startup path | Source inspection confirms application is now after successful `core.New`; existing daemon helper test covers persistence/application, but full daemon lifecycle execution remains CI-dependent. |
+| Runtime-state cleanup | Startup test helper captures and restores the prior Go memory limit. No startup test in this change runs in parallel. |
+| Windows vs Unix | Only common startup ordering/test code changed; OS atomic preference replacement remains platform-specific and unchanged. Windows execution is covered by the pending CI matrix. |
+| Long/Unicode paths and unmounted volumes | These cases are unaffected by the memory-setting relocation; Phase B cache notice tests and cache marker tests remain in the full suite. |
+
+Repeat hunt after CI completes. If any job reports a code-caused failure, it becomes the next blocking item before further R1/R2 work.
