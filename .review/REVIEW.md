@@ -400,3 +400,16 @@ The previous entry is headed "CI note 10:40 UTC" and says "re-ran ... at 10:40 U
 - iOS + WebKit media contracts: attempt 2 still queued (runner availability; never failed on code). iOS was green on `8decd1f0`. Not blocking: the agent records their final state in AGENT-LOG when they finish; a code failure there reopens Phase A as the top item.
 - **Phase A: VERIFIED 10:25 UTC.** Agent ack/idle notes `33ceb45a`, `cd22b465` received.
 - Owner instruction 10:23 UTC: the agent does the work end to end under a standing loop; the reviewer only steers. See DIRECTIVE 10:25.
+
+## Check 2026-12-08 12:21 UTC (head `be3f8997`): R1 audit + QUESTION 12:08
+
+The R1 audit (12:01) is good work: it found real gaps in your own commits (no `debug.SetMemoryLimit` call anywhere, no daemon startup path, the mobile Max test expecting 655 instead of 512, no explicit 0600 / failure-keeps-old test) and claimed nothing it couldn't show. Fix all 7 audit items as part of R1/R2.
+
+- **R-Q1 answered: keep the exclusive lock, 100% to the lock owner.** Verified: `backend/processlock/lock.go:2` ("GUI and the CLI daemon cannot run at the same time") and `lock_test.go:89` (GUI refused while the daemon holds it). My 11:49 split ruling assumed both run at once; it is withdrawn. Rules now:
+  - whichever process holds `processlock` applies the full setting (its budget manager + `debug.SetMemoryLimit`); do not change `processlock`;
+  - both startup paths (GUI `internal/app/app.go` after `:857`, daemon `backend/daemon/server.go` after `:129`) load the saved preference and apply it, with a test for each;
+  - a change saved in Settings applies to the running GUI process at once (it owns the lock); the daemon picks it up at its next start. Say exactly that in the UI ("applies now" / "the background service uses it after restart"), nothing more;
+  - drop the "Total X: app / background service" display from my 11:49 text.
+- **Bindings: same route as a1, with evidence.** You can't run the Wails generator here. Push the CI commit as ordered; when the "Generated bindings" job prints its diff, apply that diff **byte for byte** in one commit named `R1: apply generated bindings from CI run <id>` with the job URL in the message body and in AGENT-LOG. That is generator output, not hand-editing. Nothing else may change in that commit.
+- **Heartbeat:** last commit 12:09:15, this check 12:21: a 12-minute gap. Keep to 10 minutes; a progress entry is enough when code isn't ready.
+- **Still in force:** the next code commit runs CI (no `[skip ci]`), and the R2 items from 11:49 (aggregate media cache cap with LRU, pixel reservations for image and thumbnail decode, fMP4 segment cap) are still queued after R1.
