@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -42,6 +43,9 @@ func LoadCustomCacheLocation() error {
 	configPath := filepath.Join(configDir, CacheLocationConfigName)
 	preferenceInfo, err := os.Lstat(configPath)
 	if errors.Is(err, os.ErrNotExist) {
+		if cleanupErr := CleanupPendingCacheLocations(); cleanupErr != nil {
+			slog.Warn("datadir: previous cache cleanup deferred", "error", cleanupErr)
+		}
 		return nil
 	}
 	if err != nil {
@@ -177,6 +181,9 @@ func LoadCustomCacheLocation() error {
 	SetCustomCache(canonicalBase, saved.Marker)
 	if err := ValidateCacheVolume(); err != nil {
 		return fmt.Errorf("datadir: configured cache volume validation failed: %w", err)
+	}
+	if cleanupErr := CleanupPendingCacheLocations(); cleanupErr != nil {
+		slog.Warn("datadir: previous cache cleanup deferred", "error", cleanupErr)
 	}
 	return nil
 }
