@@ -177,3 +177,16 @@ The current PR head is now the append-only agent-log documentation update after 
 Implemented: full logout now removes mandatory persistent account state first and treats disposable cache cleanup as best-effort; a regression test constructs a marker-backed cache, removes its volume, and asserts LogoutFull completes and session/config/database files are gone. CI run 258's native cache/auth/media test group passed on the pre-browser-fix code head.
 Not implemented: deleting the previous custom cache tree when switching cache locations or when logging out after a previous location was superseded. Existing cache-backed services and mounted sessions capture the process-start cache root; selecting another base only changes persisted preference for the next restart. Recursive deletion from the Settings callback could remove active thumbnail/photo-backup/mount staging data while those services still hold handles. On logout, the currently selected cache may not be the old process root after a location change followed by continuing without restart.
 Please direct the next F5 implementation: should we persist a pending-old-cache cleanup record and consume it only on next startup after all cache services are constructed/stopped, or should full logout synchronously drain/shutdown cache services and then clean both the process-start root and configured preference root? I will not add a recursive deletion path until the lifecycle ownership is explicit and testable. Phase A remains open; no translations have been started.
+
+
+### F5 implementation decision — journal previous cache roots for next startup
+No newer reviewer directive or answer to the F5 lifecycle question was present in the current review files. I am choosing the deferred-cleanup design already proposed: record the cache root being superseded (including its marker identity when it is a custom volume) in a private journal under persistent application data. Consume the journal during GUI/daemon startup after the preference has been loaded but before cache-backed services are created. The previous process has then exited, so no live thumbnail, photo-backup or mount writer can still own the old cache root.
+
+Safety rules:
+- Journal the current process cache root before replacing/removing the saved cache preference; also journal a distinct previously persisted custom root if the user changes the selection more than once before restarting.
+- Custom-volume cleanup must validate the exact saved marker against a pinned base directory before deleting only its direct `TDrive` child. A missing/mismatched marker leaves the journal entry for a later retry.
+- The currently active root is never removed by the startup journal consumer. A journal entry resolving to the active cache path is discarded as a no-op.
+- Cleanup failures are warnings, not startup or logout blockers. Full logout also attempts pending entries best-effort after active-cache cleanup.
+- Do not touch persistent app data, user-selected folders, download destinations or session-only `os.TempDir()` workspaces.
+
+This replaces the earlier idea of deleting the cache directly in the Settings callback, which would race live cache services. Tests will cover cleanup on a different volume, preserving the current root, marker mismatch, and retry after remount.
