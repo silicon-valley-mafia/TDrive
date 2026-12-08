@@ -853,3 +853,8 @@ CI #303 at this checkpoint (run [48123966530](https://github.com/silicon-valley-
 - Browser frontend contracts: completed (success)
 - Wails build (linux/amd64): completed (failure)
 - Wails build (darwin/arm64): queued
+
+
+### F8 console-alias test compile correction 2026-12-08 18:09 UTC
+
+Applied the reviewer-directed one-line compile fix: copied the exact valid `Content-Disposition` expression from the superscript-device test at line 412 into `TestSafeURLDownloadFilenamePrefixesWindowsConsoleAliases` at line 426. Both are now byte-for-byte identical Go string literals with one escaped quote on each side. This avoids the bad four-backslash form that broke the previous Go parse. This small U1 test-only code commit runs CI; no other U1 implementation work will be started until its test/build result is green. The existing raw-string candidate `8b06236a` was not used.

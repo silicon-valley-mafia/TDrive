@@ -423,7 +423,7 @@ func TestSafeURLDownloadFilenamePrefixesWindowsConsoleAliases(t *testing.T) {
 		"CONIN$", "CONOUT$", "CONIN$.mp4", "CONOUT$.txt",
 	} {
 		t.Run(name, func(t *testing.T) {
-			disposition := fmt.Sprintf("attachment; filename=\\"%s\\"", name)
+			disposition := fmt.Sprintf("attachment; filename=\"%s\"", name)
 			got, want := safeURLDownloadFilename(disposition, source), "_"+name
 			if got != want {
 				t.Fatalf("safeURLDownloadFilename(%q) = %q, want %q", name, got, want)
