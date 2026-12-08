@@ -5,30 +5,40 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"time"
 )
 
 const (
-	cacheCleanupFilePrefix = ".tdrive-cache-cleanup-"
-	cacheCleanupMaxBytes   = 4 << 10
+	pendingCacheCleanupFileName = "pending-cache-cleanup.json"
+	pendingCacheCleanupMaxBytes = 64 << 10
+	pendingCacheCleanupMaxTries = 5
 )
 
-// CacheCleanupTarget records one cache root that may be removed after the
-// process that used it has exited. Custom locations carry their volume marker
-// so an unmounted mount-point directory can never be mistaken for the old
-// cache volume.
+var errPendingMountStaging = errors.New("datadir: previous cache has staged mount writes awaiting recovery")
+
+// CacheCleanupTarget describes the cache root that should be removed after a
+// preference change. Base is the directory containing TDrive; Marker is empty
+// for the OS default and is required for a user-selected volume.
 type CacheCleanupTarget struct {
-	Base           string `json:"base"`
-	Directory      string `json:"directory"`
-	Marker         string `json:"marker,omitempty"`
-	MarkerRequired bool   `json:"marker_required,omitempty"`
+	Base           string
+	Marker         string
+	MarkerRequired bool
 }
 
-// CurrentCacheCleanupTarget snapshots the cache root selected by this process
-// without creating it. The returned value can be journaled before replacing
-// the persisted cache-location preference.
+type pendingCacheCleanupRecord struct {
+	Base      string    `json:"base"`
+	Marker    string    `json:"marker"`
+	Timestamp time.Time `json:"timestamp"`
+	Attempts  int       `json:"attempts"`
+}
+
+// CurrentCacheCleanupTarget snapshots the active cache base without creating
+// directories or changing cache selection.
 func CurrentCacheCleanupTarget() (CacheCleanupTarget, error) {
 	mu.RLock()
 	base := cacheOverride
@@ -39,28 +49,24 @@ func CurrentCacheCleanupTarget() (CacheCleanupTarget, error) {
 	if unavailable {
 		return CacheCleanupTarget{}, ErrCacheUnavailable
 	}
-	if markerRequired && (base == "" || marker == "") {
-		return CacheCleanupTarget{}, ErrCacheUnavailable
-	}
-	directory, err := cacheDirectoryPath(base)
-	if err != nil {
-		return CacheCleanupTarget{}, fmt.Errorf("datadir: resolve cache root for cleanup journal: %w", err)
-	}
-	cleanupBase := filepath.Dir(directory)
 	if markerRequired {
-		cleanupBase = base
+		if base == "" || marker == "" {
+			return CacheCleanupTarget{}, ErrCacheUnavailable
+		}
+		return normalizeCacheCleanupTarget(CacheCleanupTarget{Base: base, Marker: marker, MarkerRequired: true})
 	}
-	return normalizeCacheCleanupTarget(CacheCleanupTarget{
-		Base:           cleanupBase,
-		Directory:      directory,
-		Marker:         marker,
-		MarkerRequired: markerRequired,
-	})
+	if base == "" {
+		var err error
+		base, err = os.UserCacheDir()
+		if err != nil {
+			return CacheCleanupTarget{}, fmt.Errorf("datadir: resolve OS cache base for cleanup: %w", err)
+		}
+	}
+	return normalizeCacheCleanupTarget(CacheCleanupTarget{Base: base})
 }
 
-// ScheduleCurrentCacheCleanup journals the cache root this process is using.
-// The journal is stored under persistent application data and survives a
-// restart; it does not change the active cache selection.
+// ScheduleCurrentCacheCleanup appends the active cache root to the persistent
+// cleanup journal. The record is consumed only by a later process startup.
 func ScheduleCurrentCacheCleanup() error {
 	target, err := CurrentCacheCleanupTarget()
 	if err != nil {
@@ -69,9 +75,9 @@ func ScheduleCurrentCacheCleanup() error {
 	return ScheduleCacheCleanup(target)
 }
 
-// ScheduleCacheCleanup durably records a cache root for cleanup on a later
-// startup. Callers should schedule the old target before changing the saved
-// cache-location preference.
+// ScheduleCacheCleanup appends a root to pending-cache-cleanup.json. Existing
+// records are preserved so multiple preference changes before restart cannot
+// orphan earlier cache locations.
 func ScheduleCacheCleanup(target CacheCleanupTarget) error {
 	target, err := normalizeCacheCleanupTarget(target)
 	if err != nil {
@@ -81,13 +87,180 @@ func ScheduleCacheCleanup(target CacheCleanupTarget) error {
 	if err != nil {
 		return fmt.Errorf("datadir: resolve cache cleanup journal directory: %w", err)
 	}
-	payload, err := json.Marshal(target)
+	path := filepath.Join(configDir, pendingCacheCleanupFileName)
+	records, err := readPendingCacheCleanup(path)
 	if err != nil {
-		return fmt.Errorf("datadir: encode cache cleanup journal: %w", err)
+		return err
 	}
-	temp, err := os.CreateTemp(configDir, cacheCleanupFilePrefix+"*.tmp")
+	records = append(records, pendingCacheCleanupRecord{
+		Base:      target.Base,
+		Marker:    target.Marker,
+		Timestamp: time.Now().UTC(),
+	})
+	return writePendingCacheCleanup(configDir, records)
+}
+
+// CleanupPendingCacheLocations consumes pending records at startup. Records
+// whose base is the active cache are skipped. Old custom volumes must still
+// carry the same marker, and mount-write staging is retained until its durable
+// journal has been recovered and its staged files removed. All failures are
+// best-effort; the application may continue without deleting an unsafe root.
+func CleanupPendingCacheLocations() error {
+	return cleanupPendingCacheLocations(true)
+}
+
+// CleanupPendingCacheLocationsAfterLogout consumes pending records after full
+// logout has removed the persistent mount-write journal. It can therefore
+// remove previous staging roots without preserving files that no longer have a
+// recovery record.
+func CleanupPendingCacheLocationsAfterLogout() error {
+	return cleanupPendingCacheLocations(false)
+}
+
+func cleanupPendingCacheLocations(preserveMountStaging bool) error {
+	configDir, err := Dir()
 	if err != nil {
-		return fmt.Errorf("datadir: create cache cleanup journal: %w", err)
+		return fmt.Errorf("datadir: resolve cache cleanup journal directory: %w", err)
+	}
+	path := filepath.Join(configDir, pendingCacheCleanupFileName)
+	records, err := readPendingCacheCleanup(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if len(records) == 0 {
+		return removePendingCacheCleanupFile(path)
+	}
+	active, err := CurrentCacheCleanupTarget()
+	if err != nil {
+		return err
+	}
+
+	remaining := make([]pendingCacheCleanupRecord, 0, len(records))
+	var cleanupErrors []error
+	for _, record := range records {
+		target, targetErr := normalizeCacheCleanupTarget(CacheCleanupTarget{
+			Base: record.Base, Marker: record.Marker, MarkerRequired: record.Marker != "",
+		})
+		if targetErr != nil {
+			cleanupErrors = append(cleanupErrors, targetErr)
+			continue
+		}
+		if sameCacheCleanupPath(target.Base, active.Base) {
+			continue
+		}
+		cleanupErr := removePendingCacheTree(target, preserveMountStaging)
+		if cleanupErr == nil {
+			continue
+		}
+		record.Attempts++
+		cleanupErrors = append(cleanupErrors, fmt.Errorf("datadir: defer previous cache cleanup for %s (attempt %d/%d): %w",
+			target.Base, record.Attempts, pendingCacheCleanupMaxTries, cleanupErr))
+		if record.Attempts >= pendingCacheCleanupMaxTries {
+			slog.Error("datadir: abandoning previous cache cleanup after retry limit", "base", target.Base, "attempts", record.Attempts, "error", cleanupErr)
+			continue
+		}
+		remaining = append(remaining, record)
+	}
+	if len(remaining) == 0 {
+		if err := removePendingCacheCleanupFile(path); err != nil {
+			cleanupErrors = append(cleanupErrors, err)
+		}
+	} else if err := writePendingCacheCleanup(configDir, remaining); err != nil {
+		cleanupErrors = append(cleanupErrors, err)
+	}
+	return errors.Join(cleanupErrors...)
+}
+
+func normalizeCacheCleanupTarget(target CacheCleanupTarget) (CacheCleanupTarget, error) {
+	if strings.TrimSpace(target.Base) == "" {
+		return CacheCleanupTarget{}, fmt.Errorf("datadir: cache cleanup base is empty")
+	}
+	if target.MarkerRequired && target.Marker == "" {
+		return CacheCleanupTarget{}, fmt.Errorf("datadir: custom cache cleanup target has no volume marker")
+	}
+	if !target.MarkerRequired && target.Marker != "" {
+		return CacheCleanupTarget{}, fmt.Errorf("datadir: OS-default cache cleanup target must not have a volume marker")
+	}
+	base, err := filepath.Abs(target.Base)
+	if err != nil {
+		return CacheCleanupTarget{}, fmt.Errorf("datadir: resolve cache cleanup base: %w", err)
+	}
+	target.Base = filepath.Clean(base)
+	return target, nil
+}
+
+func readPendingCacheCleanup(path string) ([]pendingCacheCleanupRecord, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, os.ErrNotExist
+	}
+	if err != nil {
+		return nil, fmt.Errorf("datadir: inspect pending cache cleanup journal: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > pendingCacheCleanupMaxBytes {
+		return nil, fmt.Errorf("datadir: pending cache cleanup journal is not a bounded regular file")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("datadir: open pending cache cleanup journal: %w", err)
+	}
+	openedInfo, statErr := file.Stat()
+	if statErr != nil || !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) {
+		_ = file.Close()
+		if statErr != nil {
+			return nil, fmt.Errorf("datadir: inspect opened cache cleanup journal: %w", statErr)
+		}
+		return nil, fmt.Errorf("datadir: pending cache cleanup journal changed while opening")
+	}
+	payload, readErr := io.ReadAll(io.LimitReader(file, pendingCacheCleanupMaxBytes+1))
+	closeErr := file.Close()
+	if err := errors.Join(readErr, closeErr); err != nil {
+		return nil, fmt.Errorf("datadir: read pending cache cleanup journal: %w", err)
+	}
+	currentInfo, err := os.Lstat(path)
+	if err != nil || !currentInfo.Mode().IsRegular() || !os.SameFile(openedInfo, currentInfo) {
+		if err != nil {
+			return nil, fmt.Errorf("datadir: recheck pending cache cleanup journal: %w", err)
+		}
+		return nil, fmt.Errorf("datadir: pending cache cleanup journal changed while reading")
+	}
+	if len(payload) > pendingCacheCleanupMaxBytes {
+		return nil, fmt.Errorf("datadir: pending cache cleanup journal exceeds %d bytes", pendingCacheCleanupMaxBytes)
+	}
+	var records []pendingCacheCleanupRecord
+	if err := json.Unmarshal(payload, &records); err != nil {
+		return nil, fmt.Errorf("datadir: parse pending cache cleanup journal: %w", err)
+	}
+	for i := range records {
+		target, err := normalizeCacheCleanupTarget(CacheCleanupTarget{
+			Base: records[i].Base, Marker: records[i].Marker, MarkerRequired: records[i].Marker != "",
+		})
+		if err != nil {
+			return nil, fmt.Errorf("datadir: invalid pending cache cleanup record %d: %w", i, err)
+		}
+		if records[i].Timestamp.IsZero() || records[i].Attempts < 0 || records[i].Attempts >= pendingCacheCleanupMaxTries {
+			return nil, fmt.Errorf("datadir: pending cache cleanup record %d has invalid retry metadata", i)
+		}
+		records[i].Base = target.Base
+	}
+	return records, nil
+}
+
+func writePendingCacheCleanup(configDir string, records []pendingCacheCleanupRecord) error {
+	path := filepath.Join(configDir, pendingCacheCleanupFileName)
+	payload, err := json.MarshalIndent(records, "", "  ")
+	if err != nil {
+		return fmt.Errorf("datadir: encode pending cache cleanup journal: %w", err)
+	}
+	if len(payload) > pendingCacheCleanupMaxBytes {
+		return fmt.Errorf("datadir: pending cache cleanup journal exceeds %d bytes", pendingCacheCleanupMaxBytes)
+	}
+	temp, err := os.CreateTemp(configDir, ".pending-cache-cleanup-*.tmp")
+	if err != nil {
+		return fmt.Errorf("datadir: create pending cache cleanup journal: %w", err)
 	}
 	tempPath := temp.Name()
 	cleanup := func() {
@@ -96,145 +269,35 @@ func ScheduleCacheCleanup(target CacheCleanupTarget) error {
 	}
 	if err := temp.Chmod(0o600); err != nil {
 		cleanup()
-		return fmt.Errorf("datadir: secure cache cleanup journal: %w", err)
+		return fmt.Errorf("datadir: secure pending cache cleanup journal: %w", err)
 	}
 	if _, err := temp.Write(payload); err != nil {
 		cleanup()
-		return fmt.Errorf("datadir: write cache cleanup journal: %w", err)
+		return fmt.Errorf("datadir: write pending cache cleanup journal: %w", err)
 	}
 	if err := temp.Sync(); err != nil {
 		cleanup()
-		return fmt.Errorf("datadir: sync cache cleanup journal: %w", err)
+		return fmt.Errorf("datadir: sync pending cache cleanup journal: %w", err)
 	}
 	if err := temp.Close(); err != nil {
 		_ = os.Remove(tempPath)
-		return fmt.Errorf("datadir: close cache cleanup journal: %w", err)
+		return fmt.Errorf("datadir: close pending cache cleanup journal: %w", err)
 	}
-	finalPath := strings.TrimSuffix(tempPath, ".tmp") + ".json"
-	if err := os.Rename(tempPath, finalPath); err != nil {
+	if err := os.Rename(tempPath, path); err != nil {
 		_ = os.Remove(tempPath)
-		return fmt.Errorf("datadir: publish cache cleanup journal: %w", err)
+		return fmt.Errorf("datadir: publish pending cache cleanup journal: %w", err)
 	}
 	return nil
 }
 
-// CleanupPendingCacheLocations consumes cleanup records before cache-backed
-// services start. Entries for the active root are discarded without deletion.
-// Unavailable or replaced custom volumes retain their records for a later
-// startup, and cleanup errors never imply permission to use another volume.
-func CleanupPendingCacheLocations() error {
-	configDir, err := Dir()
-	if err != nil {
-		return fmt.Errorf("datadir: resolve cache cleanup journal directory: %w", err)
+func removePendingCacheCleanupFile(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("datadir: remove pending cache cleanup journal: %w", err)
 	}
-	active, err := CurrentCacheCleanupTarget()
-	if err != nil {
-		return err
-	}
-	entries, err := os.ReadDir(configDir)
-	if err != nil {
-		return fmt.Errorf("datadir: read cache cleanup journal directory: %w", err)
-	}
-	var cleanupErrors []error
-	for _, entry := range entries {
-		name := entry.Name()
-		if !strings.HasPrefix(name, cacheCleanupFilePrefix) || !strings.HasSuffix(name, ".json") {
-			continue
-		}
-		journalPath := filepath.Join(configDir, name)
-		target, readErr := readCacheCleanupTarget(journalPath)
-		if readErr != nil {
-			cleanupErrors = append(cleanupErrors, readErr)
-			continue
-		}
-		if sameCacheCleanupPath(target.Directory, active.Directory) {
-			if err := os.Remove(journalPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-				cleanupErrors = append(cleanupErrors, fmt.Errorf("datadir: remove active cache cleanup journal %s: %w", name, err))
-			}
-			continue
-		}
-		if err := removeScheduledCacheTree(target); err != nil {
-			cleanupErrors = append(cleanupErrors, fmt.Errorf("datadir: defer cleanup of previous cache %s: %w", target.Directory, err))
-			continue
-		}
-		if err := os.Remove(journalPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-			cleanupErrors = append(cleanupErrors, fmt.Errorf("datadir: remove completed cache cleanup journal %s: %w", name, err))
-		}
-	}
-	return errors.Join(cleanupErrors...)
+	return nil
 }
 
-func normalizeCacheCleanupTarget(target CacheCleanupTarget) (CacheCleanupTarget, error) {
-	if target.Base == "" || target.Directory == "" {
-		return CacheCleanupTarget{}, fmt.Errorf("datadir: cache cleanup target is incomplete")
-	}
-	base, err := filepath.Abs(target.Base)
-	if err != nil {
-		return CacheCleanupTarget{}, fmt.Errorf("datadir: resolve cache cleanup base: %w", err)
-	}
-	directory, err := filepath.Abs(target.Directory)
-	if err != nil {
-		return CacheCleanupTarget{}, fmt.Errorf("datadir: resolve cache cleanup directory: %w", err)
-	}
-	base = filepath.Clean(base)
-	directory = filepath.Clean(directory)
-	if !sameCacheCleanupPath(directory, filepath.Join(base, appDir)) {
-		return CacheCleanupTarget{}, fmt.Errorf("datadir: cleanup target must be the direct TDrive cache child")
-	}
-	if target.MarkerRequired && target.Marker == "" {
-		return CacheCleanupTarget{}, fmt.Errorf("datadir: custom cache cleanup target has no volume marker")
-	}
-	if !target.MarkerRequired {
-		target.Marker = ""
-	}
-	target.Base = base
-	target.Directory = directory
-	return target, nil
-}
-
-func readCacheCleanupTarget(path string) (CacheCleanupTarget, error) {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return CacheCleanupTarget{}, fmt.Errorf("datadir: inspect cache cleanup journal: %w", err)
-	}
-	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > cacheCleanupMaxBytes {
-		return CacheCleanupTarget{}, fmt.Errorf("datadir: cache cleanup journal is not a bounded regular file")
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return CacheCleanupTarget{}, fmt.Errorf("datadir: open cache cleanup journal: %w", err)
-	}
-	openedInfo, statErr := file.Stat()
-	if statErr != nil || !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) {
-		_ = file.Close()
-		if statErr != nil {
-			return CacheCleanupTarget{}, fmt.Errorf("datadir: inspect opened cache cleanup journal: %w", statErr)
-		}
-		return CacheCleanupTarget{}, fmt.Errorf("datadir: cache cleanup journal changed while opening")
-	}
-	payload, readErr := io.ReadAll(io.LimitReader(file, cacheCleanupMaxBytes+1))
-	closeErr := file.Close()
-	if err := errors.Join(readErr, closeErr); err != nil {
-		return CacheCleanupTarget{}, fmt.Errorf("datadir: read cache cleanup journal: %w", err)
-	}
-	currentInfo, err := os.Lstat(path)
-	if err != nil || !currentInfo.Mode().IsRegular() || !os.SameFile(openedInfo, currentInfo) {
-		if err != nil {
-			return CacheCleanupTarget{}, fmt.Errorf("datadir: recheck cache cleanup journal: %w", err)
-		}
-		return CacheCleanupTarget{}, fmt.Errorf("datadir: cache cleanup journal changed while reading")
-	}
-	if len(payload) > cacheCleanupMaxBytes {
-		return CacheCleanupTarget{}, fmt.Errorf("datadir: cache cleanup journal exceeds %d bytes", cacheCleanupMaxBytes)
-	}
-	var target CacheCleanupTarget
-	if err := json.Unmarshal(payload, &target); err != nil {
-		return CacheCleanupTarget{}, fmt.Errorf("datadir: parse cache cleanup journal: %w", err)
-	}
-	return normalizeCacheCleanupTarget(target)
-}
-
-func removeScheduledCacheTree(target CacheCleanupTarget) error {
+func removePendingCacheTree(target CacheCleanupTarget, preserveMountStaging bool) error {
 	target, err := normalizeCacheCleanupTarget(target)
 	if err != nil {
 		return err
@@ -243,7 +306,8 @@ func removeScheduledCacheTree(target CacheCleanupTarget) error {
 	if err != nil {
 		return fmt.Errorf("resolve persistent data directory before cleanup: %w", err)
 	}
-	if cacheLocationPathsOverlap(target.Directory, dataDir) {
+	cacheDir := filepath.Join(target.Base, appDir)
+	if cacheLocationPathsOverlap(cacheDir, dataDir) {
 		return fmt.Errorf("refusing to remove a cache path that overlaps persistent application data")
 	}
 	root, err := os.OpenRoot(target.Base)
@@ -254,6 +318,13 @@ func removeScheduledCacheTree(target CacheCleanupTarget) error {
 	rootInfo, err := root.Stat(".")
 	if err != nil {
 		return fmt.Errorf("inspect previous cache base: %w", err)
+	}
+	baseInfo, err := os.Lstat(target.Base)
+	if err != nil || !baseInfo.IsDir() || !os.SameFile(rootInfo, baseInfo) {
+		if err == nil {
+			err = fmt.Errorf("previous cache base changed")
+		}
+		return fmt.Errorf("previous cache base changed: %w", err)
 	}
 	validate := func() error {
 		if err := validateCacheBaseHandle(target.Base, rootInfo); err != nil {
@@ -267,10 +338,101 @@ func removeScheduledCacheTree(target CacheCleanupTarget) error {
 	if err := validate(); err != nil {
 		return err
 	}
-	// root is pinned to the previous base. Remove only its direct TDrive child;
-	// removeCacheDirOnRoot rejects symlinked/replaced children and uses
-	// os.Root.RemoveAll rather than resolving the path again for deletion.
+	if preserveMountStaging {
+		cacheRootInfo, err := root.Lstat(appDir)
+		if err == nil {
+			if !cacheRootInfo.IsDir() {
+				return fmt.Errorf("previous TDrive cache root is not a real directory")
+			}
+			cacheRoot, err := root.Open(appDir)
+			if err != nil {
+				return fmt.Errorf("open previous TDrive cache root: %w", err)
+			}
+			openedInfo, statErr := cacheRoot.Stat()
+			if statErr != nil || !os.SameFile(cacheRootInfo, openedInfo) {
+				_ = cacheRoot.Close()
+				if statErr == nil {
+					statErr = fmt.Errorf("previous TDrive cache root changed")
+				}
+				return fmt.Errorf("previous TDrive cache root changed: %w", statErr)
+			}
+			pending, pendingErr := hasPendingMountStaging(cacheRoot)
+			_ = cacheRoot.Close()
+			if pendingErr != nil {
+				return pendingErr
+			}
+			if pending {
+				return errPendingMountStaging
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("inspect previous TDrive cache root: %w", err)
+		}
+	}
 	return removeCacheDirOnRoot(root, target.Base, appDir, validate)
+}
+
+// hasPendingMountStaging returns true while any old drive staging directory
+// still contains an entry. The persistent mount-write journal stores absolute
+// staging paths; deleting their parent before recovery would orphan them.
+func hasPendingMountStaging(cacheRoot *os.Root) (bool, error) {
+	stagingInfo, err := cacheRoot.Lstat("mount-staging")
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("inspect previous mount staging: %w", err)
+	}
+	if !stagingInfo.IsDir() {
+		return false, fmt.Errorf("previous mount staging is not a real directory")
+	}
+	stagingDir, err := cacheRoot.Open("mount-staging")
+	if err != nil {
+		return false, fmt.Errorf("open previous mount staging: %w", err)
+	}
+	defer stagingDir.Close()
+	openedInfo, err := stagingDir.Stat()
+	if err != nil || !os.SameFile(stagingInfo, openedInfo) {
+		if err == nil {
+			err = fmt.Errorf("previous mount staging changed")
+		}
+		return false, fmt.Errorf("previous mount staging changed: %w", err)
+	}
+	drives, err := stagingDir.ReadDir(-1)
+	if err != nil {
+		return false, fmt.Errorf("read previous mount staging: %w", err)
+	}
+	for _, drive := range drives {
+		if !drive.IsDir() {
+			return true, nil
+		}
+		driveName := filepath.Join("mount-staging", drive.Name())
+		driveDir, err := cacheRoot.Open(driveName)
+		if err != nil {
+			return false, fmt.Errorf("open previous drive staging: %w", err)
+		}
+		driveInfo, statErr := drive.Info()
+		openedDriveInfo, openStatErr := driveDir.Stat()
+		if statErr != nil || openStatErr != nil || !os.SameFile(driveInfo, openedDriveInfo) {
+			_ = driveDir.Close()
+			if statErr != nil {
+				err = statErr
+			} else if openStatErr != nil {
+				err = openStatErr
+			} else {
+				err = fmt.Errorf("previous drive staging changed")
+			}
+			return false, fmt.Errorf("previous drive staging changed: %w", err)
+		}
+		entries, readErr := driveDir.ReadDir(-1)
+		_ = driveDir.Close()
+		if readErr != nil {
+			return false, fmt.Errorf("read previous drive staging: %w", readErr)
+		}
+		if len(entries) != 0 {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func sameCacheCleanupPath(a, b string) bool {

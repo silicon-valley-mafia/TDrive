@@ -77,7 +77,7 @@ func ClearUserData(mode LogoutMode) error {
 		}
 		// Previous cache roots were journaled before the preference changed.
 		// Cleanup validates each old volume marker and never blocks logout.
-		cleanup("previous cache roots", datadir.CleanupPendingCacheLocations())
+		cleanup("previous cache roots", datadir.CleanupPendingCacheLocationsAfterLogout())
 	}
 	return nil
 }
