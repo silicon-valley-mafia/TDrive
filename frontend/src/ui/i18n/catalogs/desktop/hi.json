@@ -861,5 +861,6 @@
   "Physical RAM: {physical} MiB": "Physical RAM: {physical} MiB",
   "Physical memory unavailable; using safe default.": "Physical memory unavailable; using safe default.",
   "Save memory limit": "Save memory limit",
-  "Memory limit saved and applied to this process.": "Memory limit saved and applied to this process."
+  "Memory limit saved and applied to this process.": "Memory limit saved and applied to this process.",
+  "This setting applies now. The background service uses it after restart.": "This setting applies now. The background service uses it after restart."
 }

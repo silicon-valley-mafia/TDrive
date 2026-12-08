@@ -106,6 +106,10 @@ type Server struct {
 	wg       sync.WaitGroup
 }
 
+func applyMemoryLimitPreference(dataDir string) (memorylimit.Effective, error) {
+	return memorylimit.ApplyFromFile(filepath.Join(dataDir, memorylimit.PreferenceFileName), false)
+}
+
 func Run(ctx context.Context, cfg ServerConfig) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -145,7 +149,7 @@ func Run(ctx context.Context, cfg ServerConfig) error {
 	// directory. The active backend therefore applies the full saved setting.
 	if dataDir, err := datadir.Dir(); err != nil {
 		s.warnf("daemon: resolve memory preference directory: %v\n", err)
-	} else if effective, err := memorylimit.ApplyFromFile(filepath.Join(dataDir, memorylimit.PreferenceFileName), false); err != nil {
+	} else if effective, err := applyMemoryLimitPreference(dataDir); err != nil {
 		s.warnf("daemon: failed to apply memory limit (%s): %v\n", effective.Reason, err)
 	} else {
 		s.warnf("daemon: memory limit applied: %s\n", effective.Reason)

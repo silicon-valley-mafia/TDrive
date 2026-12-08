@@ -461,6 +461,7 @@
                                 <div class="settings-row-title">{desktopText('Memory limit')}</div>
                                 <div class="settings-row-description">{desktopText('Choose how much memory TDrive can use for managed work.')}</div>
                             <div class="settings-row-description">{desktopText("This setting limits TDrive's own working memory. WebView, mpv, and native decoders can use additional memory outside this limit.")}</div>
+                            <div class="settings-row-description">{desktopText('This setting applies now. The background service uses it after restart.')}</div>
                             </div>
                             {#if memoryLimitError}
                                 <div id="settings-memory-limit-error" class="settings-row-description settings-danger" role="alert">{memoryLimitError}</div>

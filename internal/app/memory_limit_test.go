@@ -92,11 +92,15 @@ func TestLoadMemoryLimitPreferenceRejectsSymlinkAndTrailingJSON(t *testing.T) {
 	dir := t.TempDir()
 	datadir.Set(dir)
 	t.Cleanup(func() { datadir.Set("") })
-	target := filepath.Join(dir, "target.json")
+	dataDir, err := datadir.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dataDir, "target.json")
 	if err := os.WriteFile(target, []byte("{\"mode\":\"auto\"}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, memoryLimitPreferenceFilename)
+	path := filepath.Join(dataDir, memoryLimitPreferenceFilename)
 	if err := os.Symlink(target, path); err == nil {
 		if _, err := loadMemoryLimitPreference(); err == nil {
 			t.Fatal("accepted symlinked memory preference")
@@ -150,10 +154,14 @@ func TestSaveMemoryLimitPreferenceUsesPrivateModeAndPreservesOldFileOnReplaceFai
 	dir := t.TempDir()
 	datadir.Set(dir)
 	t.Cleanup(func() { datadir.Set("") })
+	dataDir, err := datadir.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := saveMemoryLimitPreference(memorylimit.Preference{Mode: memorylimit.ModeAuto}); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, memoryLimitPreferenceFilename)
+	path := filepath.Join(dataDir, memoryLimitPreferenceFilename)
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
@@ -184,9 +192,13 @@ func TestGetMemoryLimitUsesAutoWhenSavedPreferenceIsMalformed(t *testing.T) {
 	dir := t.TempDir()
 	datadir.Set(dir)
 	t.Cleanup(func() { datadir.Set("") })
+	dataDir, err := datadir.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
 	withPhysicalMemory(t, 8*1024*memorylimit.MiB, nil)
 
-	if err := os.WriteFile(filepath.Join(dir, memoryLimitPreferenceFilename), []byte("{\"mode\":"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dataDir, memoryLimitPreferenceFilename), []byte("{\"mode\":"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -199,5 +211,27 @@ func TestGetMemoryLimitUsesAutoWhenSavedPreferenceIsMalformed(t *testing.T) {
 	}
 	if !strings.Contains(got.Reason, "invalid saved preference") {
 		t.Fatalf("fallback reason = %q, want malformed-preference notice", got.Reason)
+	}
+}
+
+func TestApplyMemoryLimitPreferenceAppliesSavedSettingForGUIStartup(t *testing.T) {
+	datadir.Set(t.TempDir())
+	t.Cleanup(func() { datadir.Set("") })
+	withPhysicalMemory(t, 8*1024*memorylimit.MiB, nil)
+
+	previous := debug.SetMemoryLimit(-1)
+	t.Cleanup(func() { debug.SetMemoryLimit(previous) })
+
+	if err := saveMemoryLimitPreference(memorylimit.Preference{Mode: memorylimit.ModeCustom, CustomMiB: 256}); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyMemoryLimitPreference(false); err != nil {
+		t.Fatal(err)
+	}
+	got := debug.SetMemoryLimit(-1)
+	debug.SetMemoryLimit(got)
+	want := int64(256 * memorylimit.MiB)
+	if got != want {
+		t.Fatalf("GUI startup Go soft memory limit = %d bytes, want %d", got, want)
 	}
 }

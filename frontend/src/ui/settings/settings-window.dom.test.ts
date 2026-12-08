@@ -444,6 +444,14 @@ describe('SettingsWindow', () => {
         expect(cacheLocationApi.getCacheLocationStartupIssue).not.toHaveBeenCalled();
     });
 
+    it('explains current-process application and background-service restart behavior', async () => {
+        cacheLocationApi.isMobilePlatform.mockReturnValue(false);
+        setup();
+        openSettings('storage');
+        await settle();
+        expect(host?.querySelector('#settings-memory-limit-section')?.textContent).toContain('This setting applies now. The background service uses it after restart.');
+    });
+
     it('disables Custom when physical RAM detection is unavailable and explains the native-memory boundary', async () => {
         cacheLocationApi.isMobilePlatform.mockReturnValue(false);
         cacheLocationApi.getMemoryLimit.mockResolvedValue({
