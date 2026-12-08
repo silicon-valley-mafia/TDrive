@@ -925,3 +925,16 @@ All other listed jobs passed, except Windows Store sideload package which was sk
 ### QUESTION 2026-12-08 18:29 UTC — F8 platform gate
 
 F8's instruction permits macOS/iOS/WebKit to remain queued, but the final CI #304 status has macOS and iOS **cancelled**, while WebKit is queued. Core code verification is green (Go tests/vet, race, static, bindings, frontend/browser, Linux/Windows/Android). Please re-queue macOS and iOS on this run or confirm that their cancellations can remain unresolved while U1 proceeds. I will not start additional U1 code until this is answered; no platform cancellation is being counted as a pass.
+
+
+### Bug hunt U1 — bounded URL input text 2026-12-08 18:36:33 UTC
+
+- Confirmed the backend accepted an arbitrarily long Wails-bound URL string before parsing, while the frontend split the entire paste into an array and retained all invalid source lines before enforcing the 20-item limit.
+- Added an 8 KiB UTF-8 byte cap to the backend before trimming or parsing, with `TestURLDownloaderRejectsOversizedURLInput` using a syntactically valid URL that exceeds the cap.
+- Added matching frontend per-URL and aggregate paste-text limits. The parser scans line boundaries without `split()`, retains at most 20 bounded invalid diagnostics, rejects an oversized aggregate before URL parsing, and skips overlong individual lines while preserving valid siblings.
+- Added Vitest regressions for the exact per-URL boundary, aggregate overflow, and bounded invalid diagnostics. The modal blocks aggregate-overflow submissions and explains overlong lines.
+- Verification status at commit time: tests not yet run; the next unsuppressed PR CI run is the verification gate. No local test pass is claimed.
+
+### Additional strings to localize
+- The pasted URL list exceeds the text limit.
+- Each URL must be 8 KiB or smaller. Oversized lines will be skipped.

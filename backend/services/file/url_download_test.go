@@ -678,3 +678,15 @@ func TestURLDownloaderCleansPartialStageWhenFreeSpaceCheckFailsDuringStream(t *t
 		t.Fatalf("partial staging data remains after the free-space check failed: %+v", entries)
 	}
 }
+
+
+func TestURLDownloaderRejectsOversizedURLInput(t *testing.T) {
+	rawURL := "https://example.test/" + strings.Repeat("a", urlDownloadMaxURLBytes)
+	if len(rawURL) <= urlDownloadMaxURLBytes {
+		t.Fatalf("test URL is %d bytes, want more than %d", len(rawURL), urlDownloadMaxURLBytes)
+	}
+	_, err := NewURLDownloader().Download(context.Background(), rawURL, t.TempDir(), nil)
+	if !errors.Is(err, ErrURLDownloadInvalid) {
+		t.Fatalf("error = %v, want ErrURLDownloadInvalid before parsing or network access", err)
+	}
+}

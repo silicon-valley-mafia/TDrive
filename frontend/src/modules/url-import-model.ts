@@ -1,4 +1,6 @@
 export const MAX_URL_IMPORT_ITEMS = 20;
+export const MAX_URL_IMPORT_URL_BYTES = 8 << 10;
+export const MAX_URL_IMPORT_TEXT_BYTES = MAX_URL_IMPORT_ITEMS * (MAX_URL_IMPORT_URL_BYTES + 1);
 
 export interface URLImportItem {
     id: string;
@@ -11,6 +13,32 @@ export interface URLImportParseResult {
     invalid: string[];
     duplicates: number;
     exceededLimit: boolean;
+    inputTooLarge: boolean;
+    oversizedURLs: number;
+}
+
+function exceedsUTF8ByteLimit(value: string, limit: number): boolean {
+    let bytes = 0;
+    for (let index = 0; index < value.length; index += 1) {
+        const code = value.charCodeAt(index);
+        if (code <= 0x7f) {
+            bytes += 1;
+        } else if (code <= 0x7ff) {
+            bytes += 2;
+        } else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) {
+            const next = value.charCodeAt(index + 1);
+            if (next >= 0xdc00 && next <= 0xdfff) {
+                bytes += 4;
+                index += 1;
+            } else {
+                bytes += 3;
+            }
+        } else {
+            bytes += 3;
+        }
+        if (bytes > limit) return true;
+    }
+    return false;
 }
 
 export function safeURLImportName(rawURL: string): string {
@@ -29,21 +57,46 @@ export function safeURLImportName(rawURL: string): string {
 }
 
 export function parseURLImportList(value: string): URLImportParseResult {
-    const lines = value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    if (exceedsUTF8ByteLimit(value, MAX_URL_IMPORT_TEXT_BYTES)) {
+        return { items: [], invalid: [], duplicates: 0, exceededLimit: false, inputTooLarge: true, oversizedURLs: 0 };
+    }
+
     const items: URLImportItem[] = [];
     const invalid: string[] = [];
     const seen = new Set<string>();
     let duplicates = 0;
-    for (const line of lines) {
+    let oversizedURLs = 0;
+    let lineStart = 0;
+
+    const addInvalid = (message = 'Invalid URL'): void => {
+        // The UI only needs to know that invalid input exists. Bound retained
+        // diagnostics even when a paste contains thousands of tiny bad lines.
+        if (invalid.length < MAX_URL_IMPORT_ITEMS) invalid.push(message);
+    };
+
+    // Scan line boundaries without split() so a newline-heavy paste cannot
+    // create an unbounded intermediate array.
+    for (let index = 0; index <= value.length; index += 1) {
+        if (index < value.length && value[index] !== '\n') continue;
+        const line = value.slice(lineStart, index).trim();
+        lineStart = index + 1;
+        if (!line) continue;
+
+        if (exceedsUTF8ByteLimit(line, MAX_URL_IMPORT_URL_BYTES)) {
+            oversizedURLs += 1;
+            addInvalid('URL exceeds the 8 KiB limit');
+            continue;
+        }
+
         let parsed: URL;
         try {
             parsed = new URL(line);
         } catch {
-            invalid.push(line);
+            addInvalid();
             continue;
         }
         if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) {
-            invalid.push(line);
+            addInvalid();
             continue;
         }
         parsed.hash = '';
@@ -54,7 +107,7 @@ export function parseURLImportList(value: string): URLImportParseResult {
         }
         seen.add(normalized);
         if (items.length >= MAX_URL_IMPORT_ITEMS) {
-            return { items, invalid, duplicates, exceededLimit: true };
+            return { items, invalid, duplicates, exceededLimit: true, inputTooLarge: false, oversizedURLs };
         }
         items.push({
             id: `url-${items.length + 1}`,
@@ -62,5 +115,5 @@ export function parseURLImportList(value: string): URLImportParseResult {
             displayName: safeURLImportName(line),
         });
     }
-    return { items, invalid, duplicates, exceededLimit: false };
+    return { items, invalid, duplicates, exceededLimit: false, inputTooLarge: false, oversizedURLs };
 }

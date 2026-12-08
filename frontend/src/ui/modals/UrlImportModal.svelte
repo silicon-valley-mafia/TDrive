@@ -14,7 +14,7 @@
     let wasOpen = false;
     const view = urlImportModal.state;
     const parsed = $derived(parseURLImportList(value));
-    const ready = $derived(parsed.items.length > 0 && !parsed.exceededLimit);
+    const ready = $derived(parsed.items.length > 0 && !parsed.exceededLimit && !parsed.inputTooLarge);
 
     $effect(() => {
         if ($view.open && !wasOpen) value = '';
@@ -59,6 +59,12 @@
             {$desktopCopy('Up to 20 direct HTTP or HTTPS file links. Private-network addresses and redirects to them are blocked.')}
             {$desktopCopy('File size appears as each download starts.')}
         </p>
+        {#if parsed.inputTooLarge}
+            <p class="url-import-error" role="alert">{$desktopCopy('The pasted URL list exceeds the text limit.')}</p>
+        {/if}
+        {#if parsed.oversizedURLs > 0}
+            <p class="url-import-error" role="alert">{$desktopCopy('Each URL must be 8 KiB or smaller. Oversized lines will be skipped.')}</p>
+        {/if}
         {#if parsed.invalid.length > 0}
             <p class="url-import-error" role="alert">
                 {$desktopCopy('Some lines are not valid HTTP or HTTPS URLs and will be skipped.')}

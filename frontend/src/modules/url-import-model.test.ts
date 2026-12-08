@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_URL_IMPORT_ITEMS, parseURLImportList, safeURLImportName } from './url-import-model';
+import {
+    MAX_URL_IMPORT_ITEMS,
+    MAX_URL_IMPORT_TEXT_BYTES,
+    MAX_URL_IMPORT_URL_BYTES,
+    parseURLImportList,
+    safeURLImportName,
+} from './url-import-model';
 
 describe('URL import list parser', () => {
     it('accepts one direct HTTP or HTTPS URL per line', () => {
@@ -25,6 +31,31 @@ describe('URL import list parser', () => {
         const result = parseURLImportList(lines);
         expect(result.items).toHaveLength(MAX_URL_IMPORT_ITEMS);
         expect(result.exceededLimit).toBe(true);
+    });
+
+    it('rejects a URL line above 8 KiB without retaining the raw input', () => {
+        const prefix = 'https://example.test/?q=';
+        const accepted = prefix + 'a'.repeat(MAX_URL_IMPORT_URL_BYTES - prefix.length);
+        expect(parseURLImportList(accepted).items).toHaveLength(1);
+
+        const oversized = prefix + 'a'.repeat(MAX_URL_IMPORT_URL_BYTES);
+        const result = parseURLImportList(oversized);
+        expect(result.items).toHaveLength(0);
+        expect(result.oversizedURLs).toBe(1);
+        expect(result.invalid).toEqual(['URL exceeds the 8 KiB limit']);
+    });
+
+    it('rejects an aggregate paste above the bounded text size before parsing', () => {
+        const value = 'https://example.test/' + 'a'.repeat(MAX_URL_IMPORT_TEXT_BYTES);
+        const result = parseURLImportList(value);
+        expect(result.inputTooLarge).toBe(true);
+        expect(result.items).toHaveLength(0);
+        expect(result.invalid).toHaveLength(0);
+    });
+
+    it('bounds retained invalid-line diagnostics for newline-heavy input', () => {
+        const result = parseURLImportList(Array.from({ length: 1000 }, () => 'not a URL').join('\n'));
+        expect(result.invalid.length).toBeLessThanOrEqual(MAX_URL_IMPORT_ITEMS);
     });
 
     it('never puts query or fragment data into the display name', () => {

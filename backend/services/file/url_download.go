@@ -22,6 +22,7 @@ import (
 
 const (
 	URLDownloadMaxBytes int64 = 2_000_000_000 // The cache scratch is swept before resumable journal recovery.
+	urlDownloadMaxURLBytes = 8 << 10
 	urlDownloadBufferSize = 128 << 10
 	urlDownloadOverallTimeout = 30 * time.Minute
 	urlDownloadConnectTimeout = 10 * time.Second
@@ -93,6 +94,9 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	ctx, cancel := context.WithTimeout(ctx, overallTimeout)
 	defer cancel()
 
+	if len(rawURL) > urlDownloadMaxURLBytes {
+		return result, ErrURLDownloadInvalid
+	}
 	source, parseErr := url.Parse(strings.TrimSpace(rawURL))
 	if parseErr != nil || !validDirectURL(source) { return result, ErrURLDownloadInvalid }
 	if stagingDir == "" { return result, errors.New("URL download staging directory is required") }
