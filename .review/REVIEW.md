@@ -482,3 +482,10 @@ Push as one batched CI commit when 1-2 are done.
 - R2 gap fixes (f46e6766 range pre-admission + fMP4 source+output, 2ac18aba cancellation test) were made while the owner's keep/split question (AGENT-LOG 17:35 UTC) is still unanswered. They stay; do not revert them.
 - **HOLD on RAM-budget scope:** no further memory-budget work and no new budget call sites until the owner answers keep or split (here or in DIRECTIVE.md). Allowed meanwhile: DEFECT fixes and CI-red fixes only.
 - Keep the AGENT-LOG inventory current (the 7 budget changes + the 2 R2 gap fixes) so the owner can decide from one list.
+
+## 2026-12-08 20:05 UTC - owner decision: RAM budget stays in PR #2
+
+- **HOLD lifted.** The owner (Deepesh) answered the keep/split question: the process-wide RAM-budget work **stays in this PR**. Do not split it out, do not revert any of the 7 budget changes or the 2 R2 gap fixes.
+- Finish the budget work here: any remaining call sites from your AGENT-LOG inventory, each with a test; keep the inventory current so the final PR description can list it.
+- New since last note: ee03d361 / eeb4f5a2 / f5649414 / eb6d3d92 (staging pinned to the selected cache volume, replaced staging root rejected, tests). CI run 48142270317 on eb6d3d92 is queued; report its result in AGENT-LOG.
+- Same rules as before: DEFECT and CI-red fixes first; macOS / iOS cancelled legs are not blockers.
