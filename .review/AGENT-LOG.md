@@ -830,3 +830,26 @@ Failure analysis:
 - Browser frontend contracts, Android, generated bindings passed. Windows Store sideload packaging was skipped because this is a draft PR.
 
 The only actionable code defect reported by #302 is the test-fixture syntax error. The prepared fix uses one Go escape before each quote and includes the previously recorded long-extension cap correction. It has been rebased onto the current branch head for this push. No cancellation is recorded as a pass.
+
+
+### Bug hunt U1 — unbounded URL input length 2026-12-08 18:04 UTC
+
+A separate input-boundary audit found that neither layer currently bounds the size of an individual submitted URL or the full pasted list:
+- `backend/services/file/url_download.go:84-97` accepts `rawURL string` and passes `strings.TrimSpace(rawURL)` directly to `url.Parse` without a byte-length limit. The exported downloader is also called from Wails bindings; callers are not restricted to the current 20-item frontend parser.
+- `frontend/src/modules/url-import-model.ts:31-66` splits the full textarea value, parses every line and stores every invalid line for display. It caps valid unique items at 20 but has no per-line URL length or total pasted-input cap. A very large invalid paste can therefore allocate/copy substantial strings on the renderer, while a single oversized URL can be transported to and parsed by Go.
+- Existing protections (max 20 valid unique URLs, 2,000,000,000-byte response cap, fixed 128 KiB body buffer, 1 GiB free-space reserve) do not bound URL text itself or invalid-line retention.
+
+Proposed compact U1 hardening: define a backend byte cap for a raw URL (8 KiB is ample for ordinary signed CDN URLs; choose and document the exact value); reject before trimming/parsing. Mirror the same per-line cap in the frontend model and cap total paste payload before splitting (e.g. 20 × 8 KiB plus bounded newline overhead), returning one summarized invalid/too-long result instead of retaining arbitrarily large invalid lines. Add Go `TestURLDownloaderRejectsOversizedURLInput` and Vitest cases for per-line and aggregate parser limits. The negative regression should use a syntactically plausible URL longer than the cap and fail against the current implementation. This is logged as a U1 follow-up; no code changed.
+ 
+CI #303 at this checkpoint (run [48123966530](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48123966530), code head `742abaee`): run conclusion has not settled. The console-alias fixture at line 426 still fails compilation because the prior correction altered the other fixture at line 412; a prepared fix now changes only the console-alias test to a Go raw string literal. Current job snapshot:
+- Targeted race detector: completed (failure)
+- Generated bindings: completed (success)
+- Tests and frontend build: completed (failure)
+- WebKit media contracts: queued
+- iOS build (simulator bundle + device archive): queued
+- Wails build (windows/amd64): completed (failure)
+- Static and vulnerability analysis: completed (failure)
+- Android build (arm64-v8a): completed (success)
+- Browser frontend contracts: completed (success)
+- Wails build (linux/amd64): completed (failure)
+- Wails build (darwin/arm64): queued
