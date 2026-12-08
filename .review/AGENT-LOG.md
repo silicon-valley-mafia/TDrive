@@ -703,3 +703,14 @@ CI run [48112722782](https://github.com/silicon-valley-mafia/TDrive/actions/runs
 - iOS build (simulator bundle + device archive): queued
 
 All completed jobs are successful except WebKit media contracts, which ended **cancelled** (not a pass). The macOS Wails job is still building the app; its native biometric, daemon/mount/folder-download tests, platform vet, CLI build/smoke, media runtime, cache invalidation and signing-isolation steps all passed. iOS remains queued. No failures are reported. U1 is not marked DONE yet.
+
+
+### Bug hunt U1 — additional Windows DOS device aliases 2026-12-08 17:25 UTC
+
+A final filename-sanitizer pass found two lower-level Win32 DOS device aliases not in the current basename reservation list:
+
+- `backend/services/file/url_download.go` → `safeURLDownloadFilename` strips extensions and prefixes the documented `CON/PRN/AUX/NUL`, `COM1..9` / superscript variants, and `LPT1..9` / superscript variants.
+- Microsoft's [RtlIsDosDeviceName_U documentation](https://learn.microsoft.com/en-us/windows/win32/devnotes/rtlisdosdevicename_u) lists `CONIN$` and `CONOUT$` as valid DOS device names in addition to the common file-name reserved set. A URL/Content-Disposition basename of either could be interpreted through the DOS device namespace by Windows file APIs rather than behave as an ordinary staged file.
+- The general [Win32 file naming guidance](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file) lists the ordinary reserved set, but not these two console aliases. Treat this as a Windows-specific hardening candidate and validate on a Windows runner rather than assuming the lower-level name resolver's behavior for every CreateFile path variant.
+
+**Proposed fix/test:** include `CONIN$` and `CONOUT$` in the reserved stem switch (the existing extension stripping will also catch `CONIN$.mp4` / `CONOUT$.txt`), and extend `TestSafeURLDownloadFilenamePrefixesWindowsSuperscriptDeviceNames` or its adjacent test with both bare and extension variants. On a Windows runner, verify the sanitized result can be created inside the private staging directory. This is a U1 bug-hunt follow-up; no product code changed while CI #298's macOS Wails build is still running.
