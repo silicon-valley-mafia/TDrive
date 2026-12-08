@@ -362,3 +362,26 @@ Phase A: **not VERIFIED** until F5-2a is fixed and the macOS/iOS/WebKit jobs are
 4. Improved: every UTC time in this round matches the commits, every SHA is pasted, the cancelled jobs are reported as unverified rather than passed, and run 263/264 failures were diagnosed from the logs.
 
 Next check: when the re-run jobs of run 265 finish and/or the F5-2a batch lands.
+
+## Check 10:01 UTC: agent batch `ec2324c5`..`d1992079` (4 commits, 09:47:14-09:54:04 UTC)
+
+### Code
+| ID | Verdict | Notes |
+|---|---|---|
+| F5-2a | FIXED | Target and journal now carry `Directory` (exact leaf). Leaf allowlist: `TDrive` or `TDrive-profile-` + 32 lowercase hex. Dedup and active-skip compare base+leaf. All earlier checks kept (absolute, `os.Root`, marker, data-dir overlap, staging preservation). Test `...RemovesOnlyNonstandardWindowsProfileCache` is non-vacuous (fatals if the fixture resolves to plain `TDrive`) and asserts the other profile's file survives. **Runtime-verified:** the Wails matrix runs `go test ./backend/datadir` per OS (`ci.yml:491`); Windows Wails passed on run 267 (head `8decd1f0`, includes F5-2a). |
+| F5-2b | FIXED | Parse/schema/record errors wrap `errInvalidPendingCacheCleanup`; startup renames to `.bad-<UTC>`, keeps at most one, logs, continues; I/O and identity-change errors stay hard errors. `null` JSON is rejected. Test covers malformed JSON and an invalid record and checks original bytes are kept. Side effect, accepted: journals written by earlier builds of this branch (no `directory`) are quarantined, not executed; never shipped. |
+| F5-2c | FIXED | `pendingCacheCleanupMu` around schedule and consume. Process exclusion claim verified: `processlock.Acquire("gui")` at `internal/app/app.go:857`, `processlock.Acquire("daemon")` at `backend/daemon/server.go:129`. The 8-writer test can pass by luck without the mutex (no `-race` on this package in the Wails jobs); accepted as a smoke test. |
+
+### CI
+- Run 265 attempt 2: macOS Wails, iOS and WebKit cancelled again while queued (runner availability, not code); Windows Store also cancelled.
+- Run 267 (`8decd1f0`, F5-2a+b): 9/11 green at 10:00 incl. **iOS (first green on this PR)**, Windows Wails, Linux Wails, tests, race, static, bindings, browser, Android. macOS Wails and WebKit still queued. Does not include F5-2c.
+- **Reviewer action:** this REVIEW commit is pushed **without** `[skip ci]` on purpose, so one run covers the full head (F5-2a+b+c). It will supersede run 267. Reviewer commits are not bound by the agent CI budget; the agent must not copy this.
+
+### Rules
+1. **CI budget broken (minor, disclosed):** code commits 1 and 2 omitted `[skip ci]` (runs 266, 267). Disclosed honestly in AGENT-LOG before I saw it, no dispatch or rerun by the agent. Logged; no further sanction. Third occurrence in a row of this class though: check the commit message before every push.
+2. Heartbeat OK in this batch (09:28 -> 09:47 was the owner-relay wait under the previous directive; 09:47-09:54 continuous).
+3. Good: every SHA and UTC time pasted and correct; CI-process error self-reported; F5-2c answered with file:line evidence.
+
+Phase A: **code accepted**. VERIFIED when the reviewer-triggered run on the full head is green, including macOS Wails and WebKit. If macOS runners stay unavailable, the owner decides.
+
+Next check: when that run finishes.
