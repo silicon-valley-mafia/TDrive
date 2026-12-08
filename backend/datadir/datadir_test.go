@@ -121,6 +121,39 @@ func TestPendingCacheStagingRootsRejectsPersistentDataOverlap(t *testing.T) {
 	}
 }
 
+func TestPendingCacheStagingRootsSkipsActiveCacheLocation(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+	cacheBase := t.TempDir()
+	SetCache(cacheBase)
+
+	cacheDirectory, err := CacheDir()
+	if err != nil {
+		t.Fatalf("resolve active cache directory: %v", err)
+	}
+	activeStagingRoot := filepath.Join(cacheDirectory, "mount-staging", "42")
+	if err := os.MkdirAll(activeStagingRoot, 0o700); err != nil {
+		t.Fatalf("create active staging root: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(activeStagingRoot, "active.stage"), []byte("active write"), 0o600); err != nil {
+		t.Fatalf("create active stage: %v", err)
+	}
+	if err := ScheduleCacheCleanup(CacheCleanupTarget{Base: cacheBase, Directory: appDir}); err != nil {
+		t.Fatalf("schedule active cache cleanup: %v", err)
+	}
+
+	roots, err := PendingCacheStagingRoots(42)
+	if err != nil {
+		t.Fatalf("resolve previous cache staging roots: %v", err)
+	}
+	if len(roots) != 0 {
+		t.Fatalf("pending staging roots = %#v, want none for the active cache location", roots)
+	}
+	if _, err := PendingCacheStagingRoots(0); err == nil {
+		t.Fatal("expected zero drive ID to be rejected")
+	}
+}
+
 func TestCurrentCacheCleanupTargetUsesResolvedDefaultCacheBase(t *testing.T) {
 	clearOverride(t)
 	profile := t.TempDir()
@@ -819,36 +852,4 @@ func TestLoadCustomCacheLocationKeepsUnavailableOverrideFailClosed(t *testing.T)
 
 func TestLoadCustomCacheLocationRejectsMarkerMismatchWithoutFallback(t *testing.T) {
 	clearOverride(t)
-	Set(t.TempDir())
-	base := t.TempDir()
-	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte("actual-volume-token\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	saveCacheLocationPreferenceForTest(t, base, "different-volume-token")
-
-	if err := LoadCustomCacheLocation(); err == nil {
-		t.Fatal("expected a mismatched volume marker to be rejected")
-	}
-	if !CustomCacheConfigured() {
-		t.Fatal("mismatched cache preference was cleared and could fall back to the OS cache")
-	}
-	if _, err := CacheDir(); err == nil {
-		t.Fatal("mismatched cache preference resolved successfully")
-	}
-}
-
-func TestLoadCustomCacheLocationRejectsPersistentDataOverlap(t *testing.T) {
-	clearOverride(t)
-	dataRoot := t.TempDir()
-	Set(dataRoot)
-	dataDir, err := Dir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	marker := "selected-volume-token"
-	if err := os.WriteFile(filepath.Join(dataDir, CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	saveCacheLocationPreferenceForTest(t, dataDir, marker)
-
-	if err := Load
+	Set(t.TempDir
