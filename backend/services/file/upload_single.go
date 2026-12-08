@@ -105,18 +105,24 @@ func (s *Service) uploadSingleWithObserver(ctx context.Context, uploadID int, fi
 	// decoding that path later would otherwise publish unrelated image pixels.
 	var source io.ReadSeeker = plainFile
 	var photoSnapshot []byte
-	const maxPhotoSnapshot = 30 << 20
-	if thumbnail.IsImage(filename) && plaintextSize <= maxPhotoSnapshot {
-		snapshot, readErr := io.ReadAll(io.LimitReader(plainFile, maxPhotoSnapshot+1))
-		if readErr != nil {
-			return Metadata{}, projection.Op{}, "", readErr
+	if thumbnail.IsImage(filename) && plaintextSize <= maxPhotoSnapshotBytes {
+		reservation, admitted, reserveErr := reservePhotoSnapshot(ctx, plaintextSize)
+		if reserveErr != nil {
+			return Metadata{}, projection.Op{}, "", reserveErr
 		}
-		defer clear(snapshot)
-		if int64(len(snapshot)) != plaintextSize {
-			return Metadata{}, projection.Op{}, "", fmt.Errorf("photo changed while preparing upload")
+		if admitted {
+			defer reservation.Release()
+			snapshot, readErr := io.ReadAll(io.LimitReader(plainFile, maxPhotoSnapshotBytes+1))
+			if readErr != nil {
+				return Metadata{}, projection.Op{}, "", readErr
+			}
+			defer clear(snapshot)
+			if int64(len(snapshot)) != plaintextSize {
+				return Metadata{}, projection.Op{}, "", fmt.Errorf("photo changed while preparing upload")
+			}
+			source = bytes.NewReader(snapshot)
+			photoSnapshot = snapshot
 		}
-		source = bytes.NewReader(snapshot)
-		photoSnapshot = snapshot
 	}
 	reportUploadTiming(ctx, "source_prepare", sourceStarted)
 	// Announce the operation once the local source is known, before validating
@@ -141,4 +147,24 @@ func (s *Service) uploadSingleWithObserver(ctx context.Context, uploadID int, fi
 		}
 	}
 	return meta, op, header, err
+}
+
+const maxPhotoSnapshotBytes int64 = 30 << 20
+
+// reservePhotoSnapshot admits the immutable in-memory copy used by native
+// photo derivatives. It is optional: if a single snapshot can never fit under
+// the current effective budget, upload continues from the source file without
+// preparing in-memory derivative bytes.
+func reservePhotoSnapshot(ctx context.Context, size int64) (*memorylimit.Reservation, bool, error) {
+	if size <= 0 || size > maxPhotoSnapshotBytes {
+		return nil, false, nil
+	}
+	reservation, err := memorylimit.ProcessBudget().Reserve(ctx, uint64(size))
+	if errors.Is(err, memorylimit.ErrReservationTooLarge) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return reservation, true, nil
 }
