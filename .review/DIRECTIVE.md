@@ -19,6 +19,8 @@ Do these in order, one commit per item:
 5. **F5**: logout must complete best-effort when the cache volume is missing. Clean the previous cache location at full logout or on switch.
 
 CI: 1 workflow run per 4 code commits (owner's rule). `87c5d21d` is #1 of this batch, so the 4th code commit runs CI and the others carry `[skip ci]`.
+An early run is allowed only with a `CI-reason:` line (README § CI budget). Finishing F6a qualifies, since the bindings can only be verified by CI.
+Heartbeat: at least one commit every 10 minutes while GO (README § Commit heartbeat).
 
 ## Phase B: translations (only after Phase A is green and the reviewer has marked it VERIFIED)
 - **F6b**: localize the AppRoot "Open Settings" button.
