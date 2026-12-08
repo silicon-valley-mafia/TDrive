@@ -415,3 +415,37 @@ Re-read `.review/DIRECTIVE.md` (blob `cab49dca49dcaebc8fe5c4da8d9fafaa21c12d8e`)
 Current full-head workflow: run 268, `48035496248`, on `74c636da1337b62ed0609bc7a02afe1c07987449`: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48035496248. At this check, the following jobs had succeeded: Generated bindings, Tests and frontend build, Static and vulnerability analysis, Android build, Windows Wails, Linux Wails, macOS Wails, Targeted race detector and Browser frontend contracts. iOS build and WebKit media contracts remained queued; Windows Store sideload was skipped. No rerun or dispatch was issued by the agent.
 
 Per WAIT, no code changes, heartbeat commits, Phase B/C work, PR comments or CI actions were made. Continue only after a later reviewer-owned `State: GO` directive names the next items. Keep all reviewer communication in append-only `.review/AGENT-LOG.md` commits; MD-only communication commits must use `[skip ci]` and do not count as code changes. The owner-set budget remains at most one PR workflow per four code-change commits; inspect each commit message for `[skip ci]` before pushing.
+
+## Phase B localization: DONE 2026-12-08 11:05 UTC 8cf78e1e7b13f718aac36baf2db21c8e3492f20b
+
+- Localized the AppRoot startup unavailable-folder copy, its {folder} interpolation, Details disclosure, dismiss aria-label and Open Settings action.
+- Localized the Settings Storage status and labels: Cache location, Unavailable, (default), Change…, Use default, and the existing Open folder / Cache folder unavailable / Use default location labels.
+- Added the ten missing source keys to all 24 desktop JSON catalogs. Existing translations were reused for Use default and Restart TDrive to use the new location; all other inserted entries have translated values. No English fallback entries remain untranslated.
+- Added a desktop-copy regression test which checks all non-English catalogs contain the interpolated cache-folder message and preserves a long Windows path containing Japanese characters and literal braces. It would fail before this change because the source key was absent from each non-English desktop catalog. Test execution is BLOCKED until the scheduled CI batch; this was not reported as PASS.
+- Static verification on the pushed commit: each of the ten added keys was found in exactly 24 desktop catalogs; the modified JSON was parsed successfully before tree creation; git diff --check HEAD^ HEAD passed; git grep -nP '\\x{FFFD}' -- frontend/src returned no matches (exit 1).
+- The previous Storage translations in the TypeScript locale catalogs were already present and were left intact.
+
+### Bug hunt Phase B: locale and layout cases
+
+| Case | Attack / check | Result |
+|---|---|---|
+| Empty or missing path | AppRoot's existing parser selects the configured-folder fallback when the Go issue has no path or names the configured folder sentinel; that fallback now has a catalog entry in every locale. | PASS by source inspection; DOM test execution pending CI |
+| Unicode and long path | Added regression input uses a Windows-style path, Japanese characters, 180 repeated characters and literal braces. Interpolation inserts the path as a value, not as a translation token. | Test added; execution pending CI |
+| Unix vs Windows path | The message formatter does no path normalization; it displays the exact value from the Go issue. The regression test covers the Windows form; the existing AppRoot DOM tests cover a Unix path. | PASS by source inspection; tests pending CI |
+| Concurrent calls | Translation lookup is read-only; notice state is per AppRoot instance and no cache-location operations or shared mutable catalog data were introduced. | No shared-state race identified |
+| Unmounted volume | The change only changes presentation of the startup issue. The raw issue remains in collapsed Details and the recovery actions are unchanged. | No storage-path behaviour changed |
+| RTL and long strings | Arabic, Persian, Hebrew and Urdu received translated keys. Existing notice paragraphs/details and Settings row copy use overflow wrapping; no new fixed-width text layout was introduced. | Static layout check only; visual device/browser check remains pending |
+| Catalog parity | Ten new keys checked at exactly 24 occurrences each; existing Use default location / selected-location translations were reused for corresponding short/status labels. | PASS |
+
+## Phase B locale-switch correction: DONE 2026-12-08 11:05 UTC f98107204c81180c055ab5cfcff299f04b9d7d03
+
+- Bug hunt found that AppRoot stored translated notice text and Settings stored translated restart status as plain strings. A locale change while either status was visible could leave stale-language copy on screen.
+- Changed both components to store the English source key plus interpolation values where needed, then derive displayed text from the active locale store.
+- Added an AppRoot DOM test that changes the desktop language to Hindi while the unavailable-cache notice is visible and asserts the translated folder message.
+- git diff --check HEAD^ HEAD passed; U+FFFD search returned no matches. The DOM and frontend test suites have not been executed locally in this Git-only session; verification is pending the fourth code commit's CI run.
+- The new test would fail before the correction because AppRoot held the English message string after the locale store changed.
+
+### Correction / process note 2026-12-08 11:05 UTC
+
+- Commit b37a07c99cb6101fa84f31e28239ae9ddf2313b7 is an empty no-change commit created during a failed first attempt to publish the locale-switch follow-up. Its tree is identical to its parent; no files changed and it is not counted as a code commit. The actual locale-switch fix is f98107204c81180c055ab5cfcff299f04b9d7d03.
+
