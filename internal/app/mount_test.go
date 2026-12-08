@@ -456,6 +456,32 @@ func TestIsLinuxGVFSMountPathMatchesOnlyGVFSRoots(t *testing.T) {
 	}
 }
 
+func TestIsLinuxGVFSMountPathFallsBackToLegacyHomeWithoutAbsoluteRuntimeDir(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux GVFS filesystem paths are only exposed by the Linux connector")
+	}
+	home := t.TempDir()
+	legacyPath := filepath.Join(home, ".gvfs", "dav:host=127.0.0.1,port=49123")
+	for _, runtimeDir := range []struct {
+		name  string
+		value string
+	}{
+		{name: "unset", value: ""},
+		{name: "relative", value: "relative/runtime"},
+	} {
+		t.Run(runtimeDir.name, func(t *testing.T) {
+			t.Setenv("HOME", home)
+			t.Setenv("XDG_RUNTIME_DIR", runtimeDir.value)
+			if !isLinuxGVFSMountPath(legacyPath) {
+				t.Fatalf("legacy GVFS path %q was not recognized with XDG_RUNTIME_DIR=%q", legacyPath, runtimeDir.value)
+			}
+			if isLinuxGVFSMountPath("/run/user/1000/gvfs/dav:host=127.0.0.1,port=49123") {
+				t.Fatalf("unconfigured runtime GVFS path was recognized with XDG_RUNTIME_DIR=%q", runtimeDir.value)
+			}
+		})
+	}
+}
+
 func TestMountViewKeepsLinuxGVFSPathInternal(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux GVFS filesystem paths are only exposed by the Linux connector")
