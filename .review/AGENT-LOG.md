@@ -938,3 +938,69 @@ F8's instruction permits macOS/iOS/WebKit to remain queued, but the final CI #30
 ### Additional strings to localize
 - The pasted URL list exceeds the text limit.
 - Each URL must be 8 KiB or smaller. Oversized lines will be skipped.
+
+### Baseline 2026-12-09 18:52 UTC
+
+Rechecked proposal-named files at the actual PR base `d1f8b257f2aecebbbc2da542b2f4d17df86d3c24` and current product head `2442fc367d8671dae2edb80e7be7f7bdf67ce170`. Research snapshot `fc01ebf3` is not this branch baseline.
+
+- `backend/services/file/upload.go` is unchanged from base. `Service.Upload` is at `:21-25`; reusable seekable source implementation `uploadVisibleSource` is at `:315-350` and still owns validation, encryption, single/multipart planning and eligible resumable upload.
+- `backend/services/file/upload_failures.go` is unchanged. `UploadWithFailures` at `:42-55` preserves request-indexed failure classification and explicitly does not create a durable ordinary-upload retry journal.
+- `internal/app/app.go` is changed. `ImportURLToDriveFS` at `:347-396` validates the captured drive, starts an app transfer context, downloads into CacheDir, emits progress, checks staging ownership on exit and calls the existing file service.
+- `frontend/src/modules/transfers.ts` is changed. URL batch orchestration is at `:698-823`, modal/queue entry at `:824-836`, native `files_dropped` path intake at `:1965-1991`, and upload event reconciliation around `:1040-1118`.
+- `frontend/src/modules/upload-queue.ts` is unchanged. `MAX_WAITING_UPLOADS = 10` at `:8-16`; one batch runs, up to 10 wait, only runnable drives are selected, and release callbacks run on removal/completion/disposal (`:27-65`). It is session-only.
+- `frontend/src/api/files.ts` is changed. URL bridge type lookup is at `:65-82`; wrapper is at `:301-304`. Existing path upload wrappers remain.
+- `docs/architecture/transfers-and-mounts.md` is unchanged. It documents upload/failure/resumable semantics but still needs URL-import coverage in Wrap-up.
+- `updater/download.go` is absent at base and head. Actual `backend/updater/download.go` is unchanged and is a checksum-pinned updater asset downloader, not a general arbitrary URL fetcher.
+- `frontend/e2e/upload-queue.spec.ts` is unchanged. It covers queue serialization, drive ownership, removal and source lifetime, not URL parsing/browser payloads/staging.
+- New feature files since base: `backend/services/file/url_download.go` and tests; `frontend/src/modules/url-import-model.ts` and tests; `frontend/src/ui/modals/UrlImportModal.svelte`; URL API binding and existing transfer orchestration. The uploader, failure classifier, queue implementation, updater and queue e2e were not rewritten or moved.
+
+### Design 2026-12-09 18:52 UTC
+
+Updated design against current code at head `2442fc36`; this supersedes the initial pre-implementation hook map while preserving the earlier Wails beta.22 platform record.
+
+**UI and hooks**
+- URL entry: `frontend/src/ui/AppShell.svelte:255-262` passes `onImportURL`; `frontend/src/ui/chrome/UploadMenu.svelte:176-184` renders the labelled menu item; `frontend/src/ui/modals/UrlImportModal.svelte:1-125` owns multiline input, review/remove and submit. `frontend/src/modules/transfers.ts:824-836` captures destination/encryption and enqueues the batch.
+- Drop surface: `frontend/src/ui/AppShell.svelte:332` marks `#file-list[data-file-drop-target]`; `frontend/src/ui/app/FeatureLayer.svelte:108-125` activates `activateDropOverlay` and `activateTransferSurfaces`. `frontend/src/modules/drop-overlay.ts:155-190` only displays a visual Files-drag overlay and hides on drop/dragend; `frontend/src/ui/transfers/DropOverlay.svelte:16-23` passes pointer events through. It does not parse URLs or stage File/Blob bytes.
+- Native path intake: `internal/app/run.go:70-104` enables Wails native drop, receives `DroppedFiles() []string` plus coordinates and emits `files_dropped`. `frontend/src/modules/transfers.ts:1965-1991` validates active drive/view, hit-tests the file list, captures folder and routes paths through the existing selection import.
+
+**Resolve → acquire → upload / staging**
+- Frontend parser `frontend/src/modules/url-import-model.ts:1-115` caps 20 unique URLs, 8 KiB UTF-8 bytes per URL and 163,860 aggregate paste bytes; it scans line boundaries without `split()` and retains at most 20 invalid diagnostics. Modal is `UrlImportModal.svelte:1-125`.
+- `uploadURLBatch` at `transfers.ts:698-823` handles sequential items, Activity indices, cancellation and failures. It calls the Wails wrapper `frontend/src/api/files.ts:65-82,301-304`, reaching `App.ImportURLToDriveFS` at `internal/app/app.go:347-396`.
+- App validates the captured drive, begins a tracked upload-transfer context, calls `URLDownloader.Download`, emits throttled `url_import_progress`, then passes `[]string{download.Path}` and captured parent/encryption to `svc.UploadWithFailures`. Existing Telegram uploader is `backend/services/file/upload_failures.go:42-55` and `upload.go:315-350`; no second Telegram sender exists.
+- Staging root is `datadir.CacheDir()` (`backend/datadir/datadir.go:60-76`), default private app cache. Downloader creates a unique `tdrive-url-import-*` directory (0700) and staged file (0600), `url_download.go:200-218`. Physical basename is sanitized remote filename within private random directory, not an opaque basename; this is a design deviation retained for compatibility with path-based uploader naming.
+- Partial/error/cancelled fetch removes stage (`url_download.go:212-222`). After success, app defers `StagedSourceReferenced`; if not durable it removes parent stage directory (`app.go:379-395`). Current URL cap equals min resumable threshold and resumable path requires strictly greater plaintext size and unencrypted (`url_download.go:24`, `upload.go:337-344`), so current URL imports do not become resumable.
+- Crash cleanup: `backend/core/engine.go:181-183` calls `datadir.CleanupCacheTemps()` before engine construction; `backend/datadir/datadir.go:12-22,92-119` sweeps app-owned `tdrive-url-import-*` directories. Logout drains transfers before cleanup (`internal/app/logout.go:36-49`); shutdown cancels/drains before `Engine.Close` (`internal/app/app.go:885-905`), through transfer-state `stopAndWait` (`internal/app/transfer_state.go:111-150`).
+
+**Wails drop payloads / U3**
+- TDrive has `EnableFileDrop: true` and native event carries paths only (`internal/app/run.go:75-104`). There is no current frontend consumer for `DataTransfer.files` bytes, `text/uri-list`, `text/x-moz-url` or `text/html`.
+- Required order: (1) native OS paths → existing path upload; (2) real `DataTransfer.files` → chunked staging; (3) `text/uri-list`, `text/x-moz-url` or img/video `src` from `text/html` → URL import; (4) bounded `data:` image/video → Go staging (proposed 32 MiB cap); (5) blob-only/empty/unusable → explicit unsupported feedback.
+- Wails beta.22 source finding from earlier `### Drop delivery`: Windows WebView2 leaves non-Files payloads for DOM but TDrive does not yet consume them; macOS WKWebView fallback for URL/HTML-only payload remains unproven; Linux WebKitGTK claims external `text/uri-list` then only translates `file://` to local paths, silently consuming HTTP(S) URI drags. The narrow Wails fork/patch scope QUESTION remains open. Do not claim webpage image/video drag works cross-platform.
+- No File/Blob-to-Go bridge exists yet. Proposed U3 transport: fixed 128 KiB chunks, random transfer ID, ordered offsets, Go-owned private stage, Go-enforced count/byte caps, cancel/abort cleanup; no whole-file base64. Paste only on focused import surface; ordinary paste elsewhere unchanged; revoke object URLs.
+
+**Security, bounds and states**
+- HTTP/HTTPS only; no userinfo; proxy disabled; DNS answers checked at dial time; redirects re-enter same check, max 5. IPv4/IPv6 policy blocks local/private/link-local/CGNAT/multicast/reserved/metadata (including Azure WireServer); well-known NAT64 is decoded and embedded IPv4 checked.
+- Timeouts: 10 s connect/TLS, 20 s response headers, 45 s idle read, 30 min overall. Download buffer 128 KiB. File max 2,000,000,000 bytes, Content-Length and streamed bytes checked, preserve 1 GiB free cache headroom (`url_download.go:22-31,84-152,184-270`).
+- Filename from Content-Disposition filename* then filename or URL path. Strip separators, control chars, colon, trailing dots/spaces; prefix Windows reserved devices including CONIN$/CONOUT$; limit 180 bytes UTF-8 safe (`url_download.go:420-475`). MIME/name are hints only. Errors show sanitized basename, never full signed query (`app.go:315-345`).
+- Current URL batch max20; sequential processing means effective acquisition concurrency1. Session queue has one running plus 10 waiting batches. General local/archive import maxImportItems=10,000 (`backend/services/file/import.go:20-33`) is not an acceptable U3 drop limit; proposed drop cap remains20.
+- No backend-owned aggregate URL batch byte quota exists yet. Proposed U2 8 GiB intake budget is still unimplemented; per-file caps and sequential staging are not equivalent to an aggregate quota. Uploads still use shared service semaphore.
+- URL text is now bounded: Go rejects raw >8KiB before trim/parse; frontend enforces per-line 8KiB and 163,860-byte aggregate, bounded invalid diagnostics (`url_import_model.ts:1-115`, `url_download.go:22-29,97-101`).
+- Activity currently shows queued then Downloading on first progress, then Uploading on upload-start and settles done/failed/cancelled. There is no explicit resolving or ready-to-upload display stage. Active URL cancel uses app `CancelUpload` context covering fetch and Telegram; queued rows cancel without Go bridge (`transfers.ts:635-665`). Dashboard teardown cancels active URL run (`:2030-2043`).
+
+**Outstanding**
+- U2 remains: aggregate progress currently mixes counts and bytes; active Telegram-upload phase advances file Activity but not aggregate bell progress; no backend aggregate byte budget; queue-full rejection needs visible handling.
+- U3 remains: chunked file/data staging and DOM URL/HTML event handling are not implemented; platform delivery needs Wails reviewer decision and manual tests.
+- Opaque physical names/separate display metadata remains a documented deviation; do not refactor uploader without a focused decision.
+- Translation catalog remains untouched; new UI strings are listed below for the final translation item.
+
+### CI #306 checkpoint 2026-12-09 18:52 UTC
+
+Run [48132353506](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48132353506) on code head `2442fc367d8671dae2edb80e7be7f7bdf67ce170` is active. At this snapshot the Go/frontend tests, race, browser contracts, Android, Linux, Windows and generated bindings have passed; static/vulnerability analysis has completed successfully. macOS, iOS and WebKit are queued and not counted as passes.
+
+### Additional strings to localize 2026-12-09 18:52 UTC
+
+- The pasted URL list exceeds the text limit.
+- Each URL must be 8 KiB or smaller. Oversized lines will be skipped.
+- Some lines are not valid HTTP or HTTPS URLs and will be skipped.
+- Up to 20 direct HTTP or HTTPS file links. Private-network addresses and redirects to them are blocked.
+- File size appears as each download starts.
+- The import list is limited to 20 URLs.
