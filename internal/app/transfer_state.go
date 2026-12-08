@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 )
 
 var (
-	errUploadBusy   = errors.New("another upload is already running")
-	errDownloadBusy = errors.New("another download is running; pause it before starting a new one")
+	errUploadBusy       = errors.New("another upload is already running")
+	errDownloadBusy     = errors.New("another download is running; pause it before starting a new one")
+	errTransferStopping = errors.New("transfers are stopping for logout")
 )
+
+const transferShutdownTimeout = 55 * time.Second
 
 type transferKind uint8
 
@@ -19,7 +23,9 @@ const (
 )
 
 type transferRun struct {
-	cancel context.CancelFunc
+	cancel     context.CancelFunc
+	done       chan struct{}
+	finishOnce sync.Once
 }
 
 // transferState owns cancellation and the mobile idle-timer override together.
@@ -27,6 +33,8 @@ type transferRun struct {
 type transferState struct {
 	mu            sync.Mutex
 	active        [2]*transferRun
+	runs          map[*transferRun]struct{}
+	stopping      bool
 	keepAwake     bool
 	pickerSources map[string]struct{}
 }
@@ -34,6 +42,9 @@ type transferState struct {
 func (s *transferState) begin(ctx context.Context, kind transferKind) (context.Context, func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.stopping {
+		return canceledTransfer(ctx)
+	}
 	if previous := s.active[kind]; previous != nil {
 		previous.cancel()
 	}
@@ -53,6 +64,9 @@ func (s *transferState) beginDownload(ctx context.Context) (context.Context, fun
 func (s *transferState) beginExclusive(ctx context.Context, kind transferKind, busyErr error) (context.Context, func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.stopping {
+		return nil, nil, errTransferStopping
+	}
 	if s.active[kind] != nil {
 		return nil, nil, busyErr
 	}
@@ -62,20 +76,82 @@ func (s *transferState) beginExclusive(ctx context.Context, kind transferKind, b
 
 func (s *transferState) startLocked(parent context.Context, kind transferKind) (context.Context, func()) {
 	ctx, cancel := context.WithCancel(parent)
-	run := &transferRun{cancel: cancel}
+	run := &transferRun{cancel: cancel, done: make(chan struct{})}
+	if s.runs == nil {
+		s.runs = make(map[*transferRun]struct{})
+	}
+	s.runs[run] = struct{}{}
 	s.active[kind] = run
 	s.syncKeepAwakeLocked()
 	return ctx, func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		cancel()
-		// A canceled predecessor may finish after its replacement has started.
-		// Only its own run can release the slot and the phone's awake lease.
-		if s.active[kind] == run {
-			s.active[kind] = nil
-			s.syncKeepAwakeLocked()
+		run.finishOnce.Do(func() {
+			cancel()
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			delete(s.runs, run)
+			// A canceled predecessor may finish after its replacement has started.
+			// Only its own run can release the slot and the phone's awake lease.
+			if s.active[kind] == run {
+				s.active[kind] = nil
+				s.syncKeepAwakeLocked()
+			}
+			close(run.done)
+		})
+	}
+}
+
+func canceledTransfer(parent context.Context) (context.Context, func()) {
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
+	cancel()
+	return ctx, cancel
+}
+
+// stopAndWait closes admission, cancels every in-flight transfer generation,
+// and waits until their owners have finished cleanup. The returned function
+// reopens admission if the caller's logout cleanup later fails.
+func (s *transferState) stopAndWait(ctx context.Context) (func(), error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s.mu.Lock()
+	if s.stopping {
+		s.mu.Unlock()
+		return nil, errTransferStopping
+	}
+	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
+	s.stopping = true
+	runs := make([]*transferRun, 0, len(s.runs))
+	for run := range s.runs {
+		runs = append(runs, run)
+		run.cancel()
+	}
+	s.mu.Unlock()
+
+	for _, run := range runs {
+		select {
+		case <-run.done:
+		case <-ctx.Done():
+			s.mu.Lock()
+			s.stopping = false
+			s.mu.Unlock()
+			return nil, ctx.Err()
 		}
 	}
+
+	var resumeOnce sync.Once
+	return func() {
+		resumeOnce.Do(func() {
+			s.mu.Lock()
+			s.stopping = false
+			s.mu.Unlock()
+		})
+	}, nil
 }
 
 func (s *transferState) cancel(kind transferKind) {

@@ -433,6 +433,9 @@ func (a *App) uploadToDriveFS(filePaths []string, parentIDs []string, encrypt bo
 	// Finished attempts retain their readable source bytes for safe manual
 	// retries, but no longer own disposable queued picker entries.
 	defer a.transfers.forgetPickerSources(sources)
+	if err := ctx.Err(); err != nil {
+		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures(sources, err)}
+	}
 	filePaths, staged, err := a.stageMobileUploadPaths(ctx, filePaths, encrypt)
 	if err != nil {
 		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures(sources, err)}
@@ -584,6 +587,9 @@ func (a *App) importPaths(paths []string, parentID string, encrypt bool, extract
 	}
 	defer finish()
 	defer a.transfers.forgetPickerSources(paths)
+	if err := ctx.Err(); err != nil {
+		return operationFailure(err)
+	}
 	a.sweepOrphanParts(ctx, channelID)
 	if retryFiles != nil {
 		sources, err := svc.RunImportWithRetry(ctx, channelID, paths, parentID, encrypt, extractArchives, fileConflict)
@@ -882,6 +888,17 @@ func (a *App) ServiceShutdown() error {
 	a.backendStopped = true
 	a.backendStartupMu.Unlock()
 	a.finishBackendStartup(context.Canceled)
+
+	// ServiceStartup's lifecycle context is canceled immediately before this
+	// hook. Drain tracked operations before Engine.Close so their deferred
+	// staging and database cleanup still has live services to use.
+	shutdownCtx, cancelTransfers := context.WithTimeout(context.Background(), transferShutdownTimeout)
+	_, transferErr := a.transfers.stopAndWait(shutdownCtx)
+	cancelTransfers()
+	if transferErr != nil && !errors.Is(transferErr, errTransferStopping) {
+		fmt.Printf("Warning: Failed to drain transfers before shutdown: %v\n", transferErr)
+	}
+
 	if a.drives != nil {
 		a.drives.sourceCopies.suspend()
 	}
