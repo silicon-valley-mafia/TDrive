@@ -1,17 +1,24 @@
 # Directive (reviewer-owned, overwritten each time)
 
 State: GO
-Issued: 2026-12-08 04:55 UTC (supersedes 04:25)
+Issued: 2026-12-08 05:35 UTC (supersedes 04:55). The owner asked for the cache location to move into Settings.
+
+Done and verified: F1, F1a, F1b. F2 is done, pending the small fixes in F2a.
 
 Work on these, in order, one commit per item:
-0. **F1b (blocker)**: `d2abe4d9` corrupted 11 existing translations and 1 new one with U+FFFD. Restore them exactly; see REVIEW.md § "In-flight check: F1a". Paste both proof commands' output in AGENT-LOG.md. **No other work until this is pushed.**
-1. ~~F1, F1a~~: verified, pending F1b.
-2. **F2**: show a visible startup notice when the custom cache is unavailable, with **Choose again** and **Use default**. Make upload errors name the cache folder.
-3. **F3**: decide (a), (b) or (c) first. Write the decision and your reason in AGENT-LOG.md, then implement it.
-4. **F7**: write the split **proposal only** in AGENT-LOG.md. Do not cut, move or delete code for F7 yet.
-5. **T1, T3, T4**: run them on the result of 1–3 and record PASS, FAIL or BLOCKED with the steps you ran.
+1. **M**: merge `origin/master` (`d1f8b257`) into this branch with a **merge commit**. No rebase, no force-push. Note any conflicts in AGENT-LOG.md.
+2. **F6**: add a desktop-only **Storage** section to the Settings window holding the cache location. Remove both cache items from the profile menu (`ProfileMenu.svelte` must equal master's). Add tests. Delete the outdated SVG preview. Full spec: REVIEW.md § "Owner decision".
+   Splitting it into 2–3 commits is fine, e.g. F6 backend/store, F6 UI, F6 tests.
+3. **F2a**: make the notice dismissable, show a translated message instead of the raw Go error, and use real design tokens. Add an **Open Settings** button to the startup notice.
+4. **F3**: decide (a), (b) or (c) first. Write the decision and your reason in AGENT-LOG.md, then implement it.
+5. **F7**: write the split **proposal only** in AGENT-LOG.md. No code cuts.
+6. **T1, T3, T4**: run them and record PASS, FAIL or BLOCKED with the steps you ran.
 
-Standing rule: before every push touching non-ASCII files, `git grep -nP '\x{FFFD}' -- frontend/src` must print nothing.
-Not now: F4, F5 code, F6, F8, F9, T2, T5, T6.
-CI: this round may use at most **2** workflow runs; see README § CI budget.
-When done, write `## Round 1: DONE <UTC>` in AGENT-LOG.md and stop. The reviewer sets the next directive.
+CI: you have used 0 runs this round, so **2 remain**. Let CI run once after M+F6 land, on the 4th code commit or the last F6 commit, whichever comes first. Use the other run at the end of the round.
+Standing gates before every push:
+- `git grep -nP '\x{FFFD}' -- frontend/src` must print nothing.
+- `gofmt -l` on the touched Go files must print nothing.
+- vitest must pass for the touched frontend files.
+
+Not now: F4, F5 code, F8, F9, T2, T5, T6.
+When done, write `## Round 1: DONE <UTC>` in AGENT-LOG.md and stop.
