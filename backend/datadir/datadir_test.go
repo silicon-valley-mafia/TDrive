@@ -136,10 +136,19 @@ func TestCleanupCacheTempsRemovesOnlyOwnedScratchFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"tdrive-upload-orphan", "tdrive-enc-orphan", ".tdrive-upload-part-orphan", "tdrive-mountdav-put-orphan", "tdrive-url-import-orphan"} {
+	for _, name := range []string{
+		"tdrive-upload-orphan", "tdrive-enc-orphan", ".tdrive-upload-part-orphan", "tdrive-mountdav-put-orphan",
+	} {
 		if err := os.WriteFile(filepath.Join(cacheDir, name), []byte("private"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+	urlDir := filepath.Join(cacheDir, "tdrive-url-import-orphan")
+	if err := os.Mkdir(urlDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(urlDir, "video.mp4"), []byte("private"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(cacheDir, "keep.cache"), []byte("unrelated"), 0o600); err != nil {
 		t.Fatal(err)
@@ -148,12 +157,16 @@ func TestCleanupCacheTempsRemovesOnlyOwnedScratchFiles(t *testing.T) {
 	if err := CleanupCacheTemps(); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"tdrive-upload-orphan", "tdrive-enc-orphan", ".tdrive-upload-part-orphan", "tdrive-mountdav-put-orphan"} {
+	for _, name := range []string{
+		"tdrive-upload-orphan", "tdrive-enc-orphan", ".tdrive-upload-part-orphan", "tdrive-mountdav-put-orphan",
+	} {
 		if _, err := os.Stat(filepath.Join(cacheDir, name)); !os.IsNotExist(err) {
 			t.Fatalf("owned temp %q remains: %v", name, err)
 		}
 	}
-	if _, err := os.Stat(urlDir); !os.IsNotExist(err) { t.Fatalf("URL import scratch directory remains: %v", err) }
+	if _, err := os.Stat(urlDir); !os.IsNotExist(err) {
+		t.Fatalf("URL import scratch directory remains: %v", err)
+	}
 	if _, err := os.Stat(filepath.Join(cacheDir, "keep.cache")); err != nil {
 		t.Fatalf("unrelated cache removed: %v", err)
 	}

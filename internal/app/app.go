@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"TDrive/backend"
 	"TDrive/backend/applog"
@@ -312,15 +313,31 @@ func (a *App) CancelDownload() {
 
 func urlFailureName(raw string) string {
 	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil { return "URL import" }
+	if err != nil {
+		return "URL import"
+	}
 	name := filepath.Base(u.Path)
-	if name == "." || name == "/" || name == "" { name = u.Hostname() }
+	if name == "." || name == "/" || name == "" {
+		name = u.Hostname()
+	}
+	name = strings.ReplaceAll(name, "\\", "/")
+	name = filepath.Base(name)
 	name = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || r == '/' || r == '\\' { return -1 }
+		if r < 0x20 || r == 0x7f || r == '/' || r == '\\' {
+			return -1
+		}
 		return r
 	}, name)
-	if name == "" { return "URL import" }
-	if len(name) > 160 { name = name[:160] }
+	if name == "" || name == "." || name == ".." {
+		return "URL import"
+	}
+	for len(name) > 160 {
+		_, width := utf8.DecodeLastRuneInString(name)
+		if width <= 0 {
+			break
+		}
+		name = name[:len(name)-width]
+	}
 	return name
 }
 
@@ -345,15 +362,28 @@ func (a *App) ImportURLToDriveFS(rawURL, parentID string, encrypt bool, expected
 	if err != nil {
 		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
 	}
-	download, err := fileservice.NewURLDownloader().Download(ctx, rawURL, cacheDir, func(received, total int64) { a.emit("url_import_progress", received, total) })
+	lastProgressAt := time.Time{}
+	download, err := fileservice.NewURLDownloader().Download(ctx, rawURL, cacheDir, func(received, total int64) {
+		now := time.Now()
+		if !lastProgressAt.IsZero() && now.Sub(lastProgressAt) < 200*time.Millisecond && (total <= 0 || received < total) {
+			return
+		}
+		lastProgressAt = now
+		a.emit("url_import_progress", received, total)
+	})
 	if err != nil {
 		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
 	}
+	a.emit("url_import_progress", download.Size, download.Size)
 	defer func() {
 		checkCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		retained, checkErr := svc.StagedSourceReferenced(checkCtx, download.Path)
-		if checkErr == nil && retained {
+		if checkErr != nil {
+			slog.Warn("could not check URL import staging ownership", "name", filepath.Base(download.Path), "error", checkErr)
+			return
+		}
+		if retained {
 			return
 		}
 		if removeErr := os.RemoveAll(filepath.Dir(download.Path)); removeErr != nil && !os.IsNotExist(removeErr) {

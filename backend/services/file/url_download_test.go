@@ -3,155 +3,321 @@ package file
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
 type urlTestResolver struct {
-	ips []netip.Addr
+	ips    []netip.Addr
 	byHost map[string][]netip.Addr
 }
+
 func (r urlTestResolver) LookupNetIP(_ context.Context, _ string, host string) ([]netip.Addr, error) {
-	if ips, ok := r.byHost[strings.ToLower(host)]; ok { return ips, nil }
+	if ips, ok := r.byHost[strings.ToLower(host)]; ok {
+		return ips, nil
+	}
 	return r.ips, nil
 }
+
+func testServerURL(t *testing.T, server *httptest.Server, host string) string {
+	t.Helper()
+	parsed, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, err := net.SplitHostPort(parsed.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed.Host = net.JoinHostPort(host, port)
+	return parsed.String()
+}
+
 func localURLDialer(t *testing.T, listeners ...net.Listener) func(context.Context, string, string) (net.Conn, error) {
 	t.Helper()
-	byPort := make(map[string]string)
+	byPort := make(map[string]string, len(listeners))
 	for _, listener := range listeners {
 		_, port, err := net.SplitHostPort(listener.Addr().String())
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		byPort[port] = listener.Addr().String()
 	}
 	return func(ctx context.Context, network, address string) (net.Conn, error) {
 		_, port, err := net.SplitHostPort(address)
-		if err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
 		local, ok := byPort[port]
-		if !ok { return nil, errors.New("no test listener for destination port") }
+		if !ok {
+			return nil, errors.New("no test listener for destination port")
+		}
 		return (&net.Dialer{}).DialContext(ctx, network, local)
 	}
+}
+
+func testURLDownloader() *URLDownloader {
+	d := NewURLDownloader()
+	d.Resolver = urlTestResolver{ips: []netip.Addr{netip.MustParseAddr("8.8.8.8")}}
+	return d
 }
 
 func TestURLDownloaderStreamsAndSanitizesFilename(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Disposition", `attachment; filename="../../CON.txt"`)
-		w.Header().Set("Content-Length", "5")
-		_, _ = w.Write([]byte("hello"))
+		_, _ = io.WriteString(w, "hello")
 	}))
 	defer server.Close()
+
 	dir := t.TempDir()
-	d := NewURLDownloader()
-	d.Resolver = urlTestResolver{ips: []netip.Addr{netip.MustParseAddr("8.8.8.8")}}
+	d := testURLDownloader()
 	d.dialOverride = localURLDialer(t, server.Listener)
-	result, err := d.Download(context.Background(), server.URL+"/ignored", dir, nil)
-	if err != nil { t.Fatal(err) }
-	defer os.Remove(result.Path)
-	if result.Name != "_CON.txt" || result.Size != 5 { t.Fatalf("result = %+v", result) }
+	result, err := d.Download(context.Background(), testServerURL(t, server, "source.test")+"/ignored", dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(filepath.Dir(result.Path))
+
+	if result.Name != "_CON.txt" || result.Size != 5 {
+		t.Fatalf("result = %+v", result)
+	}
 	data, err := os.ReadFile(result.Path)
-	if err != nil || string(data) != "hello" { t.Fatalf("file = %q, err=%v", data, err) }
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 1 || strings.HasSuffix(entries[0].Name(), ".part") { t.Fatalf("staging entries = %v, err=%v", entries, err) }
+	if err != nil || string(data) != "hello" {
+		t.Fatalf("file = %q, err = %v", data, err)
+	}
+	info, err := os.Stat(filepath.Dir(result.Path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o700 {
+		t.Fatalf("staging directory permissions = %o, want 700", info.Mode().Perm())
+	}
+	info, err = os.Stat(result.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("staged file permissions = %o, want 600", info.Mode().Perm())
+	}
 }
 
-func TestURLDownloaderRejectsOversizeHeaderAndBody(t *testing.T) {
-	for _, tc := range []struct{name string; contentLength string; body string}{
-		{name:"header", contentLength:"9", body:"small"},
-		{name:"stream", contentLength:"", body:"0123456789"},
+func TestURLDownloaderRejectsOversizeByHeaderAndStream(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		contentLength string
+		body          string
+	}{
+		{name: "content-length", contentLength: "9", body: "012345678"},
+		{name: "streamed bytes", body: "012345678"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if tc.contentLength != "" { w.Header().Set("Content-Length", tc.contentLength) }
-				_, _ = w.Write([]byte(tc.body))
+				if tc.contentLength != "" {
+					w.Header().Set("Content-Length", tc.contentLength)
+					_, _ = io.WriteString(w, tc.body)
+					return
+				}
+				// Flush headers first so net/http uses chunked transfer and
+				// the client cannot know the body size from Content-Length.
+				w.WriteHeader(http.StatusOK)
+				w.(http.Flusher).Flush()
+				_, _ = io.WriteString(w, tc.body)
 			}))
 			defer server.Close()
-			d := NewURLDownloader()
+
+			d := testURLDownloader()
 			d.MaxBytes = 8
-			d.Resolver = urlTestResolver{ips: []netip.Addr{netip.MustParseAddr("8.8.8.8")}}
 			d.dialOverride = localURLDialer(t, server.Listener)
-			_, err := d.Download(context.Background(), server.URL, t.TempDir(), nil)
-			if !errors.Is(err, ErrURLDownloadTooLarge) { t.Fatalf("error = %v", err) }
+			dir := t.TempDir()
+			_, err := d.Download(context.Background(), testServerURL(t, server, "size.test"), dir, nil)
+			if !errors.Is(err, ErrURLDownloadTooLarge) {
+				t.Fatalf("error = %v, want ErrURLDownloadTooLarge", err)
+			}
+			entries, readErr := os.ReadDir(dir)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if len(entries) != 0 {
+				t.Fatalf("partial staging retained: %v", entries)
+			}
 		})
 	}
 }
 
-func TestURLDownloaderRejectsUnsafeDNSAnswers(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("data")) }))
+func TestURLDownloaderRejectsUnsafeDNSAnswersAtDial(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "unexpected")
+	}))
 	defer server.Close()
-	for _, ip := range []string{"127.0.0.1", "10.0.0.1", "169.254.169.254", "100.64.0.1", "::1", "fc00::1", "fe80::1", "::ffff:127.0.0.1"} {
-		d := NewURLDownloader()
-		d.Resolver = urlTestResolver{ips: []netip.Addr{netip.MustParseAddr(ip)}}
-		d.dialOverride = localURLDialer(t, server.Listener)
-		_, err := d.Download(context.Background(), server.URL, t.TempDir(), nil)
-		if !errors.Is(err, ErrURLDownloadBlocked) { t.Errorf("DNS answer %s: error=%v", ip, err) }
+
+	for _, rawIP := range []string{
+		"127.0.0.1", "10.0.0.1", "169.254.169.254", "100.64.0.1",
+		"::1", "fc00::1", "fe80::1", "::ffff:127.0.0.1",
+	} {
+		t.Run(rawIP, func(t *testing.T) {
+			d := NewURLDownloader()
+			d.Resolver = urlTestResolver{ips: []netip.Addr{netip.MustParseAddr(rawIP)}}
+			d.dialOverride = localURLDialer(t, server.Listener)
+			_, err := d.Download(context.Background(), testServerURL(t, server, "private.test")+"?token=secret", t.TempDir(), nil)
+			if strings.Contains(fmt.Sprint(err), "secret") {
+				t.Fatalf("error leaked URL query: %v", err)
+			}
+			if !errors.Is(err, ErrURLDownloadBlocked) {
+				t.Fatalf("error = %v, want ErrURLDownloadBlocked", err)
+			}
+		})
 	}
 }
 
-func TestURLDownloaderRejectsPrivateRedirect(t *testing.T) {
+func TestURLDownloaderRevalidatesPrivateRedirect(t *testing.T) {
 	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Location", "http://redirect.private.test/private")
 		w.WriteHeader(http.StatusFound)
 	}))
 	defer redirect.Close()
-	d := NewURLDownloader()
+
+	d := testURLDownloader()
 	d.Resolver = urlTestResolver{
-		ips: []netip.Addr{netip.MustParseAddr("8.8.8.8")},
+		ips:    []netip.Addr{netip.MustParseAddr("8.8.8.8")},
 		byHost: map[string][]netip.Addr{"redirect.private.test": {netip.MustParseAddr("127.0.0.1")}},
 	}
 	d.dialOverride = localURLDialer(t, redirect.Listener)
-	_, err := d.Download(context.Background(), redirect.URL, t.TempDir(), nil)
-	if !errors.Is(err, ErrURLDownloadBlocked) { t.Fatalf("error = %v, want blocked", err) }
+	_, err := d.Download(context.Background(), testServerURL(t, redirect, "source.test"), t.TempDir(), nil)
+	if !errors.Is(err, ErrURLDownloadBlocked) {
+		t.Fatalf("error = %v, want ErrURLDownloadBlocked", err)
+	}
 }
 
-func TestURLDownloaderStripsSensitiveHeadersOnCrossOriginRedirect(t *testing.T) {
-	var authorization, cookie string
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		authorization = r.Header.Get("Authorization")
-		cookie = r.Header.Get("Cookie")
-		_, _ = w.Write([]byte("safe"))
+func TestURLDownloaderFollowsAllowedRedirectChain(t *testing.T) {
+	final := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Disposition", `attachment; filename="final.mp4"`)
+		_, _ = io.WriteString(w, "video")
 	}))
-	defer target.Close()
+	defer final.Close()
+	middle := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, testServerURL(t, final, "final.test"), http.StatusFound)
+	}))
+	defer middle.Close()
 	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, target.URL, http.StatusFound)
+		http.Redirect(w, r, testServerURL(t, middle, "middle.test"), http.StatusFound)
 	}))
 	defer source.Close()
-	u, _ := url.Parse(source.URL)
-	d := NewURLDownloader()
-	d.Resolver = urlTestResolver{ips: []netip.Addr{netip.MustParseAddr("8.8.8.8")}}
-	d.dialOverride = localURLDialer(t, source.Listener, target.Listener)
-	_, err := d.Download(context.Background(), u.String(), t.TempDir(), nil)
-	if err != nil { t.Fatal(err) }
-	if authorization != "" || cookie != "" { t.Fatalf("sensitive headers crossed origin: authorization=%q cookie=%q", authorization, cookie) }
+
+	d := testURLDownloader()
+	d.dialOverride = localURLDialer(t, source.Listener, middle.Listener, final.Listener)
+	result, err := d.Download(context.Background(), testServerURL(t, source, "source.test"), t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(filepath.Dir(result.Path))
+	if result.Name != "final.mp4" || result.Size != int64(len("video")) {
+		t.Fatalf("result = %+v", result)
+	}
+}
+
+func TestURLDownloaderCapsRedirectCount(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next := r.URL.Query().Get("n")
+		if next == "" {
+			next = "0"
+		}
+		http.Redirect(w, r, "/?n="+next+"x", http.StatusFound)
+	}))
+	defer server.Close()
+
+	d := testURLDownloader()
+	d.dialOverride = localURLDialer(t, server.Listener)
+	_, err := d.Download(context.Background(), testServerURL(t, server, "loop.test"), t.TempDir(), nil)
+	if !errors.Is(err, ErrURLDownloadTooManyRedirects) {
+		t.Fatalf("error = %v, want ErrURLDownloadTooManyRedirects", err)
+	}
+}
+
+func TestStripRedirectCredentialsOnlyAcrossAuthorities(t *testing.T) {
+	previous, _ := url.Parse("https://example.test/one")
+	sameOrigin, _ := url.Parse("https://example.test/two")
+	request := &http.Request{URL: sameOrigin, Header: make(http.Header)}
+	request.Header.Set("Authorization", "Bearer secret")
+	request.Header.Set("Cookie", "session=secret")
+	request.Header.Set("Proxy-Authorization", "Basic secret")
+	request.Header.Set("Referer", "https://example.test/path?token=secret")
+	stripRedirectCredentials(request, previous)
+	if request.Header.Get("Authorization") == "" || request.Header.Get("Cookie") == "" || request.Header.Get("Proxy-Authorization") == "" || request.Header.Get("Referer") == "" {
+		t.Fatal("same-authority redirect unexpectedly stripped headers")
+	}
+
+	crossOrigin, _ := url.Parse("https://other.test/file")
+	request.URL = crossOrigin
+	stripRedirectCredentials(request, previous)
+	for _, name := range []string{"Authorization", "Cookie", "Proxy-Authorization", "Referer"} {
+		if got := request.Header.Get(name); got != "" {
+			t.Errorf("%s survived cross-authority redirect: %q", name, got)
+		}
+	}
 }
 
 func TestURLDownloaderTimeoutAndCancellation(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		if flusher, ok := w.(http.Flusher); ok { flusher.Flush() }
+		w.(http.Flusher).Flush()
 		time.Sleep(250 * time.Millisecond)
-		_, _ = w.Write([]byte("late"))
+		_, _ = io.WriteString(w, "late")
 	}))
 	defer server.Close()
-	d := NewURLDownloader()
+
+	d := testURLDownloader()
 	d.OverallTimeout = 80 * time.Millisecond
-	d.Resolver = urlTestResolver{ips: []netip.Addr{netip.MustParseAddr("8.8.8.8")}}
 	d.dialOverride = localURLDialer(t, server.Listener)
-	_, err := d.Download(context.Background(), server.URL, t.TempDir(), nil)
-	if !errors.Is(err, ErrURLDownloadTimeout) { t.Fatalf("timeout error = %v", err) }
+	_, err := d.Download(context.Background(), testServerURL(t, server, "timeout.test"), t.TempDir(), nil)
+	if !errors.Is(err, ErrURLDownloadTimeout) {
+		t.Fatalf("overall timeout error = %v", err)
+	}
+
+	d.OverallTimeout = time.Second
+	d.IdleTimeout = 50 * time.Millisecond
+	_, err = d.Download(context.Background(), testServerURL(t, server, "timeout.test"), t.TempDir(), nil)
+	if !errors.Is(err, ErrURLDownloadTimeout) {
+		t.Fatalf("idle timeout error = %v", err)
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err = d.Download(ctx, server.URL, t.TempDir(), nil)
-	if !errors.Is(err, context.Canceled) { t.Fatalf("cancel error = %v", err) }
+	_, err = d.Download(ctx, testServerURL(t, server, "timeout.test"), t.TempDir(), nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancel error = %v", err)
+	}
+}
+
+func TestURLDownloaderRejectsHTMLLandingPage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, "<!doctype html><html><body>watch page</body></html>")
+	}))
+	defer server.Close()
+
+	d := testURLDownloader()
+	d.dialOverride = localURLDialer(t, server.Listener)
+	_, err := d.Download(context.Background(), testServerURL(t, server, "page.test")+"/watch", t.TempDir(), nil)
+	if !errors.Is(err, ErrURLDownloadNotDirectFile) {
+		t.Fatalf("error = %v, want ErrURLDownloadNotDirectFile", err)
+	}
 }
 
 func TestURLDownloaderRejectsInvalidURLs(t *testing.T) {
-	for _, raw := range []string{"", "file:///etc/passwd", "ftp://example.com/file", "https://user:pass@example.com/file", "javascript:alert(1)", "blob:https://example.com/id"} {
+	for _, raw := range []string{
+		"", "file:///etc/passwd", "ftp://example.test/file",
+		"https://user:pass@example.test/file", "javascript:alert(1)", "blob:https://example.test/id",
+	} {
 		if _, err := NewURLDownloader().Download(context.Background(), raw, t.TempDir(), nil); !errors.Is(err, ErrURLDownloadInvalid) {
 			t.Errorf("%q: error = %v", raw, err)
 		}
@@ -159,21 +325,43 @@ func TestURLDownloaderRejectsInvalidURLs(t *testing.T) {
 }
 
 func TestSafeURLDownloadFilename(t *testing.T) {
-	source, _ := url.Parse("https://example.com/a%20video.mp4")
-	if got := safeURLDownloadFilename("", source); got != "a video.mp4" { t.Fatalf("fallback = %q", got) }
-	if got := safeURLDownloadFilename(`attachment; filename="..\\NUL.avi"`, source); got != "_NUL.avi" { t.Fatalf("reserved name = %q", got) }
-	if got := safeURLDownloadFilename(`attachment; filename="bad-name.mp4"`, source); got != "bad-name.mp4" { t.Fatalf("name = %q", got) }
+	source, _ := url.Parse("https://example.test/a%20video.mp4")
+	if got := safeURLDownloadFilename("", source); got != "a video.mp4" {
+		t.Fatalf("fallback = %q", got)
+	}
+	if got := safeURLDownloadFilename(`attachment; filename="..\\NUL.avi"`, source); got != "_NUL.avi" {
+		t.Fatalf("reserved name = %q", got)
+	}
+	if got := safeURLDownloadFilename(`attachment; filename="bad-name.mp4"`, source); got != "bad-name.mp4" {
+		t.Fatalf("ordinary name = %q", got)
+	}
+	if got := safeURLDownloadFilename(`attachment; filename*=UTF-8''caf%C3%A9.mp4`, source); got != "café.mp4" {
+		t.Fatalf("RFC 5987 filename = %q", got)
+	}
+	if got := safeURLDownloadFilename(`attachment; filename="CON .txt"`, source); got != "_CON .txt" {
+		t.Fatalf("reserved name with padding = %q", got)
+	}
 }
 
 func TestPublicInternetIPPolicy(t *testing.T) {
-	for _, raw := range []string{"127.0.0.1","10.0.0.1","100.64.0.1","169.254.1.1","192.0.2.1","198.18.0.1","224.0.0.1","240.0.0.1","::1","fc00::1","fe80::1","2001:db8::1","::ffff:127.0.0.1"} {
-		if publicInternetIP(netip.MustParseAddr(raw)) { t.Errorf("accepted reserved IP %s", raw) }
+	for _, raw := range []string{
+		"0.0.0.0", "127.0.0.1", "10.0.0.1", "100.64.0.1", "169.254.1.1",
+		"192.0.2.1", "198.18.0.1", "224.0.0.1", "240.0.0.1", "::1", "fc00::1",
+		"fe80::1", "2001:db8::1", "::ffff:127.0.0.1",
+	} {
+		if publicInternetIP(netip.MustParseAddr(raw)) {
+			t.Errorf("accepted reserved IP %s", raw)
+		}
 	}
-	for _, raw := range []string{"8.8.8.8","1.1.1.1","2606:4700:4700::1111"} {
-		if !publicInternetIP(netip.MustParseAddr(raw)) { t.Errorf("rejected public IP %s", raw) }
+	for _, raw := range []string{"8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"} {
+		if !publicInternetIP(netip.MustParseAddr(raw)) {
+			t.Errorf("rejected public IP %s", raw)
+		}
 	}
 }
 
-func TestURLDownloaderMaxBytesDefaultsToTelegramUploadCap(t *testing.T) {
-	if NewURLDownloader().MaxBytes != URLDownloadMaxBytes { t.Fatalf("max bytes = %d", NewURLDownloader().MaxBytes) }
+func TestURLDownloaderMaxBytesDefault(t *testing.T) {
+	if got := NewURLDownloader().MaxBytes; got != URLDownloadMaxBytes {
+		t.Fatalf("maximum = %d, want %d", got, URLDownloadMaxBytes)
+	}
 }

@@ -1,6 +1,7 @@
 package file
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -34,6 +35,8 @@ var (
 	ErrURLDownloadTooLarge = errors.New("download exceeds the maximum file size")
 	ErrURLDownloadInvalid = errors.New("unsupported or invalid URL")
 	ErrURLDownloadTimeout = errors.New("download timed out")
+	ErrURLDownloadTooManyRedirects = errors.New("too many redirects")
+	ErrURLDownloadNotDirectFile = errors.New("link does not point to a directly downloadable file")
 )
 
 type URLDownloadResult struct {
@@ -43,8 +46,12 @@ type URLDownloadResult struct {
 	ContentType string `json:"content_type"`
 }
 
+type URLIPResolver interface {
+	LookupNetIP(context.Context, string, string) ([]netip.Addr, error)
+}
+
 type URLDownloader struct {
-	Resolver *net.Resolver
+	Resolver URLIPResolver
 	// dialOverride is used by package tests to route a validated public dial
 	// target to a local test listener. Production instances leave it nil.
 	dialOverride func(context.Context, string, string) (net.Conn, error)
@@ -122,12 +129,10 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	client := &http.Client{
 		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) > urlDownloadMaxRedirects { return errors.New("too many redirects") }
+			if len(via) > urlDownloadMaxRedirects { return ErrURLDownloadTooManyRedirects }
 			if !validDirectURL(req.URL) { return ErrURLDownloadBlocked }
-			if len(via) > 0 && !sameURLAuthority(via[len(via)-1].URL, req.URL) {
-				req.Header.Del("Authorization")
-				req.Header.Del("Cookie")
-				req.Header.Del("Proxy-Authorization")
+			if len(via) > 0 {
+				stripRedirectCredentials(req, via[len(via)-1].URL)
 			}
 			return nil
 		},
@@ -139,6 +144,7 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, errURLDownloadIdle) { return result, ErrURLDownloadTimeout }
 		if errors.Is(err, ErrURLDownloadBlocked) { return result, ErrURLDownloadBlocked }
+		if errors.Is(err, ErrURLDownloadTooManyRedirects) { return result, ErrURLDownloadTooManyRedirects }
 		if ctx.Err() != nil { return result, ctx.Err() }
 		return result, fmt.Errorf("download from %s failed", source.Hostname())
 	}
@@ -150,6 +156,21 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 
 	filename := safeURLDownloadFilename(response.Header.Get("Content-Disposition"), response.Request.URL)
 	if filename == "" { return result, errors.New("download file name could not be determined") }
+
+	reader := &idleTimeoutReader{reader: response.Body, timeout: idleTimeout, cancel: cancel}
+	prefix := make([]byte, 512)
+	prefixSize, sniffErr := io.ReadFull(reader, prefix)
+	if sniffErr != nil && !errors.Is(sniffErr, io.EOF) && !errors.Is(sniffErr, io.ErrUnexpectedEOF) {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(sniffErr, errURLDownloadIdle) {
+			return result, ErrURLDownloadTimeout
+		}
+		if ctx.Err() != nil { return result, ctx.Err() }
+		return result, errors.New("download response could not be read")
+	}
+	if prefixSize == 0 { return result, errors.New("downloaded file is empty") }
+	if isHTMLResponse(response.Header.Get("Content-Type"), filename, prefix[:prefixSize]) {
+		return result, ErrURLDownloadNotDirectFile
+	}
 
 	stageDir, createErr := os.MkdirTemp(stagingDir, "tdrive-url-import-")
 	if createErr != nil { return result, fmt.Errorf("create private URL staging directory: %w", createErr) }
@@ -174,7 +195,7 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 		}
 	}()
 
-	reader := &idleTimeoutReader{reader: response.Body, timeout: idleTimeout, cancel: cancel}
+	body := io.MultiReader(bytes.NewReader(prefix[:prefixSize]), reader)
 	buffer := make([]byte, urlDownloadBufferSize)
 	var written int64
 	for {
@@ -182,7 +203,7 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 			if errors.Is(err, context.DeadlineExceeded) { return result, ErrURLDownloadTimeout }
 			return result, err
 		}
-		n, readErr := reader.Read(buffer)
+		n, readErr := body.Read(buffer)
 		if n > 0 {
 			if int64(n) > maxBytes-written { return result, ErrURLDownloadTooLarge }
 			wn, writeErr := staged.Write(buffer[:n])
@@ -264,6 +285,29 @@ func publicInternetIP(ip netip.Addr) bool {
 	return true
 }
 
+func isHTMLResponse(contentType, filename string, prefix []byte) bool {
+	extension := strings.ToLower(filepath.Ext(filename))
+	if extension == ".html" || extension == ".htm" {
+		return false
+	}
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err == nil && (mediaType == "text/html" || mediaType == "application/xhtml+xml") {
+		return true
+	}
+	detected, _, err := mime.ParseMediaType(http.DetectContentType(prefix))
+	return err == nil && (detected == "text/html" || detected == "application/xhtml+xml")
+}
+
+func stripRedirectCredentials(req *http.Request, previous *url.URL) {
+	if req == nil || previous == nil || req.URL == nil || sameURLAuthority(previous, req.URL) {
+		return
+	}
+	req.Header.Del("Authorization")
+	req.Header.Del("Cookie")
+	req.Header.Del("Proxy-Authorization")
+	req.Header.Del("Referer")
+}
+
 func sameURLAuthority(a, b *url.URL) bool {
 	if a == nil || b == nil { return false }
 	port := func(u *url.URL) string {
@@ -293,7 +337,7 @@ func safeURLDownloadFilename(disposition string, source *url.URL) string {
 	}, name)
 	name = strings.TrimRight(strings.TrimSpace(name), ". ")
 	if name == "" || name == "." || name == ".." { return "" }
-	stem := strings.ToUpper(strings.TrimSuffix(name, filepath.Ext(name)))
+	stem := strings.ToUpper(strings.TrimRight(strings.TrimSpace(strings.TrimSuffix(name, filepath.Ext(name))), ". "))
 	switch stem {
 	case "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
 		name = "_" + name

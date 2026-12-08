@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"strings"
 )
 
 // appDir is the per-app subdirectory every TDrive file lives under, kept the
