@@ -2004,4 +2004,21 @@ func TestRemoveTempFileCleansSourceLocalTempThroughSymlinkedDirectory(t *testing
 		t.Fatalf("resolved source-local temp still exists: %v", err)
 	}
 }
+func TestCreateCacheTempErrorNamesUnavailableCustomCacheFolder(t *testing.T) {
+	clearOverride(t)
+	base := filepath.Join(t.TempDir(), "unavailable-volume")
+	SetCustomCache(base, "saved-volume-marker")
+
+	_, err := CreateCacheTemp("tdrive-test-*")
+	if err == nil {
+		t.Fatal("expected cache temp creation to fail for the unavailable custom volume")
+	}
+	wantFolder := filepath.Join(base, appDir)
+	if !strings.Contains(err.Error(), wantFolder) {
+		t.Fatalf("cache temp error = %q, want selected cache folder %q", err, wantFolder)
+	}
+	if !strings.Contains(err.Error(), "is unavailable") {
+		t.Fatalf("cache temp error = %q, want unavailable cause", err)
+	}
+}
 

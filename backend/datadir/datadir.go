@@ -881,10 +881,31 @@ func ensureCacheDirOnOpenBase(path string, base *os.Root, baseInfo os.FileInfo, 
 	return resolved, nil
 }
 
+func cacheFolderDescription() string {
+	if base := CacheBase(); base != "" {
+		return filepath.Join(base, appDir)
+	}
+	if CacheOverrideConfigured() {
+		return "the configured cache folder"
+	}
+	if directory, err := resolveDefaultCacheDir(); err == nil {
+		return directory
+	}
+	return "the default cache folder"
+}
+
+func withCacheFolderError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("cache folder %q is unavailable: %w", cacheFolderDescription(), err)
+}
+
 // CreateCacheTemp creates a private, app-owned temporary file. It is the
 // single temporary-file boundary for data that may contain file bytes or
 // decrypted metadata, so mobile builds never fall back to shared storage.
-func CreateCacheTemp(pattern string) (*os.File, error) {
+func CreateCacheTemp(pattern string) (created *os.File, resultErr error) {
+	defer func() { resultErr = withCacheFolderError(resultErr) }()
 	dir, err := CacheDir()
 	if err != nil {
 		return nil, err

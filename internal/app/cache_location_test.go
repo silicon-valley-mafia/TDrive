@@ -672,3 +672,38 @@ func TestUseDefaultCacheLocationIsIdempotent(t *testing.T) {
 		t.Fatalf("reset with no saved preference: %v", err)
 	}
 }
+
+func TestGetCacheLocationStartupIssueReturnsCapturedIssue(t *testing.T) {
+	want := "Cache folder \"/mnt/archive/TDrive\" is unavailable: device is missing"
+	a := &App{cacheLocationStartupIssue: want}
+	if got := a.GetCacheLocationStartupIssue(); got != want {
+		t.Fatalf("startup issue = %q, want %q", got, want)
+	}
+}
+
+func TestGetCacheLocationStartupIssueIsEmptyWhenNoCacheErrorOccurred(t *testing.T) {
+	if got := (&App{}).GetCacheLocationStartupIssue(); got != "" {
+		t.Fatalf("startup issue = %q, want empty", got)
+	}
+}
+
+func TestLoadCacheLocationErrorNamesSelectedFolder(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	base := filepath.Join(t.TempDir(), "missing-cache-volume")
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	saveTestCacheLocation(t, base)
+	if err := os.RemoveAll(base); err != nil {
+		t.Fatal(err)
+	}
+
+	err := loadCacheLocation()
+	if err == nil {
+		t.Fatal("expected missing selected cache volume to fail startup validation")
+	}
+	want := filepath.Join(base, "TDrive")
+	if !strings.Contains(err.Error(), want) {
+		t.Fatalf("startup cache error = %q, want selected folder %q", err, want)
+	}
+}

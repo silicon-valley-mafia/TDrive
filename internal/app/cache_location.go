@@ -39,6 +39,28 @@ func (a *App) GetCacheLocation() (CacheLocation, error) {
 	return CacheLocation{Directory: directory, Base: datadir.CacheBase()}, nil
 }
 
+// GetCacheLocationStartupIssue reports why the configured cache folder could
+// not be loaded during startup. An empty string means startup accepted it.
+func (a *App) GetCacheLocationStartupIssue() string {
+	if a == nil {
+		return ""
+	}
+	a.backendStartupMu.Lock()
+	defer a.backendStartupMu.Unlock()
+	return a.cacheLocationStartupIssue
+}
+
+func cacheLocationUnavailableError(base string, err error) error {
+	if err == nil {
+		return nil
+	}
+	folder := "the configured cache folder"
+	if base != "" {
+		folder = filepath.Join(base, "TDrive")
+	}
+	return fmt.Errorf("Cache folder %q is unavailable: %w", folder, err)
+}
+
 // UseDefaultCacheLocation removes the custom cache preference. The
 // operating-system cache location takes effect after TDrive restarts.
 func (a *App) UseDefaultCacheLocation() error {
@@ -125,7 +147,7 @@ func loadCacheLocation() error {
 		return nil
 	}
 	if err := datadir.LoadCustomCacheLocation(); err != nil {
-		return err
+		return cacheLocationUnavailableError(datadir.CacheBase(), err)
 	}
 	if !datadir.CustomCacheConfigured() {
 		return nil
@@ -140,12 +162,15 @@ func loadCacheLocation() error {
 		if errors.Is(err, errUnsafeCacheLocation) {
 			datadir.SetCacheUnavailable()
 		}
-		return fmt.Errorf("configured cache location is invalid: %w", err)
+		return cacheLocationUnavailableError(base, fmt.Errorf("configured cache location is invalid: %w", err))
 	}
 	if filepath.Clean(validatedBase) != filepath.Clean(base) {
-		return fmt.Errorf("configured cache location changed during validation")
+		return cacheLocationUnavailableError(base, fmt.Errorf("configured cache location changed during validation"))
 	}
-	return datadir.ValidateCacheVolume()
+	if err := datadir.ValidateCacheVolume(); err != nil {
+		return cacheLocationUnavailableError(base, err)
+	}
+	return nil
 }
 
 func validateCacheBase(selected string) (string, string, error) {

@@ -187,6 +187,14 @@ export function GetCacheLocation(): $CancellablePromise<$models.CacheLocation> {
     return $Call.ByID(2676678801);
 }
 
+/**
+ * GetCacheLocationStartupIssue reports why the configured cache folder could
+ * not be loaded during startup, or an empty string when startup accepted it.
+ */
+export function GetCacheLocationStartupIssue(): $CancellablePromise<string> {
+    return $Call.ByID(4065844621);
+}
+
 export function GetFileList(): $CancellablePromise<$models.TDriveFile[] | null> {
     return $Call.ByID(563907866);
 }

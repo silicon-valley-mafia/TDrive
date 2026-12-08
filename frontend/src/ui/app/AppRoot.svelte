@@ -2,7 +2,7 @@
     import { onMount } from 'svelte';
     import { formatAppErrorDiagnostic, toAppError } from '../../modules/errors';
     import { authScreenActions } from '../../modules/auth';
-    import { isMobilePlatform } from '../../api';
+    import { getCacheLocationStartupIssue, isMobilePlatform, selectCacheLocation, useDefaultCacheLocation } from '../../api';
     import AppShell from '../AppShell.svelte';
     import MobileShell from '../mobile/MobileShell.svelte';
     import AuthScreens from '../auth/AuthScreens.svelte';
@@ -10,8 +10,9 @@
     import ErrorFallback from '../errors/ErrorFallback.svelte';
     import AppSkeleton from './AppSkeleton.svelte';
     import { appView, showFatalView, type AppLifecycle } from './app-store';
-    import { desktopLocale } from '../i18n/desktop-copy';
+    import { desktopLocale, desktopText } from '../i18n/desktop-copy';
     import { localeDirection } from '../i18n/messages';
+    import { notifyAppError } from '../../modules/notifications';
     interface Props {
         lifecycle: AppLifecycle;
     }
@@ -23,6 +24,9 @@
     // lands before the auth or dashboard view shows, so this reads true by then.
     // The cache latch is a plain memo, so desktop resolves synchronously with no
     // flash and mobile stays mobile for the session.
+    let cacheLocationNotice = $state<{ kind: 'unavailable' | 'restart'; message: string } | null>(null);
+    let cacheLocationActionBusy = $state(false);
+
     let frozenShell: 'mobile' | 'desktop' | null = null;
     const shell = $derived.by((): 'mobile' | 'desktop' | null => {
         if (frozenShell) return frozenShell;
@@ -40,7 +44,15 @@
             lifecycle.stop();
         };
 
-        void lifecycle.start().catch((cause: unknown) => {
+        void lifecycle.start().then(async () => {
+            if (!mounted || isMobilePlatform()) return;
+            try {
+                const issue = await getCacheLocationStartupIssue();
+                if (mounted && issue) cacheLocationNotice = { kind: 'unavailable', message: issue };
+            } catch (cause) {
+                if (mounted) notifyAppError(cause, { source: 'backend' });
+            }
+        }).catch((cause: unknown) => {
             if (!mounted) return;
             const error = toAppError(cause, { source: 'startup' });
             console.error(`Application startup failed\n${formatAppErrorDiagnostic(error)}`);
@@ -59,6 +71,39 @@
         document.documentElement.lang = language;
         document.documentElement.dir = localeDirection(language);
     });
+
+    async function chooseCacheAgain(): Promise<void> {
+        if (cacheLocationActionBusy) return;
+        cacheLocationActionBusy = true;
+        try {
+            const selected = await selectCacheLocation();
+            if (!selected.base) return;
+            cacheLocationNotice = {
+                kind: 'restart',
+                message: desktopText('Restart TDrive to use the selected cache location.'),
+            };
+        } catch (cause) {
+            notifyAppError(cause, { source: 'backend' });
+        } finally {
+            cacheLocationActionBusy = false;
+        }
+    }
+
+    async function useDefaultCache(): Promise<void> {
+        if (cacheLocationActionBusy) return;
+        cacheLocationActionBusy = true;
+        try {
+            await useDefaultCacheLocation();
+            cacheLocationNotice = {
+                kind: 'restart',
+                message: desktopText('The default cache location will be used after TDrive restarts.'),
+            };
+        } catch (cause) {
+            notifyAppError(cause, { source: 'backend' });
+        } finally {
+            cacheLocationActionBusy = false;
+        }
+    }
 
     function reload(): void {
         location.reload();
@@ -106,6 +151,30 @@
     </ErrorBoundary>
 {/if}
 
+{#if cacheLocationNotice}
+    <section
+        class="cache-location-notice"
+        role={cacheLocationNotice.kind === 'unavailable' ? 'alert' : 'status'}
+        aria-live={cacheLocationNotice.kind === 'unavailable' ? 'assertive' : 'polite'}
+        aria-labelledby={cacheLocationNotice.kind === 'unavailable' ? 'cache-location-notice-title' : undefined}
+    >
+        {#if cacheLocationNotice.kind === 'unavailable'}
+            <strong id="cache-location-notice-title">{desktopText('Cache folder unavailable')}</strong>
+        {/if}
+        <p>{cacheLocationNotice.message}</p>
+        {#if cacheLocationNotice.kind === 'unavailable'}
+            <div class="cache-location-notice-actions">
+                <button type="button" disabled={cacheLocationActionBusy} onclick={() => void chooseCacheAgain()}>
+                    {desktopText('Choose again')}
+                </button>
+                <button type="button" disabled={cacheLocationActionBusy} onclick={() => void useDefaultCache()}>
+                    {desktopText('Use default location')}
+                </button>
+            </div>
+        {/if}
+    </section>
+{/if}
+
 <style>
     #auth-wrapper[hidden] {
         display: none;
@@ -133,4 +202,28 @@
     .app-state-startup { padding: 0; }
 
     .app-state-fatal { padding: 0; display: block; overflow-y: auto; }
+
+    .cache-location-notice {
+        position: fixed;
+        inset: auto 1rem 1rem auto;
+        z-index: 1000;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        width: min(36rem, calc(100vw - 2rem));
+        padding: 1rem;
+        border: 1px solid var(--border, currentColor);
+        border-radius: 0.75rem;
+        background: var(--bg-panel, Canvas);
+        color: var(--fg, CanvasText);
+        box-shadow: 0 0.5rem 2rem rgb(0 0 0 / 18%);
+    }
+
+    .cache-location-notice p { min-width: 0; flex: 1 1 18rem; margin: 0; overflow-wrap: anywhere; }
+    .cache-location-notice strong { flex-basis: 100%; }
+    .cache-location-notice-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .cache-location-notice-actions button { min-height: 2.75rem; padding: 0.5rem 0.8rem; }
+
 </style>

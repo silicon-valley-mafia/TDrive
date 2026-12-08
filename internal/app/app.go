@@ -54,6 +54,8 @@ type App struct {
 	backendStartupComplete bool
 	backendStartupErr      error
 	backendStopped         bool
+	// cacheLocationStartupIssue is read under backendStartupMu after startup completes.
+	cacheLocationStartupIssue string
 
 	// mountMu protects lazy controller construction. A transient construction
 	// failure stays retryable for a later mount request.
@@ -866,6 +868,9 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 	a.backendLock = lock
 	applog.Init()
 	if err := loadCacheLocation(); err != nil {
+		a.backendStartupMu.Lock()
+		a.cacheLocationStartupIssue = err.Error()
+		a.backendStartupMu.Unlock()
 		fmt.Printf("Warning: configured cache location could not be loaded: %v\n", err)
 	}
 	datadir.LogCacheConfiguration("gui")
