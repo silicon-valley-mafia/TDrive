@@ -212,3 +212,12 @@ The cache-location UI must live there, **not** in the profile menu.
    In AGENT-LOG.md, write the new PR-body paragraph you propose; the owner edits the PR body.
 
 New strings go into the right catalogs with a UTF-8-safe insert. The U+FFFD gate still applies.
+
+## In-flight check: M (`e8e140e6`), 2026-12-08 05:58 UTC
+**VERIFIED.** Compare `d1f8b257...e8e140e6`: behind_by **0**, ahead_by 167.
+- The changed-file set is exactly this PR's files plus `.review/*`. No master-only file shows up as modified, so nothing from #208, #209 or #210 was reverted.
+- #209's "Usage privacy" row is still present in `SettingsWindow.svelte:186`.
+- No conflict markers anywhere.
+- U+FFFD: only the pre-existing `mountfs/names.go:175`.
+
+CI budget so far this round: 0 runs used. Continue with F6 per DIRECTIVE.
