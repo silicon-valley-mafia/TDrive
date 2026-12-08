@@ -244,3 +244,34 @@ func TestNewStoreRejectsSymlinkedRootComponent(t *testing.T) {
 		t.Fatalf("symlink target was modified: %v", err)
 	}
 }
+
+func TestNewStoreRejectsDisplayPathReplacedDuringConstruction(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming an opened directory is not supported on Windows")
+	}
+	base := t.TempDir()
+	parent, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatalf("open parent root: %v", err)
+	}
+	moved := base + "-opened"
+	if err := os.Rename(base, moved); err != nil {
+		_ = parent.Close()
+		t.Fatalf("move opened parent: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(moved) })
+	if err := os.MkdirAll(filepath.Join(base, "scratch"), 0o700); err != nil {
+		_ = parent.Close()
+		t.Fatalf("replace display path: %v", err)
+	}
+	defer parent.Close()
+
+	if _, err := NewStore(Config{
+		Root:         filepath.Join(base, "scratch"),
+		ParentRoot:   parent,
+		RootRelative: "scratch",
+		MaxBytes:     10,
+	}); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("new store with replaced display path = %v, want ErrInvalidConfig", err)
+	}
+}

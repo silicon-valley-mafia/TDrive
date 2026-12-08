@@ -918,3 +918,10 @@ R2 now extends this custom-cache-location PR into a process-wide RAM-budget feat
 - `Coordinator.Close` now drains admitted writes before closing a closeable staging store. This keeps the root handle valid through staged-file operations and releases it after orderly unmount.
 - Regression tests added for cache-root replacement, staging-root replacement, symlinked staging components, and coordinator close releasing its pinned staging descriptor. These tests are authored but not yet run: the local toolchain is Go 1.23.2 while the repository requires Go 1.26.11.
 - This is a cache-volume path/lifecycle correction for F4, not a new RAM-budget feature. The reviewer’s RAM-budget HOLD remains in force; no budget code or call sites were added. The present commit is code commit 1 after run 307 and therefore carries `[skip ci]`.
+
+
+### F4 root-path identity check follow-up (in progress)
+
+- A second boundary exists during writer construction: the cache parent descriptor can still refer to the selected volume while the absolute staging display path has already been replaced. The pinned store now compares the newly opened child-root identity with the path used for journal/recovery metadata and refuses construction if they differ.
+- Added `TestNewStoreRejectsDisplayPathReplacedDuringConstruction`; this covers the interval between opening the cache parent and opening the child staging root. The F4 tests remain pending the next scheduled CI batch.
+- This is code commit 2 after run 307 and carries `[skip ci]`.

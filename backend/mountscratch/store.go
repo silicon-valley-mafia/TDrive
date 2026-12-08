@@ -72,6 +72,19 @@ func NewStore(config Config) (*Store, error) {
 		if err != nil {
 			return nil, fmt.Errorf("mountscratch: open root beneath parent: %w", err)
 		}
+		openedInfo, statErr := rootHandle.Stat(".")
+		pathInfo, pathErr := os.Lstat(root)
+		if statErr != nil || pathErr != nil || !pathInfo.IsDir() ||
+			pathInfo.Mode()&os.ModeSymlink != 0 || !os.SameFile(openedInfo, pathInfo) {
+			_ = rootHandle.Close()
+			if statErr != nil {
+				return nil, fmt.Errorf("mountscratch: inspect opened staging root: %w", statErr)
+			}
+			if pathErr != nil {
+				return nil, fmt.Errorf("mountscratch: inspect staging root path: %w", pathErr)
+			}
+			return nil, fmt.Errorf("%w: staging root path changed while opening", ErrInvalidConfig)
+		}
 		if config.AccountExisting {
 			usedBytes, trackedBytes, err = scanRegularFilesInRoot(rootHandle)
 			if err != nil {
