@@ -326,3 +326,29 @@ Further source tracing for the per-item cancellation finding:
 - `App.CancelUpload()` cancels the app-level `uploadTransfer` context; this is the only existing cancellation path that spans URL fetch and upload. `App.CancelUploadByID`/service `CancelUpload(id)` only target a service upload ID and cannot cancel the fetch stage. A per-item cancellation implementation can reuse the whole-current-request cancel path because URL requests are serial, but it must distinguish per-item from batch cancellation and allow the queue to proceed after the selected request is canceled.
 - An upload-stage cancel can return `UploadResult.Result.OK == true` with a `Failures[]` entry whose code is `canceled`: `Service.upload` deliberately excludes `errUploadCanceled` from its fatal failure count (`backend/services/file/upload.go:138-150, 236-237`), while `failureUploadObserver.Failed` records the canceled outcome (`backend/services/file/upload_failures.go:90-160`) and `uploadOperationResult` preserves it alongside `operationFailure(nil)` (`internal/app/app.go:446-452`). The current URL loop's success branch ignores `result.failures` and unconditionally marks the file done. The follow-up must inspect structured failures on both OK and failed operation results.
 - Regression coverage should include cancel queued URL (must not call backend), cancel active URL during download (only this item stops and next continues), cancel during upload (canceled result may have OK envelope), later URL upload events must not mutate the first file, and global Cancel must still stop the remainder of the batch.
+
+
+### CI run 48083137917 / #284 (2026-12-08 14:58 UTC)
+
+Commit under test: `3b48b866eec7eed84233893633cc649a7cce7732`.
+
+- **Generated bindings — passed.**
+- **Tests and frontend build — passed.**
+- **Browser frontend contracts — passed.**
+- **Static and vulnerability analysis — passed.**
+- **Targeted race detector — passed.**
+- **Android build (arm64-v8a) — passed.**
+- **Wails build (linux/amd64) — passed**, including AppImage packaging/smoke test.
+- **Wails build (windows/amd64) — passed**, including the Windows package/installer checks.
+- **WebKit media contracts — cancelled.** No result was obtained.
+- **Wails build (darwin/arm64) — cancelled.** No result was obtained.
+- **iOS build (simulator bundle + device archive) — cancelled.** No result was obtained.
+- **Windows Store sideload package — skipped** by the draft-PR condition.
+
+GitHub's overall conclusion is `failure` because WebKit, Darwin and iOS were cancelled; the other nine executed jobs passed. No manual rerun or workflow dispatch was made. The current U1 cancellation/event-identity fix is the next code push with CI enabled, as permitted by reviewer finding F6.
+
+
+## Strings to localize (U1 cancellation feedback additions, 2026-12-08 14:58 UTC)
+- Could not cancel upload
+- Cancelled
+

@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     markTransferDone: vi.fn(),
     notify: vi.fn(),
     openImportOptionsModal: vi.fn(),
+    openURLImportModal: vi.fn(),
     pushTransferStart: vi.fn(),
     updateTransferName: vi.fn(),
     updateTransferProgress: vi.fn(),
@@ -29,6 +30,7 @@ const app = vi.hoisted(() => ({
     DownloadFile: vi.fn(),
     ImportPathsWithRetryForDrive: vi.fn(),
     ImportURLToDriveFS: vi.fn(),
+    CancelUpload: vi.fn(),
     RetryImportedFilesForDrive: vi.fn(),
     ReleaseUploadSources: vi.fn(),
     PlanImport: vi.fn(),
@@ -60,6 +62,7 @@ vi.mock('./notif-bell', () => ({
     cancelSingleUpload: mocks.cancelSingleUpload,
 }));
 vi.mock('./encryption', () => ({ loadEncryptionStatus: vi.fn() }));
+vi.mock('./modals/url-import', () => ({ openURLImportModal: mocks.openURLImportModal }));
 vi.mock('./modals/import-options', () => ({
     openImportOptionsModal: mocks.openImportOptionsModal, cancelImportOptions: vi.fn(),
 }));
@@ -69,7 +72,7 @@ vi.mock('./modals/encryption-password', () => ({ openEncryptionPasswordModal: vi
 vi.mock('../ui/chrome/UploadMenu.svelte', () => ({ default: {} }));
 vi.mock('../ui/mount', () => ({ mountSvelte: vi.fn() }));
 
-import { activateTransferSurfaces, importFolderWithParentID, uploadWithParentID } from './transfers';
+import { activateTransferSurfaces, importFolderWithParentID, importURLForCurrentFolder, uploadWithParentID } from './transfers';
 import { activateResumableUploads, resumeUpload } from './resumable-uploads';
 import { englishCopy } from '../ui/i18n/desktop-copy';
 import { renderNoticeText, type NoticeText } from '../ui/notifications/notice-copy';
@@ -106,6 +109,9 @@ beforeEach(() => {
     mocks.wasUploadCanceled.mockReturnValue(false);
     // The backend answers a flush with its token once earlier events are out.
     app.FlushEvents.mockImplementation(async (token: string) => { eventListeners.get('events_flushed')?.(token); });
+    app.ImportURLToDriveFS.mockResolvedValue({ result: { ok: true }, files: [], failures: [] });
+    app.CancelUpload.mockResolvedValue(undefined);
+    mocks.openURLImportModal.mockResolvedValue(null);
 
     mocks.openImportOptionsModal.mockResolvedValue({ encrypt: false, extract: false });
     app.SelectFolder.mockResolvedValue('/tmp/empty-folder');
@@ -1268,5 +1274,131 @@ describe('interactive upload FIFO ownership', () => {
         expect(app.ReleaseUploadSources).toHaveBeenCalledWith(['/cache/selected.txt']);
         expect(app.PlanImport).not.toHaveBeenCalled();
         expect(app.RetryUploadToDriveFS).not.toHaveBeenCalled();
+    });
+});
+
+
+describe('URL import item cancellation and upload event identity', () => {
+    const items = [
+        { id: 'url-1', url: 'https://example.test/one.mp4', displayName: 'one.mp4' },
+        { id: 'url-2', url: 'https://example.test/two.mp4', displayName: 'two.mp4' },
+    ];
+    const canceledBeforeSend = {
+        index: 0, name: 'one.mp4', message: 'context canceled', code: 'not_sent', retryable: true,
+    };
+    const canceledDuringSend = {
+        index: 0, name: 'one.mp4', message: 'upload canceled', code: 'canceled', retryable: false,
+    };
+
+    it('skips a queued URL canceled while the previous URL is running', async () => {
+        let finishFirst = (_result: unknown) => {};
+        mocks.openURLImportModal.mockResolvedValueOnce(items);
+        app.ImportURLToDriveFS.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }));
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(1));
+        handlers.get('url_import_progress')?.(12, 100);
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const [batch] = get(uploadActivities);
+
+        const { cancelActivityFile } = await import('./transfers');
+        cancelActivityFile(batch.id, batch.files[1]);
+        expect(get(uploadActivities)[0].files.map((file) => file.status)).toEqual(['active', 'canceled']);
+        expect(app.CancelUpload).not.toHaveBeenCalled();
+
+        finishFirst({ result: { ok: true }, files: [], failures: [] });
+        await vi.waitFor(() => expect(get(uploadActivities)[0].status).toBe('done'));
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledOnce();
+        expect(get(uploadActivities)[0].files.map((file) => file.status)).toEqual(['done', 'canceled']);
+    });
+
+    it('cancels only the active URL download and proceeds with the next URL', async () => {
+        let finishFirst = (_result: unknown) => {};
+        mocks.openURLImportModal.mockResolvedValueOnce(items);
+        app.ImportURLToDriveFS.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }));
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(1));
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const { cancelActivityFile } = await import('./transfers');
+        const [batch] = get(uploadActivities);
+
+        cancelActivityFile(batch.id, batch.files[0]);
+        await vi.waitFor(() => expect(app.CancelUpload).toHaveBeenCalledOnce());
+        finishFirst({
+            result: { ok: false, error: { code: 'canceled', message: 'Canceled' } },
+            files: [],
+            failures: [canceledBeforeSend],
+        });
+        await vi.waitFor(() => expect(get(uploadActivities)[0].status).toBe('done'));
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(2);
+        expect(get(uploadActivities)[0].files.map((file) => file.status)).toEqual(['canceled', 'done']);
+    });
+
+    it('honors a canceled upload failure even when the operation envelope is OK', async () => {
+        let finishFirst = (_result: unknown) => {};
+        mocks.openURLImportModal.mockResolvedValueOnce(items);
+        app.ImportURLToDriveFS.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }));
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(1));
+        handlers.get('url_import_progress')?.(12, 100);
+        handlers.get('upload_start')?.(0, 'one.mp4', 400, '');
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const { cancelActivityFile } = await import('./transfers');
+        const [batch] = get(uploadActivities);
+
+        cancelActivityFile(batch.id, batch.files[0]);
+        await vi.waitFor(() => expect(app.CancelUpload).toHaveBeenCalledOnce());
+        finishFirst({ result: { ok: true }, files: [], failures: [canceledDuringSend] });
+
+        await vi.waitFor(() => expect(get(uploadActivities)[0].status).toBe('done'));
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(2);
+        expect(get(uploadActivities)[0].files.map((file) => file.status)).toEqual(['canceled', 'done']);
+    });
+
+
+    it('keeps direction-wide cancellation stopping the remaining URLs', async () => {
+        let finishFirst = (_result: unknown) => {};
+        mocks.openURLImportModal.mockResolvedValueOnce(items);
+        app.ImportURLToDriveFS.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }));
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(1));
+        handlers.get('url_import_progress')?.(12, 100);
+        state.cancelingUpload = true;
+        void app.CancelUpload();
+        finishFirst({
+            result: { ok: false, error: { code: 'canceled', message: 'Canceled' } },
+            files: [],
+            failures: [canceledBeforeSend],
+        });
+
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        await vi.waitFor(() => expect(get(uploadActivities)[0].status).toBe('canceled'));
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledOnce();
+        expect(app.CancelUpload).toHaveBeenCalledOnce();
+        expect(get(uploadActivities)[0].files.map((file) => file.status)).toEqual(['canceled', 'canceled']);
+    });
+
+    it('maps upload progress ID zero to the current URL, not the first Activity file', async () => {
+        let finishSecond = (_result: unknown) => {};
+        mocks.openURLImportModal.mockResolvedValueOnce(items);
+        app.ImportURLToDriveFS.mockResolvedValueOnce({ result: { ok: true }, files: [], failures: [] })
+            .mockImplementationOnce(() => new Promise((resolve) => { finishSecond = resolve; }));
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(2));
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        handlers.get('upload_start')?.(0, 'two.mp4', 400, '');
+        handlers.get('upload_progress')?.(0, 45);
+
+        const [batch] = get(uploadActivities);
+        expect(batch.files[0]).toMatchObject({ status: 'done', name: 'one.mp4', progress: 100 });
+        expect(batch.files[1]).toMatchObject({ status: 'active', name: 'two.mp4', size: 400, progress: 45 });
+        expect(mocks.pushTransferStart).not.toHaveBeenCalledWith(expect.objectContaining({ id: 0, direction: 'up' }));
+
+        finishSecond({ result: { ok: true }, files: [], failures: [] });
+        await vi.waitFor(() => expect(get(uploadActivities)[0].status).toBe('done'));
     });
 });
