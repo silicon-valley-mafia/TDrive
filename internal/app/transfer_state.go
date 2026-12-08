@@ -110,48 +110,76 @@ func canceledTransfer(parent context.Context) (context.Context, func()) {
 }
 
 // stopAndWait closes admission, cancels every in-flight transfer generation,
-// and waits until their owners have finished cleanup. The returned function
-// reopens admission if the caller's logout cleanup later fails.
+// and waits until their owners have finished cleanup. A concurrent shutdown
+// joins the existing drain rather than treating an active drain as complete.
+// The returned function reopens admission if logout cleanup later fails.
 func (s *transferState) stopAndWait(ctx context.Context) (func(), error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	s.mu.Lock()
-	if s.stopping {
-		s.mu.Unlock()
-		return nil, errTransferStopping
-	}
-	if err := ctx.Err(); err != nil {
-		s.mu.Unlock()
-		return nil, err
-	}
-	s.stopping = true
-	runs := make([]*transferRun, 0, len(s.runs))
-	for run := range s.runs {
-		runs = append(runs, run)
-		run.cancel()
-	}
-	s.mu.Unlock()
+	for {
+		s.mu.Lock()
+		if s.stopping {
+			runs := make([]*transferRun, 0, len(s.runs))
+			for run := range s.runs {
+				runs = append(runs, run)
+				run.cancel()
+			}
+			s.mu.Unlock()
+			if err := waitForTransferRuns(ctx, runs); err != nil {
+				return nil, err
+			}
 
+			s.mu.Lock()
+			stillStopping := s.stopping
+			noRuns := len(s.runs) == 0
+			s.mu.Unlock()
+			if stillStopping && noRuns {
+				return nil, errTransferStopping
+			}
+			// The original drain timed out and reopened admission while this
+			// caller was waiting. Acquire the gate and drain any later starts.
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
+		s.stopping = true
+		runs := make([]*transferRun, 0, len(s.runs))
+		for run := range s.runs {
+			runs = append(runs, run)
+			run.cancel()
+		}
+		s.mu.Unlock()
+
+		if err := waitForTransferRuns(ctx, runs); err != nil {
+			s.mu.Lock()
+			s.stopping = false
+			s.mu.Unlock()
+			return nil, err
+		}
+
+		var resumeOnce sync.Once
+		return func() {
+			resumeOnce.Do(func() {
+				s.mu.Lock()
+				s.stopping = false
+				s.mu.Unlock()
+			})
+		}, nil
+	}
+}
+
+func waitForTransferRuns(ctx context.Context, runs []*transferRun) error {
 	for _, run := range runs {
 		select {
 		case <-run.done:
 		case <-ctx.Done():
-			s.mu.Lock()
-			s.stopping = false
-			s.mu.Unlock()
-			return nil, ctx.Err()
+			return ctx.Err()
 		}
 	}
-
-	var resumeOnce sync.Once
-	return func() {
-		resumeOnce.Do(func() {
-			s.mu.Lock()
-			s.stopping = false
-			s.mu.Unlock()
-		})
-	}, nil
+	return nil
 }
 
 func (s *transferState) cancel(kind transferKind) {

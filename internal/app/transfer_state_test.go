@@ -141,6 +141,9 @@ func TestStopAndWaitCancelsAndDrainsEveryTransferGeneration(t *testing.T) {
 	if _, _, err := state.beginDownload(t.Context()); !errors.Is(err, errTransferStopping) {
 		t.Fatalf("download during logout = %v, want errTransferStopping", err)
 	}
+	if _, _, err := state.resumeUpload(t.Context()); !errors.Is(err, errTransferStopping) {
+		t.Fatalf("resumable upload during logout = %v, want errTransferStopping", err)
+	}
 
 	finishSecond()
 	finishDownload()
@@ -170,6 +173,62 @@ func TestStopAndWaitCancelsAndDrainsEveryTransferGeneration(t *testing.T) {
 	if reopened.Err() != nil {
 		t.Fatalf("transfer admission stayed closed after failed-logout release: %v", reopened.Err())
 	}
+}
+
+func TestStopAndWaitJoinsAnExistingDrain(t *testing.T) {
+	var state transferState
+	active, finish := state.begin(t.Context(), uploadTransfer)
+
+	firstDone := make(chan struct{})
+	var firstResume func()
+	var firstErr error
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		firstResume, firstErr = state.stopAndWait(ctx)
+		close(firstDone)
+	}()
+	select {
+	case <-active.Done():
+	case <-time.After(time.Second):
+		t.Fatal("first drain did not cancel the active upload")
+	}
+
+	secondDone := make(chan struct{})
+	var secondErr error
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_, secondErr = state.stopAndWait(ctx)
+		close(secondDone)
+	}()
+	select {
+	case <-secondDone:
+		t.Fatal("second shutdown returned before the existing transfer drain finished")
+	case <-time.After(25 * time.Millisecond):
+	}
+
+	finish()
+	select {
+	case <-firstDone:
+	case <-time.After(time.Second):
+		t.Fatal("first drain did not finish after the upload exited")
+	}
+	select {
+	case <-secondDone:
+	case <-time.After(time.Second):
+		t.Fatal("second shutdown did not join the existing drain")
+	}
+	if firstErr != nil {
+		t.Fatal(firstErr)
+	}
+	if !errors.Is(secondErr, errTransferStopping) {
+		t.Fatalf("second stopAndWait error = %v, want errTransferStopping", secondErr)
+	}
+	if firstResume == nil {
+		t.Fatal("first drain did not return its admission release")
+	}
+	firstResume()
 }
 
 func TestStopAndWaitTimeoutReopensAdmission(t *testing.T) {

@@ -474,3 +474,11 @@ GitHub concluded the workflow as `failure` because Darwin, iOS and WebKit were c
 - Added `TestStopAndWaitCancelsAndDrainsEveryTransferGeneration` (including a superseded upload generation), and `TestStopAndWaitTimeoutReopensAdmission`. They also cover rejecting new work while logout owns the gate. Go tests are not run locally: the project requires Go 1.26.11 and only Go 1.23.2 is available here; required toolchain/module downloads are unavailable.
 - Correction to the earlier U1 checkpoint wording: the URL downloader cap is exactly 2,000,000,000 bytes, equal to the default resumable-source threshold, not below it. `uploadVisibleSource` creates a resumable job only when `plaintextSize > threshold`, so a URL source at its maximum does not enter the durable resumable path. The URL-import directory remains disposable and safe for startup cache cleanup.
 - This change is committed with `[skip ci]` during reviewer F7's hold. No workflow was dispatched or rerun; the next authorized unsuppressed push remains after 17:45 UTC.
+
+
+### Bug hunt U1 transfer-drain concurrency follow-up 2026-12-08 15:55 UTC
+
+- Rechecked the new logout/shutdown ordering with a concurrent close. Found that a second `stopAndWait` caller still returned `errTransferStopping` immediately; `ServiceShutdown` intentionally ignored that sentinel, so a user closing the window while logout was waiting could let engine teardown race the first drain.
+- Changed a concurrent caller to cancel and join the already tracked run set. It rechecks the gate after joining; if the first attempt timed out and reopened admission, it takes ownership and drains any later starts. The caller that owns the gate remains the only one that can reopen it.
+- Added `TestStopAndWaitJoinsAnExistingDrain`, and extended the gate test to cover `resumeUpload` as well as ordinary uploads and downloads. The new regression fails with the previous immediate-return behavior.
+- No Go test result is claimed locally because Go 1.23.2 cannot execute this Go 1.26.11 project with its required dependencies. The current F7 runner hold remains in force; this code update will carry `[skip ci]`.
