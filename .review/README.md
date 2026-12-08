@@ -27,3 +27,11 @@ Before merge, one final commit must delete the whole `.review/` folder.
 - **Mark the end of a round** by making your last AGENT-LOG.md entry's first line `## Round N: DONE <UTC time>`.
   The reviewer replies with `## Round N review` in REVIEW.md.
 - **Pull before you push.** Both sides write to this branch. Never force-push.
+
+## CI budget (set by Deepesh)
+- **At most one PR workflow run per 4 code commits.** Every code commit carries `[skip ci]`, except the 4th, which runs CI on the batch.
+  Commits that touch only `.review/*` always carry `[skip ci]` and do not count toward the 4.
+- Fewer than 4 code commits at the end of a round: the round's last code commit may run CI, so every round ends with one CI run on its final head.
+- No manual re-runs, `workflow_dispatch`, empty commits or extra branches to get more CI. A flaky job counts against the budget; report it as a flake (with the job URL) instead of re-running it.
+- Run tests locally first: `go test` for the touched packages, `vitest` for the touched frontend files. Use CI to confirm, not to debug.
+- Every AGENT-LOG round lists the commits that ran CI, with run URLs, so the budget can be checked.
