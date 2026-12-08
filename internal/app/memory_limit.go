@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -76,8 +77,11 @@ func loadMemoryLimitPreference() (memorylimit.Preference, error) {
 		return memorylimit.Preference{}, fmt.Errorf("decode memory preference: %w", err)
 	}
 	var trailing any
-	if err := decoder.Decode(&trailing); err == nil {
-		return memorylimit.Preference{}, errors.New("memory preference contains trailing JSON data")
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return memorylimit.Preference{}, errors.New("memory preference contains trailing JSON data")
+		}
+		return memorylimit.Preference{}, fmt.Errorf("decode trailing memory preference data: %w", err)
 	}
 	return preference, nil
 }

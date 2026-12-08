@@ -22,7 +22,7 @@
     import UpdatesPanel from '../updates/UpdatesPanel.svelte';
     import { updateBadge } from '../updates/update-store';
     import { checkForUpdates } from '../../modules/updates';
-    import { getCacheLocation, getCacheLocationStartupIssue, isMobilePlatform, openCacheLocation, selectCacheLocation, useDefaultCacheLocation, type CacheLocation } from '../../api';
+    import { getCacheLocation, getCacheLocationStartupIssue, getMemoryLimit, isMobilePlatform, openCacheLocation, selectCacheLocation, setMemoryLimit, useDefaultCacheLocation, type CacheLocation, type MemoryLimitMode, type MemoryLimitPreference } from '../../api';
     import { openAnalyticsPrivacyNotice } from '../../modules/analytics-privacy';
     import { encryptUploads, setEncryptUploads } from '../../modules/upload-preferences';
     import { closeSettings, openSettings, settingsView, showSettingsSection, type SettingsSection } from './settings-store';
@@ -54,7 +54,7 @@
     const sections = $derived(SECTIONS.map((entry) => ({ ...entry, label: translate(entry.labelKey, $locale) })).filter((entry) => {
         if (entry.id === 'updates') return updaterAvailable;
         if (entry.id === 'mount') return $mountLetter.available;
-        if (entry.id === 'storage') return !isMobilePlatform();
+        if (entry.id === 'storage') return true;
         return true;
     }));
     const current = $derived(sections.find((entry) => entry.id === $settingsView.section) ?? sections[0]);
@@ -73,6 +73,13 @@
         $locale && cacheLocationStatus ? desktopText(cacheLocationStatus) : '',
     );
     let cacheLocationBusy = $state(false);
+    let memoryLimit = $state<Awaited<ReturnType<typeof getMemoryLimit>> | null>(null);
+    let memoryLimitMode = $state<MemoryLimitMode>('auto');
+    let memoryLimitCustomMiB = $state('128');
+    let memoryLimitBusy = $state(false);
+    let memoryLimitError = $state('');
+    let memoryLimitStatus = $state('');
+    let memoryLimitStatusText = $derived($locale && memoryLimitStatus ? desktopText(memoryLimitStatus) : '');
     let storageWasVisible = false;
 
     // The update section asks for a fresh check each time it is shown, as the
@@ -91,7 +98,7 @@
 
     $effect(() => {
         const visible = $settingsView.open && current.id === 'storage';
-        if (visible && !storageWasVisible) void refreshCacheLocation();
+        if (visible && !storageWasVisible) void refreshStorageSettings();
         storageWasVisible = visible;
     });
 
@@ -115,6 +122,51 @@
             cacheLocationError = issueResult.reason instanceof Error
                 ? issueResult.reason.message
                 : String(issueResult.reason);
+        }
+    }
+
+    async function refreshMemoryLimit(): Promise<void> {
+        memoryLimitError = '';
+        try {
+            const currentLimit = await getMemoryLimit();
+            memoryLimit = currentLimit;
+            memoryLimitMode = currentLimit.preference.mode;
+            memoryLimitCustomMiB = String(currentLimit.preference.customMiB || currentLimit.minimumCustomMiB || '');
+        } catch (cause) {
+            memoryLimit = null;
+            memoryLimitError = cause instanceof Error ? cause.message : String(cause);
+        }
+    }
+
+    async function refreshStorageSettings(): Promise<void> {
+        const tasks: Promise<void>[] = [refreshMemoryLimit()];
+        if (!isMobilePlatform()) tasks.push(refreshCacheLocation());
+        await Promise.all(tasks);
+    }
+
+    async function saveMemoryLimit(): Promise<void> {
+        if (memoryLimitBusy) return;
+        memoryLimitBusy = true;
+        memoryLimitError = '';
+        memoryLimitStatus = '';
+        try {
+            const preference: MemoryLimitPreference = { mode: memoryLimitMode, customMiB: 0 };
+            if (memoryLimitMode === 'custom') {
+                const value = Number(memoryLimitCustomMiB);
+                const minimum = memoryLimit?.minimumCustomMiB ?? 0;
+                const maximum = memoryLimit?.maxMiB ?? 0;
+                if (!Number.isSafeInteger(value) || minimum === 0 || value < minimum || value > maximum) {
+                    memoryLimitError = desktopText('Enter a whole number from {minimum} to {maximum} MiB.', { minimum, maximum });
+                    return;
+                }
+                preference.customMiB = value;
+            }
+            memoryLimit = await setMemoryLimit(preference);
+            memoryLimitStatus = 'Restart TDrive to apply the memory limit.';
+        } catch (cause) {
+            memoryLimitError = cause instanceof Error ? cause.message : String(cause);
+        } finally {
+            memoryLimitBusy = false;
         }
     }
 
@@ -342,52 +394,97 @@
                     <UpdatesPanel embedded />
                 {:else if current.id === 'storage'}
                     <div class="settings-group">
-                        {#if cacheLocationIssue}
-                            <div id="settings-cache-location-warning" class="settings-row" role="alert">
-                                <div class="settings-row-copy">
-                                    <div class="settings-row-title settings-danger">{desktopText('Cache folder unavailable')}</div>
-                                    <div class="settings-row-description">{cacheLocationIssue}</div>
+                        {#if !isMobilePlatform()}
+                            {#if cacheLocationIssue}
+                                <div id="settings-cache-location-warning" class="settings-row" role="alert">
+                                    <div class="settings-row-copy">
+                                        <div class="settings-row-title settings-danger">{desktopText('Cache folder unavailable')}</div>
+                                        <div class="settings-row-description">{cacheLocationIssue}</div>
+                                    </div>
                                 </div>
-                            </div>
-                        {/if}
-                        {#if cacheLocationError}
-                            <div class="settings-row" role="alert">
-                                <div class="settings-row-copy">
-                                    <div class="settings-row-description">{cacheLocationError}</div>
+                            {/if}
+                            {#if cacheLocationError}
+                                <div class="settings-row" role="alert">
+                                    <div class="settings-row-copy">
+                                        <div class="settings-row-description">{cacheLocationError}</div>
+                                    </div>
                                 </div>
-                            </div>
-                        {/if}
-                        <div class="settings-row">
-                            <div class="settings-row-copy">
-                                <div class="settings-row-title">{desktopText('Cache location')}</div>
-                                <div id="settings-cache-location-path" class="settings-row-description">
-                                    {cacheLocation?.directory ?? desktopText('Unavailable')}
-                                    {#if cacheLocation && !cacheLocation.base} {desktopText('(default)')}{/if}
-                                </div>
-                            </div>
-                            <button id="settings-cache-location-change" class="secondary-btn" type="button" disabled={cacheLocationBusy} onclick={() => void changeCacheLocation()}>{desktopText('Change…')}</button>
-                        </div>
-                        {#if cacheLocation?.base}
+                            {/if}
                             <div class="settings-row">
                                 <div class="settings-row-copy">
-                                    <div class="settings-row-title">{desktopText('Use default location')}</div>
+                                    <div class="settings-row-title">{desktopText('Cache location')}</div>
+                                    <div id="settings-cache-location-path" class="settings-row-description">
+                                        {cacheLocation?.directory ?? desktopText('Unavailable')}
+                                        {#if cacheLocation && !cacheLocation.base} {desktopText('(default)')}{/if}
+                                    </div>
                                 </div>
-                                <button id="settings-cache-location-default" class="secondary-btn" type="button" disabled={cacheLocationBusy} onclick={() => void resetCacheLocation()}>{desktopText('Use default')}</button>
+                                <button id="settings-cache-location-change" class="secondary-btn" type="button" disabled={cacheLocationBusy} onclick={() => void changeCacheLocation()}>{desktopText('Change…')}</button>
                             </div>
-                        {/if}
-                        <div class="settings-row">
-                            <div class="settings-row-copy">
-                                <div class="settings-row-title">{desktopText('Open folder')}</div>
-                            </div>
-                            <button id="settings-cache-location-open" class="secondary-btn" type="button" disabled={cacheLocationBusy || !cacheLocation} onclick={() => void revealCacheLocation()}>{desktopText('Open folder')}</button>
-                        </div>
-                        {#if cacheLocationStatus}
-                            <div class="settings-row" role="status">
+                            {#if cacheLocation?.base}
+                                <div class="settings-row">
+                                    <div class="settings-row-copy">
+                                        <div class="settings-row-title">{desktopText('Use default location')}</div>
+                                    </div>
+                                    <button id="settings-cache-location-default" class="secondary-btn" type="button" disabled={cacheLocationBusy} onclick={() => void resetCacheLocation()}>{desktopText('Use default')}</button>
+                                </div>
+                            {/if}
+                            <div class="settings-row">
                                 <div class="settings-row-copy">
-                                    <div id="settings-cache-location-status" class="settings-row-description">{cacheLocationStatusText}</div>
+                                    <div class="settings-row-title">{desktopText('Open folder')}</div>
                                 </div>
+                                <button id="settings-cache-location-open" class="secondary-btn" type="button" disabled={cacheLocationBusy || !cacheLocation} onclick={() => void revealCacheLocation()}>{desktopText('Open folder')}</button>
                             </div>
+                            {#if cacheLocationStatus}
+                                <div class="settings-row" role="status">
+                                    <div class="settings-row-copy">
+                                        <div id="settings-cache-location-status" class="settings-row-description">{cacheLocationStatusText}</div>
+                                    </div>
+                                </div>
+                            {/if}
                         {/if}
+                        <div id="settings-memory-limit-section" class="settings-subsection">
+                            <div class="settings-row-copy">
+                                <div class="settings-row-title">{desktopText('Memory limit')}</div>
+                                <div class="settings-row-description">{desktopText('Choose how much memory TDrive can use for managed work.')}</div>
+                            </div>
+                            {#if memoryLimitError}
+                                <div id="settings-memory-limit-error" class="settings-row-description settings-danger" role="alert">{memoryLimitError}</div>
+                            {/if}
+                            <div class="settings-row">
+                                <label class="settings-row-title" for="settings-memory-limit-mode">{desktopText('Memory profile')}</label>
+                                <select id="settings-memory-limit-mode" class="secondary-btn" value={memoryLimitMode} disabled={memoryLimitBusy} onchange={(event) => (memoryLimitMode = (event.currentTarget as HTMLSelectElement).value as MemoryLimitMode)}>
+                                    <option value="auto">{desktopText('Auto')}</option>
+                                    <option value="low">{desktopText('Low')}</option>
+                                    <option value="balanced">{desktopText('Balanced')}</option>
+                                    <option value="high">{desktopText('High')}</option>
+                                    <option value="custom">{desktopText('Custom')}</option>
+                                </select>
+                            </div>
+                            {#if memoryLimitMode === 'custom'}
+                                <div class="settings-row">
+                                    <label class="settings-row-title" for="settings-memory-limit-custom">{desktopText('Custom limit (MiB)')}</label>
+                                    <input id="settings-memory-limit-custom" type="number" min={memoryLimit?.minimumCustomMiB ?? 0} max={memoryLimit?.maxMiB ?? 0} step="1" value={memoryLimitCustomMiB} disabled={memoryLimitBusy || !memoryLimit?.minimumCustomMiB} oninput={(event) => (memoryLimitCustomMiB = (event.currentTarget as HTMLInputElement).value)} />
+                                </div>
+                            {/if}
+                            {#if memoryLimit}
+                                <div id="settings-memory-limit-effective" class="settings-row-description">
+                                    {desktopText('Effective limit: {effective} MiB', { effective: memoryLimit.effectiveMiB })}
+                                    · {desktopText('Maximum: {maximum} MiB', { maximum: memoryLimit.maxMiB })}
+                                    {#if memoryLimit.ramKnown}
+                                        · {desktopText('Physical RAM: {physical} MiB', { physical: memoryLimit.physicalMiB })}
+                                    {/if}
+                                </div>
+                                {#if !memoryLimit.ramKnown}
+                                    <div class="settings-row-description" role="status">{desktopText('Physical memory unavailable; using safe default.')}</div>
+                                {/if}
+                            {/if}
+                            <div class="settings-row">
+                                <button id="settings-memory-limit-save" class="secondary-btn" type="button" disabled={memoryLimitBusy || !memoryLimit} onclick={() => void saveMemoryLimit()}>{desktopText('Save memory limit')}</button>
+                                {#if memoryLimitStatus}
+                                    <span id="settings-memory-limit-status" class="settings-row-description" role="status">{memoryLimitStatusText}</span>
+                                {/if}
+                            </div>
+                        </div>
                     </div>
                 {/if}
             </div>

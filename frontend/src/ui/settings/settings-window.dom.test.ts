@@ -11,6 +11,26 @@ const cacheLocationApi = vi.hoisted(() => ({
     selectCacheLocation: vi.fn(async () => ({ directory: '/mnt/new-cache/TDrive', base: '/mnt/new-cache' })),
     useDefaultCacheLocation: vi.fn(async () => undefined),
     openCacheLocation: vi.fn(async () => undefined),
+    getMemoryLimit: vi.fn(async () => ({
+        preference: { mode: 'auto', customMiB: 0 },
+        physicalMiB: 8192,
+        effectiveMiB: 819,
+        maxMiB: 1228,
+        minimumCustomMiB: 128,
+        mobile: false,
+        ramKnown: true,
+        reason: 'Auto: 819 MiB of 8192 MiB physical RAM',
+    })),
+    setMemoryLimit: vi.fn(async (preference: { mode: string; customMiB: number }) => ({
+        preference,
+        physicalMiB: 8192,
+        effectiveMiB: preference.mode === 'balanced' ? 512 : 819,
+        maxMiB: 1228,
+        minimumCustomMiB: 128,
+        mobile: false,
+        ramKnown: true,
+        reason: 'Saved preference',
+    })),
 }));
 
 vi.mock('../../api', async (importOriginal) => {
@@ -23,6 +43,8 @@ vi.mock('../../api', async (importOriginal) => {
         selectCacheLocation: cacheLocationApi.selectCacheLocation,
         useDefaultCacheLocation: cacheLocationApi.useDefaultCacheLocation,
         openCacheLocation: cacheLocationApi.openCacheLocation,
+        getMemoryLimit: cacheLocationApi.getMemoryLimit,
+        setMemoryLimit: cacheLocationApi.setMemoryLimit,
     };
 });
 
@@ -333,13 +355,47 @@ describe('SettingsWindow', () => {
         await vi.waitFor(() => expect(cacheLocationApi.openCacheLocation).toHaveBeenCalledOnce());
     });
 
-    it('hides the Storage section on mobile', async () => {
-        cacheLocationApi.isMobilePlatform.mockReturnValue(true);
+    it('saves a memory profile and reports the effective limit', async () => {
+        cacheLocationApi.isMobilePlatform.mockReturnValue(false);
+        cacheLocationApi.getMemoryLimit.mockResolvedValue({
+            preference: { mode: 'auto', customMiB: 0 },
+            physicalMiB: 8192,
+            effectiveMiB: 819,
+            maxMiB: 1228,
+            minimumCustomMiB: 128,
+            mobile: false,
+            ramKnown: true,
+            reason: 'Auto: 819 MiB of 8192 MiB physical RAM',
+        });
         setup();
         openSettings('storage');
         await settle();
 
-        expect(host?.querySelector('#settings-nav-storage')).toBeNull();
-        expect(host?.querySelector('#settings-section-title')?.textContent).toBe('Account');
+        await vi.waitFor(() => expect(host?.querySelector('#settings-memory-limit-mode')).not.toBeNull());
+        const select = host?.querySelector<HTMLSelectElement>('#settings-memory-limit-mode');
+        expect(select?.value).toBe('auto');
+        if (!select) throw new Error('memory profile selector missing');
+        select.value = 'balanced';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        host?.querySelector<HTMLButtonElement>('#settings-memory-limit-save')?.click();
+
+        await vi.waitFor(() => expect(cacheLocationApi.setMemoryLimit).toHaveBeenCalledWith({ mode: 'balanced', customMiB: 0 }));
+        await vi.waitFor(() => expect(host?.querySelector('#settings-memory-limit-effective')?.textContent).toContain('512 MiB'));
+        await vi.waitFor(() => expect(host?.querySelector('#settings-memory-limit-status')?.textContent).toContain('Restart TDrive'));
+    });
+
+    it('shows the memory setting on mobile while keeping desktop cache controls hidden', async () => {
+        cacheLocationApi.isMobilePlatform.mockReturnValue(true);
+        cacheLocationApi.getCacheLocation.mockClear();
+        cacheLocationApi.getCacheLocationStartupIssue.mockClear();
+        setup();
+        openSettings('storage');
+        await settle();
+
+        await vi.waitFor(() => expect(host?.querySelector('#settings-memory-limit-mode')).not.toBeNull());
+        expect(host?.querySelector('#settings-nav-storage')).not.toBeNull();
+        expect(host?.querySelector('#settings-cache-location-change')).toBeNull();
+        expect(cacheLocationApi.getCacheLocation).not.toHaveBeenCalled();
+        expect(cacheLocationApi.getCacheLocationStartupIssue).not.toHaveBeenCalled();
     });
 });

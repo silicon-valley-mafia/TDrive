@@ -108,4 +108,10 @@ func TestLoadMemoryLimitPreferenceRejectsSymlinkAndTrailingJSON(t *testing.T) {
 	if _, err := loadMemoryLimitPreference(); err == nil {
 		t.Fatal("accepted trailing JSON value")
 	}
+	if err := os.WriteFile(path, []byte("{\"mode\":\"auto\"} trailing bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadMemoryLimitPreference(); err == nil {
+		t.Fatal("accepted malformed trailing bytes")
+	}
 }
