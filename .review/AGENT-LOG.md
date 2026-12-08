@@ -270,3 +270,10 @@ No workflow was manually dispatched or rerun. The generated-binding issue from r
 
 - CI run #281 (`48073624908`) has passed generated bindings, browser contracts, race detector, static/vulnerability analysis, Android, and the Windows Wails/installer job. Linux Wails has passed its build and is still in AppImage smoke testing. WebKit, macOS Wails, and iOS remain queued.
 - The main frontend test job passed typecheck and lint but failed Vitest coverage: 8 test files / 48 tests hit Vitest's strict mock-export check because their generated app binding mocks omit `ImportURLToDriveFS`. 2,297 tests passed. I identified the eight affected mock factories and prepared only the missing no-op export stubs; I am holding that code commit until run #281 finishes.
+
+### U1 Vitest mock fix 2026-12-08 13:59 UTC
+
+- CI run #281 (`48073624908`) confirmed typecheck, lint, generated-binding freshness, browser contracts, race tests, staticcheck/govulncheck, Android, Windows Wails/installer and Linux Wails/AppImage all passed. The only failed job was `Tests and frontend build`, specifically `Test frontend with coverage`: 8 files failed before their assertions because Vitest's mocked `internal/app/app` module lacked `ImportURLToDriveFS`; 48 tests failed and 2,297 passed.
+- Added a no-op `ImportURLToDriveFS: vi.fn()` export to the eight failing module mock factories: `api.media.test.ts`, `transfers.android-folder.dom.test.ts`, `transfers.dom.test.ts`, `modals/delete.dom.test.ts`, `main.dom.test.ts`, `transfers.download-destination.dom.test.ts`, `transfers.download.dom.test.ts`, and `updates.dom.test.ts`.
+- Bug-hunt on the test fix: each changed mock now satisfies the Wails app module's new export contract; none of these eight tests invoke URL import, so the stub does not alter their tested behavior. All eight prepared blobs were checked for the new export. The CI #281 Vitest failure is the regression proof; the suite has not yet been rerun after the mock fix.
+- Run #281's WebKit media, Darwin Wails and iOS jobs remained queued and had not started at the time of this entry; this is pending, not a pass or failure.

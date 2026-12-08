@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
 const bindings = vi.hoisted(() => ({
     DownloadFile: vi.fn(),
     DownloadFolder: vi.fn(),
+    ImportURLToDriveFS: vi.fn(),
     DiscardResumableDownload: vi.fn(async () => ({ ok: true })),
     ListResumableDownloads: vi.fn(async () => ({ result: { ok: true }, jobs: [] })),
     SelectFiles: vi.fn(async () => []),

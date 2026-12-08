@@ -11,6 +11,7 @@ const bindings = vi.hoisted(() => ({
     GetFolderContents: vi.fn(),
     GetFileList: vi.fn(),
     GetMediaStats: vi.fn(),
+    ImportURLToDriveFS: vi.fn(),
     HideNativeSeekThumbnail: vi.fn(),
     MountDrive: vi.fn(),
     MountDrives: vi.fn(),

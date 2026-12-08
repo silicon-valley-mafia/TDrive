@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const bindings = vi.hoisted(() => ({
     DownloadFile: vi.fn(),
     DownloadFolder: vi.fn(),
+    ImportURLToDriveFS: vi.fn(),
     ListResumableDownloads: vi.fn(async () => ({ result: { ok: true }, jobs: [] as unknown[] })),
     ResumeDownload: vi.fn(),
     SelectFiles: vi.fn(async () => []),

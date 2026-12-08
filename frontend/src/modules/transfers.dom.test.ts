@@ -28,6 +28,7 @@ const eventsOn = vi.hoisted(() => vi.fn((eventName: string, callback: (event: { 
 const app = vi.hoisted(() => ({
     DownloadFile: vi.fn(),
     ImportPathsWithRetryForDrive: vi.fn(),
+    ImportURLToDriveFS: vi.fn(),
     RetryImportedFilesForDrive: vi.fn(),
     ReleaseUploadSources: vi.fn(),
     PlanImport: vi.fn(),

@@ -10,6 +10,7 @@ const deleteFileMock = vi.fn();
 const restoreMock = vi.fn();
 const appActionMocks = vi.hoisted(() => ({ refreshFiles: vi.fn() }));
 vi.mock('../../../bindings/TDrive/internal/app/app', () => ({
+    ImportURLToDriveFS: vi.fn(),
     DeleteFile: (...args: unknown[]) => deleteFileMock(...args),
     RestoreFromTrash: (...args: unknown[]) => restoreMock(...args),
 }));
