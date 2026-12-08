@@ -1335,3 +1335,13 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Earlier run 48171508574: typecheck **PASS**, lint **FAIL** only on `prefer-const`; browser contracts, race, bindings, static, Android, Linux and Windows **PASS**; iOS and WebKit **CANCELLED**; macOS remained queued. The lint change is included in code commit 00cd938a; no full-matrix green claim.
 - This entry was appended after commit `18570db9`; it does not alter code or trigger CI.
 
+
+
+### U3 follow-up test syntax diagnosis 2026-12-08 22:23:38 UTC
+
+- Run 48175388970 / Tests and frontend build job 147863919168 **FAILED at frontend typecheck**, before lint/tests. Exact compiler error: `src/modules/drop-payload.test.ts(57,11): TS1005 ')' expected`. The newly added plain-text URL assertion closed `transfer(...)` and `readDropPayload(...)` but not the outer `expect(...)`; this is a test-only syntax typo. The new run therefore has not yet verified the structural drop-event or plain-text feedback fixes.
+- Prepared correction adds the missing parenthesis. The same prepared batch also hard-bounds the loop index for both `DataTransfer.files` and `DataTransfer.items` to the 21-entry sentinel, not just the count of successfully extracted File objects. A new test puts 21 string-kind items ahead of a File and confirms that the later item cannot bypass the scan bound while URI-list fallback continues.
+- Added native correlator tests for the one-second expiry and the 20-entry queue cap. These cover the TTL and memory cap already present in `native-file-drop-state.ts`.
+- Current run 48175388970 at this snapshot: Generated bindings **PASS**; Tests/frontend **FAIL** at typecheck as above; Race detector **IN PROGRESS**; Browser frontend contracts **IN PROGRESS**; Android **IN PROGRESS**; Static/vulnerability **IN PROGRESS**; Linux Wails **IN PROGRESS**; Windows Wails **IN PROGRESS**; macOS Wails, iOS and standalone WebKit **QUEUED**.
+- The prepared test/source blobs have not been pushed. The latest code commit remains `18570db9a81e9367ca346ab480985847b473d495`; its 10-minute code-commit interval does not expire until 22:30:58 UTC. No code change has been made outside that cadence.
+
