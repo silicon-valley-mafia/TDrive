@@ -753,3 +753,44 @@ The original fatal finding in run 48114686186 was `fatal error: close of synctes
 ### Next corrective action
 
 Remove the unused `reservePhotoSnapshot` wrapper only. Keep the injectable helper, its production fallback to `ProcessBudget`, and the tests. No further R2 feature work until Linux and Windows are green.
+## R1-CI-3 verification and RAM-budget scope inventory — 2026-12-08T17:34:46.849Z
+
+### Run 48117569582 (tested head `267fbdfc7881be2948e453be853e6e6387c19d4f`)
+
+| Job | Result |
+|---|---|
+| Tests and frontend build | **success** — frontend typecheck, lint, coverage, build, Go tests and Go vet all passed |
+| Targeted race detector | **success** — verbose `go test -race` includes `ok TDrive/internal/app 27.399s`; `TestUploadResultTracksFailedSelectionIndexes` and the subsequent tests all passed, so the former silent exit did not recur |
+| Wails Linux/amd64 | **success** — AppImage package and smoke test completed |
+| Wails Windows/amd64 | **success** — Wails app, Windows package and installer completed |
+| Android arm64 | **success** |
+| Browser frontend contracts | **success** |
+| Generated bindings | **success** |
+| Static and vulnerability analysis | **failure** — only reported issue was `backend/services/file/upload_single.go:166:6: func reservePhotoSnapshot is unused (U1000)` |
+| macOS Wails, iOS, WebKit | **queued / not run at this poll** — no result claimed |
+
+Code correction already on the branch: `b22ab22739da264521a31727773c7faa3af94886` removes the dead `reservePhotoSnapshot` wrapper. Production still uses `photoSnapshotBudgetForUploads()` and `reservePhotoSnapshotWithBudget`; the service falls back to `memorylimit.ProcessBudget()` unless a test injects an isolated budget. This is code commit #1 since run 48117569582 and carries `[skip ci]`; it is not yet CI-verified. Do not claim staticcheck is green until a later run includes this head.
+
+### Budget-change inventory for the owner
+
+| Change | What it protects against | Current scope / limitation |
+|---|---|---|
+| `memorylimit.Budget` + `debug.SetMemoryLimit` | Shared process-level admission for TDrive-managed work; applies a 70% transient reservation ceiling of the validated effective memory setting while setting Go's soft heap target. | Go soft limit is not an OS hard cap. WebView, mpv, native decoders and allocations that bypass admission remain outside it. |
+| Per-Service 64 MiB aggregate media range LRU | Stops 64 MiB per-session caches multiplying across many playback/image/raw-drive sessions; evictions release resident-entry reservations. | The fetch path still allocates its range buffer in `fetchSpan` before `blockCache.put` attempts the reservation. In-flight range buffers are therefore not currently pre-admitted. |
+| Direct image viewer / external image surface reservation | Estimates decoded surface as width × height × 4 before direct display. The ordinary image viewer falls back to the bounded 1600 px JPEG preview when direct admission fails; session close releases the reservation. | External image sessions fail closed on admission failure rather than using the image-viewer fallback. Native WebView decoder memory remains an estimate, not a hard cap. |
+| Thumbnail decode reservations | Reserves source pixel surfaces before portable or native decode, and reserves compressed-source copies before `ReadAll`/JNI copies in `GenerateLocal`. | Native decoder internals are estimated from metadata; OS/native memory remains outside the Go hard-control boundary. |
+| fMP4 segment size + budget reservations | Rejects invalid/oversized source ranges and caps encoded HLS segment output at 64 MiB; retains reservations through HTTP response writing. | Source and output are both live during muxing, but `mediaSegmentBudgeted` currently reserves only the difference when estimated output exceeds `sourceBytes`, rather than charging source + output. This undercounts the simultaneous working set and needs correction if this work remains. |
+| Telegram download block/stream buffer reservations | Reserves each 1 MiB download buffer before allocating it; concurrent workers contend on the same budget and release after streaming. | Upload-side Telegram part buffers are not yet explicitly reserved. |
+| Optional photo upload snapshot | Reserves a known-size immutable photo copy (up to 30 MiB) before `io.ReadAll`; skips the optional snapshot if it can never fit, retaining streaming upload behavior. | It only guards this optional derivative snapshot, not all upload multipart/network buffers. |
+| PreviewFile overlapping working-set reservation | Admits an estimate for ciphertext, plaintext, base64 and buffer-growth overlap before downloading; optional preview fails with the existing size feedback if the reservation cannot fit. | It is deliberately non-blocking; conservative estimate can reject some otherwise valid previews. |
+
+### Additional R2 bug-hunt findings (not patched yet)
+
+1. **Media range fetch admission occurs after allocation.** `RangeReader.fetchSpan` creates `buf := make([]byte, limit)`; only later does `run` call `cache.put`, where the cache reservation is attempted. Each session owns a RangeReader and its own bounded flight slots, so in-flight buffers can still multiply across sessions before their bytes enter the aggregate LRU. A complete pre-allocation guard would reserve at flight start and transfer/retain the reservation through the read/copy lifetime; a refusal should stop the remote fetch before `make`.
+2. **fMP4 source/output peak is under-accounted.** `Stream.SegmentBudgeted` reserves the source range before `File.Samples`; the returned frame payloads stay live while `limitedSegmentBuffer.Grow(estimatedBytes)` allocates the encoded output. `mediaSegmentBudgeted` currently reserves `max(sourceBytes, estimatedBytes)` in total, not their sum. Correct accounting must include both simultaneously-live working sets and release both after the HLS write.
+
+Other checked edges: `segmentRangeBytes` rejects negative, empty, reversed and over-cap source ranges; cache eviction remains LRU across session-keyed blocks; cache clear rejects late writes; image fallback and session release have tests; photo-snapshot and download reservations have isolated tests. `internal/app` and the specified file-service synctest paths were inspected in the preceding audit. No memory-limit budget is passed into those bubbles except the explicitly injected `NewBudget` inside the JPEG import test. Windows/Linux paths and unmounted-drive handling were not changed by these memory-only call sites; the Windows and Linux CI jobs passed.
+
+### Scope decision requested from the owner
+
+The requested R1-CI-3 gate is green on Linux and Windows (and the internal/app race job passes), while staticcheck is red only on the tested parent and its one-line dead-wrapper correction is now in the branch. Before adding more RAM-guard code, the owner should decide which of the listed protections should remain in this custom-cache-location PR versus move to a dedicated memory-budget PR. If the budget work stays here, the two additional source/output accounting findings above should be fixed and tested before calling R2 complete.
