@@ -218,3 +218,23 @@ Read upstream Wails `v3.0.0-beta.22` source directly:
 - **Linux / WebKitGTK (the current TDrive CI desktop build uses `-tags=gtk3`):** `v3/pkg/application/linux_cgo_gtk3.go:359-377` classifies a drag containing `text/uri-list` as an external file drag. `:381-401` requests that target natively; `:282-338` converts only file URIs to filesystem paths and finishes the GTK drop as successful even if no filesystem path was produced. Thus a webpage image/video drag whose GTK target list includes an HTTP(S) `text/uri-list` may be consumed before WebKit's DOM `drop` sees it. Non-`text/uri-list` drags return FALSE in `:384-387`, `:407-410`, and are left to WebKit. **QUESTION:** which targets does WebKitGTK advertise for an image/video dragged from a page, and does an HTTP(S) URI-list get swallowed? Manual test: on the GTK3 build, drag an image and video from Firefox and Chromium; capture the GTK target list and DOM `DataTransfer.types/files`, including cases with `text/uri-list`, `text/html` and `text/plain`. Confirm local file-manager drops still pass native paths.
 - **Required U3 handling order:** (1) existing native OS paths to normal upload; (2) real `DataTransfer.files` bytes to bounded/chunked bridge staging; (3) `text/uri-list`, `text/x-moz-url`, or `src` extracted from `text/html` `<img>`/`<video>` to the existing backend URL importer; (4) `data:` image/video decode into staging in bounded chunks, with a hard cap (32 MiB proposed) enforced in Go; (5) only `blob:` with no other representation, or no usable payload, produces a visible "can't import this; try saving the file first" result. Do not silently drop URL-only drags and do not fetch arbitrary URLs from renderer code.
 - **Manual platform tests required before accepting browser drag:** WebView2 (Windows), WKWebView (macOS), and WebKitGTK GTK3 (Linux) must each cover local OS file paths, webpage image File payload, webpage image URL-only payload, webpage video File/URL payload, and unsupported/blob-only payload. The macOS/Linux native interception questions above remain open until those tests or additional native-source evidence settle them.
+
+
+### CI run 48070568217 / #279 (2026-12-08 13:39 UTC)
+
+Commit under test: `5556ec3fac9c4e6b831104888d045046353ecf0e`.
+
+Completed results:
+- **Browser frontend contracts — passed** (production-build browser contracts and WebKit gallery contracts).
+- **Wails build (linux/amd64) — passed** (Go tests, CLI/Wails build, AppImage packaging and smoke test).
+- **Static and vulnerability analysis — passed** (staticcheck and govulncheck).
+- **Android build (arm64-v8a) — passed**.
+- **Targeted race detector — passed**.
+- **Wails build (windows/amd64) — passed** (Go tests, CLI/Wails build, Windows package identity/update checks and installer validation).
+- **Tests and frontend build — failed at Lint frontend**: the only reported warning was unused `MAX_URL_IMPORT_ITEMS` imported at `frontend/src/ui/modals/UrlImportModal.svelte:5`. Frontend typecheck passed with zero Svelte errors/warnings; frontend coverage/build and the main Go test/vet steps were skipped because lint failed.
+- **Generated bindings — failed with a placement-only diff**: Wails beta.22 required `ImportURLToDriveFS` immediately after `ImportPathsWithRetryForDrive`, not immediately before `UploadToDriveFS`. The owner applied that exact relocation in `18fa4ceacbd743f371693f1409473b43e5e017eb`; run #280 now checks that corrected position.
+- **WebKit media contracts — queued, not started.**
+- **Wails build (darwin/arm64) — queued, not started.**
+- **iOS build (simulator bundle + device archive) — queued, not started.**
+
+No job was manually dispatched or rerun. The only outstanding source fix identified by this run is the unused modal import; the current run #280 already verifies the generated-binding relocation.
