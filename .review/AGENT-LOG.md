@@ -1041,3 +1041,11 @@ R2 now extends this custom-cache-location PR into a process-wide RAM-budget feat
 - Run 316 outcome (run 48159078979, head `0a957483`): Android build, browser frontend contracts, Windows Wails build, generated bindings, static/vulnerability analysis, and Linux Wails build succeeded. Tests/frontend failed on the mount-path regression; targeted race failed on the same regression. Darwin Wails, iOS, WebKit media, and Windows Store sideload jobs were cancelled before running when the branch advanced. Overall run conclusion: cancelled; it is not a green verification.
 - Run 318 (run 48161838268, head `56d6749b2703721e33d418634eb1580f23c165b9`) was automatically created by the fourth code-change commit after run 316. At this log timestamp its Linux test/frontend, race, static, Linux Wails, browser contracts, bindings, Windows, and Android jobs were in progress; iOS, Darwin, and WebKit jobs were queued. Results are pending and will be logged after the run reports them. No manual dispatch or rerun was used.
 - CI cadence: four PR commits containing code changes since run 316; run 318 is the single workflow for that batch. Markdown-only commits are excluded. The current next-run count starts at zero after run 318.
+
+
+### Run 318 final outcome — 2026-12-08T21:19:50.153Z
+
+- Run `48161838268` on code head `56d6749b2703721e33d418634eb1580f23c165b9` ended **cancelled** after the branch advanced to Markdown-only log commit `ade2ae9059c35b194b7f07da7982a02e4c7fb0da`.
+- `Generated bindings`: **success**. Tests/frontend, static/vulnerability analysis, Linux Wails, browser contracts, Windows Wails, targeted race, Android, Darwin Wails, iOS, WebKit and Windows Store: **cancelled/not run**. The run provides no test verification of the Linux GVFS display-path fix. No manual rerun or dispatch was issued.
+- The earlier run-268 queue item is already recorded above: iOS and WebKit media contracts were cancelled; every other executed job succeeded, and Windows Store sideload was skipped. Queue item 0 is therefore accounted for.
+- Phase B localization is already recorded as DONE above (including AppRoot/Open Settings, cache-notice interpolation, all 24 desktop catalogs and locale-switch reactivity). Do not repeat it.
