@@ -634,3 +634,41 @@ func TestReplaceCacheLocationFileFailurePreservesExistingPreference(t *testing.T
 	}
 }
 
+
+func TestUseDefaultCacheLocationRemovesPreference(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	base := t.TempDir()
+	saveTestCacheLocation(t, base)
+
+	configDir, err := datadir.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(configDir, cacheLocationConfigName)
+	if _, err := os.Stat(configPath); err != nil {
+		t.Fatalf("saved preference is missing before reset: %v", err)
+	}
+
+	if err := (&App{}).UseDefaultCacheLocation(); err != nil {
+		t.Fatalf("use default cache location: %v", err)
+	}
+	if _, err := os.Lstat(configPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("cache preference still exists after reset: %v", err)
+	}
+
+	// A fresh startup with no preference must select the platform default.
+	datadir.SetCache("")
+	if err := datadir.LoadCustomCacheLocation(); err != nil {
+		t.Fatalf("load default cache location after reset: %v", err)
+	}
+	if datadir.CustomCacheConfigured() {
+		t.Fatal("custom cache remains configured after preference removal")
+	}
+}
+
+func TestUseDefaultCacheLocationIsIdempotent(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	if err := (&App{}).UseDefaultCacheLocation(); err != nil {
+		t.Fatalf("reset with no saved preference: %v", err)
+	}
+}

@@ -599,6 +599,14 @@ export function Search(query: string, limit: number): $CancellablePromise<backen
  * new location is applied after restarting TDrive. Existing cache contents are
  * left at their old location and are regenerated on demand.
  */
+/**
+ * UseDefaultCacheLocation removes the custom cache preference. The platform
+ * default cache location takes effect after TDrive restarts.
+ */
+export function UseDefaultCacheLocation(): $CancellablePromise<void> {
+    return $Call.ByID(2843505049);
+}
+
 export function SelectCacheLocation(): $CancellablePromise<$models.CacheLocation> {
     return $Call.ByID(3097749893);
 }

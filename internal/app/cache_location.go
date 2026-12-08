@@ -43,6 +43,35 @@ func (a *App) GetCacheLocation() (CacheLocation, error) {
 // cache base. The active cache objects capture their path at startup, so the
 // new location is applied after restarting TDrive. Existing cache contents are
 // left at their old location and are regenerated on demand.
+// UseDefaultCacheLocation removes the custom cache preference. The
+// operating-system cache location takes effect after TDrive restarts.
+func (a *App) UseDefaultCacheLocation() error {
+	if application.System.IsMobile() {
+		return fmt.Errorf("custom cache locations are only supported on desktop")
+	}
+	configDir, err := datadir.Dir()
+	if err != nil {
+		return fmt.Errorf("resolve TDrive cache preference directory: %w", err)
+	}
+	configPath := filepath.Join(configDir, cacheLocationConfigName)
+	info, err := os.Lstat(configPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect cache location preference: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("cache location preference at %q is not a regular file", configPath)
+	}
+	// Unlinking a directory entry is atomic. Startup sees the complete old
+	// preference or no preference, never a partially-written preference.
+	if err := os.Remove(configPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove cache location preference: %w", err)
+	}
+	return nil
+}
+
 func (a *App) SelectCacheLocation() (CacheLocation, error) {
 	if application.System.IsMobile() {
 		return CacheLocation{}, fmt.Errorf("custom cache locations are only supported on desktop")

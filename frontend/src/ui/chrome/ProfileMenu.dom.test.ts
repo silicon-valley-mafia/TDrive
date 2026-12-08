@@ -69,6 +69,7 @@ describe('ProfileMenu appearance navigation', () => {
         expect(item).not.toBeNull();
         expect(item?.textContent).toContain('Cache location');
         expect(item?.getAttribute('role')).toBe('menuitem');
+        expect(host?.querySelector('#profile-menu-cache-location-default')?.textContent).toContain('Use default location');
     });
 
     it('keeps the cache location action when desktop auto-updates are unavailable', () => {

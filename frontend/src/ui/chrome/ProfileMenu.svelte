@@ -1,11 +1,12 @@
 <script lang="ts">
     import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
     import DownloadIcon from '@lucide/svelte/icons/download';
+    import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
     import FolderIcon from '@lucide/svelte/icons/folder';
     import LogOutIcon from '@lucide/svelte/icons/log-out';
     import SettingsIcon from '@lucide/svelte/icons/settings';
     import { tick } from 'svelte';
-    import { isMobilePlatform, selectCacheLocation } from '../../api';
+    import { isMobilePlatform, selectCacheLocation, useDefaultCacheLocation } from '../../api';
     import { notify, notifyAppError } from '../../modules/notifications';
     import { isApplePlatform } from '../../utils';
     import { eventOccurredWithin } from '../event-path';
@@ -63,6 +64,23 @@
                 level: 'success',
                 title: desktopText('Restart needed'),
                 body: desktopText('Saved to {path}', { path: selected.directory }),
+            });
+        } catch (error) {
+            notifyAppError(error, { source: 'backend' });
+        } finally {
+            cacheBusy = false;
+        }
+    }
+
+    async function resetCacheLocation(): Promise<void> {
+        if (cacheBusy) return;
+        cacheBusy = true;
+        try {
+            await useDefaultCacheLocation();
+            notify({
+                level: 'success',
+                title: desktopText('Restart needed'),
+                body: desktopText('The default cache location will be used after TDrive restarts.'),
             });
         } catch (error) {
             notifyAppError(error, { source: 'backend' });
@@ -234,6 +252,17 @@
             <span>{workspaceText('cacheLocation', $locale)}</span>
         </button>
     {/if}
+    <button
+        id="profile-menu-cache-location-default"
+        class="profile-menu-item"
+        type="button"
+        role="menuitem"
+        disabled={cacheBusy}
+        onclick={() => activate(() => void resetCacheLocation())}
+    >
+        <RotateCcwIcon size={16} strokeWidth={2} aria-hidden="true" />
+        <span>{desktopText('Use default location')}</span>
+    </button>
     <div class="profile-menu-divider" role="separator"></div>
     <button
         id="profile-menu-logout"
