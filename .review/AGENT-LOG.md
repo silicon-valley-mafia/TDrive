@@ -238,3 +238,23 @@ Completed results:
 - **iOS build (simulator bundle + device archive) — queued, not started.**
 
 No job was manually dispatched or rerun. The only outstanding source fix identified by this run is the unused modal import; the current run #280 already verifies the generated-binding relocation.
+
+
+### CI run 48071231822 / #280 (2026-12-08 13:42 UTC)
+
+Commit under test: `18fa4ceacbd743f371693f1409473b43e5e017eb`.
+
+Completed job results:
+- **Generated bindings — passed**. `wails3 generate bindings -clean=true -ts -i` produced no diff after the owner relocated `ImportURLToDriveFS` directly after `ImportPathsWithRetryForDrive`.
+- **Browser frontend contracts — passed** (production-build browser contracts).
+- **Static and vulnerability analysis — passed** (staticcheck and govulncheck).
+- **Android build (arm64-v8a) — passed**.
+- **Targeted race detector — passed**.
+- **Wails build (linux/amd64) — passed** (Go tests, CLI/Wails build and AppImage package/smoke).
+- **Wails build (windows/amd64) — passed** (Go tests, Wails build, updater/package identity, media-bundle and NSIS installer checks).
+- **Tests and frontend build — failed only at Lint frontend**: unused `MAX_URL_IMPORT_ITEMS` imported in `frontend/src/ui/modals/UrlImportModal.svelte:5`. Typecheck passed with zero Svelte diagnostics; frontend coverage/build and main Go test/vet steps were skipped because lint failed.
+- **Wails build (darwin/arm64) — queued, not started.**
+- **iOS build (simulator bundle + device archive) — queued, not started.**
+- **WebKit media contracts — queued, not started.**
+
+No workflow was manually dispatched or rerun. The generated-binding issue from run #279 is cleared; only the one-line unused import remains as a known source failure.
