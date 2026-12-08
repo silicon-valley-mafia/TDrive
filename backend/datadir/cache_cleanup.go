@@ -178,6 +178,12 @@ func PendingCacheStagingRoots(driveID int64) ([]string, error) {
 		if activeErr == nil && sameCacheCleanupDirectory(target.Base, target.Directory, active.Base, active.Directory) {
 			continue
 		}
+		// The cleanup journal is persistent application state. Never let a
+		// staged-write path be resolved through a record that points back into
+		// that same tree, even if the record itself is otherwise well-formed.
+		if PathsOverlap(filepath.Join(target.Base, target.Directory), configDir) {
+			continue
+		}
 
 		baseRoot, err := os.OpenRoot(target.Base)
 		if err != nil {
