@@ -751,3 +751,56 @@ A follow-up filename-boundary check found that the current 180-byte truncation c
 - An unusually long `Content-Disposition filename` can therefore escape the stated 180-byte cap and may subsequently fail at filesystem creation due to platform path-component limits.
 
 **Required fix/test candidate:** make the truncation enforce the 180-byte cap across both basename and extension, removing complete UTF-8 runes only. Add `TestSafeURLDownloadFilenameCapsLongExtensions` using a Unicode extension exceeding 180 bytes, asserting the returned basename is at most 180 bytes and remains valid UTF-8. The current implementation fails this test because the extension alone exceeds the limit. This is a U1 follow-up; no product code changed while CI #302 is running.
+
+
+### Research delta 2026-12-08 17:47 UTC
+
+Directly read the proposal package in `silicon-valley-mafia/public-shed-1` on `main`: `00-master-proposal.md`, `01-architecture.md`, `02-workflow.md`, `03-research-and-codebase-baseline.md`, `04-security-and-reliability.md`, `05-roadmap.md`, `06-decisions-and-open-questions.md`, `07-verification-matrix.md`, phase issues `01-direct-http-url-import.md`, `02-multiple-urls-and-queue-integration.md`, `06-browser-file-intake-drag-drop-clipboard.md`, and community notes `01-url-import.md`, `05-transfer-budgets.md`, `06-upload-concurrency.md`, `18-bounded-memory-encryption.md`.
+
+Delta and implementation implications:
+- The package is intentionally a draft, not an approved product spec. The `00-master-proposal.md` summary still says five phases, while `05-roadmap.md` and `phase-issues/README.md` split browser intake into Phase 6. The current reviewer scope (U1, U2 and phase 06) is the authority; platform extraction, aria2c/recovery and FFmpeg remain out of scope.
+- The architecture correctly separates Resolve → Acquire → Upload and requires exactly one acquisition owner per item. The existing uploader's seekable/path-based source boundary means staging is needed; do not add a second Telegram uploader or combine acquisition errors with Telegram send retries.
+- `02-workflow.md` explicitly warns against a misleading combined acquisition/upload percentage. The U2 aggregate-progress finding logged earlier follows directly: report stage progress and item counts separately, and advance batch UI through both acquisition and Telegram upload.
+- The upstream baseline document names `fc01ebf3`, but this PR starts at `d1f8b257`; it says its own inspection was feature-focused, not exhaustive. Its core contracts remain valid: request-indexed partial failures, `outcome_unknown` must not be resent blindly, ordinary upload retries are not a durable general-purpose journal, and queue source ownership must survive remove/complete/dispose.
+- `04-security-and-reliability.md` is stricter than one current implementation detail: it recommends app-generated physical staging names and keeping remote names as display metadata only. Current URL staging uses a private per-transfer random directory and a sanitized remote basename for the staged file because the existing path-oriented uploader derives the published name from the path. This prevents traversal/collision across transfers but is a documented design deviation; either add a separate display-name contract later or explicitly retain it as an accepted deviation. Do not persist signed URLs, credentials or cookies.
+- The security document also requires every external downloader's egress/redirect policy to be enforced, and says not to enable yt-dlp/aria2c paths if equivalent SSRF controls cannot be guaranteed. These tools are not part of this PR's scope.
+- The browser phase issue requires backend-owned count, file, aggregate-byte, disk and concurrency limits; previews/object URLs must be released; paste is event-driven only. It requires ordinary paste outside the import surface to stay unchanged.
+- Community transfer budgets (daily/monthly) and configurable upload concurrency are separate product proposals, not requirements to invent a new scheduler in this PR. The bounded-memory encryption note reinforces fixed buffers and preserving TDE1/resumable semantics; it does not authorize whole-file RAM buffering or replacing the uploader.
+- The community request's phrase "posting links" was ambiguous, but the current directive makes the import surface and browser drop explicit. Do not add Telegram-channel monitoring or YouTube page extraction.
+
+### Drop delivery 2026-12-08 17:47 UTC
+
+Pinned dependency verified: TDrive `go.mod:10` pins `github.com/wailsapp/wails/v3 v3.0.0-beta.22`, whose annotated tag resolves to source commit `73d9940f7b837209d64b0a573854d3b5736aafff`.
+
+**Five-step payload priority from reviewer F3 is retained:** (1) native OS paths → existing normal upload; (2) real `DataTransfer.files` bytes → bounded chunked staging; (3) `text/uri-list`, `text/x-moz-url`, or an `img`/`video` `src` extracted from `text/html` → U1/U2 URL import; (4) `data:` image/video → bounded decode to staging (32 MiB proposed cap, enforced in Go); (5) only `blob:` without another usable payload, or empty/unusable payload → explicit unsupported feedback.
+
+Platform source findings (all paths below are within Wails v3.0.0-beta.22 at the pinned commit):
+- **Windows / WebView2:** `v3/pkg/application/webview_window_windows.go:2554-2565` documents that WebView2 `AllowExternalDrop` controls external and internal HTML5 DnD and that the runtime keeps it enabled. `v3/internal/runtime/desktop/@wailsio/runtime/src/window.ts:87-105` gates the native AdditionalObjects path on WebView2 plus `enableFileDrop`; `:705-835` installs DOM handlers but returns early for drags whose `DataTransfer.types` do not include `Files` (`:712-714,742-744,801-803`). Thus URL/text-only drags are not consumed by Wails' file-drop JS path and can be handled by TDrive's HTML5 listeners; Files drags use `postMessageWithAdditionalObjects` and Go path extraction (`webview_window_windows.go:2828-2865`). Source indicates HTML5 non-file drops remain available; browser-specific delivery still needs a manual check.
+- **macOS / WKWebView:** `v3/pkg/application/webview_window_darwin.go:215-225` adds the native `WebviewDrag` overlay above the WKWebView. `v3/pkg/application/webview_window_darwin_drag.m:17-20` registers only `NSFilenamesPboardType`; `:40-44` makes its hit test pass through; `:48-55` and `:85-120` only accept/forward filename payloads. Wails' DOM handlers in `window.ts:712-714,742-744,801-803` also ignore payloads without `Files`. The native overlay does not explicitly register URL/HTML pasteboard types, but Wails source alone does not prove WKWebView receives those non-file drops. **QUESTION / manual verification required.**
+- **Linux / WebKitGTK:** `v3/pkg/application/linux_cgo_gtk3.go:359-376` classifies any external drag advertising `text/uri-list` as a file drag. `:380-401` requests that target and returns TRUE (claiming the drop). `:282-342` converts only `file://` URIs to native paths, then calls `gtk_drag_finish(context, TRUE, FALSE, time)` even when no local paths were produced. Therefore an HTTP(S) webpage image/video URL carried as `text/uri-list` is consumed and discarded before the webview can process it. With file drop disabled, `:452-478` still claims and rejects `text/uri-list`; toggling `EnableFileDrop` does not provide a URL-only fallback. Payloads lacking `text/uri-list` may pass through to WebKit, but the runtime's own handlers only deal with `Files`.
+- **TDrive integration:** `internal/app/run.go:75` sets `EnableFileDrop: true`; `:87-105` forwards the native event as `files_dropped` containing paths, not URL/HTML payloads. `internal/app/app.go:927-943` toggles that native path forwarding; it does not expose non-file drag data.
+
+### QUESTION 2026-12-08 17:47 UTC — Wails native drop boundary
+
+F3's mandatory image/video-from-webpage behavior cannot be claimed for all desktop OSes from source alone. Linux is a concrete blocker for `text/uri-list` webpage drags: GTK consumes them as native file drops but only forwards local `file://` paths. macOS URL/HTML fallthrough to WKWebView remains unproven. Windows source supports the required non-file HTML5 event path.
+
+Please decide whether a narrow Wails beta.22 fork/patch (forward non-file URI/HTML payloads while preserving native file-path delivery) is in scope for PR #3, or whether the feature should remain blocked on Linux until an upstream Wails fix lands. I have not changed/forked Wails or claimed the cross-platform webpage-image drag requirement is complete.
+
+Manual release checks to add to the wrap-up:
+- **Windows/WebView2:** from current Chrome and Edge versions, drag a webpage `img` and `video` separately when each source exposes Files and when it exposes only URL/text; assert the DOM `drop` event sees the expected ordered payload and only one import is queued.
+- **macOS/WKWebView:** from Chrome and Safari, test file-backed and URL/HTML-only image/video drags; record pasteboard types, whether WKWebView receives `dragenter/dragover/drop`, and verify the URL/src route reaches the importer without the native overlay swallowing it.
+- **Linux/WebKitGTK:** test `file://`, HTTP(S) `text/uri-list`, `text/html` image/video and Files payloads with `EnableFileDrop: true`; verify whether native GTK claims each. In particular, assert an HTTP(S) URI is either forwarded into U1/U2 or results in clear unsupported feedback—not silently discarded.
+
+CI #302 state at this checkpoint: run [48119658891](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48119658891) is still not complete. Current job snapshot:
+- WebKit media contracts: queued
+- Browser frontend contracts: completed (success)
+- Android build (arm64-v8a): completed (success)
+- Static and vulnerability analysis: completed (failure)
+- Targeted race detector: completed (failure)
+- Wails build (darwin/arm64): queued
+- iOS build (simulator bundle + device archive): in_progress
+- Wails build (linux/amd64): completed (failure)
+- Tests and frontend build: completed (failure)
+- Generated bindings: completed (success)
+- Wails build (windows/amd64): completed (failure)
+Its Linux/Windows/static/test/race failures are the already diagnosed Go parser error in `url_download_test.go:425`; browser contracts, Android and generated bindings passed. Do not push the prepared fix until this run's queued platform jobs finish.
