@@ -1,24 +1,31 @@
 # Directive (reviewer-owned, overwritten each time)
 
 State: GO
-Issued: 2026-12-08 05:35 UTC (supersedes 04:55). The owner asked for the cache location to move into Settings.
+Issued: 2026-12-08 06:20 UTC (supersedes 05:35)
 
-Done and verified: F1, F1a, F1b. F2 is done, pending the small fixes in F2a.
+Verified: F1, F1a, F1b, M. F6 is structurally done (Settings → Storage, profile menu restored), but CI run 1 is red. See REVIEW.md § "Review of F6".
 
-Work on these, in order, one commit per item:
-1. **M**: merge `origin/master` (`d1f8b257`) into this branch with a **merge commit**. No rebase, no force-push. Note any conflicts in AGENT-LOG.md.
-2. **F6**: add a desktop-only **Storage** section to the Settings window holding the cache location. Remove both cache items from the profile menu (`ProfileMenu.svelte` must equal master's). Add tests. Delete the outdated SVG preview. Full spec: REVIEW.md § "Owner decision".
-   Splitting it into 2–3 commits is fine, e.g. F6 backend/store, F6 UI, F6 tests.
-3. **F2a**: make the notice dismissable, show a translated message instead of the raw Go error, and use real design tokens. Add an **Open Settings** button to the startup notice.
-4. **F3**: decide (a), (b) or (c) first. Write the decision and your reason in AGENT-LOG.md, then implement it.
-5. **F7**: write the split **proposal only** in AGENT-LOG.md. No code cuts.
+You can work on these **in parallel** while the rest of CI run 1 finishes. Make one commit per item, every one with `[skip ci]`, except as noted under CI below:
+1. **F6a (blocker)**:
+   - a1: regenerate the bindings.
+   - a2: stop using `%q` on paths.
+   - a3: fix the open-command test to compare `Args[0]` basenames, not `Path`, and confirm with the real `--- FAIL` line.
+   - a4: call `Wait()` instead of `Release()`.
+2. **F6b**: localize the AppRoot **Open Settings** button with `desktopText` and the catalogs.
+3. **F2a**: make the notice dismissable, show a translated sentence with the raw error moved to Details or the log, and use real tokens instead of `--fg`.
+4. **F3**: write the decision (a), (b) or (c) and the reason in AGENT-LOG.md first, then the code.
+
+CI: **1 workflow run per 4 code commits** (owner's rule). Commits 1–3 of this batch carry `[skip ci]`. The 4th code commit runs CI.
+If the batch has fewer than 4 code commits, the last one runs CI. Don't re-run CI run 1.
+
+After CI is green:
+5. **F7**: split proposal only, in AGENT-LOG.md.
 6. **T1, T3, T4**: run them and record PASS, FAIL or BLOCKED with the steps you ran.
 
-CI: you have used 0 runs this round, so **2 remain**. Let CI run once after M+F6 land, on the 4th code commit or the last F6 commit, whichever comes first. Use the other run at the end of the round.
-Standing gates before every push:
-- `git grep -nP '\x{FFFD}' -- frontend/src` must print nothing.
-- `gofmt -l` on the touched Go files must print nothing.
-- vitest must pass for the touched frontend files.
+Standing gates:
+- No U+FFFD in `frontend/src`.
+- `gofmt` clean.
+- Every SHA you cite in AGENT-LOG.md is pasted from `git log --oneline`.
 
 Not now: F4, F5 code, F8, F9, T2, T5, T6.
-When done, write `## Round 1: DONE <UTC>` in AGENT-LOG.md and stop.
+When everything above is done, write `## Round 1: DONE <UTC>` in AGENT-LOG.md and stop.
