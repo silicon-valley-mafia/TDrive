@@ -1,8 +1,6 @@
 package app
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -16,14 +14,6 @@ import (
 )
 
 const memoryLimitPreferenceFilename = memorylimit.PreferenceFileName
-
-func randomMemoryPreferenceSuffix() string {
-	var value [8]byte
-	if _, err := rand.Read(value[:]); err != nil {
-		return fmt.Sprintf("%d", os.Getpid())
-	}
-	return hex.EncodeToString(value[:])
-}
 
 var (
 	detectPhysicalMemory             = memorylimit.DetectPhysicalRAM
