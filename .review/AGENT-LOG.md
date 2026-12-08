@@ -1026,3 +1026,12 @@ Still queued, therefore unresolved and not passes:
 - WebKit media contracts.
 
 No executed job failed. No manual workflow dispatch or rerun was performed. The URL-input boundary change is verified by the completed core jobs; platform jobs listed as queued remain unverified.
+
+
+### U2 — cumulative URL batch progress implementation 2026-12-08 18:59 UTC
+
+- Fixed the concrete U2 progress defect in `frontend/src/modules/transfers.ts`: the aggregate row previously put `done + failures` into the byte field and reused the current URL's byte total as the entire batch total. It also stopped advancing when the backend switched from acquisition to Telegram upload.
+- The URL run now tracks completed acquired bytes, current acquired bytes, settled item count and active-item progress separately. Aggregate updates always publish `itemsDone/itemsTotal`, use cumulative acquired bytes, and omit `total` because a true batch byte total is not known at intake.
+- To keep progress monotonic across the two sequential stages, each item's acquisition occupies 0–50% and its Telegram upload occupies 50–100%; an upload-start event establishes the stage boundary and subsequent upload percentages advance the same aggregate row. A failed or cancelled attempt is settled once without converting file counts into bytes.
+- Added DOM/store regression coverage for an immediate failure before any byte event, a two-file batch with different sizes, cumulative acquired bytes, and aggregate progress advancing during the second file's Telegram send. The first regression also verifies the rendered detail says `1 of 2 files`, not a byte pair.
+- Verification status at commit time: not run locally; the commit is intended to trigger the next CI batch. No test pass is claimed.

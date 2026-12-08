@@ -1458,4 +1458,83 @@ describe('URL import item cancellation and upload event identity', () => {
         finishSecond({ result: { ok: true }, files: [], failures: [] });
         await vi.waitFor(() => expect(get(uploadActivities)[0].status).toBe('done'));
     });
+
+    it('reports file counts instead of item counts masquerading as bytes after an immediate failure', async () => {
+        let finishSecond = (_result: unknown) => {};
+        mocks.openURLImportModal.mockResolvedValueOnce(items);
+        app.ImportURLToDriveFS
+            .mockResolvedValueOnce({
+                result: { ok: false, error: { code: 'not_found', message: 'Not found' } },
+                files: [],
+                failures: [{ index: 0, name: 'one.mp4', message: 'Not found', code: 'not_sent', retryable: true }],
+            })
+            .mockImplementationOnce(() => new Promise((resolve) => { finishSecond = resolve; }));
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(2));
+
+        const progressCalls = mocks.updateTransferProgress.mock.calls.map(([value]) => value as Record<string, unknown>);
+        const firstSettled = progressCalls.filter((value) => value.itemsDone === 1 && value.itemsTotal === 2).pop();
+        expect(firstSettled).toMatchObject({ progress: 50, bytes: 0, itemsDone: 1, itemsTotal: 2 });
+        expect(firstSettled).not.toHaveProperty('total');
+
+        const { transferDetail } = await import('../ui/notifications/transfer-view');
+        const detail = transferDetail({
+            kind: 'transfer',
+            id: String(firstSettled?.id ?? 'xfer:up:test'),
+            direction: 'up',
+            name: '2 URL imports',
+            progress: 50,
+            total: 0,
+            bytes: 0,
+            speed: 0,
+            status: 'active',
+            startedAt: 1,
+            finishedAt: 0,
+            itemsDone: 1,
+            itemsTotal: 2,
+        });
+        expect(detail).toContain('1 of 2 files');
+        expect(detail).not.toMatch(/\d+ B of \d+ B/);
+        finishSecond({ result: { ok: true }, files: [], failures: [] });
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        await vi.waitFor(() => expect(get(uploadActivities)[0].status).toBe('done'));
+    });
+
+    it('keeps URL batch byte totals cumulative and advances aggregate progress during Telegram upload', async () => {
+        let finishSecond = (_result: unknown) => {};
+        mocks.openURLImportModal.mockResolvedValueOnce(items);
+        app.ImportURLToDriveFS
+            .mockImplementationOnce(async () => {
+                handlers.get('url_import_progress')?.(100, 100);
+                handlers.get('upload_start')?.(0, 'one.mp4', 100, '');
+                handlers.get('upload_progress')?.(0, 100);
+                return { result: { ok: true }, files: [], failures: [] };
+            })
+            .mockImplementationOnce(() => new Promise((resolve) => { finishSecond = resolve; }));
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(2));
+        handlers.get('url_import_progress')?.(200, 500);
+        handlers.get('url_import_progress')?.(500, 500);
+        const afterAcquisition = mocks.updateTransferProgress.mock.calls
+            .map(([value]) => value as Record<string, unknown>)
+            .filter((value) => value.itemsDone === 1 && value.itemsTotal === 2)
+            .pop();
+        handlers.get('upload_start')?.(0, 'two.mp4', 500, '');
+        handlers.get('upload_progress')?.(0, 45);
+
+        const afterUpload = mocks.updateTransferProgress.mock.calls
+            .map(([value]) => value as Record<string, unknown>)
+            .filter((value) => value.itemsDone === 1 && value.itemsTotal === 2)
+            .pop();
+        expect(afterAcquisition).toMatchObject({ bytes: 600, itemsDone: 1, itemsTotal: 2 });
+        expect(afterUpload).toMatchObject({ bytes: 600, itemsDone: 1, itemsTotal: 2, progress: 86.25 });
+        expect(afterUpload?.progress as number).toBeGreaterThan(afterAcquisition?.progress as number);
+        expect(afterUpload).not.toHaveProperty('total');
+
+        finishSecond({ result: { ok: true }, files: [], failures: [] });
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        await vi.waitFor(() => expect(get(uploadActivities)[0].status).toBe('done'));
+    });
 });

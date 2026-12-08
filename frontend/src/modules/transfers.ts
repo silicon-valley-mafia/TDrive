@@ -635,6 +635,11 @@ interface ActiveURLImportRun {
     activeIndex: number | null;
     canceled: Set<number>;
     cancelRequested: boolean;
+    itemsDone: number;
+    itemsTotal: number;
+    completedBytes: number;
+    activeBytes: number;
+    itemProgress: number;
 }
 let activeURLImportRun: ActiveURLImportRun | null = null;
 
@@ -643,6 +648,23 @@ function updateActiveURLImportFile(update: Partial<UploadActivityFile>): boolean
     if (!run || run.activeIndex === null) return false;
     updateUploadActivityFile(run.activityId, run.activeIndex, update);
     return true;
+}
+
+function updateURLImportAggregateProgress(run: ActiveURLImportRun): void {
+    if (run.itemsTotal <= 0) return;
+    const itemsDone = Math.max(0, Math.min(run.itemsTotal, run.itemsDone));
+    const activeProgress = run.activeIndex === null
+        ? 0
+        : Math.max(0, Math.min(100, run.itemProgress));
+    const progress = ((itemsDone + activeProgress / 100) / run.itemsTotal) * 100;
+    updateTransferProgress({
+        id: run.transferId,
+        direction: 'up',
+        progress,
+        bytes: Math.max(0, run.completedBytes + run.activeBytes),
+        itemsDone,
+        itemsTotal: run.itemsTotal,
+    });
 }
 
 /** Stops one file of the running batch, whether it is sending or still waiting. */
@@ -698,7 +720,18 @@ function uploadActivity(destination: UploadDestination, paths: string[], encrypt
 async function uploadURLBatch(items: URLImportItem[], parentID: string, encrypt: boolean, target: UploadDestination, activityId: string): Promise<void> {
     const generation = transferSurfaceGeneration;
     const { driveId } = target;
-    const run: ActiveURLImportRun = { activityId, transferId: UPLOAD_BATCH_TRANSFER_ID, activeIndex: null, canceled: new Set<number>(), cancelRequested: false };
+    const run: ActiveURLImportRun = {
+        activityId,
+        transferId: UPLOAD_BATCH_TRANSFER_ID,
+        activeIndex: null,
+        canceled: new Set<number>(),
+        cancelRequested: false,
+        itemsDone: 0,
+        itemsTotal: items.length,
+        completedBytes: 0,
+        activeBytes: 0,
+        itemProgress: 0,
+    };
     activeURLImportRun = run;
     setTransferDirectionActive('upload', true);
     state.uploadBatch = { total: items.length, done: 0, failed: 0 };
@@ -718,30 +751,33 @@ async function uploadURLBatch(items: URLImportItem[], parentID: string, encrypt:
             if (state.cancelingUpload || canceled) {
                 canceled = true;
                 for (let rest = index; rest < items.length; rest += 1) addCanceled(rest);
+                run.itemsDone = items.length;
+                updateURLImportAggregateProgress(run);
                 break;
             }
             if (run.canceled.has(index)) {
                 addCanceled(index);
+                run.itemsDone = Math.min(items.length, run.itemsDone + 1);
                 state.uploadBatch = { total: items.length, done, failed: allFailures.filter((failure) => failure.code !== 'canceled').length };
-                updateTransferProgress({
-                    id: UPLOAD_BATCH_TRANSFER_ID, direction: 'up',
-                    progress: ((done + allFailures.length) / items.length) * 100,
-                    bytes: done + allFailures.length, total: items.length,
-                });
+                updateURLImportAggregateProgress(run);
                 continue;
             }
 
             run.activeIndex = index;
+            run.activeBytes = 0;
+            run.itemProgress = 0;
             const offProgress = onRuntimeEvent('url_import_progress', (received, total) => {
                 const bytes = Math.max(0, Number(received) || 0);
                 const full = Math.max(0, Number(total) || 0);
-                const percent = full > 0 ? Math.max(0, Math.min(99, bytes / full * 100)) : 0;
-                updateUploadActivityFile(activityId, index, { status: 'active', size: full || undefined, progress: percent, message: desktopText('Downloading') });
-                updateTransferProgress({
-                    id: UPLOAD_BATCH_TRANSFER_ID, direction: 'up',
-                    progress: ((done + allFailures.length + percent / 100) / items.length) * 100,
-                    bytes, total: full,
-                });
+                const downloadPercent = full > 0 ? Math.max(0, Math.min(100, bytes / full * 100)) : 0;
+                const filePercent = Math.min(99, downloadPercent);
+                run.activeBytes = Math.max(run.activeBytes, bytes);
+                // Acquisition occupies the first half of this URL's progress;
+                // Telegram upload occupies the second half. This keeps the
+                // batch monotonic when the transfer changes stages.
+                run.itemProgress = Math.max(run.itemProgress, downloadPercent / 2);
+                updateUploadActivityFile(activityId, index, { status: 'active', size: full || undefined, progress: filePercent, message: desktopText('Downloading') });
+                updateURLImportAggregateProgress(run);
             });
             try {
                 const result = await withEventsDelivered(importURLToDriveFs(item.url, parentID, encrypt, driveId));
@@ -775,22 +811,26 @@ async function uploadURLBatch(items: URLImportItem[], parentID: string, encrypt:
                 allFailures.push({ index, name: item.displayName, message: humanizeBackendError(error), code: 'outcome_unknown', retryable: false });
             } finally {
                 offProgress();
-                if (run.activeIndex === index) run.activeIndex = null;
+                if (run.activeIndex === index) {
+                    run.completedBytes += run.activeBytes;
+                    run.activeBytes = 0;
+                    run.itemProgress = 0;
+                    run.activeIndex = null;
+                    run.itemsDone = Math.min(items.length, run.itemsDone + 1);
+                    if (generation === transferSurfaceGeneration) updateURLImportAggregateProgress(run);
+                }
             }
 
             if (generation !== transferSurfaceGeneration) return;
             if (state.cancelingUpload) {
                 canceled = true;
                 for (let rest = index + 1; rest < items.length; rest += 1) addCanceled(rest);
+                run.itemsDone = items.length;
+                updateURLImportAggregateProgress(run);
                 break;
             }
             const failed = allFailures.filter((failure) => failure.code !== 'canceled').length;
             state.uploadBatch = { total: items.length, done, failed };
-            updateTransferProgress({
-                id: UPLOAD_BATCH_TRANSFER_ID, direction: 'up',
-                progress: ((done + allFailures.length) / items.length) * 100,
-                bytes: done + allFailures.length, total: items.length,
-            });
         }
 
         const failuresCount = allFailures.filter((failure) => failure.code !== 'canceled').length;
@@ -1040,7 +1080,12 @@ function activateUploadProgressEvents(): void {
         const uploadId = Number(id);
         if (!Number.isFinite(uploadId)) return;
         if (activeURLImportRun) {
-            updateActiveURLImportFile({ status: 'active', size: Number(size) || 0, name: String(name ?? ''), message: desktopText('Uploading') });
+            const run = activeURLImportRun;
+            const fileSize = Math.max(0, Number(size) || 0);
+            run.activeBytes = Math.max(run.activeBytes, fileSize);
+            run.itemProgress = Math.max(run.itemProgress, 50);
+            updateActiveURLImportFile({ status: 'active', size: fileSize, name: String(name ?? ''), message: desktopText('Uploading') });
+            updateURLImportAggregateProgress(run);
             return;
         }
         const filename = String(name ?? "");
@@ -1086,7 +1131,10 @@ function activateUploadProgressEvents(): void {
             return;
         }
         if (activeURLImportRun) {
+            const run = activeURLImportRun;
+            run.itemProgress = Math.max(run.itemProgress, 50 + clamped / 2);
             updateActiveURLImportFile({ status: 'active', progress: clamped });
+            updateURLImportAggregateProgress(run);
             return;
         }
         if (uploadBatch) {
@@ -1111,7 +1159,10 @@ function activateUploadProgressEvents(): void {
             return;
         }
         if (activeURLImportRun) {
+            const run = activeURLImportRun;
+            run.itemProgress = 100;
             updateActiveURLImportFile({ status: 'active', progress: 100 });
+            updateURLImportAggregateProgress(run);
             return;
         }
         if (activeUploadActivityId) updateUploadActivityFile(activeUploadActivityId, uploadId, { status: 'done', progress: 100 });
@@ -1148,7 +1199,10 @@ function activateUploadProgressEvents(): void {
         const uploadId = Number(id);
         if (state.importBatch || !activeUploadActivityId || !Number.isFinite(uploadId)) return;
         if (activeURLImportRun) {
+            const run = activeURLImportRun;
+            run.itemProgress = 100;
             updateActiveURLImportFile({ status: 'active', progress: 100 });
+            updateURLImportAggregateProgress(run);
             return;
         }
         updateUploadActivityFile(activeUploadActivityId, uploadId, { progress: 100 });
