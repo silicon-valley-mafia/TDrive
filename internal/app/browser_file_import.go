@@ -14,13 +14,17 @@ import (
 	fileservice "TDrive/backend/services/file"
 )
 
-const browserFileImportChunkMaxBytes int64 = 128 << 10
+const (
+	browserFileImportChunkMaxBytes int64 = 128 << 10
+	browserDataImportMaxBytes      int64 = 32 << 20
+)
 
 var (
 	errBrowserFileImportUnknown = errors.New("browser file import is no longer available")
 	errBrowserFileImportOffset  = errors.New("browser file import chunk is out of order")
 	errBrowserFileImportChunk   = errors.New("browser file import chunk is invalid or too large")
 	errBrowserFileImportSize    = errors.New("browser file import has an invalid size")
+	errBrowserFileImportDataCap = errors.New("browser image or video data exceeds the 32 MiB limit")
 )
 
 type browserFileImportStage struct {
@@ -44,9 +48,12 @@ type browserFileImportStore struct {
 	stages map[string]*browserFileImportStage
 }
 
-func (s *browserFileImportStore) begin(root, name string, size int64, batchID string, channelID int64, ctx context.Context, finish func()) (string, error) {
+func (s *browserFileImportStore) begin(root, name string, size int64, dataURI bool, batchID string, channelID int64, ctx context.Context, finish func()) (string, error) {
 	if size <= 0 || size > fileservice.URLDownloadMaxBytes {
 		return "", errBrowserFileImportSize
+	}
+	if dataURI && size > browserDataImportMaxBytes {
+		return "", errBrowserFileImportDataCap
 	}
 	if root == "" || batchID == "" || channelID <= 0 || ctx == nil {
 		return "", errBrowserFileImportUnknown
@@ -92,6 +99,12 @@ func (s *browserFileImportStore) begin(root, name string, size int64, batchID st
 	}
 	s.stages[token] = stage
 	s.mu.Unlock()
+	if done := ctx.Done(); done != nil {
+		go func() {
+			<-done
+			s.abort(token)
+		}()
+	}
 	return token, nil
 }
 

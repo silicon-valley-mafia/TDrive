@@ -14,6 +14,7 @@ import { failedUploadsModal, failedUploadReports, rememberFailedUploadReport, ty
 import type { ImportFileConflict, ImportPlan, ImportRetryFile, OperationError, UploadFailure } from '../types';
 import type { TransferEvent } from '../ui/notifications/notif-store';
 import { dismissNotification, notify } from './notifications';
+import { noteNativeFileDrop } from './native-file-drop-state';
 import {
     canPickFolder,
     folderPathFor,
@@ -33,6 +34,12 @@ import { parseURLImportList, type URLImportItem } from './url-import-model';
 import { normalizeURLImportFailures } from './url-import-outcomes';
 import { encryptUploads, setEncryptUploads } from './upload-preferences';
 import { activateFileSelectionProgress } from './file-selection';
+import {
+    BrowserFileImportError,
+    importBrowserDataURI,
+    importBrowserFile,
+    inspectBrowserDataURI,
+} from './browser-file-import';
 import { openImportOptionsModal, cancelImportOptions } from './modals/import-options';
 import { openEncryptionSetupModal } from './modals/encryption-setup';
 import { openEncryptionPasswordModal } from './modals/encryption-password';
@@ -717,6 +724,239 @@ function uploadActivity(destination: UploadDestination, paths: string[], encrypt
         encrypt, fileCount, transferId: `xfer:up:${id}`, files };
 }
 
+type BrowserUploadResult = Awaited<ReturnType<typeof importBrowserFile>>;
+interface BrowserImportItem {
+    name: string;
+    size: number;
+    upload: (
+        parentID: string,
+        encrypt: boolean,
+        driveId: number,
+        batchID: string,
+        progress: (received: number, total: number) => void,
+    ) => Promise<BrowserUploadResult>;
+}
+
+async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, encrypt: boolean, target: UploadDestination, activityId: string): Promise<void> {
+    const generation = transferSurfaceGeneration;
+    let batchID: string;
+    try {
+        batchID = await beginURLImportBatch();
+    } catch (error) {
+        if (generation === transferSurfaceGeneration) {
+            notify({ level: 'error', title: desktopText('Browser import failed'), body: backendErrorNotice(error) });
+        }
+        throw error;
+    }
+    const { driveId } = target;
+    const run: ActiveURLImportRun = {
+        activityId,
+        transferId: UPLOAD_BATCH_TRANSFER_ID,
+        activeIndex: null,
+        canceled: new Set<number>(),
+        cancelRequested: false,
+        itemsDone: 0,
+        itemsTotal: items.length,
+        completedBytes: 0,
+        activeBytes: 0,
+        itemProgress: 0,
+    };
+    activeURLImportRun = run;
+    setTransferDirectionActive('upload', true);
+    state.uploadBatch = { total: items.length, done: 0, failed: 0 };
+    pushTransferStart({ id: UPLOAD_BATCH_TRANSFER_ID, direction: 'up', name: items.length === 1 ? items[0].name : `${items.length} browser items` });
+    let done = 0;
+    let canceled = false;
+    const allFailures: UploadFailure[] = [];
+    const addCanceled = (index: number) => {
+        if (allFailures.some((failure) => failure.index === index)) return;
+        allFailures.push({ index, name: items[index].name, message: desktopText('Cancelled'), code: 'canceled', retryable: false });
+    };
+
+    try {
+        for (let index = 0; index < items.length; index += 1) {
+            const item = items[index];
+            if (generation !== transferSurfaceGeneration) return;
+            if (state.cancelingUpload || canceled) {
+                canceled = true;
+                for (let rest = index; rest < items.length; rest += 1) addCanceled(rest);
+                run.itemsDone = items.length;
+                updateURLImportAggregateProgress(run);
+                break;
+            }
+            if (run.canceled.has(index)) {
+                addCanceled(index);
+                run.itemsDone = Math.min(items.length, run.itemsDone + 1);
+                state.uploadBatch = { total: items.length, done, failed: allFailures.filter((failure) => failure.code !== 'canceled').length };
+                updateURLImportAggregateProgress(run);
+                continue;
+            }
+
+            run.activeIndex = index;
+            run.activeBytes = 0;
+            run.itemProgress = 0;
+            try {
+                const result = await withEventsDelivered(item.upload(parentID, encrypt, driveId, batchID, (received, total) => {
+                    const bytes = Math.max(0, Number(received) || 0);
+                    const full = Math.max(0, Number(total) || 0);
+                    const percent = full > 0 ? Math.max(0, Math.min(100, bytes / full * 100)) : 0;
+                    run.activeBytes = Math.max(run.activeBytes, bytes);
+                    run.itemProgress = Math.max(run.itemProgress, percent / 2);
+                    updateUploadActivityFile(activityId, index, {
+                        status: 'active',
+                        size: full || undefined,
+                        progress: Math.min(49, percent / 2),
+                        message: desktopText('Staging'),
+                    });
+                    updateURLImportAggregateProgress(run);
+                }));
+                if (generation !== transferSurfaceGeneration) return;
+
+                const operationCanceled = !result.result.ok && result.result.error.code === 'canceled';
+                const itemCanceled = run.canceled.has(index) || operationCanceled;
+                const failures = normalizeURLImportFailures(result.failures ?? [], itemCanceled);
+                if (!result.result.ok || failures.length > 0) {
+                    allFailures.push(...failures.map((failure) => ({ ...failure, index, name: item.name })));
+                    if (!failures.length) {
+                        allFailures.push({
+                            index,
+                            name: item.name,
+                            message: humanizeBackendError(result.result.ok ? new Error('Browser import did not produce an uploaded file') : result.result.error),
+                            code: itemCanceled ? 'canceled' : 'not_sent',
+                            retryable: false,
+                        });
+                    }
+                } else {
+                    done += 1;
+                    const stored = result.files[0];
+                    updateUploadActivityFile(activityId, index, {
+                        name: stored?.name || item.name,
+                        size: stored?.size ?? item.size,
+                        status: 'done',
+                        progress: 100,
+                        message: undefined,
+                    });
+                    invalidateFolderIndex(driveId);
+                }
+            } catch (error) {
+                if (generation !== transferSurfaceGeneration) return;
+                const itemCanceled = run.canceled.has(index) || state.cancelingUpload;
+                if (itemCanceled) {
+                    addCanceled(index);
+                } else {
+                    const phase = error instanceof BrowserFileImportError ? error.phase : 'upload';
+                    allFailures.push({
+                        index,
+                        name: item.name,
+                        message: humanizeBackendError(error),
+                        code: phase === 'staging' ? 'not_sent' : 'outcome_unknown',
+                        retryable: false,
+                    });
+                }
+            } finally {
+                if (run.activeIndex === index) {
+                    run.completedBytes += run.activeBytes;
+                    run.activeBytes = 0;
+                    run.itemProgress = 0;
+                    run.activeIndex = null;
+                    run.itemsDone = Math.min(items.length, run.itemsDone + 1);
+                    if (generation === transferSurfaceGeneration) updateURLImportAggregateProgress(run);
+                }
+            }
+
+            if (generation !== transferSurfaceGeneration) return;
+            if (state.cancelingUpload) {
+                canceled = true;
+                for (let rest = index + 1; rest < items.length; rest += 1) addCanceled(rest);
+                run.itemsDone = items.length;
+                updateURLImportAggregateProgress(run);
+                break;
+            }
+            const failed = allFailures.filter((failure) => failure.code !== 'canceled').length;
+            state.uploadBatch = { total: items.length, done, failed };
+        }
+
+        const failuresCount = allFailures.filter((failure) => failure.code !== 'canceled').length;
+        if (generation === transferSurfaceGeneration) {
+            finishUploadActivity(activityId, canceled ? 'canceled' : failuresCount > 0 ? 'failed' : 'done', allFailures);
+            markTransferDone({ id: UPLOAD_BATCH_TRANSFER_ID, direction: 'up', status: canceled ? 'canceled' : failuresCount > 0 ? 'failed' : 'done' });
+            setTransferDirectionActive('upload', false);
+            state.uploadBatch = null;
+            state.cancelingUpload = false;
+            invalidateTransferCaches();
+            if (failuresCount > 0) {
+                notify({ level: 'error', title: desktopText('Some browser imports failed'), body: desktopText('{failed} of {total} browser items could not be imported.', { failed: failuresCount, total: items.length }) });
+            }
+        }
+    } finally {
+        let wakeSessionQueueAfterRelease = false;
+        if (activeURLImportRun === run) {
+            activeURLImportRun = null;
+            if (generation !== transferSurfaceGeneration) {
+                markTransferDone({ id: run.transferId, direction: 'up', status: 'canceled' });
+                setTransferDirectionActive('upload', false);
+                state.uploadBatch = null;
+                state.cancelingUpload = false;
+                wakeSessionQueueAfterRelease = true;
+            }
+        }
+        try {
+            await endURLImportBatch(batchID);
+        } catch (error) {
+            if (generation === transferSurfaceGeneration) {
+                notify({ level: 'error', title: desktopText('Some browser imports failed'), body: backendErrorNotice(error) });
+            }
+        }
+        if (wakeSessionQueueAfterRelease) void sessionUploadQueue.wake();
+    }
+}
+
+function enqueueBrowserImportItems(items: BrowserImportItem[], parentID: string, destination: UploadDestination): void {
+    if (!items.length || !isCurrentDestination(destination)) return;
+    const encrypt = destination.personal ? (get(encryptUploads) ?? false) : false;
+    const activity = uploadActivity(destination, items.map((item) => item.name), encrypt, items.length,
+        items.map((item, index) => ({ index, name: item.name, size: item.size || undefined, status: 'queued' })));
+    try {
+        enqueueUpload(activity, destination, () => uploadBrowserBatch(items, parentID, encrypt, destination, activity.id));
+    } catch (error) {
+        if (!isCurrentDestination(destination)) return;
+        if (error instanceof UploadQueueFullError) {
+            notify({
+                level: 'warning',
+                title: desktopText('Upload queue is full'),
+                body: desktopText('Finish or remove a waiting batch before adding another.'),
+            });
+            return;
+        }
+        notify({ level: 'error', title: desktopText('Could not queue upload'), body: backendErrorNotice(error) });
+    }
+}
+
+export function importBrowserFilesForCurrentFolder(files: File[]): void {
+    if (!state.activeChannel || state.virtualView !== null) return;
+    const selected = files.slice(0, 20).filter((file) => file.size > 0 && file.size <= 2_000_000_000);
+    if (files.length > 20 || selected.length !== files.length) {
+        notify({
+            level: 'warning',
+            title: desktopText('Some dropped items were skipped'),
+            body: desktopText('A browser drop is limited to 20 files, each no larger than 2 GB.'),
+        });
+    }
+    if (!selected.length) return;
+    const parentID = state.currentFolderId;
+    const destination = captureUploadDestination(parentID);
+    if (!destination) return;
+    const items: BrowserImportItem[] = selected.map((file) => ({
+        name: file.name || 'Browser file',
+        size: file.size,
+        upload: (parent, encrypt, driveId, batchID, progress) =>
+            importBrowserFile(file, parent, encrypt, driveId, batchID, progress),
+    }));
+    void withUploadSelection(async () => {
+        if (isCurrentDestination(destination)) enqueueBrowserImportItems(items, parentID, destination);
+    });
+}
+
 async function uploadURLBatch(items: URLImportItem[], parentID: string, encrypt: boolean, target: UploadDestination, activityId: string): Promise<void> {
     const generation = transferSurfaceGeneration;
     let batchID: string;
@@ -779,7 +1019,7 @@ async function uploadURLBatch(items: URLImportItem[], parentID: string, encrypt:
                 const bytes = Math.max(0, Number(received) || 0);
                 const full = Math.max(0, Number(total) || 0);
                 const downloadPercent = full > 0 ? Math.max(0, Math.min(100, bytes / full * 100)) : 0;
-                const filePercent = Math.min(99, downloadPercent);
+                const filePercent = Math.min(49, downloadPercent / 2);
                 run.activeBytes = Math.max(run.activeBytes, bytes);
                 // Acquisition occupies the first half of this URL's progress;
                 // Telegram upload occupies the second half. This keeps the
@@ -936,34 +1176,28 @@ export function importURLsForCurrentFolder(rawURLs: string[]): void {
 
 export function importDataURLForCurrentFolder(dataURI: string): void {
     if (!state.activeChannel || state.virtualView !== null) return;
-    const comma = dataURI.indexOf(',');
-    const mediaType = comma > 5 ? dataURI.slice(5, comma).split(';', 1)[0].toLowerCase() : '';
-    if (!/^image\/[a-z0-9.+-]+$/.test(mediaType) && !/^video\/[a-z0-9.+-]+$/.test(mediaType)) {
+    let info: { name: string; size: number };
+    try {
+        info = inspectBrowserDataURI(dataURI);
+    } catch (error) {
         notify({
             level: 'warning',
             title: desktopText('Browser item cannot be imported'),
-            body: desktopText('Only image and video data can be imported from a browser drop.'),
+            body: humanizeBackendError(error),
         });
         return;
     }
-    // A percent-encoded body can use up to three URL characters per decoded
-    // byte. Go enforces the authoritative 32 MiB decoded cap while streaming.
-    if (dataURI.length > (32 * 1024 * 1024 * 3) + 512) {
-        notify({
-            level: 'warning',
-            title: desktopText('Browser item is too large'),
-            body: desktopText('Dropped images and videos are limited to 32 MiB.'),
-        });
-        return;
-    }
-    const destination = captureUploadDestination(state.currentFolderId);
-    if (!destination) return;
-    const displayName = mediaType.startsWith('video/') ? 'Dropped video' : 'Dropped image';
-    const items: URLImportItem[] = [{ id: 'data-uri-drop', url: dataURI, displayName }];
     const parentID = state.currentFolderId;
+    const destination = captureUploadDestination(parentID);
+    if (!destination) return;
+    const items: BrowserImportItem[] = [{
+        name: info.name,
+        size: info.size,
+        upload: (parent, encrypt, driveId, batchID, progress) =>
+            importBrowserDataURI(dataURI, parent, encrypt, driveId, batchID, progress),
+    }];
     void withUploadSelection(async () => {
-        if (!isCurrentDestination(destination)) return;
-        enqueueURLImportItems(items, parentID, destination);
+        if (isCurrentDestination(destination)) enqueueBrowserImportItems(items, parentID, destination);
     });
 }
 
@@ -1235,7 +1469,7 @@ function activateUploadProgressEvents(): void {
         if (activeURLImportRun) {
             const run = activeURLImportRun;
             run.itemProgress = Math.max(run.itemProgress, 50 + clamped / 2);
-            updateActiveURLImportFile({ status: 'active', progress: clamped });
+            updateActiveURLImportFile({ status: 'active', progress: 50 + clamped / 2 });
             updateURLImportAggregateProgress(run);
             return;
         }
@@ -2137,6 +2371,7 @@ function activateFileDropEvents(): void {
         const x = Number(event.x);
         const y = Number(event.y);
         if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        noteNativeFileDrop(x, y);
         const target = document.elementFromPoint(x, y);
         if (!target || !(target as HTMLElement).closest('#file-list')) return;
         const parentID = state.currentFolderId;

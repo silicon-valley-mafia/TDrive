@@ -438,16 +438,17 @@ func (a *App) ImportURLToDriveFS(rawURL, parentID string, encrypt bool, expected
 	return uploadOperationResult(files, failures, uploadErr)
 }
 
-
-
 // BeginBrowserFileImport opens backend-owned private staging for one browser
 // File. Its size, item count, cache headroom and drive are checked in Go.
-func (a *App) BeginBrowserFileImport(name string, size int64, expectedChannelID int64, batchID string) (string, error) {
+func (a *App) BeginBrowserFileImport(name string, size int64, expectedChannelID int64, batchID string, dataURI bool) (string, error) {
 	if expectedChannelID <= 0 || a.ActiveChannelID() != expectedChannelID {
 		return "", errors.New("upload destination changed")
 	}
 	if size <= 0 || size > fileservice.URLDownloadMaxBytes {
 		return "", fileservice.ErrURLDownloadTooLarge
+	}
+	if dataURI && size > browserDataImportMaxBytes {
+		return "", errBrowserFileImportDataCap
 	}
 	cacheDir, err := datadir.CacheDir()
 	if err != nil {
@@ -468,7 +469,7 @@ func (a *App) BeginBrowserFileImport(name string, size int64, expectedChannelID 
 		finish()
 		return "", err
 	}
-	token, err := a.browserFileImports.begin(cacheDir, name, size, batchID, expectedChannelID, ctx, finish)
+	token, err := a.browserFileImports.begin(cacheDir, name, size, dataURI, batchID, expectedChannelID, ctx, finish)
 	if err != nil {
 		finish()
 		return "", err

@@ -6,12 +6,14 @@ import { dropOverlayState, resetDropOverlayState } from '../ui/transfers/drop-ov
 const mocks = vi.hoisted(() => ({
     importURLsForCurrentFolder: vi.fn(),
     importDataURLForCurrentFolder: vi.fn(),
+    importBrowserFilesForCurrentFolder: vi.fn(),
     notify: vi.fn(),
 }));
 
 vi.mock('./transfers', () => ({
     importURLsForCurrentFolder: mocks.importURLsForCurrentFolder,
     importDataURLForCurrentFolder: mocks.importDataURLForCurrentFolder,
+    importBrowserFilesForCurrentFolder: mocks.importBrowserFilesForCurrentFolder,
 }));
 vi.mock('./notifications', () => ({ notify: mocks.notify }));
 
@@ -20,11 +22,11 @@ import { activateDropOverlay } from './drop-overlay';
 let disposeDropOverlay: (() => void) | undefined;
 let overlayComponent: Record<string, unknown> | null = null;
 
-function fileDrag(type: string, kinds: string[], values: Record<string, string> = {}) {
+function fileDrag(type: string, kinds: string[], values: Record<string, string> = {}, files: File[] = []) {
     const event = new Event(type, { bubbles: true, cancelable: true });
     Object.defineProperty(event, 'dataTransfer', { value: {
         types: kinds,
-        files: [],
+        files,
         getData: (format: string) => values[format] ?? '',
     } });
     return event;
@@ -69,6 +71,7 @@ describe('drop overlay', () => {
         state.virtualView = null;
         mocks.importURLsForCurrentFolder.mockClear();
         mocks.importDataURLForCurrentFolder.mockClear();
+        mocks.importBrowserFilesForCurrentFolder.mockClear();
         mocks.notify.mockClear();
         disposeDropOverlay = activateDropOverlay();
     });
@@ -135,6 +138,27 @@ describe('drop overlay', () => {
         document.getElementById('file-list')!.dispatchEvent(videoPaste);
         expect(videoPaste.defaultPrevented).toBe(true);
         expect(mocks.importDataURLForCurrentFolder).toHaveBeenCalledWith(videoURI);
+    });
+
+    it('routes real browser File bytes through the chunked importer only on the file list', () => {
+        const file = new File(['image bytes'], 'photo.png', { type: 'image/png' });
+        const outside = document.createElement('div');
+        document.body.append(outside);
+        outside.dispatchEvent(fileDrag('drop', ['Files'], {}, [file]));
+        expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalled();
+
+        const accepted = fileDrag('drop', ['Files'], {}, [file]);
+        document.getElementById('file-list')!.dispatchEvent(accepted);
+        expect(accepted.defaultPrevented).toBe(true);
+        vi.advanceTimersByTime(250);
+        expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenCalledWith([file]);
+    });
+
+    it('accepts a browser File drag over the file list so the DOM drop event can arrive', () => {
+        const file = new File(['image bytes'], 'photo.png', { type: 'image/png' });
+        const drag = fileDrag('dragover', ['Files'], {}, [file]);
+        document.getElementById('file-list')!.dispatchEvent(drag);
+        expect(drag.defaultPrevented).toBe(true);
     });
 
     it('shows the overlay for actionable plain-text data URIs over the file list', async () => {

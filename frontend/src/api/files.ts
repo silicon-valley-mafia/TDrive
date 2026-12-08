@@ -76,6 +76,27 @@ type URLImportBinding = (
 type BeginURLImportBatchBinding = () => ReturnType<typeof rawSelectFolder>;
 type EndURLImportBatchBinding = (batchID: string) => ReturnType<typeof rawCancelUpload>;
 
+type BeginBrowserFileImportBinding = (
+    name: string,
+    size: number,
+    expectedChannelID: number,
+    batchID: string,
+    dataURI: boolean
+) => ReturnType<typeof rawSelectFolder>;
+type WriteBrowserFileImportChunkBinding = (
+    token: string,
+    offset: number,
+    chunkBase64: string
+) => Promise<number>;
+type ImportBrowserFileToDriveFSBinding = (
+    token: string,
+    parentID: string,
+    encrypt: boolean,
+    expectedChannelID: number,
+    batchID: string
+) => ReturnType<typeof rawRetryUploadToDriveFs>;
+type AbortBrowserFileImportBinding = (token: string) => ReturnType<typeof rawCancelUpload>;
+
 const rawImportURLToDriveFs = Reflect.get(
     appBindingNamespace,
     "ImportURLToDriveFS"
@@ -88,6 +109,22 @@ const rawEndURLImportBatch = Reflect.get(
     appBindingNamespace,
     "EndURLImportBatch"
 ) as EndURLImportBatchBinding;
+const rawBeginBrowserFileImport = Reflect.get(
+    appBindingNamespace,
+    "BeginBrowserFileImport"
+) as BeginBrowserFileImportBinding;
+const rawWriteBrowserFileImportChunk = Reflect.get(
+    appBindingNamespace,
+    "WriteBrowserFileImportChunk"
+) as WriteBrowserFileImportChunkBinding;
+const rawImportBrowserFileToDriveFS = Reflect.get(
+    appBindingNamespace,
+    "ImportBrowserFileToDriveFS"
+) as ImportBrowserFileToDriveFSBinding;
+const rawAbortBrowserFileImport = Reflect.get(
+    appBindingNamespace,
+    "AbortBrowserFileImport"
+) as AbortBrowserFileImportBinding;
 
 export function normalizeEncryptionStatus(value: unknown): EncryptionStatusView {
     const raw = asRecord(value);
@@ -322,6 +359,26 @@ export async function endURLImportBatch(batchID: string): Promise<void> {
 
 export async function importURLToDriveFs(rawURL: string, parentId: string, encrypt: boolean, expectedChannelId: number, batchID: string): Promise<UploadResult> {
     return normalizeUploadResult(await invokeBackend(rawImportURLToDriveFs, rawURL, parentId, encrypt, expectedChannelId, batchID), 1);
+}
+
+export async function beginBrowserFileImport(name: string, size: number, expectedChannelId: number, batchID: string, dataURI: boolean): Promise<string> {
+    const token = await invokeBackend(rawBeginBrowserFileImport, name, size, expectedChannelId, batchID, dataURI);
+    if (typeof token !== "string" || !token) throw new Error("The backend did not open browser-file staging.");
+    return token;
+}
+
+export async function writeBrowserFileImportChunk(token: string, offset: number, chunkBase64: string): Promise<number> {
+    const received = Number(await invokeBackend(rawWriteBrowserFileImportChunk, token, offset, chunkBase64));
+    if (!Number.isSafeInteger(received) || received < 0) throw new Error("The backend returned an invalid browser-file offset.");
+    return received;
+}
+
+export async function importBrowserFileToDriveFs(token: string, parentId: string, encrypt: boolean, expectedChannelId: number, batchID: string): Promise<UploadResult> {
+    return normalizeUploadResult(await invokeBackend(rawImportBrowserFileToDriveFS, token, parentId, encrypt, expectedChannelId, batchID), 1);
+}
+
+export async function abortBrowserFileImport(token: string): Promise<void> {
+    await invokeBackend(rawAbortBrowserFileImport, token);
 }
 
 export async function retryImportedFilesForDrive(files: ImportRetryFile[], encrypt: boolean, expectedChannelId: number): Promise<UploadResult> {

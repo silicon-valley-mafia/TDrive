@@ -1183,3 +1183,23 @@ Follow-up fixes, all with [skip ci] because #311 checked out the earlier immutab
 - Neither follow-up has CI verification. #311 does not verify the current PR head.
 
 Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [skip ci]. Keep the next code changes within this four-code-commit budget and let the fourth code commit trigger CI. No manual run or workflow dispatch was made.
+
+
+### U3 — chunked browser File and data-URL intake 2026-12-08 20:56 UTC
+
+- Added a browser-to-Go staging bridge for DataTransfer.files and focused-surface paste files. The renderer reads each File.slice() in fixed 128 KiB chunks and sends bounded base64; Go decodes strictly, requires a contiguous byte offset, enforces per-file size, 20 items per batch, the 8 GiB cumulative batch quota and the 1 GiB cache reserve, and writes into an app-private tdrive-url-import-* directory with a generated payload-* basename and 0700/0600 permissions. The sanitized browser filename is retained separately as the upload display name.
+- Added a separate Go-enforced 32 MiB decoded cap for image/video data: URLs. Base64 and percent-encoded bodies are decoded a bounded chunk at a time; malformed headers, unsupported media types, invalid escapes/base64, zero-length payloads and over-limit inputs are rejected before staging.
+- Completed browser stages use UploadWithFailuresNamed with the pinned destination and encryption choice. Browser file and data-URL items share the existing session upload queue, Activity rows, aggregate progress, cancellation and partial-failure reporting. Acquisition now occupies 0–50% of each item and Telegram upload 50–100%, avoiding progress moving backward at the stage boundary.
+- Cancellation/cleanup covers explicit abort, URL-batch end, incomplete stages, upload completion/failure and transfer-context cancellation. The store watches the backend transfer context so logout/shutdown cancels and removes a partial stage even if the renderer never reaches its finally block; the app cache startup sweep remains the crash-recovery backstop.
+- Wails native files_dropped paths take precedence over a matching browser File fallback. The DOM path waits 250 ms and uses one-shot coordinate correlation to avoid uploading the same OS file twice; paste files go directly through the browser staging path.
+- Added Go coverage for ordered chunk writes, invalid/oversized chunks, incomplete stages, cancel-triggered cleanup, generated staging names and the data-URL cap; added browser bridge tests for chunk boundaries/offsets, base64 and percent-encoded data URLs, malformed inputs and abort-on-failure; added drop and native-path precedence tests. Updated the existing URL progress assertion to the unified 50/50 acquisition/upload scale. These tests are added but **not yet verified by CI**.
+- This is the fourth code commit since CI #311 (after 9343d04, a2ce8a9, and d81d57b), so the next code commit must run the scheduled PR workflow. No manual rerun or workflow dispatch is planned.
+- Remaining platform qualification: Wails beta.22 GTK3 still consumes HTTPS text/uri-list before WebKitGTK (recorded in the Drop delivery section above); Windows WebView2 and macOS WKWebView URL-only webpage drags also require the recorded manual tests. This implementation does not claim cross-platform webpage URL-drop delivery until those platform tests / the Linux Wails-scope question are resolved.
+
+### Additional strings to localize 2026-12-08 20:56 UTC
+
+- Staging
+- Browser import failed
+- Some browser imports failed
+- {failed} of {total} browser items could not be imported.
+- A browser drop is limited to 20 files, each no larger than 2 GB.

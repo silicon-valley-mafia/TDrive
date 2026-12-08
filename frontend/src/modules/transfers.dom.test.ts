@@ -1501,7 +1501,7 @@ describe('URL import item cancellation and upload event identity', () => {
 
         const [batch] = get(uploadActivities);
         expect(batch.files[0]).toMatchObject({ status: 'done', name: 'one.mp4', progress: 100 });
-        expect(batch.files[1]).toMatchObject({ status: 'active', name: 'two.mp4', size: 400, progress: 45 });
+        expect(batch.files[1]).toMatchObject({ status: 'active', name: 'two.mp4', size: 400, progress: 72.5 });
         expect(mocks.pushTransferStart).not.toHaveBeenCalledWith(expect.objectContaining({ id: 0, direction: 'up' }));
 
         finishSecond({ result: { ok: true }, files: [], failures: [] });

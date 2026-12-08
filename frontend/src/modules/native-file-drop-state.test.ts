@@ -1,0 +1,26 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+    consumeNativeFileDropMatch,
+    noteNativeFileDrop,
+    resetNativeFileDropState,
+} from './native-file-drop-state';
+
+describe('native file-drop precedence', () => {
+    afterEach(() => resetNativeFileDropState());
+
+    it('uses a matching Wails native path drop in preference to browser bytes', () => {
+        noteNativeFileDrop(240, 180);
+        expect(consumeNativeFileDropMatch(240, 180)).toBe(true);
+        expect(consumeNativeFileDropMatch(240, 180)).toBe(false);
+    });
+
+    it('does not suppress a browser File drop at a different location', () => {
+        noteNativeFileDrop(240, 180);
+        expect(consumeNativeFileDropMatch(400, 300)).toBe(false);
+        expect(consumeNativeFileDropMatch(240, 180)).toBe(false);
+    });
+
+    it('does not match when there is no native path event', () => {
+        expect(consumeNativeFileDropMatch(240, 180)).toBe(false);
+    });
+});

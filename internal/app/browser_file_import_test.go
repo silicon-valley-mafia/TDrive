@@ -8,13 +8,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestBrowserFileImportStoreStagesOrderedChunksAndCleans(t *testing.T) {
 	root := t.TempDir()
 	finished := 0
 	var store browserFileImportStore
-	token, err := store.begin(root, "../photo.png", 6, "batch", 12, context.Background(), func() { finished++ })
+	token, err := store.begin(root, "../photo.png", 6, false, "batch", 12, context.Background(), func() { finished++ })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +72,7 @@ func TestBrowserFileImportStoreRejectsBadChunksAndCleansOnAbort(t *testing.T) {
 	var store browserFileImportStore
 	root := t.TempDir()
 	finished := 0
-	token, err := store.begin(root, "clip.mp4", 4, "batch", 12, context.Background(), func() { finished++ })
+	token, err := store.begin(root, "clip.mp4", 4, false, "batch", 12, context.Background(), func() { finished++ })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +103,7 @@ func TestBrowserFileImportStoreRejectsBadChunksAndCleansOnAbort(t *testing.T) {
 
 func TestBrowserFileImportStoreRejectsIncompleteFile(t *testing.T) {
 	var store browserFileImportStore
-	token, err := store.begin(t.TempDir(), "partial.png", 5, "batch", 12, context.Background(), nil)
+	token, err := store.begin(t.TempDir(), "partial.png", 5, false, "batch", 12, context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,4 +119,42 @@ func canceledContextForBrowserFileTest() context.Context {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	return ctx
+}
+
+func TestBrowserFileImportStoreEnforcesDataURLSizeCap(t *testing.T) {
+	var store browserFileImportStore
+	_, err := store.begin(t.TempDir(), "drop.png", browserDataImportMaxBytes+1, true, "batch", 12, context.Background(), nil)
+	if !errors.Is(err, errBrowserFileImportDataCap) {
+		t.Fatalf("oversized data URL begin error = %v, want data cap", err)
+	}
+}
+
+
+func TestBrowserFileImportStageCleansWhenTransferContextIsCanceled(t *testing.T) {
+	root := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	finished := make(chan struct{}, 1)
+	var store browserFileImportStore
+	token, err := store.begin(root, "photo.png", 8, false, "batch", 12, ctx, func() { finished <- struct{}{} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage, ok := store.lookup(token)
+	if !ok {
+		t.Fatal("stage was not registered")
+	}
+	dir := stage.dir
+	cancel()
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("canceling the transfer did not release its staging owner")
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("canceled staging directory remains: %v", err)
+	}
+	if _, ok := store.lookup(token); ok {
+		t.Fatal("canceled stage remains registered")
+	}
 }

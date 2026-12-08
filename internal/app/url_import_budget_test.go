@@ -72,7 +72,6 @@ func TestURLImportBatchBudgetRejectsOverlapAndExpiresAbandonedToken(t *testing.T
 	budget.end(second)
 }
 
-
 func TestURLImportBatchBudgetEnforcesItemCountAndBrowserByteCharges(t *testing.T) {
 	var budget urlImportBatchBudget
 	id, err := budget.begin()
@@ -92,6 +91,32 @@ func TestURLImportBatchBudgetEnforcesItemCountAndBrowserByteCharges(t *testing.T
 	}
 	if err := budget.charge(id, urlImportBatchMaxBytes); !errors.Is(err, errURLImportBatchLimit) {
 		t.Fatalf("over-budget browser charge = %v, want byte-limit error", err)
+	}
+	budget.end(id)
+	if err := budget.charge(id, 1); !errors.Is(err, errURLImportBatchUnavailable) {
+		t.Fatalf("charge after end = %v, want unavailable", err)
+	}
+}
+
+func TestURLImportBatchBudgetCountsBrowserItemsAndBytes(t *testing.T) {
+	var budget urlImportBatchBudget
+	id, err := budget.begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index := 0; index < urlImportBatchMaxItems; index++ {
+		if err := budget.reserveItem(id); err != nil {
+			t.Fatalf("reserve browser item %d: %v", index, err)
+		}
+	}
+	if err := budget.reserveItem(id); !errors.Is(err, errURLImportBatchItemsLimit) {
+		t.Fatalf("21st browser item error = %v, want item-limit error", err)
+	}
+	if err := budget.charge(id, 17<<20); err != nil {
+		t.Fatalf("charge browser bytes: %v", err)
+	}
+	if err := budget.charge(id, urlImportBatchMaxBytes); !errors.Is(err, errURLImportBatchLimit) {
+		t.Fatalf("over-budget browser charge = %v, want batch-limit error", err)
 	}
 	budget.end(id)
 	if err := budget.charge(id, 1); !errors.Is(err, errURLImportBatchUnavailable) {
