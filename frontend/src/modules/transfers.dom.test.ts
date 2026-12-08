@@ -1290,6 +1290,45 @@ describe('URL import item cancellation and upload event identity', () => {
         index: 0, name: 'one.mp4', message: 'upload canceled', code: 'canceled', retryable: false,
     };
 
+    it('warns without adding an Activity when the waiting URL queue is full', async () => {
+        let finishFirst = (_result: unknown) => {};
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        mocks.openURLImportModal.mockResolvedValueOnce([items[0]]);
+        app.ImportURLToDriveFS.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }));
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(1));
+
+        for (let waiting = 0; waiting < 10; waiting += 1) {
+            mocks.openURLImportModal.mockResolvedValueOnce([items[0]]);
+            importURLForCurrentFolder();
+            await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledTimes(waiting + 2));
+            await vi.waitFor(() => expect(get(uploadActivities)).toHaveLength(waiting + 2));
+        }
+
+        expect(get(uploadActivities)).toHaveLength(11);
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledOnce();
+
+        mocks.openURLImportModal.mockResolvedValueOnce([items[0]]);
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledTimes(12));
+        await vi.waitFor(() => expect(renderedNotices()).toContainEqual(expect.objectContaining({
+            level: 'warning',
+            title: 'Upload queue is full',
+            body: 'Finish or remove a waiting batch before adding another.',
+        })));
+
+        // Overflow rejection leaves no Activity row and does not start a
+        // second backend call while the running batch occupies the worker.
+        expect(get(uploadActivities)).toHaveLength(11);
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledOnce();
+
+        finishFirst({ result: { ok: true }, files: [], failures: [] });
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(11));
+        await vi.waitFor(() => expect(get(uploadActivities).every(({ status }) => status === 'done')).toBe(true));
+        expect(get(uploadActivities)).toHaveLength(11);
+    });
+
     it('skips a queued URL canceled while the previous URL is running', async () => {
         let finishFirst = (_result: unknown) => {};
         mocks.openURLImportModal.mockResolvedValueOnce(items);

@@ -58,7 +58,7 @@ import {
 
 
 import { sidebarState } from '../ui/sidebar/sidebar-store';
-import { createUploadQueue, nextUploadActivityId } from './upload-queue';
+import { createUploadQueue, nextUploadActivityId, UploadQueueFullError } from './upload-queue';
 import { clearUploadActivities, finishUploadActivity, mergeUploadActivityFiles, updateUploadActivity, uploadActivities, uploadsPaused, updateUploadActivityFile, type NewUploadActivity, type UploadActivityFile } from '../ui/notifications/upload-activity-store';
 import { desktopText } from '../ui/i18n/desktop-copy';
 import { noticeList, noticeMessage, renderNoticeText, type NoticeMessage } from '../ui/notifications/notice-copy';
@@ -873,7 +873,20 @@ export function importURLForCurrentFolder(): void {
         const activity = uploadActivity(destination, choice.map((item) => item.displayName), encrypt, choice.length,
             choice.map((item, index) => ({ index, name: item.displayName, status: 'queued' })));
         const activityId = activity.id;
-        enqueueUpload(activity, destination, () => uploadURLBatch(choice, parentID, encrypt, destination, activityId));
+        try {
+            enqueueUpload(activity, destination, () => uploadURLBatch(choice, parentID, encrypt, destination, activityId));
+        } catch (error) {
+            if (!isCurrentDestination(destination)) return;
+            if (error instanceof UploadQueueFullError) {
+                notify({
+                    level: 'warning',
+                    title: desktopText('Upload queue is full'),
+                    body: desktopText('Finish or remove a waiting batch before adding another.'),
+                });
+                return;
+            }
+            notify({ level: 'error', title: desktopText('Could not queue upload'), body: backendErrorNotice(error) });
+        }
     });
 }
 
