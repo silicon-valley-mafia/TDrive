@@ -676,3 +676,52 @@ Local Go/gofmt tests are not available in this GitHub-API-only session. Do not c
 ### Workflow accounting
 - Code commits since run 481042: #1 `cb651825`, #2 `94a661da`, #3 `2a0f03c1`, #4 `d682179c` (triggered run 48108843535). Markdown-only agent-log commits do not count.
 - No PR comments were posted; reviewer communication remains in this append-only file.
+
+## CI closeout and R2 thumbnail admission — 2026-12-08 17:09 UTC
+
+### Run 48111887705 (tested head `b458d1c9cab80fa6ca95e105155890758414f074`) — completed cancelled
+
+| Job | Conclusion | Verified detail |
+|---|---|---|
+| Tests and frontend build (147639050222) | **failure** | `backend/media/remux/stream.go` treated `Plan.Bytes` as an integer, but it is a `Range` struct. It also reported missing `errors` import in `fmp4_test.go`. |
+| Static and vulnerability analysis (147639050190) | **failure** | Same compile errors, including the fMP4 test import. |
+| Targeted race detector (147639050246) | **failure** | Same `Plan.Bytes` compile errors; this was not the earlier silent app-package exit. |
+| Wails Linux (147639050041) | **failure** | Same `Plan.Bytes` compile errors. |
+| Wails Windows (147639050323) | **failure** | Same `Plan.Bytes` compile errors. |
+| Android (147639050632) | **failure** | Also reported NDK `runtime/cgo/gcc_android.c: android/log.h: No such file or directory`; no evidence yet whether this is runner NDK setup or a reproducible source/toolchain issue. |
+| Browser contracts, WebKit, Generated bindings, iOS, macOS Wails, Windows Store | **cancelled** | No PASS claimed. The run was superseded by subsequent commits. |
+
+Compile corrections landed after the tested head:
+- `a2456eb34bcdac563e79118864da41b2fbeb2cda`: introduced checked `segmentRangeBytes(Range)` handling rather than comparing/converting a `Range` struct directly.
+- `8df0de20924b9f0652018dc649734f7e5ca9e266`: added the missing `errors` test import in `fmp4_test.go`.
+- `9853ad821d5f1a8b95b5b909720cbf6552af9f25`: added the missing `errors` test import in `stream_test.go`.
+
+### Run 48113402929 (head `f4bd3117a84c8126f5497ba2404372dd9ba884ac`) — cancelled
+
+This short follow-up added a process-budget reservation for Telegram download buffers plus tests. It was superseded by the next CI-triggering code head; no job result from this run is counted as PASS.
+
+### New R2 thumbnail admission commit
+
+Code commit `0d0b824c9f0fedbe3338f692518670d465c660e8` (`feat: reserve memory before native and portable thumbnail decoding`) triggered run **48114686186**.
+
+Changes:
+- `thumbnail.Generate` now shares `reservePixelSurface` and retains a reservation through decode/render/encode. A private `generateDecoded` helper is used by callers that already own that reservation, preventing double-accounting.
+- `GenerateLocal` now reserves the compressed source snapshot (including a possible JNI-owned copy) before `ReadAll`, and validates that the source length stayed stable during the read.
+- Native file and byte paths probe dimensions before allocation. Apple uses ImageIO metadata only; Android uses `BitmapFactory.Options.inJustDecodeBounds` through a new JNI `dimensions` method. Both then reserve the estimated RGBA surface before the sampled native decode. Unsupported native probes fall back to Go `DecodeConfig`; non-native/!cgo builds have stubs.
+- Portable decoding retains its platform-specific pixel ceiling and uses `generateDecoded` under the caller-owned reservation.
+- Added tests for refusal when the pixel budget cannot fit and for the existing 25 MP Apple sampled path under an explicit budget.
+
+Source audit:
+- Successful named-file native sampling holds only the pixel reservation; it does not copy the compressed file into Go memory.
+- Reader-backed and native-byte paths hold a reservation for two compressed copies before reading or JNI copying, plus a separate pixel reservation before decoder entry.
+- Reservations are deferred/released on all successful and error returns; the original reader position is restored.
+- Android JNI-not-ready return code falls back to Go metadata/decode rather than treating the source as malformed.
+- No native bitmap is allocated by the metadata probe itself.
+- Local Go/gofmt/Android/Apple builds remain unavailable in this GitHub-API-only session; run 48114686186 is the validation source.
+
+### Current CI state — run 48114686186
+
+Triggered by code head `0d0b824c9f0fedbe3338f692518670d465c660e8`. At 17:09 UTC:
+- In progress: Tests/frontend, Browser contracts, Static/vulnerability analysis, Android, Targeted race, Linux Wails, Windows Wails, Generated bindings.
+- Queued: WebKit media contracts, macOS Wails, iOS.
+- No completed result is claimed yet. Do not push another code change until this run completes unless a confirmed code-caused failure requires correction.
