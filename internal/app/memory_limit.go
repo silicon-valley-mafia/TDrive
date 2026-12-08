@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"TDrive/backend/datadir"
 	"TDrive/backend/memorylimit"
@@ -14,23 +14,34 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-const memoryLimitPreferenceFilename = "memory-limit.json"
+const memoryLimitPreferenceFilename = memorylimit.PreferenceFileName
 
-var detectPhysicalMemory = memorylimit.DetectPhysicalRAM
+var (
+	detectPhysicalMemory = memorylimit.DetectPhysicalRAM
+	memoryLimitWriteMu sync.Mutex
+	replaceMemoryLimitPreferenceFile = replaceCacheLocationFile
+)
 
 // GetMemoryLimit returns the persisted memory preference resolved against this
 // device's physical RAM. A failed hardware query uses the calculator's safe
 // platform fallback rather than preventing the app from starting.
 func (a *App) GetMemoryLimit() (memorylimit.Effective, error) {
-	preference, err := loadMemoryLimitPreference()
-	if err != nil {
-		return memorylimit.Effective{}, err
+	preference, readErr := loadMemoryLimitPreference()
+	if readErr != nil {
+		preference = memorylimit.Preference{Mode: memorylimit.ModeAuto}
 	}
-	physical, err := detectPhysicalMemory()
-	if err != nil {
+	physical, detectErr := detectPhysicalMemory()
+	if detectErr != nil {
 		physical = 0
 	}
-	return memorylimit.Calculate(preference, physical, application.System.IsMobile())
+	effective, calcErr := memorylimit.Calculate(preference, physical, application.System.IsMobile())
+	if calcErr != nil {
+		effective, _ = memorylimit.Calculate(memorylimit.Preference{Mode: memorylimit.ModeAuto}, physical, application.System.IsMobile())
+	}
+	if readErr != nil || calcErr != nil {
+		effective.Reason += " (invalid saved preference; using Auto)"
+	}
+	return effective, nil
 }
 
 // SetMemoryLimit validates and atomically persists a memory preference. The
@@ -47,64 +58,80 @@ func (a *App) SetMemoryLimit(preference memorylimit.Preference) (memorylimit.Eff
 	if err := saveMemoryLimitPreference(preference); err != nil {
 		return memorylimit.Effective{}, err
 	}
+	memorylimit.Apply(effective)
 	return effective, nil
 }
 
-func loadMemoryLimitPreference() (memorylimit.Preference, error) {
+func memoryLimitPreferencePath() (string, error) {
 	dir, err := datadir.Dir()
 	if err != nil {
-		return memorylimit.Preference{}, fmt.Errorf("resolve memory preference directory: %w", err)
+		return "", fmt.Errorf("resolve memory preference directory: %w", err)
 	}
-	path := filepath.Join(dir, memoryLimitPreferenceFilename)
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return memorylimit.Preference{Mode: memorylimit.ModeAuto}, nil
-	}
+	return filepath.Join(dir, memoryLimitPreferenceFilename), nil
+}
+
+func loadMemoryLimitPreference() (memorylimit.Preference, error) {
+	path, err := memoryLimitPreferencePath()
 	if err != nil {
-		return memorylimit.Preference{}, fmt.Errorf("inspect memory preference: %w", err)
+		return memorylimit.Preference{}, err
 	}
-	if !info.Mode().IsRegular() {
-		return memorylimit.Preference{}, errors.New("memory preference is not a regular file")
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return memorylimit.Preference{}, fmt.Errorf("open memory preference: %w", err)
-	}
-	defer file.Close()
-	var preference memorylimit.Preference
-	decoder := json.NewDecoder(file)
-	if err := decoder.Decode(&preference); err != nil {
-		return memorylimit.Preference{}, fmt.Errorf("decode memory preference: %w", err)
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return memorylimit.Preference{}, errors.New("memory preference contains trailing JSON data")
-		}
-		return memorylimit.Preference{}, fmt.Errorf("decode trailing memory preference data: %w", err)
-	}
-	return preference, nil
+	return memorylimit.ReadPreference(path)
 }
 
 func saveMemoryLimitPreference(preference memorylimit.Preference) error {
+	memoryLimitWriteMu.Lock()
+	defer memoryLimitWriteMu.Unlock()
+
 	dir, err := datadir.Dir()
 	if err != nil {
 		return fmt.Errorf("resolve memory preference directory: %w", err)
 	}
-	file, err := os.CreateTemp(dir, ".memory-limit-*")
+	payload, err := json.MarshalIndent(preference, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode memory preference: %w", err)
+	}
+	if len(payload) == 0 || len(payload) > 4<<10 {
+		return fmt.Errorf("memory preference exceeds 4 KiB")
+	}
+	file, err := os.CreateTemp(dir, ".memory-limit-*.tmp")
 	if err != nil {
 		return fmt.Errorf("create memory preference: %w", err)
 	}
 	path := file.Name()
-	defer os.Remove(path)
-	writeErr := json.NewEncoder(file).Encode(preference)
-	syncErr := file.Sync()
-	closeErr := file.Close()
-	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
+	cleanup := func() {
+		_ = file.Close()
+		_ = os.Remove(path)
+	}
+	if err := file.Chmod(0o600); err != nil {
+		cleanup()
+		return fmt.Errorf("secure memory preference: %w", err)
+	}
+	if _, err := file.Write(payload); err != nil {
+		cleanup()
 		return fmt.Errorf("write memory preference: %w", err)
 	}
-	if err := os.Rename(path, filepath.Join(dir, memoryLimitPreferenceFilename)); err != nil {
+	if err := file.Sync(); err != nil {
+		cleanup()
+		return fmt.Errorf("sync memory preference: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		_ = os.Remove(path)
+		return fmt.Errorf("close memory preference: %w", err)
+	}
+	destination := filepath.Join(dir, memoryLimitPreferenceFilename)
+	if err := replaceMemoryLimitPreferenceFile(path, destination); err != nil {
+		_ = os.Remove(path)
 		return fmt.Errorf("replace memory preference: %w", err)
 	}
 	return nil
+}
+
+func applyMemoryLimitPreference(mobile bool) error {
+	path, err := memoryLimitPreferencePath()
+	if err != nil {
+		return err
+	}
+	effective, applyErr := memorylimit.ApplyFromFile(path, mobile)
+	fmt.Printf("memory limit applied: %s\n", effective.Reason)
+	return applyErr
 }

@@ -831,5 +831,22 @@
   "(default)": "(standaard)",
   "Change\u2026": "Wijzigen\u2026",
   "Use default": "Standaardlocatie gebruiken",
-  "Restart TDrive to use the new location.": "Start TDrive opnieuw om de geselecteerde cachelocatie te gebruiken."
+  "Restart TDrive to use the new location.": "Start TDrive opnieuw om de geselecteerde cachelocatie te gebruiken.",
+  "Memory limit": "Memory limit",
+  "Choose how much memory TDrive can use for managed work.": "Choose how much memory TDrive can use for managed work.",
+  "This setting limits TDrive's own working memory. WebView, mpv, and native decoders can use additional memory outside this limit.": "This setting limits TDrive's own working memory. WebView, mpv, and native decoders can use additional memory outside this limit.",
+  "Memory profile": "Memory profile",
+  "Auto": "Auto",
+  "Low": "Low",
+  "Balanced": "Balanced",
+  "High": "High",
+  "Custom": "Custom",
+  "Custom limit (MiB)": "Custom limit (MiB)",
+  "Enter a whole number from {minimum} to {maximum} MiB.": "Enter a whole number from {minimum} to {maximum} MiB.",
+  "Effective limit: {effective} MiB": "Effective limit: {effective} MiB",
+  "Maximum: {maximum} MiB": "Maximum: {maximum} MiB",
+  "Physical RAM: {physical} MiB": "Physical RAM: {physical} MiB",
+  "Physical memory unavailable; using safe default.": "Physical memory unavailable; using safe default.",
+  "Save memory limit": "Save memory limit",
+  "Memory limit saved and applied to this process.": "Memory limit saved and applied to this process."
 }

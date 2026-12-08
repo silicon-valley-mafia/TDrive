@@ -831,5 +831,22 @@
   "(default)": "(\u0627\u0641\u062a\u0631\u0627\u0636\u064a)",
   "Change\u2026": "\u062a\u063a\u064a\u064a\u0631\u2026",
   "Use default": "\u0627\u0633\u062a\u062e\u062f\u0627\u0645 \u0627\u0644\u0645\u0648\u0642\u0639 \u0627\u0644\u0627\u0641\u062a\u0631\u0627\u0636\u064a",
-  "Restart TDrive to use the new location.": "\u0623\u0639\u062f \u062a\u0634\u063a\u064a\u0644 TDrive \u0644\u0627\u0633\u062a\u062e\u062f\u0627\u0645 \u0645\u0648\u0642\u0639 \u0630\u0627\u0643\u0631\u0629 \u0627\u0644\u062a\u062e\u0632\u064a\u0646 \u0627\u0644\u0645\u0624\u0642\u062a \u0627\u0644\u0645\u062d\u062f\u062f."
+  "Restart TDrive to use the new location.": "\u0623\u0639\u062f \u062a\u0634\u063a\u064a\u0644 TDrive \u0644\u0627\u0633\u062a\u062e\u062f\u0627\u0645 \u0645\u0648\u0642\u0639 \u0630\u0627\u0643\u0631\u0629 \u0627\u0644\u062a\u062e\u0632\u064a\u0646 \u0627\u0644\u0645\u0624\u0642\u062a \u0627\u0644\u0645\u062d\u062f\u062f.",
+  "Memory limit": "Memory limit",
+  "Choose how much memory TDrive can use for managed work.": "Choose how much memory TDrive can use for managed work.",
+  "This setting limits TDrive's own working memory. WebView, mpv, and native decoders can use additional memory outside this limit.": "This setting limits TDrive's own working memory. WebView, mpv, and native decoders can use additional memory outside this limit.",
+  "Memory profile": "Memory profile",
+  "Auto": "Auto",
+  "Low": "Low",
+  "Balanced": "Balanced",
+  "High": "High",
+  "Custom": "Custom",
+  "Custom limit (MiB)": "Custom limit (MiB)",
+  "Enter a whole number from {minimum} to {maximum} MiB.": "Enter a whole number from {minimum} to {maximum} MiB.",
+  "Effective limit: {effective} MiB": "Effective limit: {effective} MiB",
+  "Maximum: {maximum} MiB": "Maximum: {maximum} MiB",
+  "Physical RAM: {physical} MiB": "Physical RAM: {physical} MiB",
+  "Physical memory unavailable; using safe default.": "Physical memory unavailable; using safe default.",
+  "Save memory limit": "Save memory limit",
+  "Memory limit saved and applied to this process.": "Memory limit saved and applied to this process."
 }

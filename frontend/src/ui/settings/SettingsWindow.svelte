@@ -162,7 +162,7 @@
                 preference.customMiB = value;
             }
             memoryLimit = await setMemoryLimit(preference);
-            memoryLimitStatus = 'Restart TDrive to apply the memory limit.';
+            memoryLimitStatus = 'Memory limit saved and applied to this process.';
         } catch (cause) {
             memoryLimitError = cause instanceof Error ? cause.message : String(cause);
         } finally {
@@ -446,6 +446,7 @@
                             <div class="settings-row-copy">
                                 <div class="settings-row-title">{desktopText('Memory limit')}</div>
                                 <div class="settings-row-description">{desktopText('Choose how much memory TDrive can use for managed work.')}</div>
+                            <div class="settings-row-description">{desktopText("This setting limits TDrive's own working memory. WebView, mpv, and native decoders can use additional memory outside this limit.")}</div>
                             </div>
                             {#if memoryLimitError}
                                 <div id="settings-memory-limit-error" class="settings-row-description settings-danger" role="alert">{memoryLimitError}</div>
@@ -457,7 +458,7 @@
                                     <option value="low">{desktopText('Low')}</option>
                                     <option value="balanced">{desktopText('Balanced')}</option>
                                     <option value="high">{desktopText('High')}</option>
-                                    <option value="custom">{desktopText('Custom')}</option>
+                                    <option value="custom" disabled={!memoryLimit?.minimumCustomMiB}>{desktopText('Custom')}</option>
                                 </select>
                             </div>
                             {#if memoryLimitMode === 'custom'}

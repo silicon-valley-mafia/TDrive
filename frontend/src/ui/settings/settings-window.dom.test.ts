@@ -399,3 +399,25 @@ describe('SettingsWindow', () => {
         expect(cacheLocationApi.getCacheLocationStartupIssue).not.toHaveBeenCalled();
     });
 });
+
+
+    it('disables Custom when physical RAM detection is unavailable and explains the native-memory boundary', async () => {
+        cacheLocationApi.isMobilePlatform.mockReturnValue(false);
+        cacheLocationApi.getMemoryLimit.mockResolvedValue({
+            preference: { mode: 'auto', customMiB: 0 },
+            physicalMiB: 0,
+            effectiveMiB: 128,
+            maxMiB: 128,
+            minimumCustomMiB: 0,
+            mobile: false,
+            ramKnown: false,
+            reason: 'Auto: 128 MiB (physical memory unavailable; safe default)',
+        });
+        setup();
+        openSettings('storage');
+        await settle();
+        const custom = host?.querySelector<HTMLOptionElement>('#settings-memory-limit-mode option[value="custom"]');
+        expect(custom?.disabled).toBe(true);
+        expect(host?.querySelector('#settings-memory-limit-effective')?.textContent).toContain('128 MiB');
+        expect(host?.querySelector('#settings-memory-limit-section')?.textContent).toContain('WebView, mpv, and native decoders');
+    });

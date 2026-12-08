@@ -2,6 +2,7 @@ package memorylimit
 
 import (
 	"errors"
+	"runtime/debug"
 	"testing"
 )
 
@@ -14,7 +15,7 @@ func TestCalculateAutoUsesPlatformShareAndClamp(t *testing.T) {
 		wantActive uint64
 	}{
 		{name: "desktop", wantMax: 1228, wantActive: 819},
-		{name: "mobile", mobile: true, wantMax: 655, wantActive: 409},
+		{name: "mobile", mobile: true, wantMax: 512, wantActive: 409},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -102,8 +103,11 @@ func TestCalculateUnknownRAMUsesSafeDefault(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.RAMKnown || got.MaxMiB != test.want || got.EffectiveMiB != test.want {
-			t.Fatalf("unknown RAM result = %+v, want fallback %d MiB", got, test.want)
+		if got.RAMKnown || got.MaxMiB != test.want || got.EffectiveMiB != test.want || got.MinimumCustomMiB != 0 {
+			t.Fatalf("unknown RAM result = %+v, want fallback %d MiB and no Custom", got, test.want)
+		}
+		if _, err := Calculate(Preference{Mode: ModeCustom, CustomMiB: test.want}, 0, test.mobile); !errors.Is(err, ErrCustomUnavailable) {
+			t.Errorf("Custom with unknown RAM error = %v, want ErrCustomUnavailable", err)
 		}
 	}
 }
@@ -125,4 +129,28 @@ func TestCalculateUsesFallbackForZeroPhysicalRAM(t *testing.T) {
 	if got.Reason == "" || got.EffectiveMiB != desktopFallbackMiB {
 		t.Fatalf("fallback = %+v", got)
 	}
+}
+
+
+func TestMobileMaximumIsHardCappedAt512MiB(t *testing.T) {
+	got, err := Calculate(Preference{Mode: ModeAuto}, 8*1024*MiB, true)
+	if err != nil { t.Fatal(err) }
+	if got.MaxMiB != 512 { t.Fatalf("mobile Max = %d MiB, want platform cap 512 MiB", got.MaxMiB) }
+	if _, err := Calculate(Preference{Mode: ModeCustom, CustomMiB: 513}, 8*1024*MiB, true); !errors.Is(err, ErrCustomAboveMax) {
+		t.Fatalf("mobile Custom 513 MiB error = %v, want ErrCustomAboveMax", err)
+	}
+}
+
+func TestApplySetsValidatedGoSoftMemoryLimit(t *testing.T) {
+	previous := debug.SetMemoryLimit(-1)
+	defer debug.SetMemoryLimit(previous)
+	const want = int64(192) * int64(MiB)
+	Apply(Effective{EffectiveMiB: 192})
+	got := debug.SetMemoryLimit(-1)
+	debug.SetMemoryLimit(got)
+	if got != want { t.Fatalf("Go soft memory limit = %d bytes, want %d", got, want) }
+	Apply(Effective{EffectiveMiB: 0})
+	got = debug.SetMemoryLimit(-1)
+	debug.SetMemoryLimit(got)
+	if got != want { t.Fatalf("zero effective setting changed Go soft limit to %d, want %d", got, want) }
 }

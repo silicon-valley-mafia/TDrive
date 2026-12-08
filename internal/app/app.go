@@ -867,6 +867,9 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 	}
 	a.backendLock = lock
 	applog.Init()
+	if err := applyMemoryLimitPreference(application.System.IsMobile()); err != nil {
+		fmt.Printf("Warning: failed to apply memory limit preference: %v\n", err)
+	}
 	if err := loadCacheLocation(); err != nil {
 		a.backendStartupMu.Lock()
 		a.cacheLocationStartupIssue = err.Error()

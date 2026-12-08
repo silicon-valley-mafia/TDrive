@@ -831,5 +831,22 @@
   "(default)": "(\u0e04\u0e48\u0e32\u0e40\u0e23\u0e34\u0e48\u0e21\u0e15\u0e49\u0e19)",
   "Change\u2026": "\u0e40\u0e1b\u0e25\u0e35\u0e48\u0e22\u0e19\u2026",
   "Use default": "\u0e43\u0e0a\u0e49\u0e15\u0e33\u0e41\u0e2b\u0e19\u0e48\u0e07\u0e40\u0e23\u0e34\u0e48\u0e21\u0e15\u0e49\u0e19",
-  "Restart TDrive to use the new location.": "\u0e23\u0e35\u0e2a\u0e15\u0e32\u0e23\u0e4c\u0e17 TDrive \u0e40\u0e1e\u0e37\u0e48\u0e2d\u0e43\u0e0a\u0e49\u0e15\u0e33\u0e41\u0e2b\u0e19\u0e48\u0e07\u0e41\u0e04\u0e0a\u0e17\u0e35\u0e48\u0e40\u0e25\u0e37\u0e2d\u0e01"
+  "Restart TDrive to use the new location.": "\u0e23\u0e35\u0e2a\u0e15\u0e32\u0e23\u0e4c\u0e17 TDrive \u0e40\u0e1e\u0e37\u0e48\u0e2d\u0e43\u0e0a\u0e49\u0e15\u0e33\u0e41\u0e2b\u0e19\u0e48\u0e07\u0e41\u0e04\u0e0a\u0e17\u0e35\u0e48\u0e40\u0e25\u0e37\u0e2d\u0e01",
+  "Memory limit": "Memory limit",
+  "Choose how much memory TDrive can use for managed work.": "Choose how much memory TDrive can use for managed work.",
+  "This setting limits TDrive's own working memory. WebView, mpv, and native decoders can use additional memory outside this limit.": "This setting limits TDrive's own working memory. WebView, mpv, and native decoders can use additional memory outside this limit.",
+  "Memory profile": "Memory profile",
+  "Auto": "Auto",
+  "Low": "Low",
+  "Balanced": "Balanced",
+  "High": "High",
+  "Custom": "Custom",
+  "Custom limit (MiB)": "Custom limit (MiB)",
+  "Enter a whole number from {minimum} to {maximum} MiB.": "Enter a whole number from {minimum} to {maximum} MiB.",
+  "Effective limit: {effective} MiB": "Effective limit: {effective} MiB",
+  "Maximum: {maximum} MiB": "Maximum: {maximum} MiB",
+  "Physical RAM: {physical} MiB": "Physical RAM: {physical} MiB",
+  "Physical memory unavailable; using safe default.": "Physical memory unavailable; using safe default.",
+  "Save memory limit": "Save memory limit",
+  "Memory limit saved and applied to this process.": "Memory limit saved and applied to this process."
 }

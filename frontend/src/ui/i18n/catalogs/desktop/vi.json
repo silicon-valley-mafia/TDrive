@@ -831,5 +831,22 @@
   "(default)": "(m\u1eb7c \u0111\u1ecbnh)",
   "Change\u2026": "Thay \u0111\u1ed5i\u2026",
   "Use default": "D\u00f9ng v\u1ecb tr\u00ed m\u1eb7c \u0111\u1ecbnh",
-  "Restart TDrive to use the new location.": "Kh\u1edfi \u0111\u1ed9ng l\u1ea1i TDrive \u0111\u1ec3 s\u1eed d\u1ee5ng v\u1ecb tr\u00ed b\u1ed9 nh\u1edb \u0111\u1ec7m \u0111\u00e3 ch\u1ecdn."
+  "Restart TDrive to use the new location.": "Kh\u1edfi \u0111\u1ed9ng l\u1ea1i TDrive \u0111\u1ec3 s\u1eed d\u1ee5ng v\u1ecb tr\u00ed b\u1ed9 nh\u1edb \u0111\u1ec7m \u0111\u00e3 ch\u1ecdn.",
+  "Memory limit": "Memory limit",
+  "Choose how much memory TDrive can use for managed work.": "Choose how much memory TDrive can use for managed work.",
+  "This setting limits TDrive's own working memory. WebView, mpv, and native decoders can use additional memory outside this limit.": "This setting limits TDrive's own working memory. WebView, mpv, and native decoders can use additional memory outside this limit.",
+  "Memory profile": "Memory profile",
+  "Auto": "Auto",
+  "Low": "Low",
+  "Balanced": "Balanced",
+  "High": "High",
+  "Custom": "Custom",
+  "Custom limit (MiB)": "Custom limit (MiB)",
+  "Enter a whole number from {minimum} to {maximum} MiB.": "Enter a whole number from {minimum} to {maximum} MiB.",
+  "Effective limit: {effective} MiB": "Effective limit: {effective} MiB",
+  "Maximum: {maximum} MiB": "Maximum: {maximum} MiB",
+  "Physical RAM: {physical} MiB": "Physical RAM: {physical} MiB",
+  "Physical memory unavailable; using safe default.": "Physical memory unavailable; using safe default.",
+  "Save memory limit": "Save memory limit",
+  "Memory limit saved and applied to this process.": "Memory limit saved and applied to this process."
 }

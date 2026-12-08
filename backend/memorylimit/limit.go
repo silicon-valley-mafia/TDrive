@@ -3,11 +3,19 @@
 package memorylimit
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"runtime/debug"
 )
 
-const MiB uint64 = 1 << 20
+const (
+	MiB                uint64 = 1 << 20
+	PreferenceFileName        = "memory-limit.json"
+)
 
 type Mode string
 
@@ -111,7 +119,7 @@ func Calculate(preference Preference, physicalBytes uint64, mobile bool) (Effect
 		}
 	}
 	minCustom := floor
-	if maxMiB < floor {
+	if !ramKnown || maxMiB < floor {
 		minCustom = 0
 	}
 
@@ -186,4 +194,97 @@ func modeLabel(mode Mode) string {
 	default:
 		return string(mode)
 	}
+}
+
+
+// Apply sets the Go runtime's soft memory target to the validated effective
+// limit. It does not include memory owned by WebView, mpv or native decoders.
+func Apply(settings Effective) {
+	if settings.EffectiveMiB == 0 || settings.EffectiveMiB > uint64(^uint64(0)>>1)/MiB {
+		return
+	}
+	debug.SetMemoryLimit(int64(settings.EffectiveMiB * MiB))
+}
+
+const maxPreferenceBytes int64 = 4 << 10
+
+// ReadPreference loads a small regular preference file. Symlinks, malformed
+// JSON, trailing values and oversized files are rejected.
+func ReadPreference(path string) (Preference, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return Preference{Mode: ModeAuto}, nil
+	}
+	if err != nil {
+		return Preference{}, fmt.Errorf("inspect memory preference: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxPreferenceBytes {
+		return Preference{}, fmt.Errorf("invalid memory preference: expected a regular file no larger than %d bytes", maxPreferenceBytes)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return Preference{}, fmt.Errorf("open memory preference: %w", err)
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil {
+		return Preference{}, fmt.Errorf("inspect open memory preference: %w", err)
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		return Preference{}, fmt.Errorf("invalid memory preference: file changed while opening")
+	}
+	payload, err := io.ReadAll(io.LimitReader(file, maxPreferenceBytes+1))
+	if err != nil {
+		return Preference{}, fmt.Errorf("read memory preference: %w", err)
+	}
+	if int64(len(payload)) > maxPreferenceBytes {
+		return Preference{}, fmt.Errorf("invalid memory preference: file exceeds %d bytes", maxPreferenceBytes)
+	}
+	trimmed := bytes.TrimSpace(payload)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return Preference{}, fmt.Errorf("invalid memory preference: expected a JSON object")
+	}
+	var preference Preference
+	decoder := json.NewDecoder(bytes.NewReader(payload))
+	if err := decoder.Decode(&preference); err != nil {
+		return Preference{}, fmt.Errorf("decode memory preference: %w", err)
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return Preference{}, fmt.Errorf("invalid memory preference: trailing JSON value")
+		}
+		return Preference{}, fmt.Errorf("decode trailing memory preference data: %w", err)
+	}
+	return preference, nil
+}
+
+// ResolveFromFile uses Auto whenever the saved preference is missing or
+// invalid. A bad file is reported to the caller, but the returned settings
+// are still safe to apply so startup is not blocked by a corrupt preference.
+func ResolveFromFile(path string, mobile bool) (Effective, error) {
+	preference, readErr := ReadPreference(path)
+	if readErr != nil {
+		preference = Preference{Mode: ModeAuto}
+	}
+	physical, detectErr := DetectPhysicalRAM()
+	if detectErr != nil {
+		physical = 0
+	}
+	effective, calcErr := Calculate(preference, physical, mobile)
+	if calcErr != nil {
+		effective, _ = Calculate(Preference{Mode: ModeAuto}, physical, mobile)
+	}
+	if readErr != nil || calcErr != nil {
+		effective.Reason += " (invalid saved preference; using Auto)"
+	}
+	return effective, errors.Join(readErr, calcErr)
+}
+
+// ApplyFromFile resolves the preference and applies its effective Go soft
+// memory target. The Auto fallback is applied even when the file is invalid.
+func ApplyFromFile(path string, mobile bool) (Effective, error) {
+	effective, err := ResolveFromFile(path, mobile)
+	Apply(effective)
+	return effective, err
 }

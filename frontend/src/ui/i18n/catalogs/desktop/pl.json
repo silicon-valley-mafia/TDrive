@@ -831,5 +831,22 @@
   "(default)": "(domy\u015blnie)",
   "Change\u2026": "Zmie\u0144\u2026",
   "Use default": "U\u017cyj domy\u015blnej lokalizacji",
-  "Restart TDrive to use the new location.": "Uruchom ponownie TDrive, aby u\u017cywa\u0107 wybranej lokalizacji pami\u0119ci podr\u0119cznej."
+  "Restart TDrive to use the new location.": "Uruchom ponownie TDrive, aby u\u017cywa\u0107 wybranej lokalizacji pami\u0119ci podr\u0119cznej.",
+  "Memory limit": "Memory limit",
+  "Choose how much memory TDrive can use for managed work.": "Choose how much memory TDrive can use for managed work.",
+  "This setting limits TDrive's own working memory. WebView, mpv, and native decoders can use additional memory outside this limit.": "This setting limits TDrive's own working memory. WebView, mpv, and native decoders can use additional memory outside this limit.",
+  "Memory profile": "Memory profile",
+  "Auto": "Auto",
+  "Low": "Low",
+  "Balanced": "Balanced",
+  "High": "High",
+  "Custom": "Custom",
+  "Custom limit (MiB)": "Custom limit (MiB)",
+  "Enter a whole number from {minimum} to {maximum} MiB.": "Enter a whole number from {minimum} to {maximum} MiB.",
+  "Effective limit: {effective} MiB": "Effective limit: {effective} MiB",
+  "Maximum: {maximum} MiB": "Maximum: {maximum} MiB",
+  "Physical RAM: {physical} MiB": "Physical RAM: {physical} MiB",
+  "Physical memory unavailable; using safe default.": "Physical memory unavailable; using safe default.",
+  "Save memory limit": "Save memory limit",
+  "Memory limit saved and applied to this process.": "Memory limit saved and applied to this process."
 }

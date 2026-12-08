@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"testing"
 
 	"TDrive/backend/datadir"
@@ -113,5 +115,66 @@ func TestLoadMemoryLimitPreferenceRejectsSymlinkAndTrailingJSON(t *testing.T) {
 	}
 	if _, err := loadMemoryLimitPreference(); err == nil {
 		t.Fatal("accepted malformed trailing bytes")
+	}
+	if err := os.WriteFile(path, make([]byte, (4<<10)+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadMemoryLimitPreference(); err == nil {
+		t.Fatal("accepted oversized memory preference")
+	}
+}
+
+
+func TestSetMemoryLimitAppliesToCurrentGoProcess(t *testing.T) {
+	datadir.Set(t.TempDir())
+	t.Cleanup(func() { datadir.Set("") })
+	withPhysicalMemory(t, 8*1024*memorylimit.MiB, nil)
+	previous := debug.SetMemoryLimit(-1)
+	t.Cleanup(func() { debug.SetMemoryLimit(previous) })
+	if _, err := (&App{}).SetMemoryLimit(memorylimit.Preference{Mode: memorylimit.ModeCustom, CustomMiB: 256}); err != nil {
+		t.Fatal(err)
+	}
+	got := debug.SetMemoryLimit(-1)
+	debug.SetMemoryLimit(got)
+	want := int64(256 * memorylimit.MiB)
+	if got != want {
+		t.Fatalf("Go soft memory limit = %d bytes, want %d", got, want)
+	}
+}
+
+func TestSaveMemoryLimitPreferenceUsesPrivateModeAndPreservesOldFileOnReplaceFailure(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix permission bits are not exposed by Windows")
+	}
+	dir := t.TempDir()
+	datadir.Set(dir)
+	t.Cleanup(func() { datadir.Set("") })
+	if err := saveMemoryLimitPreference(memorylimit.Preference{Mode: memorylimit.ModeAuto}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, memoryLimitPreferenceFilename)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("memory preference mode = %04o, want 0600", info.Mode().Perm())
+	}
+	previous := []byte("{\"mode\":\"auto\"}\n")
+	if err := os.WriteFile(path, previous, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	replace := replaceMemoryLimitPreferenceFile
+	replaceMemoryLimitPreferenceFile = func(string, string) error { return errors.New("injected replace failure") }
+	t.Cleanup(func() { replaceMemoryLimitPreferenceFile = replace })
+	if err := saveMemoryLimitPreference(memorylimit.Preference{Mode: memorylimit.ModeHigh}); err == nil {
+		t.Fatal("expected atomic replacement failure")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(previous) {
+		t.Fatalf("existing preference changed on failed replacement: %q", got)
 	}
 }
