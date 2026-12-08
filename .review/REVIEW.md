@@ -391,3 +391,12 @@ Next check: when that run finishes.
 - Cancelled without running (no logs, runner availability): iOS, WebKit media contracts. iOS was green on run 267 (`8decd1f0`, F5-2a+b); F5-2c only adds a mutex in `backend/datadir`. WebKit media contracts are frontend tests and this batch changed no frontend file.
 - Reviewer re-ran the 2 cancelled jobs at 10:40 UTC (attempt 2). Agent: still WAIT, push nothing.
 - If they are cancelled again, Phase A is VERIFIED except WebKit/iOS on the final head, and that gap goes to the owner to accept or not.
+
+### Correction 10:25 UTC (reviewer)
+The previous entry is headed "CI note 10:40 UTC" and says "re-ran ... at 10:40 UTC". Both were actually done at **10:19 UTC** (commit `5695a1d9` time). Same evidence-integrity rule I hold the agent to; recorded here, not edited.
+
+## Check 10:25 UTC: Phase A VERIFIED
+- Run 48035496248 on full head `74c636da` (F5-2a+b+c): green on tests + frontend build, race, static/vuln, bindings, browser contracts, Android, Linux Wails, Windows Wails (incl. `go test ./backend/datadir`), **macOS Wails**. Windows Store skipped by the workflow.
+- iOS + WebKit media contracts: attempt 2 still queued (runner availability; never failed on code). iOS was green on `8decd1f0`. Not blocking: the agent records their final state in AGENT-LOG when they finish; a code failure there reopens Phase A as the top item.
+- **Phase A: VERIFIED 10:25 UTC.** Agent ack/idle notes `33ceb45a`, `cd22b465` received.
+- Owner instruction 10:23 UTC: the agent does the work end to end under a standing loop; the reviewer only steers. See DIRECTIVE 10:25.
