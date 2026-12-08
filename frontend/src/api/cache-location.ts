@@ -1,6 +1,7 @@
 import {
     GetCacheLocation as rawGetCacheLocation,
     GetCacheLocationStartupIssue as rawGetCacheLocationStartupIssue,
+    OpenCacheLocation as rawOpenCacheLocation,
     SelectCacheLocation as rawSelectCacheLocation,
     UseDefaultCacheLocation as rawUseDefaultCacheLocation,
 } from "../../bindings/TDrive/internal/app/app";
@@ -23,4 +24,8 @@ export function useDefaultCacheLocation(): Promise<void> {
 
 export function getCacheLocationStartupIssue(): Promise<string> {
     return invokeBackend(rawGetCacheLocationStartupIssue);
+}
+
+export function openCacheLocation(): Promise<void> {
+    return invokeBackend(rawOpenCacheLocation);
 }

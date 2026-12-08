@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 
 	"TDrive/backend/datadir"
 
@@ -37,6 +39,45 @@ func (a *App) GetCacheLocation() (CacheLocation, error) {
 		return CacheLocation{}, fmt.Errorf("resolve cache directory: %w", err)
 	}
 	return CacheLocation{Directory: directory, Base: datadir.CacheBase()}, nil
+}
+
+// OpenCacheLocation opens the active cache directory in the system file manager.
+func (a *App) OpenCacheLocation() error {
+	if application.System.IsMobile() {
+		return fmt.Errorf("custom cache locations are only supported on desktop")
+	}
+	location, err := a.GetCacheLocation()
+	if err != nil {
+		return fmt.Errorf("resolve cache directory to open: %w", err)
+	}
+	info, err := os.Stat(location.Directory)
+	if err != nil {
+		return fmt.Errorf("inspect cache directory to open: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("cache location %q is not a directory", location.Directory)
+	}
+	command := cacheLocationOpenCommand(runtime.GOOS, location.Directory)
+	if err := command.Start(); err != nil {
+		return fmt.Errorf("open cache directory in file manager: %w", err)
+	}
+	if err := command.Process.Release(); err != nil {
+		return fmt.Errorf("release file manager process: %w", err)
+	}
+	return nil
+}
+
+// cacheLocationOpenCommand uses direct arguments rather than a shell so a
+// user-selected path cannot be interpreted as command syntax.
+func cacheLocationOpenCommand(goos, directory string) *exec.Cmd {
+	switch goos {
+	case "windows":
+		return exec.Command("explorer.exe", directory)
+	case "darwin":
+		return exec.Command("open", directory)
+	default:
+		return exec.Command("xdg-open", directory)
+	}
 }
 
 // GetCacheLocationStartupIssue reports why the configured cache folder could

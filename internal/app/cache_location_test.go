@@ -706,4 +706,28 @@ func TestLoadCacheLocationErrorNamesSelectedFolder(t *testing.T) {
 	if !strings.Contains(err.Error(), want) {
 		t.Fatalf("startup cache error = %q, want selected folder %q", err, want)
 	}
+
+}
+
+func TestCacheLocationOpenCommandPassesSelectedPathAsSingleArgument(t *testing.T) {
+	const selected = "/mnt/cache path/TDrive"
+	cases := []struct {
+		goos string
+		name string
+	}{
+		{goos: "windows", name: "explorer.exe"},
+		{goos: "darwin", name: "open"},
+		{goos: "linux", name: "xdg-open"},
+	}
+	for _, test := range cases {
+		t.Run(test.goos, func(t *testing.T) {
+			command := cacheLocationOpenCommand(test.goos, selected)
+			if command.Path != test.name {
+				t.Fatalf("command path = %q, want %q", command.Path, test.name)
+			}
+			if len(command.Args) != 2 || command.Args[1] != selected {
+				t.Fatalf("command args = %#v, want selected directory as one argument", command.Args)
+			}
+		})
+	}
 }

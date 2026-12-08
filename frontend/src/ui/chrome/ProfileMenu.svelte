@@ -1,16 +1,11 @@
 <script lang="ts">
     import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
     import DownloadIcon from '@lucide/svelte/icons/download';
-    import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
-    import FolderIcon from '@lucide/svelte/icons/folder';
     import LogOutIcon from '@lucide/svelte/icons/log-out';
     import SettingsIcon from '@lucide/svelte/icons/settings';
     import { tick } from 'svelte';
-    import { isMobilePlatform, selectCacheLocation, useDefaultCacheLocation } from '../../api';
-    import { notify, notifyAppError } from '../../modules/notifications';
     import { isApplePlatform } from '../../utils';
     import { eventOccurredWithin } from '../event-path';
-    import { desktopText } from '../i18n/desktop-copy';
     import { locale } from '../i18n/locale-store';
     import { translate } from '../i18n/messages';
     import { workspaceText } from '../i18n/workspace-messages';
@@ -33,7 +28,6 @@
     let open = $state(false);
     let triggerEl = $state<HTMLButtonElement | null>(null);
     let menuEl = $state<HTMLElement | null>(null);
-    let cacheBusy = $state(false);
 
     const displayName = $derived(
         !$profileLoaded ? translate('loadingAccount', $locale) : $profileUser?.displayName || translate('telegramAccount', $locale),
@@ -53,41 +47,6 @@
         closeMenu();
         openSettings('updates');
     });
-
-    async function chooseCacheLocation(): Promise<void> {
-        if (cacheBusy) return;
-        cacheBusy = true;
-        try {
-            const selected = await selectCacheLocation();
-            if (!selected.base) return;
-            notify({
-                level: 'success',
-                title: desktopText('Restart needed'),
-                body: desktopText('Saved to {path}', { path: selected.directory }),
-            });
-        } catch (error) {
-            notifyAppError(error, { source: 'backend' });
-        } finally {
-            cacheBusy = false;
-        }
-    }
-
-    async function resetCacheLocation(): Promise<void> {
-        if (cacheBusy) return;
-        cacheBusy = true;
-        try {
-            await useDefaultCacheLocation();
-            notify({
-                level: 'success',
-                title: desktopText('Restart needed'),
-                body: desktopText('The default cache location will be used after TDrive restarts.'),
-            });
-        } catch (error) {
-            notifyAppError(error, { source: 'backend' });
-        } finally {
-            cacheBusy = false;
-        }
-    }
 
     function menuItems(): HTMLElement[] {
         if (!menuEl) return [];
@@ -238,30 +197,6 @@
                 <span class="profile-menu-tag" aria-label={translate('updateReady', $locale)}>{workspaceText('ready', $locale)}</span>
             {/if}
         </button>
-    {/if}
-    {#if !isMobilePlatform()}
-        <button
-            id="profile-menu-cache-location"
-            class="profile-menu-item"
-            type="button"
-            role="menuitem"
-            disabled={cacheBusy}
-            onclick={() => activate(() => void chooseCacheLocation())}
-        >
-            <FolderIcon size={16} strokeWidth={2} aria-hidden="true" />
-            <span>{workspaceText('cacheLocation', $locale)}</span>
-        </button>
-    <button
-        id="profile-menu-cache-location-default"
-        class="profile-menu-item"
-        type="button"
-        role="menuitem"
-        disabled={cacheBusy}
-        onclick={() => activate(() => void resetCacheLocation())}
-    >
-        <RotateCcwIcon size={16} strokeWidth={2} aria-hidden="true" />
-        <span>{desktopText('Use default location')}</span>
-    </button>
     {/if}
     <div class="profile-menu-divider" role="separator"></div>
     <button

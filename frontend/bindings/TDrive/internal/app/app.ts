@@ -419,6 +419,13 @@ export function MyUserID(): $CancellablePromise<number> {
 }
 
 /**
+ * OpenCacheLocation opens the active cache directory in the system file manager.
+ */
+export function OpenCacheLocation(): $CancellablePromise<void> {
+    return $Call.ByID(3312916397);
+}
+
+/**
  * OpenGalleryImages creates one capability for a gallery and its viewer. The
  * expected channel prevents a late bridge response from opening a new drive's
  * images under an old UI. Individual binary requests carry their own cancel.

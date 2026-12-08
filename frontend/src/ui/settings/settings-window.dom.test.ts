@@ -4,6 +4,29 @@ import { get } from 'svelte/store';
 
 vi.mock('../../modules/updates', () => ({ checkForUpdates: vi.fn(async () => undefined) }));
 
+const cacheLocationApi = vi.hoisted(() => ({
+    isMobilePlatform: vi.fn(() => false),
+    getCacheLocation: vi.fn(async () => ({ directory: '/home/test/.cache/TDrive', base: '' })),
+    getCacheLocationStartupIssue: vi.fn(async () => ''),
+    selectCacheLocation: vi.fn(async () => ({ directory: '/mnt/new-cache/TDrive', base: '/mnt/new-cache' })),
+    useDefaultCacheLocation: vi.fn(async () => undefined),
+    openCacheLocation: vi.fn(async () => undefined),
+}));
+
+vi.mock('../../api', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../api')>();
+    return {
+        ...actual,
+        isMobilePlatform: cacheLocationApi.isMobilePlatform,
+        getCacheLocation: cacheLocationApi.getCacheLocation,
+        getCacheLocationStartupIssue: cacheLocationApi.getCacheLocationStartupIssue,
+        selectCacheLocation: cacheLocationApi.selectCacheLocation,
+        useDefaultCacheLocation: cacheLocationApi.useDefaultCacheLocation,
+        openCacheLocation: cacheLocationApi.openCacheLocation,
+    };
+});
+
+
 const letterApi = vi.hoisted(() => ({
     load: vi.fn(async () => ({ available: true, letter: 'T:' })),
     save: vi.fn(async (letter: string) => ({ available: true, letter })),
@@ -61,6 +84,12 @@ afterEach(async () => {
     setLocalePreference('system');
     updateState.set(initialUpdateState());
     vi.mocked(checkForUpdates).mockClear();
+    cacheLocationApi.isMobilePlatform.mockReturnValue(false);
+    cacheLocationApi.getCacheLocation.mockReset();
+    cacheLocationApi.getCacheLocationStartupIssue.mockReset();
+    cacheLocationApi.selectCacheLocation.mockReset();
+    cacheLocationApi.useDefaultCacheLocation.mockReset();
+    cacheLocationApi.openCacheLocation.mockReset();
 });
 
 describe('SettingsWindow', () => {
@@ -233,6 +262,84 @@ describe('SettingsWindow', () => {
         await settle();
 
         expect(letterApi.save).toHaveBeenCalledWith('Q:');
+
         expect(host?.querySelector<HTMLSelectElement>('#mount-drive-letter')?.value).toBe('Q:');
+
+    });
+    it('shows Storage on desktop with the current path and unavailable-volume warning', async () => {
+        cacheLocationApi.isMobilePlatform.mockReturnValue(false);
+        cacheLocationApi.getCacheLocation.mockResolvedValue({
+            directory: '/mnt/fast-cache/TDrive',
+            base: '/mnt/fast-cache',
+        });
+        cacheLocationApi.getCacheLocationStartupIssue.mockResolvedValue(
+            'Cache folder "/mnt/fast-cache/TDrive" is unavailable',
+        );
+        setup();
+        openSettings('storage');
+        await settle();
+
+        await vi.waitFor(() => expect(host?.querySelector('#settings-nav-storage')).not.toBeNull());
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-path')?.textContent).toContain('/mnt/fast-cache/TDrive'));
+        expect(host?.querySelector('#settings-section-title')?.textContent).toBe('Storage');
+        expect(host?.querySelector('#settings-cache-location-default')).not.toBeNull();
+        expect(host?.querySelector('#settings-cache-location-warning')?.textContent).toContain('Cache folder unavailable');
+        expect(host?.querySelector('#settings-cache-location-warning')?.textContent).toContain('/mnt/fast-cache/TDrive');
+    });
+
+    it('hides Use default when the operating-system default location is active', async () => {
+        cacheLocationApi.isMobilePlatform.mockReturnValue(false);
+        cacheLocationApi.getCacheLocation.mockResolvedValue({
+            directory: '/home/test/.cache/TDrive',
+            base: '',
+        });
+        cacheLocationApi.getCacheLocationStartupIssue.mockResolvedValue('');
+        setup();
+        openSettings('storage');
+        await settle();
+
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-path')?.textContent).toContain('(default)'));
+        expect(host?.querySelector('#settings-cache-location-default')).toBeNull();
+    });
+
+    it('calls Change, Use default and Open folder and shows inline restart status', async () => {
+        cacheLocationApi.isMobilePlatform.mockReturnValue(false);
+        cacheLocationApi.getCacheLocation.mockResolvedValue({
+            directory: '/mnt/fast-cache/TDrive',
+            base: '/mnt/fast-cache',
+        });
+        cacheLocationApi.getCacheLocationStartupIssue.mockResolvedValue('');
+        cacheLocationApi.selectCacheLocation.mockResolvedValue({
+            directory: '/mnt/new-cache/TDrive',
+            base: '/mnt/new-cache',
+        });
+        cacheLocationApi.useDefaultCacheLocation.mockResolvedValue(undefined);
+        cacheLocationApi.openCacheLocation.mockResolvedValue(undefined);
+        setup();
+        openSettings('storage');
+        await settle();
+
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-change')).not.toBeNull());
+        host?.querySelector<HTMLButtonElement>('#settings-cache-location-change')?.click();
+        await vi.waitFor(() => expect(cacheLocationApi.selectCacheLocation).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-path')?.textContent).toContain('/mnt/new-cache/TDrive'));
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-status')?.textContent).toBe('Restart TDrive to use the new location.'));
+
+        host?.querySelector<HTMLButtonElement>('#settings-cache-location-default')?.click();
+        await vi.waitFor(() => expect(cacheLocationApi.useDefaultCacheLocation).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-status')?.textContent).toBe('Restart TDrive to use the new location.'));
+
+        host?.querySelector<HTMLButtonElement>('#settings-cache-location-open')?.click();
+        await vi.waitFor(() => expect(cacheLocationApi.openCacheLocation).toHaveBeenCalledOnce());
+    });
+
+    it('hides the Storage section on mobile', async () => {
+        cacheLocationApi.isMobilePlatform.mockReturnValue(true);
+        setup();
+        openSettings('storage');
+        await settle();
+
+        expect(host?.querySelector('#settings-nav-storage')).toBeNull();
+        expect(host?.querySelector('#settings-section-title')?.textContent).toBe('Account');
     });
 });

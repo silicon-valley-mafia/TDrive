@@ -12,6 +12,7 @@
     import { appView, showFatalView, type AppLifecycle } from './app-store';
     import { desktopLocale, desktopText } from '../i18n/desktop-copy';
     import { localeDirection } from '../i18n/messages';
+    import { openSettings } from '../settings/settings-store';
     import { notifyAppError } from '../../modules/notifications';
     interface Props {
         lifecycle: AppLifecycle;
@@ -169,6 +170,9 @@
                 </button>
                 <button type="button" disabled={cacheLocationActionBusy} onclick={() => void useDefaultCache()}>
                     {desktopText('Use default location')}
+                </button>
+                <button type="button" onclick={() => openSettings('storage')}>
+                    Open Settings
                 </button>
             </div>
         {/if}

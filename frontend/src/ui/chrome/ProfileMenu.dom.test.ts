@@ -61,39 +61,6 @@ describe('ProfileMenu appearance navigation', () => {
         expect(host?.querySelector('.photo-cache-panel')).toBeNull();
     });
 
-    it('offers a cache location action in the account menu', () => {
-        setup();
-        click('#profile-trigger');
-
-        const item = host?.querySelector<HTMLButtonElement>('#profile-menu-cache-location');
-        expect(item).not.toBeNull();
-        expect(item?.textContent).toContain('Cache location');
-        expect(item?.getAttribute('role')).toBe('menuitem');
-        expect(host?.querySelector('#profile-menu-cache-location-default')?.textContent).toContain('Use default location');
-    });
-
-    it('keeps the cache location action when desktop auto-updates are unavailable', () => {
-        setup({ updaterAvailable: false });
-        click('#profile-trigger');
-
-        expect(host?.querySelector('#profile-menu-updates')).toBeNull();
-        expect(host?.querySelector('#profile-menu-cache-location')).not.toBeNull();
-    });
-
-    it('hides the cache location action on mobile platforms', () => {
-        const pathname = window.location.pathname;
-        const search = window.location.search;
-        window.history.replaceState(null, '', `${pathname}?mobile=ios`);
-        try {
-            setup();
-            click('#profile-trigger');
-            expect(host?.querySelector('#profile-menu-cache-location')).toBeNull();
-            expect(host?.querySelector('#profile-menu-cache-location-default')).toBeNull();
-        } finally {
-            window.history.replaceState(null, '', `${pathname}${search}`);
-        }
-    });
-
     it('opens Settings from the menu and closes the menu', () => {
         setup();
         click('#profile-trigger');

@@ -3,6 +3,7 @@
     import CircleUserIcon from '@lucide/svelte/icons/circle-user';
     import CloudUploadIcon from '@lucide/svelte/icons/cloud-upload';
     import DownloadIcon from '@lucide/svelte/icons/download';
+    import FolderCogIcon from '@lucide/svelte/icons/folder-cog';
     import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
     import LockKeyholeIcon from '@lucide/svelte/icons/lock-keyhole';
     import PaletteIcon from '@lucide/svelte/icons/palette';
@@ -21,6 +22,7 @@
     import UpdatesPanel from '../updates/UpdatesPanel.svelte';
     import { updateBadge } from '../updates/update-store';
     import { checkForUpdates } from '../../modules/updates';
+    import { getCacheLocation, getCacheLocationStartupIssue, isMobilePlatform, openCacheLocation, selectCacheLocation, useDefaultCacheLocation, type CacheLocation } from '../../api';
     import { openAnalyticsPrivacyNotice } from '../../modules/analytics-privacy';
     import { encryptUploads, setEncryptUploads } from '../../modules/upload-preferences';
     import { closeSettings, openSettings, settingsView, showSettingsSection, type SettingsSection } from './settings-store';
@@ -44,12 +46,14 @@
         { id: 'encryption', labelKey: 'encryption', icon: LockKeyholeIcon },
         { id: 'mount', labelKey: 'mount', icon: HardDriveIcon },
         { id: 'updates', labelKey: 'updates', icon: DownloadIcon },
+        { id: 'storage', labelKey: 'storage', icon: FolderCogIcon },
     ];
 
     // Mount only has a setting where drives have letters: Windows.
     const sections = $derived(SECTIONS.map((entry) => ({ ...entry, label: translate(entry.labelKey, $locale) })).filter((entry) => {
         if (entry.id === 'updates') return updaterAvailable;
         if (entry.id === 'mount') return $mountLetter.available;
+        if (entry.id === 'storage') return !isMobilePlatform();
         return true;
     }));
     const current = $derived(sections.find((entry) => entry.id === $settingsView.section) ?? sections[0]);
@@ -59,6 +63,13 @@
     );
     const displayName = $derived(!$profileLoaded ? translate('loadingAccount', $locale) : $profileUser?.displayName || translate('telegramAccount', $locale));
     const handle = $derived(($profileUser?.username || '').trim());
+
+    let cacheLocation = $state<CacheLocation | null>(null);
+    let cacheLocationIssue = $state('');
+    let cacheLocationError = $state('');
+    let cacheLocationStatus = $state('');
+    let cacheLocationBusy = $state(false);
+    let storageWasVisible = false;
 
     // The update section asks for a fresh check each time it is shown, as the
     // menu's Software Update view did.
@@ -73,6 +84,80 @@
     $effect(() => {
         if ($settingsView.open) void mountLetter.load();
     });
+
+    $effect(() => {
+        const visible = $settingsView.open && current.id === 'storage';
+        if (visible && !storageWasVisible) void refreshCacheLocation();
+        storageWasVisible = visible;
+    });
+
+    async function refreshCacheLocation(): Promise<void> {
+        cacheLocationError = '';
+        const [locationResult, issueResult] = await Promise.allSettled([
+            getCacheLocation(),
+            getCacheLocationStartupIssue(),
+        ]);
+        if (locationResult.status === 'fulfilled') {
+            cacheLocation = locationResult.value;
+        } else {
+            cacheLocation = null;
+            cacheLocationError = locationResult.reason instanceof Error
+                ? locationResult.reason.message
+                : String(locationResult.reason);
+        }
+        if (issueResult.status === 'fulfilled') {
+            cacheLocationIssue = issueResult.value;
+        } else if (!cacheLocationError) {
+            cacheLocationError = issueResult.reason instanceof Error
+                ? issueResult.reason.message
+                : String(issueResult.reason);
+        }
+    }
+
+    async function changeCacheLocation(): Promise<void> {
+        if (cacheLocationBusy) return;
+        cacheLocationBusy = true;
+        cacheLocationError = '';
+        cacheLocationStatus = '';
+        try {
+            const selected = await selectCacheLocation();
+            if (!selected.base) return;
+            cacheLocation = selected;
+            cacheLocationStatus = 'Restart TDrive to use the new location.';
+        } catch (cause) {
+            cacheLocationError = cause instanceof Error ? cause.message : String(cause);
+        } finally {
+            cacheLocationBusy = false;
+        }
+    }
+
+    async function resetCacheLocation(): Promise<void> {
+        if (cacheLocationBusy) return;
+        cacheLocationBusy = true;
+        cacheLocationError = '';
+        cacheLocationStatus = '';
+        try {
+            await useDefaultCacheLocation();
+            cacheLocationStatus = 'Restart TDrive to use the new location.';
+        } catch (cause) {
+            cacheLocationError = cause instanceof Error ? cause.message : String(cause);
+        } finally {
+            cacheLocationBusy = false;
+        }
+    }
+
+    async function revealCacheLocation(): Promise<void> {
+        if (cacheLocationBusy) return;
+        cacheLocationBusy = true;
+        cacheLocationError = '';
+        try {
+            await openCacheLocation();
+        } catch (cause) {
+            cacheLocationError = cause instanceof Error ? cause.message : String(cause);
+        } finally {
+            cacheLocationBusy = false;
+        }
+    }
 
     async function select(section: SettingsSection): Promise<void> {
         showSettingsSection(section);
@@ -251,6 +336,55 @@
                     </div>
                 {:else if current.id === 'updates'}
                     <UpdatesPanel embedded />
+                {:else if current.id === 'storage'}
+                    <div class="settings-group">
+                        {#if cacheLocationIssue}
+                            <div id="settings-cache-location-warning" class="settings-row" role="alert">
+                                <div class="settings-row-copy">
+                                    <div class="settings-row-title settings-danger">Cache folder unavailable</div>
+                                    <div class="settings-row-description">{cacheLocationIssue}</div>
+                                </div>
+                            </div>
+                        {/if}
+                        {#if cacheLocationError}
+                            <div class="settings-row" role="alert">
+                                <div class="settings-row-copy">
+                                    <div class="settings-row-description">{cacheLocationError}</div>
+                                </div>
+                            </div>
+                        {/if}
+                        <div class="settings-row">
+                            <div class="settings-row-copy">
+                                <div class="settings-row-title">Cache location</div>
+                                <div id="settings-cache-location-path" class="settings-row-description">
+                                    {cacheLocation?.directory ?? 'Unavailable'}
+                                    {#if cacheLocation && !cacheLocation.base} (default){/if}
+                                </div>
+                            </div>
+                            <button id="settings-cache-location-change" class="secondary-btn" type="button" disabled={cacheLocationBusy} onclick={() => void changeCacheLocation()}>Change…</button>
+                        </div>
+                        {#if cacheLocation?.base}
+                            <div class="settings-row">
+                                <div class="settings-row-copy">
+                                    <div class="settings-row-title">Use default location</div>
+                                </div>
+                                <button id="settings-cache-location-default" class="secondary-btn" type="button" disabled={cacheLocationBusy} onclick={() => void resetCacheLocation()}>Use default</button>
+                            </div>
+                        {/if}
+                        <div class="settings-row">
+                            <div class="settings-row-copy">
+                                <div class="settings-row-title">Open folder</div>
+                            </div>
+                            <button id="settings-cache-location-open" class="secondary-btn" type="button" disabled={cacheLocationBusy || !cacheLocation} onclick={() => void revealCacheLocation()}>Open folder</button>
+                        </div>
+                        {#if cacheLocationStatus}
+                            <div class="settings-row" role="status">
+                                <div class="settings-row-copy">
+                                    <div id="settings-cache-location-status" class="settings-row-description">{cacheLocationStatus}</div>
+                                </div>
+                            </div>
+                        {/if}
+                    </div>
                 {/if}
             </div>
         </section>

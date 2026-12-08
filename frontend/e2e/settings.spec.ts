@@ -40,65 +40,39 @@ test('closing Settings opened from the account menu returns to the account butto
     await expect(page.locator('#profile-trigger')).toBeFocused();
 });
 
-test('the account menu exposes Settings, updates, cache location and log out', async ({ page }) => {
+test('the account menu keeps only Settings, updates and log out', async ({ page }) => {
     await bootTDrive(page);
     await page.locator('#profile-trigger').click();
     const menu = page.getByRole('menu');
-    await expect(menu.getByRole('menuitem')).toHaveText([/Settings…/, /Check for updates/, /Cache location/, /Log out/]);
-    // Focus the new action so the screenshot visibly identifies the feature.
-    await menu.getByRole('menuitem', { name: 'Cache location' }).focus();
-    // Keep an actual browser capture with the CI run for reviewers. The docs
-    // preview is a compact reference; this file shows the rendered app surface.
-    await page.screenshot({
-        path: test.info().outputPath('cache-location-menu.png'),
-        animations: 'disabled',
-    });
+    await expect(menu.getByRole('menuitem')).toHaveText([/Settings…/, /Check for updates/, /Log out/]);
 });
-
-test('selecting Cache location invokes the picker and shows the saved path in a toast', async ({ page }) => {
+test('Storage settings show the active cache location and handle changes', async ({ page }) => {
     const selectedDirectory = '/mnt/fast-cache/TDrive';
+    const nextDirectory = '/mnt/new-cache/TDrive';
     const mock = await bootTDrive(page, {
-        SelectCacheLocation: resolves({ directory: selectedDirectory, base: '/mnt/fast-cache' }),
+        GetCacheLocation: resolves({ directory: selectedDirectory, base: '/mnt/fast-cache' }),
+        GetCacheLocationStartupIssue: resolves(''),
+        SelectCacheLocation: resolves({ directory: nextDirectory, base: '/mnt/new-cache' }),
+        UseDefaultCacheLocation: resolves(undefined),
+        OpenCacheLocation: resolves(undefined),
     });
 
-    await page.locator('#profile-trigger').click();
-    await page.getByRole('menuitem', { name: 'Cache location' }).click();
+    const settings = await openSettingsSection(page, 'Storage');
+    await expect(settings.locator('#settings-section-title')).toHaveText('Storage');
+    await expect(settings.locator('#settings-cache-location-path')).toContainText(selectedDirectory);
+    await expect(settings.locator('#settings-cache-location-default')).toBeVisible();
 
-    await expect(page.locator('#profile-menu')).toBeHidden();
+    await settings.locator('#settings-cache-location-change').click();
     await expect.poll(() => mock.calls('SelectCacheLocation')).toHaveLength(1);
-    const toast = page.locator('.toast-success').last();
-    await expect(toast).toContainText('Restart needed');
-    await expect(toast).toContainText(selectedDirectory);
-    await page.screenshot({
-        path: test.info().outputPath('cache-location-selected-toast.png'),
-        animations: 'disabled',
-    });
-});
+    await expect(settings.locator('#settings-cache-location-path')).toContainText(nextDirectory);
+    await expect(settings.locator('#settings-cache-location-status')).toHaveText('Restart TDrive to use the new location.');
 
-test('canceling the Cache location picker does not show a success toast', async ({ page }) => {
-    const mock = await bootTDrive(page, {
-        SelectCacheLocation: resolves({ directory: '', base: '' }),
-    });
+    await settings.locator('#settings-cache-location-default').click();
+    await expect.poll(() => mock.calls('UseDefaultCacheLocation')).toHaveLength(1);
+    await expect(settings.locator('#settings-cache-location-status')).toHaveText('Restart TDrive to use the new location.');
 
-    await page.locator('#profile-trigger').click();
-    await page.getByRole('menuitem', { name: 'Cache location' }).click();
-
-    await expect.poll(() => mock.calls('SelectCacheLocation')).toHaveLength(1);
-    await expect(page.locator('.toast')).toHaveCount(0);
-});
-
-test('the Cache location menu action follows the selected language', async ({ page }) => {
-    await bootTDrive(page);
-
-    for (const [locale, label] of [['hi', 'कैश स्थान'], ['ar', 'موقع ذاكرة التخزين المؤقت']] as const) {
-        const settings = await openSettingsSection(page, 'Language');
-        await settings.locator('#settings-language').selectOption(locale);
-        await page.keyboard.press('Escape');
-
-        await page.locator('#profile-trigger').click();
-        await expect(page.locator('#profile-menu-cache-location')).toHaveText(label);
-        await page.keyboard.press('Escape');
-    }
+    await settings.locator('#settings-cache-location-open').click();
+    await expect.poll(() => mock.calls('OpenCacheLocation')).toHaveLength(1);
 });
 
 test('choosing a theme for the other mode keeps the current one on screen', async ({ page }) => {
