@@ -804,3 +804,29 @@ CI #302 state at this checkpoint: run [48119658891](https://github.com/silicon-v
 - Generated bindings: completed (success)
 - Wails build (windows/amd64): completed (failure)
 Its Linux/Windows/static/test/race failures are the already diagnosed Go parser error in `url_download_test.go:425`; browser contracts, Android and generated bindings passed. Do not push the prepared fix until this run's queued platform jobs finish.
+
+
+### CI run 48119658891 / #302 final accounting 2026-12-08 17:54 UTC
+
+Run completed with conclusion `failure`. Exact job results:
+- WebKit media contracts — cancelled
+- Browser frontend contracts — success
+- Android build (arm64-v8a) — success
+- Static and vulnerability analysis — failure
+- Targeted race detector — failure
+- Wails build (darwin/arm64) — cancelled
+- iOS build (simulator bundle + device archive) — success
+- Wails build (linux/amd64) — failure
+- Tests and frontend build — failure
+- Generated bindings — success
+- Wails build (windows/amd64) — failure
+- Windows Store sideload package — skipped
+
+Failure analysis:
+- The Go test job and Linux/Windows Wails jobs failed to compile `backend/services/file/url_download_test.go:425` because the new `Content-Disposition` test fixture contained two backslashes before each quote (Go parser: `illegal character U+005C` / unexpected string literal).
+- Static analysis failed on the same package parse error and then reported `U1000` unused-method diagnostics for unrelated existing functions in that unparsed package. Treat those as secondary until the syntax error is fixed and staticcheck re-runs.
+- The targeted race detector failed during package setup on that same parse error; this is not evidence of a data race.
+- macOS Wails build and WebKit media contracts were cancelled; iOS build completed successfully.
+- Browser frontend contracts, Android, generated bindings passed. Windows Store sideload packaging was skipped because this is a draft PR.
+
+The only actionable code defect reported by #302 is the test-fixture syntax error. The prepared fix uses one Go escape before each quote and includes the previously recorded long-extension cap correction. It has been rebased onto the current branch head for this push. No cancellation is recorded as a pass.

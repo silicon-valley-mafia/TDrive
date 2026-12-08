@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 type urlTestResolver struct {
@@ -439,6 +440,17 @@ func TestSafeURLDownloadFilenamePrefixesWindowsConsoleAliases(t *testing.T) {
 				t.Fatalf("close staged file %q: %v", got, err)
 			}
 		})
+	}
+}
+
+func TestSafeURLDownloadFilenameCapsLongExtensions(t *testing.T) {
+	source := &url.URL{Path: "video." + strings.Repeat("é", 100)}
+	got := safeURLDownloadFilename("", source)
+	if len(got) > 180 {
+		t.Fatalf("filename is %d bytes, want at most 180: %q", len(got), got)
+	}
+	if !utf8.ValidString(got) {
+		t.Fatalf("filename is not valid UTF-8: %q", got)
 	}
 }
 

@@ -450,9 +450,19 @@ func safeURLDownloadFilename(disposition string, source *url.URL) string {
 		ext := filepath.Ext(name)
 		base := strings.TrimSuffix(name, ext)
 		for len(base)+len(ext) > 180 {
-			_, width := utf8.DecodeLastRuneInString(base)
-			if width <= 0 { break }
-			base = base[:len(base)-width]
+			if base != "" {
+				_, width := utf8.DecodeLastRuneInString(base)
+				if width <= 0 {
+					break
+				}
+				base = base[:len(base)-width]
+				continue
+			}
+			_, width := utf8.DecodeLastRuneInString(ext)
+			if width <= 0 {
+				break
+			}
+			ext = ext[:len(ext)-width]
 		}
 		name = base + ext
 	}
