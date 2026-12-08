@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"runtime/debug"
 	"testing"
 
@@ -176,5 +177,28 @@ func TestSaveMemoryLimitPreferenceUsesPrivateModeAndPreservesOldFileOnReplaceFai
 	}
 	if string(got) != string(previous) {
 		t.Fatalf("existing preference changed on failed replacement: %q", got)
+	}
+}
+
+
+func TestGetMemoryLimitUsesAutoWhenSavedPreferenceIsMalformed(t *testing.T) {
+	dir := t.TempDir()
+	datadir.Set(dir)
+	t.Cleanup(func() { datadir.Set("") })
+	withPhysicalMemory(t, 8*1024*memorylimit.MiB, nil)
+
+	if err := os.WriteFile(filepath.Join(dir, memoryLimitPreferenceFilename), []byte("{\"mode\":"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := (&App{}).GetMemoryLimit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Preference.Mode != memorylimit.ModeAuto || got.EffectiveMiB != 819 {
+		t.Fatalf("malformed preference result = %+v, want Auto at 819 MiB", got)
+	}
+	if !strings.Contains(got.Reason, "invalid saved preference") {
+		t.Fatalf("fallback reason = %q, want malformed-preference notice", got.Reason)
 	}
 }

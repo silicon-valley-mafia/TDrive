@@ -134,8 +134,12 @@ func TestCalculateUsesFallbackForZeroPhysicalRAM(t *testing.T) {
 
 func TestMobileMaximumIsHardCappedAt512MiB(t *testing.T) {
 	got, err := Calculate(Preference{Mode: ModeAuto}, 8*1024*MiB, true)
-	if err != nil { t.Fatal(err) }
-	if got.MaxMiB != 512 { t.Fatalf("mobile Max = %d MiB, want platform cap 512 MiB", got.MaxMiB) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.MaxMiB != 512 {
+		t.Fatalf("mobile Max = %d MiB, want platform cap 512 MiB", got.MaxMiB)
+	}
 	if _, err := Calculate(Preference{Mode: ModeCustom, CustomMiB: 513}, 8*1024*MiB, true); !errors.Is(err, ErrCustomAboveMax) {
 		t.Fatalf("mobile Custom 513 MiB error = %v, want ErrCustomAboveMax", err)
 	}
@@ -148,9 +152,13 @@ func TestApplySetsValidatedGoSoftMemoryLimit(t *testing.T) {
 	Apply(Effective{EffectiveMiB: 192})
 	got := debug.SetMemoryLimit(-1)
 	debug.SetMemoryLimit(got)
-	if got != want { t.Fatalf("Go soft memory limit = %d bytes, want %d", got, want) }
+	if got != want {
+		t.Fatalf("Go soft memory limit = %d bytes, want %d", got, want)
+	}
 	Apply(Effective{EffectiveMiB: 0})
 	got = debug.SetMemoryLimit(-1)
 	debug.SetMemoryLimit(got)
-	if got != want { t.Fatalf("zero effective setting changed Go soft limit to %d, want %d", got, want) }
+	if got != want {
+		t.Fatalf("zero effective setting changed Go soft limit to %d, want %d", got, want)
+	}
 }

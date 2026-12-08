@@ -49,6 +49,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -140,9 +141,15 @@ func Run(ctx context.Context, cfg ServerConfig) error {
 	applog.Init()
 	defer applog.Close()
 
-	// The CLI daemon shares the persistent desktop cache preference with the
-	// GUI. Keep an unavailable selected volume explicit so cache operations
-	// fail closed rather than writing to the system cache.
+	// The GUI and CLI daemon are mutually exclusive owners of this data
+	// directory. The active backend therefore applies the full saved setting.
+	if dataDir, err := datadir.Dir(); err != nil {
+		s.warnf("daemon: resolve memory preference directory: %v\n", err)
+	} else if effective, err := memorylimit.ApplyFromFile(filepath.Join(dataDir, memorylimit.PreferenceFileName), false); err != nil {
+		s.warnf("daemon: failed to apply memory limit (%s): %v\n", effective.Reason, err)
+	} else {
+		s.warnf("daemon: memory limit applied: %s\n", effective.Reason)
+	}
 	if err := datadir.LoadCustomCacheLocation(); err != nil {
 		s.warnf("daemon: configured cache location could not be loaded: %v\n", err)
 	}
