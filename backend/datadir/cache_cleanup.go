@@ -89,7 +89,9 @@ func ScheduleCacheCleanup(target CacheCleanupTarget) error {
 	}
 	path := filepath.Join(configDir, pendingCacheCleanupFileName)
 	records, err := readPendingCacheCleanup(path)
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) {
+		records = nil
+	} else if err != nil {
 		return err
 	}
 	records = append(records, pendingCacheCleanupRecord{

@@ -233,3 +233,9 @@ Mount staging **is read across restarts**. The SQLite mount-write journal persis
 
 ### F5-T result
 Added `t.Cleanup` to the unavailable-volume logout subtest, using the package's existing reset path (`datadir.Set("")` and `datadir.SetCache("")`) after the test has asserted that the missing custom volume remained configured during logout. This prevents the removed-volume override leaking into later tests.
+
+
+### F5-2 implementation and test evidence
+The pending cache cleanup journal is now a single `pending-cache-cleanup.json` array. Preference changes append timestamped records; startup skips records matching the active base, validates the exact marker for custom volumes, pins the old base with `os.Root`, and removes only its direct TDrive child. Failed or unavailable roots are retried on subsequent starts and abandoned with an error log after five attempts. Full logout consumes pending entries best-effort after deleting the persistent mount-write database.
+
+The cleaner also defers a previous root if `TDrive/mount-staging/<driveID>` contains any entries. Mount-write recovery is later than cache preference loading and reads staged paths persisted in SQLite; removing the old tree before that recovery would orphan an interrupted write. Empty drive staging directories do not block cleanup. The fourth code commit adds the required journal tests and corrects the marker fixture to write an actual newline.

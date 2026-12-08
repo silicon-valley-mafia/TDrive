@@ -66,10 +66,7 @@ func TestCleanupPendingCacheLocationsRemovesPreviousCustomRoot(t *testing.T) {
 	}
 
 	if err := ScheduleCacheCleanup(CacheCleanupTarget{
-		Base:           previous,
-		Directory:      previousCache,
-		Marker:         "previous-volume-token",
-		MarkerRequired: true,
+		Base: previous, Marker: "previous-volume-token", MarkerRequired: true,
 	}); err != nil {
 		t.Fatalf("schedule previous cache cleanup: %v", err)
 	}
@@ -83,9 +80,12 @@ func TestCleanupPendingCacheLocationsRemovesPreviousCustomRoot(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(activeCache, "keep.bin")); err != nil {
 		t.Fatalf("active cache was modified: %v", err)
 	}
+	if _, err := os.Lstat(filepath.Join(mustDataDir(t), pendingCacheCleanupFileName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("completed cleanup journal remains: %v", err)
+	}
 }
 
-func TestCleanupPendingCacheLocationsRetainsJournalUntilPreviousVolumeReturns(t *testing.T) {
+func TestCleanupPendingCacheLocationsRetainsMarkerMismatchAndRetries(t *testing.T) {
 	clearOverride(t)
 	Set(t.TempDir())
 
@@ -101,10 +101,7 @@ func TestCleanupPendingCacheLocationsRetainsJournalUntilPreviousVolumeReturns(t 
 		t.Fatal(err)
 	}
 	if err := ScheduleCacheCleanup(CacheCleanupTarget{
-		Base:           previous,
-		Directory:      previousCache,
-		Marker:         "previous-volume-token",
-		MarkerRequired: true,
+		Base: previous, Marker: "previous-volume-token", MarkerRequired: true,
 	}); err != nil {
 		t.Fatalf("schedule previous cache cleanup: %v", err)
 	}
@@ -117,6 +114,10 @@ func TestCleanupPendingCacheLocationsRetainsJournalUntilPreviousVolumeReturns(t 
 	if _, err := os.Stat(filepath.Join(previousCache, "old.bin")); err != nil {
 		t.Fatalf("cache data on a replacement volume was removed: %v", err)
 	}
+	journal, err := readPendingCacheCleanup(filepath.Join(mustDataDir(t), pendingCacheCleanupFileName))
+	if err != nil || len(journal) != 1 || journal[0].Attempts != 1 {
+		t.Fatalf("pending record after marker mismatch = %#v, err=%v; want one record with one attempt", journal, err)
+	}
 
 	writeCacheCleanupMarkerForTest(t, previous, "previous-volume-token")
 	if err := CleanupPendingCacheLocations(); err != nil {
@@ -127,7 +128,7 @@ func TestCleanupPendingCacheLocationsRetainsJournalUntilPreviousVolumeReturns(t 
 	}
 }
 
-func TestCleanupPendingCacheLocationsNeverRemovesActiveRoot(t *testing.T) {
+func TestCleanupPendingCacheLocationsSkipsSameBase(t *testing.T) {
 	clearOverride(t)
 	Set(t.TempDir())
 
@@ -146,16 +147,170 @@ func TestCleanupPendingCacheLocationsNeverRemovesActiveRoot(t *testing.T) {
 		t.Fatalf("schedule active cache cleanup: %v", err)
 	}
 	if err := CleanupPendingCacheLocations(); err != nil {
-		t.Fatalf("consume active-root cleanup journal: %v", err)
+		t.Fatalf("consume same-base cleanup journal: %v", err)
 	}
 	if _, err := os.Stat(keep); err != nil {
 		t.Fatalf("active cache was removed: %v", err)
 	}
+	if _, err := os.Lstat(filepath.Join(mustDataDir(t), pendingCacheCleanupFileName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("same-base record was not consumed: %v", err)
+	}
+}
+
+func TestCleanupPendingCacheLocationsNeverFollowsSymlinkedTDriveChild(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("directory symlinks may require elevated privileges on Windows")
+	}
+	clearOverride(t)
+	Set(t.TempDir())
+
+	previous := t.TempDir()
+	active := t.TempDir()
+	writeCacheCleanupMarkerForTest(t, previous, "previous-volume-token")
+	writeCacheCleanupMarkerForTest(t, active, "active-volume-token")
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "keep.bin"), []byte("outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(previous, appDir)); err != nil {
+		t.Skipf("directory symlink unavailable: %v", err)
+	}
+	if err := ScheduleCacheCleanup(CacheCleanupTarget{
+		Base: previous, Marker: "previous-volume-token", MarkerRequired: true,
+	}); err != nil {
+		t.Fatalf("schedule previous cache cleanup: %v", err)
+	}
+	SetCustomCache(active, "active-volume-token")
+	if err := CleanupPendingCacheLocations(); err == nil {
+		t.Fatal("expected symlinked cache child to be rejected")
+	}
+	if _, err := os.Stat(filepath.Join(outside, "keep.bin")); err != nil {
+		t.Fatalf("symlink target was modified: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(mustDataDir(t), pendingCacheCleanupFileName)); err != nil {
+		t.Fatalf("unsafe cleanup record was not retained: %v", err)
+	}
+}
+
+func TestCleanupPendingCacheLocationsRetainsUnavailableVolume(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+
+	previous := filepath.Join(t.TempDir(), "removed-volume")
+	active := t.TempDir()
+	if err := os.MkdirAll(previous, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeCacheCleanupMarkerForTest(t, previous, "previous-volume-token")
+	writeCacheCleanupMarkerForTest(t, active, "active-volume-token")
+	if err := os.MkdirAll(filepath.Join(previous, appDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := ScheduleCacheCleanup(CacheCleanupTarget{
+		Base: previous, Marker: "previous-volume-token", MarkerRequired: true,
+	}); err != nil {
+		t.Fatalf("schedule previous cache cleanup: %v", err)
+	}
+	SetCustomCache(active, "active-volume-token")
+	if err := os.RemoveAll(previous); err != nil {
+		t.Fatal(err)
+	}
+	if err := CleanupPendingCacheLocations(); err == nil {
+		t.Fatal("expected unavailable previous volume to defer cleanup")
+	}
+	journal, err := readPendingCacheCleanup(filepath.Join(mustDataDir(t), pendingCacheCleanupFileName))
+	if err != nil || len(journal) != 1 || journal[0].Attempts != 1 {
+		t.Fatalf("pending record after volume loss = %#v, err=%v", journal, err)
+	}
+}
+
+func TestCleanupPendingCacheLocationsDefersWhileMountStagingHasPendingFiles(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+
+	previous := t.TempDir()
+	active := t.TempDir()
+	writeCacheCleanupMarkerForTest(t, previous, "previous-volume-token")
+	writeCacheCleanupMarkerForTest(t, active, "active-volume-token")
+	staged := filepath.Join(previous, appDir, "mount-staging", "42", "pending.stage")
+	if err := os.MkdirAll(filepath.Dir(staged), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(staged, []byte("pending mount write"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ScheduleCacheCleanup(CacheCleanupTarget{
+		Base: previous, Marker: "previous-volume-token", MarkerRequired: true,
+	}); err != nil {
+		t.Fatalf("schedule previous cache cleanup: %v", err)
+	}
+	SetCustomCache(active, "active-volume-token")
+	if err := CleanupPendingCacheLocations(); err == nil {
+		t.Fatal("expected pending mount staging to defer cache cleanup")
+	}
+	if _, err := os.Stat(staged); err != nil {
+		t.Fatalf("pending mount staging was removed: %v", err)
+	}
+	if err := os.Remove(staged); err != nil {
+		t.Fatal(err)
+	}
+	if err := CleanupPendingCacheLocations(); err != nil {
+		t.Fatalf("cleanup after mount staging was drained: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(previous, appDir)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("previous cache remains after staging drained: %v", err)
+	}
+}
+
+func TestScheduleCacheCleanupAppendsRecordsAndDropsAfterFiveFailures(t *testing.T) {
+	clearOverride(t)
+	dataDirectory := t.TempDir()
+	Set(dataDirectory)
+	active := t.TempDir()
+	SetCache(active)
+	previousA := t.TempDir()
+	previousB := t.TempDir()
+	if err := ScheduleCacheCleanup(CacheCleanupTarget{Base: previousA}); err != nil {
+		t.Fatalf("schedule first cleanup: %v", err)
+	}
+	if err := ScheduleCacheCleanup(CacheCleanupTarget{Base: previousB}); err != nil {
+		t.Fatalf("append second cleanup: %v", err)
+	}
+	if err := os.RemoveAll(previousA); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(previousB); err != nil {
+		t.Fatal(err)
+	}
+	journalPath := filepath.Join(mustDataDir(t), pendingCacheCleanupFileName)
+	journal, err := readPendingCacheCleanup(journalPath)
+	if err != nil || len(journal) != 2 || journal[0].Timestamp.IsZero() || journal[1].Timestamp.IsZero() {
+		t.Fatalf("pending records = %#v, err=%v; want two timestamped records", journal, err)
+	}
+
+	SetCustomCache(active, "active-volume-token")
+	for attempt := 1; attempt <= pendingCacheCleanupMaxTries; attempt++ {
+		if err := CleanupPendingCacheLocations(); err == nil {
+			t.Fatalf("cleanup attempt %d = nil, want unavailable-root retry error", attempt)
+		}
+	}
+	if _, err := readPendingCacheCleanup(journalPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("journal read after retry limit = %v, want os.ErrNotExist", err)
+	}
+}
+
+func mustDataDir(t *testing.T) string {
+	t.Helper()
+	dir, err := Dir()
+	if err != nil {
+		t.Fatalf("resolve data directory: %v", err)
+	}
+	return dir
 }
 
 func writeCacheCleanupMarkerForTest(t *testing.T, base, marker string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker+"\\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
