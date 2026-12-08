@@ -841,3 +841,12 @@ The budget additions protect against per-session cache multiplication, full-reso
 ### Current gate and scope
 
 Linux, Windows, main Go/frontend tests and race are green. Do not add another feature or expand memory-management scope. The staticcheck wrapper correction is present but still needs a CI run on current head; macOS/iOS/WebKit are queued. The owner can decide whether to retain the 7 memory-budget changes here or split them after the next current-head validation.
+
+
+### QUESTION — owner scope decision (2026-12-08T17:35:32.946Z)
+
+The R1-CI-3 gate is green for Go tests/vet, the verbose internal/app race test, Linux Wails, Windows Wails, Android, bindings and browser contracts on run 48117569582; the only completed failure is staticcheck U1000 on the tested parent. The unused wrapper is removed in code commit `b22ab22739da264521a31727773c7faa3af94886`, which has not yet been validated by CI. macOS Wails, iOS and WebKit remain queued.
+
+R2 now extends this custom-cache-location PR into a process-wide RAM-budget feature (cache, image/thumbnail decode, fMP4, download buffers, preview working sets and optional photo snapshots). The owner requested an inventory before deciding whether those changes stay here or move to a dedicated PR. Two further issues remain if R2 stays: range fetch buffers allocate before reservation, and fMP4 source/output allocations are not charged as simultaneous working sets.
+
+**Please decide:** keep the RAM-budget work in PR #2 and let me fix those two gaps, or stop R2 here and prepare a proposal to move the budget feature to its own PR. No branch surgery or PR retargeting will be performed by the agent.
