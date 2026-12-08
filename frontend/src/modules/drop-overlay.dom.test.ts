@@ -5,10 +5,14 @@ import DropOverlay from '../ui/transfers/DropOverlay.svelte';
 import { dropOverlayState, resetDropOverlayState } from '../ui/transfers/drop-overlay-store';
 const mocks = vi.hoisted(() => ({
     importURLsForCurrentFolder: vi.fn(),
+    importDataURLForCurrentFolder: vi.fn(),
     notify: vi.fn(),
 }));
 
-vi.mock('./transfers', () => ({ importURLsForCurrentFolder: mocks.importURLsForCurrentFolder }));
+vi.mock('./transfers', () => ({
+    importURLsForCurrentFolder: mocks.importURLsForCurrentFolder,
+    importDataURLForCurrentFolder: mocks.importDataURLForCurrentFolder,
+}));
 vi.mock('./notifications', () => ({ notify: mocks.notify }));
 
 import { activateDropOverlay } from './drop-overlay';
@@ -64,6 +68,7 @@ describe('drop overlay', () => {
         state.dragState = null;
         state.virtualView = null;
         mocks.importURLsForCurrentFolder.mockClear();
+        mocks.importDataURLForCurrentFolder.mockClear();
         mocks.notify.mockClear();
         disposeDropOverlay = activateDropOverlay();
     });
@@ -116,6 +121,20 @@ describe('drop overlay', () => {
             'https://cdn.test/photo.png',
             'https://cdn.test/movie.mp4',
         ]);
+    });
+
+    it('routes bounded image and video data URLs from drops and paste into the data importer', () => {
+        const imageURI = 'data:image/png;base64,iVBORw0KGgo=';
+        const imageDrop = fileDrag('drop', ['text/plain'], { 'text/plain': imageURI });
+        document.getElementById('file-list')!.dispatchEvent(imageDrop);
+        expect(imageDrop.defaultPrevented).toBe(true);
+        expect(mocks.importDataURLForCurrentFolder).toHaveBeenCalledWith(imageURI);
+
+        const videoURI = 'data:video/mp4;base64,AAAA';
+        const videoPaste = clipboardPaste({ 'text/plain': videoURI });
+        document.getElementById('file-list')!.dispatchEvent(videoPaste);
+        expect(videoPaste.defaultPrevented).toBe(true);
+        expect(mocks.importDataURLForCurrentFolder).toHaveBeenCalledWith(videoURI);
     });
 
     it('shows an actionable message for blob-only browser drops', () => {

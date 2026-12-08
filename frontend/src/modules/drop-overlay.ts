@@ -6,7 +6,7 @@
 import { state } from '../state';
 import { desktopText } from '../ui/i18n/desktop-copy';
 import { notify } from './notifications';
-import { importURLsForCurrentFolder } from './transfers';
+import { importDataURLForCurrentFolder, importURLsForCurrentFolder } from './transfers';
 import { readDropPayload } from './drop-payload';
 import {
     resetDropOverlayState,
@@ -38,7 +38,7 @@ let sentBox: DropOverlayBox | null = null;
 function isSupportedDrag(event: DragEvent) {
     const types = event.dataTransfer?.types;
     if (!types) return false;
-    return Array.from(types).some((type) => ['Files', 'text/uri-list', 'text/x-moz-url', 'text/html'].includes(type));
+    return Array.from(types).some((type) => ['Files', 'text/uri-list', 'text/x-moz-url', 'text/html', 'text/plain'].includes(type));
 }
 
 function isFileListTarget(target: EventTarget | null): boolean {
@@ -68,11 +68,7 @@ function handleDropPayload(event: DragEvent | ClipboardEvent, transfer: DataTran
     if (payload.kind === 'data-uri') {
         event.preventDefault();
         event.stopPropagation();
-        notify({
-            level: 'warning',
-            title: desktopText('Browser item cannot be imported yet'),
-            body: desktopText('Save the image or video first, then drop it into TDrive.'),
-        });
+        importDataURLForCurrentFolder(payload.uri);
     }
 }
 

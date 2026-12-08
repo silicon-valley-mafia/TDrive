@@ -313,7 +313,15 @@ func (a *App) CancelDownload() {
 }
 
 func urlFailureName(raw string) string {
-	u, err := url.Parse(strings.TrimSpace(raw))
+	trimmed := strings.TrimSpace(raw)
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(lower, "data:video/") {
+		return "Dropped video"
+	}
+	if strings.HasPrefix(lower, "data:image/") {
+		return "Dropped image"
+	}
+	u, err := url.Parse(trimmed)
 	if err != nil {
 		return "URL import"
 	}
@@ -386,14 +394,20 @@ func (a *App) ImportURLToDriveFS(rawURL, parentID string, encrypt bool, expected
 		downloader.MaxBytes = remaining
 	}
 	downloader.ConsumeBytes = consumeBatchBytes
-	download, err := downloader.Download(ctx, rawURL, cacheDir, func(received, total int64) {
+	progress := func(received, total int64) {
 		now := time.Now()
 		if !lastProgressAt.IsZero() && now.Sub(lastProgressAt) < 200*time.Millisecond && (total <= 0 || received < total) {
 			return
 		}
 		lastProgressAt = now
 		a.emit("url_import_progress", received, total)
-	})
+	}
+	var download fileservice.URLDownloadResult
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(rawURL)), "data:") {
+		download, err = downloader.DownloadDataURI(ctx, rawURL, cacheDir, progress)
+	} else {
+		download, err = downloader.Download(ctx, rawURL, cacheDir, progress)
+	}
 	if err != nil {
 		if remaining < fileservice.URLDownloadMaxBytes && errors.Is(err, fileservice.ErrURLDownloadTooLarge) {
 			err = errURLImportBatchLimit

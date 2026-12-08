@@ -934,6 +934,39 @@ export function importURLsForCurrentFolder(rawURLs: string[]): void {
     });
 }
 
+export function importDataURLForCurrentFolder(dataURI: string): void {
+    if (!state.activeChannel || state.virtualView !== null) return;
+    const comma = dataURI.indexOf(',');
+    const mediaType = comma > 5 ? dataURI.slice(5, comma).split(';', 1)[0].toLowerCase() : '';
+    if (!/^image\/[a-z0-9.+-]+$/.test(mediaType) && !/^video\/[a-z0-9.+-]+$/.test(mediaType)) {
+        notify({
+            level: 'warning',
+            title: desktopText('Browser item cannot be imported'),
+            body: desktopText('Only image and video data can be imported from a browser drop.'),
+        });
+        return;
+    }
+    // A percent-encoded body can use up to three URL characters per decoded
+    // byte. Go enforces the authoritative 32 MiB decoded cap while streaming.
+    if (dataURI.length > (32 * 1024 * 1024 * 3) + 512) {
+        notify({
+            level: 'warning',
+            title: desktopText('Browser item is too large'),
+            body: desktopText('Dropped images and videos are limited to 32 MiB.'),
+        });
+        return;
+    }
+    const destination = captureUploadDestination(state.currentFolderId);
+    if (!destination) return;
+    const displayName = mediaType.startsWith('video/') ? 'Dropped video' : 'Dropped image';
+    const items: URLImportItem[] = [{ id: 'data-uri-drop', url: dataURI, displayName }];
+    const parentID = state.currentFolderId;
+    void withUploadSelection(async () => {
+        if (!isCurrentDestination(destination)) return;
+        enqueueURLImportItems(items, parentID, destination);
+    });
+}
+
 export function importURLForCurrentFolder(): void {
     const parentID = state.currentFolderId;
     const destination = captureUploadDestination(parentID);
