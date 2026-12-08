@@ -79,6 +79,36 @@ func TestClearUserData(t *testing.T) {
 		}
 	})
 
+	t.Run("full logout completes when the selected cache volume is unavailable", func(t *testing.T) {
+		dir := setupConfigDir(t, "session.json", "config.json", "tdrive.db", "imp_config.json")
+		selected := filepath.Join(t.TempDir(), "removed-cache-volume")
+		if err := os.MkdirAll(selected, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		marker := "selected-volume-token"
+		if err := os.WriteFile(filepath.Join(selected, datadir.CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(selected, "TDrive", "thumbnails"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(selected, "TDrive", "thumbnails", "private.bin"), []byte("private"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		datadir.SetCustomCache(selected, marker)
+		if err := os.RemoveAll(selected); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := ClearUserData(LogoutFull); err != nil {
+			t.Fatalf("full logout must complete despite unavailable cache volume: %v", err)
+		}
+		assertGone(t, dir, "session.json", "config.json", "tdrive.db", "imp_config.json")
+		if !datadir.CustomCacheConfigured() {
+			t.Fatal("logout unexpectedly reset the missing custom cache preference")
+		}
+	})
+
 	t.Run("idempotent on missing files", func(t *testing.T) {
 		setupConfigDir(t)
 		if err := ClearUserData(LogoutFull); err != nil {
