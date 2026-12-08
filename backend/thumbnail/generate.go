@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"TDrive/backend/memorylimit"
+
 	"golang.org/x/image/draw"
 
 	// Register the decoders we support. JPEG is imported non-blank because we
@@ -47,6 +49,10 @@ var (
 	// ErrTooLarge means the source image's declared dimensions exceed the
 	// decode guard. The original is fine; we just will not thumbnail it.
 	ErrTooLarge = errors.New("thumbnail: source dimensions too large")
+
+	// ErrMemoryBudgetExceeded means the estimated RGBA decode surface could not
+	// be admitted by TDrive's process-wide transient memory budget.
+	ErrMemoryBudgetExceeded = errors.New("thumbnail: image decode exceeds the available memory budget")
 )
 
 // imageExts is the set of raster formats we can both decode and downscale.
@@ -87,9 +93,18 @@ func Generate(src []byte, maxEdge int) ([]byte, error) {
 	if cfg.Width <= 0 || cfg.Height <= 0 {
 		return nil, ErrUnsupported
 	}
-	if int64(cfg.Width)*int64(cfg.Height) > maxSourcePixels {
+	if int64(cfg.Width) > maxSourcePixels/int64(cfg.Height) {
 		return nil, ErrTooLarge
 	}
+	pixels := uint64(cfg.Width) * uint64(cfg.Height)
+	if pixels > ^uint64(0)/4 {
+		return nil, ErrTooLarge
+	}
+	reservation, ok := memorylimit.ProcessBudget().TryReserve(pixels * 4)
+	if !ok {
+		return nil, ErrMemoryBudgetExceeded
+	}
+	defer reservation.Release()
 
 	img, _, err := image.Decode(bytes.NewReader(src))
 	if err != nil {
