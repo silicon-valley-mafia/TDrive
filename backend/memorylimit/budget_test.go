@@ -1,0 +1,124 @@
+package memorylimit
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestBudgetTryReserveAndRelease(t *testing.T) {
+	budget := NewBudget(100)
+	first, ok := budget.TryReserve(70)
+	if !ok {
+		t.Fatal("first reservation was refused")
+	}
+	if _, ok := budget.TryReserve(40); ok {
+		t.Fatal("reservation exceeding remaining capacity was admitted")
+	}
+	if got := budget.Used(); got != 70 {
+		t.Fatalf("used = %d, want 70", got)
+	}
+	first.Release()
+	first.Release()
+	if got := budget.Used(); got != 0 {
+		t.Fatalf("used after repeated release = %d, want 0", got)
+	}
+	second, ok := budget.TryReserve(100)
+	if !ok {
+		t.Fatal("full-budget reservation was refused after release")
+	}
+	second.Release()
+}
+
+func TestBudgetReserveWaitsAndHonorsCancellation(t *testing.T) {
+	budget := NewBudget(100)
+	held, err := budget.Reserve(context.Background(), 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := budget.Reserve(ctx, 30); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waiting reservation error = %v, want deadline exceeded", err)
+	}
+	if got := budget.Used(); got != 80 {
+		t.Fatalf("used after cancelled waiter = %d, want 80", got)
+	}
+	held.Release()
+	if got := budget.Used(); got != 0 {
+		t.Fatalf("used after release = %d, want 0", got)
+	}
+}
+
+func TestBudgetRejectsImpossibleRequestAndWakesAfterLimitChange(t *testing.T) {
+	budget := NewBudget(100)
+	if _, err := budget.Reserve(context.Background(), 101); !errors.Is(err, ErrReservationTooLarge) {
+		t.Fatalf("oversized request error = %v, want ErrReservationTooLarge", err)
+	}
+	held, err := budget.Reserve(context.Background(), 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan *Reservation, 1)
+	errs := make(chan error, 1)
+	go func() {
+		reservation, reserveErr := budget.Reserve(context.Background(), 30)
+		if reserveErr != nil {
+			errs <- reserveErr
+			return
+		}
+		result <- reservation
+	}()
+	budget.SetLimit(120)
+	select {
+	case reservation := <-result:
+		reservation.Release()
+	case reserveErr := <-errs:
+		t.Fatalf("reservation after limit increase failed: %v", reserveErr)
+	case <-time.After(time.Second):
+		t.Fatal("reservation was not woken by a limit increase")
+	}
+	held.Release()
+	if got := budget.Used(); got != 0 {
+		t.Fatalf("used = %d after all releases, want 0", got)
+	}
+}
+
+func TestBudgetStressReservationsNeverExceedLimit(t *testing.T) {
+	const (
+		limit      = uint64(256)
+		reservation = uint64(16)
+		workers    = 96
+	)
+	budget := NewBudget(limit)
+	var peak atomic.Uint64
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 4; j++ {
+				held, err := budget.Reserve(context.Background(), reservation)
+				if err != nil {
+					t.Errorf("reserve: %v", err)
+					return
+				}
+				used := budget.Used()
+				for current := peak.Load(); used > current && !peak.CompareAndSwap(current, used); current = peak.Load() {
+				}
+				time.Sleep(time.Microsecond)
+				held.Release()
+			}
+		}()
+	}
+	wg.Wait()
+	if got := peak.Load(); got > limit {
+		t.Fatalf("peak usage = %d, exceeded limit %d", got, limit)
+	}
+	if got := budget.Used(); got != 0 {
+		t.Fatalf("reservations leaked: %d bytes remain", got)
+	}
+}

@@ -1,5 +1,5 @@
-// Package memorylimit computes a bounded, platform-aware memory preference.
-// It does not itself reserve memory; consumers use the process memory budget.
+// Package memorylimit computes a bounded, platform-aware memory preference and
+// provides the process-wide admission budget for TDrive-managed working memory.
 package memorylimit
 
 import (
@@ -198,13 +198,17 @@ func modeLabel(mode Mode) string {
 }
 
 
-// Apply sets the Go runtime's soft memory target to the validated effective
-// limit. It does not include memory owned by WebView, mpv or native decoders.
+// Apply sets the Go runtime's soft memory target and TDrive's transient
+// reservation budget from the validated effective limit. The 30% unreserved
+// headroom is for runtime metadata and allocations not yet admitted by the
+// budget. WebView, mpv and native decoders are outside both controls.
 func Apply(settings Effective) {
 	if settings.EffectiveMiB == 0 || settings.EffectiveMiB > uint64(^uint64(0)>>1)/MiB {
 		return
 	}
-	debug.SetMemoryLimit(int64(settings.EffectiveMiB * MiB))
+	effectiveBytes := settings.EffectiveMiB * MiB
+	debug.SetMemoryLimit(int64(effectiveBytes))
+	ProcessBudget().SetLimit(percentage(effectiveBytes, 70))
 }
 
 const maxPreferenceBytes int64 = 4 << 10
