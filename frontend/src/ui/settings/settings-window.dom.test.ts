@@ -288,12 +288,9 @@ describe('SettingsWindow', () => {
         expect(host?.querySelector<HTMLSelectElement>('#mount-drive-letter')?.value).toBe('Q:');
 
     });
-    it('shows Storage on desktop with the current path and unavailable-volume warning', async () => {
+    it('keeps cache recovery available when the selected volume is unavailable', async () => {
         cacheLocationApi.isMobilePlatform.mockReturnValue(false);
-        cacheLocationApi.getCacheLocation.mockResolvedValue({
-            directory: '/mnt/fast-cache/TDrive',
-            base: '/mnt/fast-cache',
-        });
+        cacheLocationApi.getCacheLocation.mockRejectedValue(new Error('configured cache volume is unavailable'));
         cacheLocationApi.getCacheLocationStartupIssue.mockResolvedValue(
             'Cache folder "/mnt/fast-cache/TDrive" is unavailable',
         );
@@ -302,11 +299,15 @@ describe('SettingsWindow', () => {
         await settle();
 
         await vi.waitFor(() => expect(host?.querySelector('#settings-nav-storage')).not.toBeNull());
-        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-path')?.textContent).toContain('/mnt/fast-cache/TDrive'));
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-warning')?.textContent).toContain('Cache folder unavailable'));
         expect(host?.querySelector('#settings-section-title')?.textContent).toBe('Storage');
-        expect(host?.querySelector('#settings-cache-location-default')).not.toBeNull();
-        expect(host?.querySelector('#settings-cache-location-warning')?.textContent).toContain('Cache folder unavailable');
+        expect(host?.querySelector('#settings-cache-location-path')?.textContent).toContain('Unavailable');
         expect(host?.querySelector('#settings-cache-location-warning')?.textContent).toContain('/mnt/fast-cache/TDrive');
+        const reset = host?.querySelector<HTMLButtonElement>('#settings-cache-location-default');
+        expect(reset).not.toBeNull();
+        reset?.click();
+        await vi.waitFor(() => expect(cacheLocationApi.useDefaultCacheLocation).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-status')?.textContent).toBe('Restart TDrive to use the new location.'));
     });
 
     it('hides Use default when the operating-system default location is active', async () => {
