@@ -330,7 +330,6 @@ func (g *Gotd) sendFileWithThumbnail(ctx context.Context, peer InputPeer, r io.R
 		}
 	}
 	var uploadResult tg.InputFileClass
-	var err error
 	if totalSize > 0 {
 		uploadResult, err = u.Upload(ctx, uploader.NewUpload(name, src, totalSize))
 	} else {
