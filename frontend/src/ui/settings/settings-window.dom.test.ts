@@ -310,6 +310,23 @@ describe('SettingsWindow', () => {
         await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-status')?.textContent).toBe('Restart TDrive to use the new location.'));
     });
 
+    it('keeps cache reset available when the selected volume becomes unavailable after startup', async () => {
+        cacheLocationApi.isMobilePlatform.mockReturnValue(false);
+        cacheLocationApi.getCacheLocation.mockRejectedValue(new Error('configured cache volume is unavailable'));
+        cacheLocationApi.getCacheLocationStartupIssue.mockResolvedValue('');
+        setup();
+        openSettings('storage');
+        await settle();
+
+        await vi.waitFor(() => expect(host?.textContent).toContain('configured cache volume is unavailable'));
+        expect(host?.querySelector('#settings-cache-location-path')?.textContent).toContain('Unavailable');
+        const reset = host?.querySelector<HTMLButtonElement>('#settings-cache-location-default');
+        expect(reset).not.toBeNull();
+        reset?.click();
+        await vi.waitFor(() => expect(cacheLocationApi.useDefaultCacheLocation).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-status')?.textContent).toBe('Restart TDrive to use the new location.'));
+    });
+
     it('hides Use default when the operating-system default location is active', async () => {
         cacheLocationApi.isMobilePlatform.mockReturnValue(false);
         cacheLocationApi.getCacheLocation.mockResolvedValue({

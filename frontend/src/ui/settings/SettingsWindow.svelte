@@ -434,7 +434,7 @@
                                 </div>
                                 <button id="settings-cache-location-change" class="secondary-btn" type="button" disabled={cacheLocationBusy} onclick={() => void changeCacheLocation()}>{desktopText('Change…')}</button>
                             </div>
-                            {#if cacheLocation?.base || cacheLocationIssue}
+                            {#if cacheLocation?.base || cacheLocationIssue || cacheLocationError}
                                 <div class="settings-row">
                                     <div class="settings-row-copy">
                                         <div class="settings-row-title">{desktopText('Use default location')}</div>
