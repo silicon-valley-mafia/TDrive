@@ -40,3 +40,11 @@ Good progress: CI run 48076234809 is green on everything that ran - tests and fr
 - **F7: hold lifted 2026-12-08 16:10 UTC** (the github-mcp release it waited for is merged). Push the commits you held with `[skip ci]` as ONE commit without `[skip ci]` now, so the batch (U1 cache headroom, transfer drain) runs once; that run also settles F6. Afterwards the usual rule: code commits with CI, `.review/`-only commits `[skip ci]`.
 - **F6/F7 update 2026-12-08 16:41 UTC:** batch run 48102973808 at `a7eab7ed` is green on everything that ran (race, tests, static, bindings, browser contracts, WebKit, Linux/Windows/Android, iOS). Only `Wails build (darwin/arm64)` was cancelled again before a Mac runner picked it up. The reviewer re-queued just that job (rerun failed jobs on the same run). **No new commit or push needed for F6**: wait for that job; if it passes, F6 is closed.
 - Keep doing what you did here: bookkeeping commits `[skip ci]`, code commits with CI.
+
+## Check 2026-12-08 18:07 UTC (23:37 IST, head `4ca537ee`)
+
+- **F8 (DEFECT, blocking): the test file does not compile.** CI runs 48119658891 (`ada9c924`) and 48123966530 (`742abaee`, "U1: enforce URL filename byte limit") are red on tests, race, static, Linux and Windows for one reason: `backend/services/file/url_download_test.go:426` reads
+  `fmt.Sprintf("attachment; filename=\\"%s\\"", name)`
+  Inside a Go double-quoted string `\\` is one backslash, and the next `"` **ends the string**, so `%s` and the rest fall outside the literal (`illegal character U+005C '\'`). Write it exactly like line 412: `fmt.Sprintf("attachment; filename=\"%s\"", name)`. If the test really needs a backslash inside the quoted name, use a raw (backtick) string instead.
+  Fix it in one small commit **with CI on**, wait for the run, and record the result in AGENT-LOG. No other U1 work until that run is green (macOS/iOS/WebKit may stay queued - log them as queued, not passed).
+- Before writing the next code, read the first error line of the failing job: one compile error here took down five jobs, twice.
