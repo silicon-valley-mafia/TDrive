@@ -104,3 +104,24 @@ Report each one as PASS, FAIL or BLOCKED, with the steps you ran and the output.
 | T4 | OPEN | Full logout with the custom volume missing. Does logout complete? Which files remain? After switching locations, are the old thumbnails removed? |
 | T5 | OPEN | Custom cache on a second drive, then copy a 2 GB file into the mounted drive. Measure free space on the system disk during the copy. Where does staging land? |
 | T6 | OPEN | Run `go test -count=20 -run TestSnapshotCacheTimeoutAndAdmissionCancellationCleanUp ./backend/mountfs` on Windows, against both `master` and the PR head. Flake or regression? |
+
+## In-flight check: F1 (`d53eb21f`), 2026-12-08 04:25 UTC
+I read the full diff of `d53eb21f`.
+
+What is correct:
+- The binding ID `2843505049` matches Wails' FNV-1a hash of `TDrive/internal/app.App.UseDefaultCacheLocation`.
+- `isolateCacheLocationConfig` and `saveTestCacheLocation` exist.
+- `api.ts` re-exports `./api/cache-location`.
+- `[skip ci]` was used correctly.
+
+**F1a: fix these three defects before F2.**
+
+| # | Sev | Defect | Evidence |
+|---|---|---|---|
+| a1 | major | The **Use default location** button renders on Android and iOS, where the backend rejects it with an error. | `ProfileMenu.svelte`: the `{#if !isMobilePlatform()}` block closes at line 254, and the new button at 255\u2013265 sits outside it. The mobile DOM test (`ProfileMenu.dom.test.ts:90`) asserts only `#profile-menu-cache-location` is absent, so it misses this. Move the button inside the block and extend that mobile test to assert `#profile-menu-cache-location-default` is null too. |
+| a2 | minor | Doc comments are swapped. `SelectCacheLocation`'s comment ("opens the native directory picker\u2026") now sits on top of `UseDefaultCacheLocation`, and `SelectCacheLocation` has none. The generated binding in `frontend/bindings/.../app.ts` shows the same swap. | `internal/app/cache_location.go:~42-46`. Put each comment above its own func, and regenerate the bindings rather than hand-editing them. The "Generated bindings" CI job compares against generator output. |
+| a3 | minor | The two new strings are not in the 25 desktop locale catalogs. Every other string this PR added is localized. | Missing from `frontend/src/ui/i18n/catalogs/desktop/*.json`: `Use default location` and `The default cache location will be used after TDrive restarts.` |
+
+Not a defect, noted for later: the success toast still reuses `Restart needed`. That is handled under F6; leave it for now.
+
+F1 status: **FIXED, pending F1a**. The reviewer marks it VERIFIED after F1a.
