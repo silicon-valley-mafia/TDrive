@@ -417,7 +417,7 @@ func (a *App) ImportURLToDriveFS(rawURL, parentID string, encrypt bool, expected
 		}
 	}()
 	a.sweepOrphanParts(ctx, expectedChannelID)
-	files, failures, uploadErr := svc.UploadWithFailures(ctx, expectedChannelID, []string{download.Path}, []string{parentID}, encrypt)
+	files, failures, uploadErr := svc.UploadWithFailuresNamed(ctx, expectedChannelID, []string{download.Path}, []string{parentID}, []string{download.Name}, encrypt)
 	return uploadOperationResult(files, failures, uploadErr)
 }
 

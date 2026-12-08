@@ -100,6 +100,9 @@ func TestURLDownloaderStreamsAndSanitizesFilename(t *testing.T) {
 	if result.Name != "_CON.txt" || result.Size != 5 {
 		t.Fatalf("result = %+v", result)
 	}
+	if filepath.Base(result.Path) == result.Name || !strings.HasPrefix(filepath.Base(result.Path), "payload-") {
+		t.Fatalf("staging basename %q must be generated independently of display name %q", filepath.Base(result.Path), result.Name)
+	}
 	data, err := os.ReadFile(result.Path)
 	if err != nil || string(data) != "hello" {
 		t.Fatalf("file = %q, err = %v", data, err)

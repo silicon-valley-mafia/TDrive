@@ -213,11 +213,17 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 		_ = os.RemoveAll(stageDir)
 		return result, fmt.Errorf("secure URL staging directory: %w", err)
 	}
-	result.Path = filepath.Join(stageDir, filename)
-	staged, createErr := os.OpenFile(result.Path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	staged, createErr := os.CreateTemp(stageDir, "payload-*")
 	if createErr != nil {
 		_ = os.RemoveAll(stageDir)
 		return result, fmt.Errorf("create private URL staging file: %w", createErr)
+	}
+	result.Path = staged.Name()
+	if err = staged.Chmod(0o600); err != nil {
+		_ = staged.Close()
+		_ = os.RemoveAll(stageDir)
+		result.Path = ""
+		return result, fmt.Errorf("secure URL staging file: %w", err)
 	}
 	closed := false
 	defer func() {
@@ -427,6 +433,10 @@ func sameURLAuthority(a, b *url.URL) bool {
 		return "80"
 	}
 	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Hostname(), b.Hostname()) && port(a) == port(b)
+}
+
+func safeURLImportDisplayName(name string) string {
+	return safeURLDownloadFilename("", &url.URL{Path: name})
 }
 
 func safeURLDownloadFilename(disposition string, source *url.URL) string {
