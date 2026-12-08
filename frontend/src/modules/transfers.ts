@@ -650,18 +650,6 @@ function uploadActivity(destination: UploadDestination, paths: string[], encrypt
         encrypt, fileCount, transferId: `xfer:up:${id}`, files };
 }
 
-function safeURLDisplayName(rawURL: string): string {
-    try {
-        const parsed = new URL(rawURL);
-        const segment = parsed.pathname.split('/').filter(Boolean).pop();
-        const decoded = segment ? decodeURIComponent(segment) : '';
-        const clean = decoded.replace(/[\\/\u0000-\u001f\u007f]/g, '').trim();
-        return clean.slice(0, 160) || parsed.hostname;
-    } catch {
-        return 'URL import';
-    }
-}
-
 async function uploadURLBatch(items: URLImportItem[], parentID: string, encrypt: boolean, target: UploadDestination, activityId: string): Promise<void> {
     const generation = transferSurfaceGeneration;
     const { driveId } = target;
@@ -754,27 +742,6 @@ export function importURLForCurrentFolder(): void {
     });
 }
 
-export function importURLForCurrentFolder(): void {
-    const parentID = state.currentFolderId;
-    const destination = captureUploadDestination(parentID);
-    if (!destination) return;
-    void withUploadSelection(async () => {
-        if (!isCurrentDestination(destination)) return;
-        const choice = await openURLImportModal({ destination: destination.destination, personal: destination.personal });
-        if (!choice || !isCurrentDestination(destination)) return;
-        const parsed = (() => { try { return new URL(choice.url); } catch { return null; } })();
-        if (!parsed || !['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) {
-            notify({ level: 'error', title: desktopText('Invalid URL'), body: desktopText('Only direct HTTP or HTTPS URLs without credentials can be imported.') });
-            return;
-        }
-        const encrypt = destination.personal ? get(encryptUploads) : false;
-        const displayName = safeURLDisplayName(choice.url);
-        const activity = uploadActivity(destination, [displayName], encrypt, 1, [
-            { index: 0, name: displayName, status: 'queued' },
-        ]);
-        enqueueUpload(activity, destination, () => uploadURLBatch(choice.url, parentID, encrypt, destination));
-    });
-}
 // First few distinct per-file failure reasons, folded into the aggregate
 // import summary toast. Imports report one toast for the whole batch, so this
 // is the only place the backend's actual error text survives to the user.

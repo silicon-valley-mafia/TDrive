@@ -114,3 +114,10 @@ Wails beta.22 source and docs reviewed:
 - Each item retains its original batch index. Structured backend failures are mapped to that row and sanitized preview name; UI cancellation marks remaining items canceled; an HTTP/Wails bridge throw is classified `outcome_unknown` and non-retryable to avoid duplicate Telegram sends. Backend cancellation also stops the remaining list.
 - Parser tests cover multiple links, unsupported schemes/credentials, duplicate fragments, maximum list length, and query/fragment exclusion from filenames. The modal does not yet perform HEAD preflight, so sizes are unknown until download begins and are displayed by Activity progress. This is an explicit limitation to improve if a safe bounded size preflight can reuse SSRF validation.
 - Not yet committed or tested. Go/frontend tests, typecheck, lint, generated binding/build, and bug hunt remain outstanding. U1 remains unverified.
+
+
+### Bug hunt U2 2026-12-08 12:56 UTC
+
+- The U2 checkpoint `28852bd` added the multi-URL parser, review rows and sequential per-item queueing, but left the old single-URL `importURLForCurrentFolder` implementation immediately after the new one. The two exported declarations collide, and the stale implementation still calls the now-changed controller/upload signatures.
+- Removed the obsolete single-URL importer and its now-unused `safeURLDisplayName` helper. The multi-item importer remains the sole exported `importURLForCurrentFolder`.
+- The parser tests committed with U2 cover HTTP(S) lines, malformed/unsupported URLs, credentials, fragment duplicates, 20-item cap, and query/fragment-free display names. No local frontend test or typecheck has run; CI is pending the next U1 fix commit.
