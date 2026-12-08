@@ -2,7 +2,7 @@
     import ModalShell from './ModalShell.svelte';
     import { desktopCopy, desktopLocale } from '../i18n/desktop-copy';
     import { urlImportModal } from './url-import-modal-store';
-    import { MAX_URL_IMPORT_ITEMS, parseURLImportList, type URLImportItem } from '../../modules/url-import-model';
+    import { parseURLImportList, type URLImportItem } from '../../modules/url-import-model';
 
     interface Props {
         onCancel: () => void;

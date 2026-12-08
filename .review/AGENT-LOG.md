@@ -258,3 +258,9 @@ Completed job results:
 - **WebKit media contracts — queued, not started.**
 
 No workflow was manually dispatched or rerun. The generated-binding issue from run #279 is cleared; only the one-line unused import remains as a known source failure.
+
+### U1 lint correction 2026-12-08 13:44 UTC
+
+- Run #280 (`48071231822`) confirmed the only started-job failure is ESLint's unused import of `MAX_URL_IMPORT_ITEMS` in `frontend/src/ui/modals/UrlImportModal.svelte:5`; the modal uses the parser result's `exceededLimit` state and doesn't need the constant directly.
+- Removed only that unused name from the import. This is a source-level lint correction; the test that demonstrates the prior defect is the CI lint result in run #280. It has not yet been re-run after the fix.
+- The generated Wails binding relocation remains the exact location emitted by Wails beta.22 and passed run #280's freshness check. All started jobs in #280 other than the lint gate passed; queued macOS, iOS and WebKit jobs were not started.
