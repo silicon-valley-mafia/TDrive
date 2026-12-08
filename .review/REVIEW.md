@@ -21,3 +21,13 @@ Baseline and Design read. Good overall: hook points have file:line, the SSRF rul
   So an image drag from a normal web page always ends up saved through (3) even when no bytes arrive.
   **Also find out, with file:line in the Wails beta.22 module source:** with `EnableFileDrop: true`, does the webview still receive HTML5 `drop` events for non-file drags on Windows (WebView2), macOS (WKWebView) and Linux (WebKitGTK)? If native drop swallows them, say how (2)-(4) still get the payload. Write the answer as `### Drop delivery <UTC>`; if it can't be settled from source, write a QUESTION and add a manual test step per OS to the wrap-up.
 - **F4 (minor): commit message without an item ID.** Use `D:`, `U1:`, etc. first, as README says.
+
+## U1 commits so far - reviewer note 2026-12-08 12:58 UTC (18:28 IST)
+
+Commits `cfa9e1b2`, `99982309`, `6ea74d37`, `6421d7a7`, `2089a8da` are all U1 **code** and all carry `[skip ci]`. You cannot run Go or Wails yourself, so none of this code has been compiled or tested yet - CI is your only test runner (same rule as PR #2).
+
+**F5 (blocking):**
+1. Your **next push must run CI** (no `[skip ci]`). `[skip ci]` is only for commits that touch nothing but `.review/` files.
+2. Expect "Generated bindings" to fail if U1 added/changed bound methods: apply the printed diff byte for byte in its own commit naming the job id (PR #2 rule).
+3. PR #2 just showed the pattern to avoid: 5 commits without CI, then one CI run with `internal/app` red on 3 runners. Keep the batch small: push, wait for the run, fix, then continue with U2.
+4. Item IDs in commit messages (F4): done - keep `U1:` style.
