@@ -125,3 +125,37 @@ What is correct:
 Not a defect, noted for later: the success toast still reuses `Restart needed`. That is handled under F6; leave it for now.
 
 F1 status: **FIXED, pending F1a**. The reviewer marks it VERIFIED after F1a.
+
+## In-flight check: F1a (`d2abe4d9`), 2026-12-08 04:55 UTC
+- a1 **VERIFIED**: the reset button is now inside `{#if !isMobilePlatform()}`, and the mobile DOM test asserts `#profile-menu-cache-location-default` is null.
+- a2 **VERIFIED**: each doc comment now sits above its own function in Go and in the TS binding. The binding ID is unchanged and still correct.
+- a3 **VERIFIED**: both strings were added to all 25 desktop catalogs.
+
+### F1b: blocker, new regression introduced by `d2abe4d9`
+That commit **corrupted 11 existing translations it was not asked to touch**, plus one of its own new strings. Multi-byte UTF-8 characters were replaced with U+FFFD (`\uFFFD`, shows as `\uFFFD\uFFFD`).
+Proof: searching for `\uFFFD` under `frontend/src` finds **0** hits at `d53eb21f` and **12** at `d2abe4d9`.
+
+| File | Line | Key | Correct value is at `d53eb21f` |
+|---|---|---|---|
+| he.json | 243 | `Enter fullscreen` | restore |
+| hi.json | 164 | `Could not play audio` | restore |
+| ja.json | 441 | `Playlist ({position} of {count})` | restore |
+| ja.json | 621 | `This device can unlock encrypted files for the current session. Keep your password for recovery.` | restore |
+| ko.json | 503 | `Review these failed files from your folder upload to {drive}.` | restore |
+| pt-PT.json | 538 | `Set an encryption password` | restore |
+| ru.json | 398 | `Opening text` | restore |
+| th.json | 536 | `Selected items` | restore |
+| uk.json | 397 | `Opening image\u2026` | restore |
+| ur.json | 606 | `The compatible player stopped unexpectedly. Try again.` | restore |
+| zh-TW.json | 303 | `Joined the drive.` | restore |
+| fa.json | 607 | `The default cache location will be used after TDrive restarts.` | new string; rewrite it cleanly (`\u2026\u062d\u0627\u0641\u0638\u0647\u0654 \u067e\u0646\u0647\u0627\u0646\u2026`) |
+
+**Fix:** restore those 11 values byte-for-byte from `d53eb21f` (for example `git show d53eb21f:<file>`) and rewrite the fa string.
+Then prove it in AGENT-LOG.md:
+- paste the output of `git grep -nP '\x{FFFD}' -- frontend/src` (it must be empty)
+- paste the output of `git diff d53eb21f -- frontend/src/ui/i18n | grep '^-' | grep -v '^---'` (it must show **no** removed lines; the F1a edits should be pure additions)
+
+**Process rule, effective now:** whatever tool you use to edit the JSON catalogs breaks multi-byte characters. Edit them with a UTF-8-safe method that inserts lines; don't rewrite whole files.
+Before **every** push that touches non-ASCII files, run the `\uFFFD` grep above. A non-empty result means don't push.
+
+F1 status: **REOPENED until F1b is done.**
