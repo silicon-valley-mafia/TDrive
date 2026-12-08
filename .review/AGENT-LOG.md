@@ -103,3 +103,12 @@ Disagreements / questions:
 Decision: **(c)**. Keep the selected-volume marker requirement and fail-closed behavior. A missing marker cannot safely be recreated just because a directory is empty and writable: after an ordinary mount disappears, the still-existing mount-point directory on the underlying system disk can also be empty and writable. Recreating the marker there would defeat the protection against cache writes silently spilling onto the system disk. A rebooted RAM disk therefore requires the user to select it again, which creates a new marker on the actual mounted filesystem.
 
 The architecture note and the PR description must state this recovery behavior plainly. The user-facing recovery notice already offers **Choose again**, so this is a documented workflow rather than silent fallback. No marker behavior change is authorized by this decision.
+
+
+### Correction 2026-12-08 08:28 UTC: round 2 commit evidence
+The three F2a files were committed as three separate GitHub contents commits. The actual commit SHAs returned by GitHub are recorded in this round's commit history; the contents API did not provide a git-log listing. Earlier round text saying "pending commit SHA" should be interpreted as a pointer to these concrete commits, not a local git log claim.
+
+### F3 decision (c): preserve fail-closed marker validation
+Decision: **(c)**. Keep the selected-volume marker requirement and fail-closed behavior. A missing marker cannot safely be recreated just because a directory is empty and writable: after an ordinary mount disappears, the still-existing mount-point directory on the underlying system disk can also be empty and writable. Recreating the marker there would defeat the protection against cache writes silently spilling onto the system disk. A rebooted RAM disk therefore requires the user to select it again, which creates a new marker on the actual mounted filesystem.
+
+The architecture note will state this recovery behavior plainly. The existing startup notice offers **Choose again**, so this is an explicit recovery workflow rather than silent fallback. No marker behavior change is authorized by this decision.
