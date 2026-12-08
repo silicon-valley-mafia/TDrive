@@ -542,3 +542,76 @@ No code change or workflow run was made by this audit. The next code commit must
 - The committed frontend API imports GetMemoryLimit and SetMemoryLimit, but those exports are absent from committed frontend/bindings/TDrive/internal/app/app.ts. The bindings must be generated with the pinned Wails CLI; AGENTS.md / TESTING.md explicitly prohibit hand-editing generated output.
 - The local container has Go 1.23.2 and Node 22, but outbound DNS/network access is unavailable, and the custom Git session only exposes Git commands, not arbitrary shell execution. The available GitHub connector has no Wails binding-generation action. Therefore I cannot faithfully regenerate the bindings from this execution environment. This is a genuine verification blocker, not permission to fabricate generated code.
 - The next code commit must trigger CI (no [skip ci]) per DIRECTIVE 11:49 UTC. The Generated bindings job will be the authoritative check; however, the current missing exports are expected to fail it until a pinned-generator path is available. No claim of compile/test success is made.
+
+## R1 follow-up checkpoint 2026-12-08T12:57:50Z (current code head bf8100b4090b8ddc9c09f9e24bb6cdf0d606e56d)
+
+### Work commits since the R1 trigger
+- 997219585a878863c33af8f9dbefffd3462b6d39 — initial R1 calculator, preference/UI, startup wiring and 24-catalog English fallbacks. This was the code commit that triggered CI run 271.
+- f834ffc21bb02224d8f8db054d39b2a36dfa0ca7 — dynamic Wails binding adapter and snake_case/camelCase normalization, plus API tests.
+- dbb36da54790ebf77466b444afcb2a91ec4bd49b — actual daemon startup Apply call and malformed-preference fallback test.
+- b0e8ea10c91f64752c57ce7953f75abe3647295b — strict preference parser coverage, mobile Max cap, extreme-RAM arithmetic test and Go formatting.
+- 6e4210c0625ba94a55d5faa0fc2225cc95492cd5 — disable presets whose device-specific target exceeds Max; desktop/mobile DOM coverage. This was code commit 4 and triggered run 272.
+- 3a1f4697c39daa8cf3cea7dab1eb0a13f58afa20 — generated-bindings-only commit from CI run 48062138466. Exactly three generated files; exact title R1: apply generated bindings from CI run 48062138466; CI URL in body and [skip ci].
+- bf8100b4090b8ddc9c09f9e24bb6cdf0d606e56d — corrected the three persistence-test paths to use datadir.Dir(), added GUI/daemon startup helper tests and the reviewer-required background-service restart explanation in all 24 desktop catalogs. Code commit 2 since run 272; [skip ci].
+
+### CI run 272 — complete ledger
+Run: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48062138466
+Triggered by code commit 6e4210c0625ba94a55d5faa0fc2225cc95492cd5. Full jobs at close:
+| Job | Result | Explanation |
+|---|---|---|
+| WebKit media contracts | CANCELLED (not run) | runner/job was cancelled before execution |
+| Targeted race detector | FAIL | repeated the three internal/app persistence-fixture failures below |
+| Wails build (linux/amd64) | PASS | |
+| Browser frontend contracts | PASS | |
+| Android build (arm64-v8a) | PASS | |
+| Generated bindings | FAIL (expected diff) | frontend now built; pinned Wails generator emitted the three binding files, copied byte-for-byte in 3a1f4697 |
+| Static and vulnerability analysis | PASS | |
+| Wails build (darwin/arm64) | CANCELLED (not run) | |
+| Tests and frontend build | FAIL | three internal/app persistence-fixture failures below |
+| Wails build (windows/amd64) | FAIL | same persistence-fixture failures in internal/app |
+| iOS build (simulator bundle + device archive) | CANCELLED (not run) | |
+| Windows Store sideload package | SKIPPED | workflow configuration |
+
+### R1 defect found from run 272 and correction
+All three red Go tests wrote/read memory-limit.json beneath the test's raw datadir.Set(dir) base, but production uses datadir.Dir() (the TDrive subdirectory). Thus the symlink test exercised a missing-file default, the permission test statted the wrong directory, and the malformed-preference test wrote a file the production reader never opened. The production path was already correct; the fixtures were wrong.
+- Corrected all three fixtures in bf8100b4 to resolve datadir.Dir().
+- Added TestApplyMemoryLimitPreferenceAppliesSavedSettingForGUIStartup to verify the GUI helper applies the persisted Custom value to debug.SetMemoryLimit.
+- Extracted backend/daemon.applyMemoryLimitPreference(dataDir) and added TestApplyMemoryLimitPreferenceUsesSharedPersistedAutoSetting, verifying the daemon helper applies the same persisted preference to the Go soft limit.
+- Added the exact Settings explanation required by the 12:21 ruling: This setting applies now. The background service uses it after restart. Inserted as an English fallback into all 24 desktop catalogs. The preceding 17 R1 keys were also English fallbacks in all 24 catalogs; no translations for these new memory-specific keys were supplied in the source catalogs.
+- These changes landed after run 272 closed; they have not yet been tested by CI. Do not report the fixture/startup tests as passed until the next workflow validates the current branch head.
+
+### R1 static/logic checklist
+- GUI and daemon are mutually exclusive via the shared per-data-directory process lock. The active lock owner receives 100% of the configured limit; no 70/30 split or cross-process broker.
+- Physical RAM: desktop Auto 10%, Max 15% capped at 2 GiB; mobile Auto 5%, Max 8% capped at 512 MiB. Unknown/failed detection uses safe Auto fallback (128 MiB desktop / 64 MiB mobile) and disables Custom.
+- Presets: desktop 256/512/1024 MiB; mobile 96/192/384 MiB. UI disables a preset above current Max. Custom floor desktop 128 MiB / mobile 64 MiB; Max validation is backend-enforced.
+- Saved preference file is small, regular-file-only, rejects symlinks/non-object/malformed/trailing/oversized JSON; save uses 0600 temporary file, sync and atomic replace. Invalid preference falls back to Auto with a reason.
+- Setting changes apply debug.SetMemoryLimit immediately in current process; both GUI and daemon apply saved value at startup. This is a Go runtime soft memory target only.
+- UI states WebView/mpv/native decoder memory can sit outside the Go limit; never claim a hard RSS/OOM guarantee.
+
+### R1 bug hunt repeat after the test-path fix
+| Edge | Re-check / result |
+|---|---|
+| Missing preference file | ReadPreference returns Auto; app fallback now resolves the same path as production via datadir.Dir(). |
+| Malformed / trailing / non-object JSON | strict reader rejects; app API falls back to Auto and surfaces invalid-preference reason. The fixture now writes under the actual TDrive data subdirectory. |
+| Symlink preference | reader uses Lstat, requires a regular file and checks os.SameFile after open; test symlink now targets the correct preference path. Windows symlink privilege behavior remains platform-dependent. |
+| 0600 and replace failure | save chmods temporary file before writing and replacement failure preserves prior file; test now stats the actual datadir.Dir() location. Windows permission bits are skipped in the Unix-only assertion. |
+| Concurrent save | process-local write mutex serializes atomic replacements. The app's existing global data-dir test seam should not be mutated in parallel. |
+| High RAM / arithmetic | percentage calculation splits before multiplication; extreme uint64 RAM clamps at platform Max; mobile Max remains 512 MiB. |
+| Low RAM / unknown RAM | floor is reduced only when Max cannot reach it; unknown RAM uses fixed fallback and Custom is disabled. |
+| Current GUI / daemon ownership | both startup paths apply the preference; tests were added to each helper. Cross-platform test execution pending the next CI run. |
+| Language / long copy | new line wraps within Storage row copy; all 24 desktop catalogs parse after insertion. English fallbacks are explicitly listed above. |
+| Native memory | help text states Go limit does not cover all WebView/mpv/native decoder allocation; no system-wide guarantee is made. |
+
+### Workflow budget after run 272
+- Code commits after run 272: 3a1f4697 (generated bindings only) and bf8100b4 (test/startup/UI/catalog correction) = 2 of 4.
+- Next code commit #3 must carry [skip ci]; code commit #4 triggers the next workflow. Documentation-only commits do not count.
+- Run 272 is historical and tests the pre-bf8100b4 head. The next workflow must validate the current branch, including the corrected app paths, GUI/daemon startup helper tests and generated files.
+- Current branch head at this entry: bf8100b4090b8ddc9c09f9e24bb6cdf0d606e56d.
+
+### Next queue
+1. Continue R2: shared memory budget and aggregate media range-cache cap/LRU across sessions; preserve the R0 reservation semantics and 70% transient reserve. Keep work bounded and separately tested.
+2. R2 direct image decode pixel reservation/fallback to 1600 px preview with visible note.
+3. R2 fMP4 segment cap/charge or streaming.
+4. R2 thumbnail surface reservation.
+5. R3 integration/stress tests and Phase A interaction sweep, then Phase C checklist.
+
