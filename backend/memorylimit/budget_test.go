@@ -166,17 +166,43 @@ func TestBudgetLimitDecreaseBelowUsageBlocksUntilRelease(t *testing.T) {
 	}
 }
 
-func TestProcessBudgetLimitChangeAcrossSynctestBoundary(t *testing.T) {
-	budget := ProcessBudget()
-	previousLimit := budget.Limit()
-	used := budget.Used()
-
+func TestBudgetWaiterWakesInsideSynctestBubble(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		budget.SetLimit(used + 1024)
+		// The Budget, its waiter and every signal are created in this bubble.
+		// ProcessBudget is intentionally not used from synctest.
+		budget := NewBudget(128)
+		held, err := budget.Reserve(t.Context(), 128)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := make(chan *Reservation, 1)
+		errs := make(chan error, 1)
+		go func() {
+			reservation, reserveErr := budget.Reserve(t.Context(), 64)
+			if reserveErr != nil {
+				errs <- reserveErr
+				return
+			}
+			result <- reservation
+		}()
+		synctest.Wait()
+		select {
+		case reservation := <-result:
+			reservation.Release()
+			t.Fatal("reservation passed while the budget was fully held")
+		case err := <-errs:
+			t.Fatalf("waiting reservation failed: %v", err)
+		default:
+		}
+		held.Release()
+		select {
+		case reservation := <-result:
+			reservation.Release()
+		case err := <-errs:
+			t.Fatalf("reservation after release failed: %v", err)
+		}
+		if got := budget.Used(); got != 0 {
+			t.Fatalf("budget use after release = %d, want 0", got)
+		}
 	})
-	// Restore outside the bubble. This must not close a channel created inside it.
-	budget.SetLimit(previousLimit)
-	if got := budget.Limit(); got != previousLimit {
-		t.Fatalf("process budget limit = %d, want restored limit %d", got, previousLimit)
-	}
 }

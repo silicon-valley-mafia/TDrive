@@ -64,6 +64,7 @@ import (
 
 	tdcrypto "TDrive/backend/crypto"
 	"TDrive/backend/datadir"
+	"TDrive/backend/memorylimit"
 	"TDrive/backend/projection"
 	"TDrive/backend/services/servicecontext"
 	"TDrive/backend/tgclient"
@@ -137,6 +138,9 @@ type Service struct {
 	// GUI/import/daemon calls and hidden mount writes. Set it before the first
 	// upload; <= 0 uses defaultUploadConcurrency.
 	MaxConcurrentUploads int
+	// photoSnapshotBudget is an isolated budget seam for package tests. Production
+	// leaves it nil and uses the process-wide memory budget.
+	photoSnapshotBudget *memorylimit.Budget
 	uploadOnce           sync.Once
 	uploadSem            chan struct{}
 	// uploadCancels holds a cancel handle per running upload, keyed by the

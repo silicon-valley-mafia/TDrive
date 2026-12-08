@@ -43,6 +43,9 @@ func NewBudget(limit uint64) *Budget {
 var processBudget = NewBudget(desktopFallbackMiB * MiB * 70 / 100)
 
 // ProcessBudget returns the singleton reservation budget for this process.
+// Tests running inside testing/synctest must inject a NewBudget created inside
+// the bubble instead; its waiters and every SetLimit/Release signal must remain
+// inside that same bubble.
 func ProcessBudget() *Budget { return processBudget }
 
 // Limit returns the current admission ceiling in bytes.
@@ -103,8 +106,10 @@ func (b *Budget) Reserve(ctx context.Context, bytes uint64) (*Reservation, error
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	// Cond.Wait has no context variant. Broadcast when ctx is cancelled; a
-	// sync.Cond can be signalled safely across testing/synctest bubble boundaries.
+	// Cond.Wait has no context variant. Broadcast when ctx is cancelled.
+	// A Budget used inside a synctest bubble must be created in that bubble and
+	// only signalled by goroutines in the same bubble. Never pass ProcessBudget
+	// into synctest code.
 	stop := context.AfterFunc(ctx, func() {
 		b.mu.Lock()
 		b.notifyLocked()

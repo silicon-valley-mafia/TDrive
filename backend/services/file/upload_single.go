@@ -107,7 +107,7 @@ func (s *Service) uploadSingleWithObserver(ctx context.Context, uploadID int, fi
 	var source io.ReadSeeker = plainFile
 	var photoSnapshot []byte
 	if thumbnail.IsImage(filename) && plaintextSize <= maxPhotoSnapshotBytes {
-		reservation, admitted, reserveErr := reservePhotoSnapshot(ctx, plaintextSize)
+		reservation, admitted, reserveErr := reservePhotoSnapshotWithBudget(ctx, s.photoSnapshotBudgetForUploads(), plaintextSize)
 		if reserveErr != nil {
 			return Metadata{}, projection.Op{}, "", reserveErr
 		}
@@ -151,6 +151,13 @@ func (s *Service) uploadSingleWithObserver(ctx context.Context, uploadID int, fi
 }
 
 const maxPhotoSnapshotBytes int64 = 30 << 20
+
+func (s *Service) photoSnapshotBudgetForUploads() *memorylimit.Budget {
+	if s != nil && s.photoSnapshotBudget != nil {
+		return s.photoSnapshotBudget
+	}
+	return memorylimit.ProcessBudget()
+}
 
 // reservePhotoSnapshot admits the immutable in-memory copy used by native
 // photo derivatives. It is optional: if a single snapshot can never fit under
