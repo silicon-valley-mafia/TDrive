@@ -533,3 +533,49 @@ Run 48102388719, triggered by code commit `0eb76fa594fe5f7a663f4b0612d7152d827d5
 | Long/Unicode paths and unmounted volumes | These cases are unaffected by the memory-setting relocation; Phase B cache notice tests and cache marker tests remain in the full suite. |
 
 Repeat hunt after CI completes. If any job reports a code-caused failure, it becomes the next blocking item before further R1/R2 work.
+
+
+## R1-CI follow-up batch: 2026-12-08 16:19 UTC
+
+### Run 48102388719 results (head `0eb76fa594fe5f7a663f4b0612d7152d827d5449`)
+
+Run was cancelled after later commits superseded this head. Completed job results:
+- Tests and frontend build: **FAIL**. Typecheck and lint succeeded. Vitest had two failures:
+  - `desktop-copy.test.ts`: German still used the English fallback for `Maximum: {maximum} MiB`.
+  - `AppRoot.dom.test.ts`: the startup cache notice's Open Settings action did not update to the selected Hindi translation.
+- Static and vulnerability analysis: **FAIL** because `internal/app/memory_limit.go:20` contained an unused `randomMemoryPreferenceSuffix` helper after the reviewer restored `os.CreateTemp`.
+- Wails Windows: **FAIL** at `TestBackendConstructionFailureReleasesReadinessAndLock`.
+- Browser frontend contracts: **success**.
+- Android build: **success**.
+- Generated bindings: **success**.
+- Targeted race detector: **cancelled** by later workflow; its log had reached the same Go assertion failure before cancellation.
+- Wails Linux, Wails macOS, WebKit media contracts, iOS and Windows Store: **cancelled** / not fully verified.
+
+### Root cause and correction
+
+The exact Go failing test is `TestBackendConstructionFailureReleasesReadinessAndLock`. The product startup change was not the cause of this assertion: the test's use of `debug.SetMemoryLimit(-1)` incorrectly expected the call to return `-1`. The API sets the runtime limit to the maximum when passed a negative value and returns the previous limit; the test fixture therefore sees `9223372036854775807` (MaxInt64) as the prior limit. The SQLite text `out of memory (14)` is the expected failed-open result for the fixture that deliberately creates a directory at the SQLite database path; it is not evidence that the memory cap was applied before `core.New`.
+
+Corrections committed:
+- `fd2cbf8b70d3f97af09777c7a6d4cabaec40abe9`: removed the unused memory-preference temp-name helper and its imports, resolving staticcheck U1000.
+- `ec6214bbdc65f87e855b150acc1eefe6e8cc2c4f`: translated the maximum label as `Obergrenze: {maximum} MiB` (German) and `Bovengrens: {maximum} MiB` (Dutch). All 18 memory-limit source strings were scanned across the 24 JSON locale catalogs; those were the only two English fallback values found.
+- `a885dac5acef2ef8503e65169097ceccfa07cab2`: made all cache-notice labels part of one `$derived.by` value keyed by `$desktopLocale`. The unavailable-folder message was already derived; direct `desktopText()` calls in buttons/headings were not reactive when the locale changed. The DOM test now checks the notice labels change with it.
+- `3f4be8b80689c6fee06f1c1bd0078d0eed1b2104`: corrected the test to expect the MaxInt64 baseline after calling `debug.SetMemoryLimit(-1)`; narrowed the dismiss/Open Settings selectors to buttons inside `.cache-location-notice`.
+
+### Workflow accounting and current validation
+
+- Code commits after run 481023: `fd2cbf8` and `ec6214b` carried `[skip ci]`; `a885dac` accidentally omitted it and created run **48103826567**, which was cancelled when the corrected head triggered run **48104272784** on `3f4be8b`. This excess trigger is disclosed as a workflow-budget process error.
+- Run 48104272784 is the current validation run. At 16:19 UTC it was pending/in progress: Tests/frontend, targeted race, static/vulnerability, generated bindings, Browser, Android and platform builds had started; WebKit, macOS Wails and iOS were queued. No result is claimed until job completion.
+- No workflow was manually dispatched or rerun.
+- Local Go/Vitest/gofmt execution remains BLOCKED in this GitHub-API-only session.
+
+### Bug-hunt follow-up
+
+| Case | Result |
+|---|---|
+| Locale change while notice is visible | All title/details/action/dismiss labels now derive from the active desktop locale, not a one-time string. The DOM test checks each label; execution pending run 48104272784. |
+| Missing notice / no configured path | The notice rendering branch and Go fallback are unchanged; existing tests still cover normal no-notice startup. |
+| Long or Unicode paths | Only labels were made reactive; the folder path remains an interpolation value and the Phase B path test remains in place. |
+| Concurrent locale updates | The label object is a pure derived value from one locale snapshot; no mutable shared catalog state was added. |
+| Windows vs Unix | The Go test correction changes only the runtime-limit assertion; the frontend fix is platform-independent. Run 48104272784's matrix is pending. |
+| Unmounted volume | Recovery controls and marker validation behavior are untouched. |
+| Repeat hunt | Pending completion of run 48104272784; fix any new code-caused failure before starting another R1/R2 item.
