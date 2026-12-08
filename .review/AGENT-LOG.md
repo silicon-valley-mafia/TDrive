@@ -352,3 +352,48 @@ GitHub's overall conclusion is `failure` because WebKit, Darwin and iOS were can
 - Could not cancel upload
 - Cancelled
 
+
+
+### CI run 48088166739 / #285 (2026-12-08 15:11 UTC)
+
+Commit under test: `6e752b2f7f56599b9b2ddfc149aae301aa25d958`.
+
+- **Generated bindings — passed.**
+- **Tests and frontend build — passed**, including TypeScript typecheck, lint, Vitest coverage (including the U1 cancellation regressions), production frontend build, Go tests and Go vet.
+- **Browser frontend contracts — passed.**
+- **Static and vulnerability analysis — passed.**
+- **Targeted race detector — passed.**
+- **Android build (arm64-v8a) — passed.**
+- **Wails build (linux/amd64) — passed**, including Linux AppImage package/smoke checks.
+- **Wails build (windows/amd64) — passed**, including Windows application and installer checks.
+- **Wails build (darwin/arm64) — queued; no result yet.**
+- **iOS build (simulator bundle + device archive) — queued; no result yet.**
+- **WebKit media contracts — queued; no result yet.**
+- Windows Store sideload package is separately conditional on the PR not being draft; record its final skipped/not-run state when the workflow completes.
+
+The seven completed platform/test jobs above passed. The workflow is not complete yet because the Darwin, iOS and WebKit jobs remain queued; no manual rerun or workflow dispatch was made.
+
+### Research delta 2026-12-08 15:11 UTC
+
+Read directly from the proposal snapshot at `silicon-valley-mafia/public-shed-1`, commit `10de49bfad256bd86a9fa39e8e1f5cbf2b7a3b14`:
+
+- `04-security-and-reliability.md` reinforces DNS-rebinding/redirect SSRF, untrusted Content-Disposition, staging ownership, no raw signed-URL logging, and the distinction between known-not-sent, `outcome_unknown`, and `projection_pending`. U1's current fetcher already checks the resolved IP at dial time, validates redirect destinations through the same dial policy, caps redirects, strips sensitive headers on cross-authority redirects, enforces header and streamed byte limits, rejects HTML landing pages, sanitizes hostile/reserved filenames and uses private cache staging. Existing tests cover these boundaries (`backend/services/file/url_download_test.go`: `TestURLDownloaderRejectsUnsafeDNSAnswersAtDial`, `TestURLDownloaderRevalidatesPrivateRedirect`, `TestURLDownloaderRejectsOversizeByHeaderAndStream`, `TestURLDownloaderRejectsHTMLLandingPage`, `TestURLDownloaderTimeoutAndCancellation`, `TestSafeURLDownloadFilename`, `TestStripRedirectCredentialsOnlyAcrossAuthorities`).
+- The proposal's validator-bound Range resume, acquisition journal/restart recovery, child-process supervision, yt-dlp/aria2c/FFmpeg and authenticated cookies are later phases and remain intentionally out of scope here. U1 must not claim resumable acquisition; the existing Telegram uploader's multipart-resume behavior is separate.
+- `07-verification-matrix.md` adds useful batch cases: stable IDs, duplicate filenames as independent items, mixed valid/invalid URLs, one failure not blocking others, partial success, per-item vs whole-batch cancel, and outcome-unknown never blindly resent. The current tests now explicitly cover active/queued per-URL cancellation, whole-batch cancel priority, canceled failure with an OK result envelope, and upload event ID 0 mapping to the currently active URL.
+- `phase-issues/06-browser-file-intake-drag-drop-clipboard.md` specifies DataTransfer.files/items, URI-list/plain-text/HTML link extraction, focused-surface paste only, chunked File/Blob staging, backend item/byte caps, MIME/name as hints, and object URL cleanup. Current TDrive implements native OS-path drop and the URL textarea; it does not yet implement browser File/Blob, URL-only drop classification or clipboard file intake. Those remain U3 work, not shipped behavior.
+
+### Drop delivery 2026-12-08 15:11 UTC
+
+Checked the exact Wails dependency pinned in this branch: `go.mod:10` is `github.com/wailsapp/wails/v3 v3.0.0-beta.22`. The tag dereferences to Wails source commit `73d9940f7b837209d64b0a573854d3b5736aafff`. The relevant source is:
+
+- **Windows / WebView2:** `v3/pkg/application/webview_window_windows.go:2554-2567, 2705-2715, 2834-2896`. The source explicitly says WebView2 `AllowExternalDrop` controls external and HTML5 drag-and-drop together and must remain enabled; with `EnableFileDrop`, JS dragenter/dragover/drop fires for external file drags and uses `postMessageWithAdditionalObjects` to send file paths. The shared runtime listener in `v3/internal/runtime/desktop/@wailsio/runtime/src/window.ts:712-819` only handles DataTransfer types containing `Files`; non-`Files` payloads are not consumed there. This supports the expectation that non-file URL/text drags can reach the DOM handler on Windows, but browser-specific behavior still needs a manual Chrome/Firefox test.
+- **macOS / WKWebView:** `v3/pkg/application/webview_window_darwin.go:205-225` places a native `WebviewDrag` overlay above the WKWebView when native file drop is enabled. `v3/pkg/application/webview_window_darwin_drag.m:20-39,44-107` and `v3/pkg/application/webview_window_darwin.m:373,426-474` register and accept only `NSFilenamesPboardType`, then forward file paths. The source does not establish whether non-filename browser drags (URL/HTML/other pasteboard types) pass through to the WKWebView's HTML5 drop handler. **QUESTION — verify with Chrome and Safari on macOS.**
+- **Linux / WebKitGTK (the GTK3 path used by CI):** `.github/workflows/ci.yml:16-19` sets `GOFLAGS: "-tags=gtk3"`. Wails' `v3/pkg/application/linux_cgo_gtk3.go:282-338,359-398,440-480,1164-1171` treats `text/uri-list` as a native external drag, requests that target and converts entries only with `g_filename_from_uri` (local file URIs); an HTTP(S) URI in that list is not converted to a local path. That native handler can therefore consume a URL-only URI-list before WebKit's DOM drop handler sees it. The shared runtime `window.ts:712-819` itself handles only `Files` and leaves non-file types to the webview, but the GTK3 native URI-list hook is the preceding interception. **QUESTION — verify with Chrome/Firefox on Linux, including both URI-list and HTML-only image drags.**
+
+Manual per-OS U3 validation required before declaring browser drag complete:
+1. **Windows:** drop a page image/video from Chrome and Firefox onto the TDrive drop zone. Record DataTransfer types and whether the DOM `drop` event receives `text/uri-list`, `text/plain`, `text/html` and/or `Files`; check the path with `EnableFileDrop: true`.
+2. **macOS:** repeat with Chrome and Safari; confirm whether the native overlay lets URL/HTML-only drops reach WKWebView, separately from file-path drops.
+3. **Linux (GTK3/WebKitGTK):** repeat with Chrome and Firefox; test URI-list containing HTTPS vs file URLs and HTML-only image sources. Confirm whether GTK consumes the URI-list before WebKit DOM dispatch.
+4. On all three, also test a normal local file drop and multi-file drop to ensure the existing native path flow remains intact.
+
+Until these manual tests are run, browser-originated non-file drops are not claimed as supported on macOS/Linux. Keep U3 behavior conditional on the payload actually reaching the renderer; URL-only payloads must still be sent to the backend URL importer, never fetched from renderer code.
