@@ -293,14 +293,14 @@ func TestURLDownloaderTimeoutAndCancellation(t *testing.T) {
 
 	d.OverallTimeout = time.Second
 	d.IdleTimeout = 50 * time.Millisecond
-	_, err = d.Download(context.Background(), testServerURL(t, server, "timeout.test"), t.TempDir(), nil)
+	_, err = d.Download(context.Background(), testServerURL(t, server, "timeout.test")+"/slow.bin", t.TempDir(), nil)
 	if !errors.Is(err, ErrURLDownloadTimeout) {
 		t.Fatalf("idle timeout error = %v", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err = d.Download(ctx, testServerURL(t, server, "timeout.test"), t.TempDir(), nil)
+	_, err = d.Download(ctx, testServerURL(t, server, "timeout.test")+"/slow.bin", t.TempDir(), nil)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancel error = %v", err)
 	}

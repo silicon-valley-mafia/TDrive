@@ -169,3 +169,19 @@ The iOS job was still queued, with no runner assigned. No jobs were manually rer
 - Go test portability: permission-mode assertions are skipped on Windows, where chmod/stat does not report Unix 0700/0600 bits. The streamed-size and timeout test URLs now include `/large.bin` and `/slow.bin`, ensuring the intended body/timeout path is reached after filename validation.
 - DNS timeout: bound resolver lookup by the configured connect timeout and map resolver/dial deadline errors to `ErrURLDownloadTimeout`. Added `TestURLDownloaderTimeoutsDNSResolution` for this behavior.
 - Tests are not yet re-run after these prepared changes. The next U1 code commit will trigger CI; do not infer that the prepared tests pass until job results confirm it.
+
+### CI run 48065363282 / #275 result update 2026-12-08 13:31 UTC
+
+The run's latest job-state response:
+- Generated bindings — completed failure: embedded frontend build reports missing `ImportURLToDriveFS` export.
+- Browser frontend contracts — completed failure: same embedded frontend build error; WebKit gallery contracts skipped.
+- Android arm64 — completed failure: same embedded frontend build error; later Android build/tests skipped.
+- WebKit media contracts — completed failure: same production frontend-build error.
+- Targeted race detector — completed failure: embedded frontend build error; race tests skipped.
+- Static/vulnerability analysis — completed failure: embedded frontend build error; staticcheck and govulncheck skipped.
+- Wails darwin/arm64, windows/amd64 and linux/amd64 — completed failure in `backend/services/file` tests: streamed oversize and timeout tests reached the earlier "file name could not be determined" branch because test URLs had no path basename. Windows additionally fails the staging directory permission assertion because Windows reports a 0777 mode mask instead of Unix 0700.
+- Tests/frontend build — completed failure at typecheck: static generated binding export absent and two `boolean | null` arguments at `transfers.ts:738,741`.
+- iOS simulator/device job — still QUEUED with no start time or step results. This is pending, not passed/failed.
+- Windows Store sideload — skipped by workflow conditions.
+
+Raw logs checked in jobs 147473901970, 147473902948, 147473902609, 147473902761 and 147473902574. The frontend namespace bootstrap and `get(encryptUploads) ?? false` fallback are already present on current head `fc32627`; the missing-export is expected to be resolved by binding generation on the next successful pre-generation build, then the generated diff must be applied byte-for-byte in a separate job-ID commit. Go filename test URLs are now staged with `/large.bin` and `/slow.bin`; cross-platform permission checks stay conditional on non-Windows. These test fixes are prepared, not yet pushed or re-tested.
