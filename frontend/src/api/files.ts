@@ -30,6 +30,7 @@ import {
     ShareFile as rawShareFile,
     UploadToDriveFS as rawUploadToDriveFs,
     RetryUploadToDriveFS as rawRetryUploadToDriveFs,
+    ImportURLToDriveFS as rawImportURLToDriveFs,
 } from "../../bindings/TDrive/internal/app/app";
 import {
     ChangeEncryptionPassword as rawChangeEncryptionPassword,
@@ -280,6 +281,10 @@ export async function uploadToDriveFs(paths: string[], parentIds: string[], encr
 
 export async function retryUploadToDriveFs(paths: string[], parentIds: string[], encrypt: boolean, expectedChannelId: number): Promise<UploadResult> {
     return normalizeUploadResult(await invokeBackend(rawRetryUploadToDriveFs, paths, parentIds, encrypt, expectedChannelId), paths.length);
+}
+
+export async function importURLToDriveFs(rawURL: string, parentId: string, encrypt: boolean, expectedChannelId: number): Promise<UploadResult> {
+    return normalizeUploadResult(await invokeBackend(rawImportURLToDriveFs, rawURL, parentId, encrypt, expectedChannelId), 1);
 }
 
 export async function retryImportedFilesForDrive(files: ImportRetryFile[], encrypt: boolean, expectedChannelId: number): Promise<UploadResult> {

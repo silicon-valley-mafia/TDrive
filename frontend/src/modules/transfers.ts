@@ -6,7 +6,7 @@
 // Completed transfers stay in the bell's "Recent" panel until cleared.
 
 import { invalidateFolderIndex, state, setTransferDirectionActive, type DownloadQueueItem, type UploadTransfer } from '../state';
-import { createFolderForDrive, downloadFile, downloadFolder, flushRuntimeEvents, isAndroidPlatform, isMobilePlatform, onRuntimeEvent, planImport, pauseUploads, resumeUploads, selectFiles, selectFolder, retryUploadToDriveFs, retryImportedFilesForDrive, importPathsForDrive, releaseUploadSources, type RuntimeEventMap, type RuntimeUnsubscribe } from '../api';
+import { createFolderForDrive, downloadFile, downloadFolder, flushRuntimeEvents, isAndroidPlatform, isMobilePlatform, onRuntimeEvent, planImport, pauseUploads, resumeUploads, selectFiles, selectFolder, retryUploadToDriveFs, importURLToDriveFs, retryImportedFilesForDrive, importPathsForDrive, releaseUploadSources, type RuntimeEventMap, type RuntimeUnsubscribe } from '../api';
 import { canSaveToDownloads, saveToDownloads } from './android-downloads';
 import { rememberDownloadSharePath } from '../ui/mobile/mobile-shell-store';
 import { get } from 'svelte/store';
@@ -28,6 +28,7 @@ import { backendErrorNotice, humanizeBackendError } from './errors';
 import { appActions } from './app-actions';
 import { loadEncryptionStatus } from './encryption';
 import { openUploadOptionsModal, cancelUploadOptions } from './modals/upload-options';
+import { openURLImportModal } from './modals/url-import';
 import { encryptUploads, setEncryptUploads } from './upload-preferences';
 import { activateFileSelectionProgress } from './file-selection';
 import { openImportOptionsModal, cancelImportOptions } from './modals/import-options';
@@ -646,6 +647,84 @@ function uploadActivity(destination: UploadDestination, paths: string[], encrypt
     return { id, name: paths.length > 1 ? `${first} and ${paths.length - 1} more` : first,
         driveId: destination.driveId, driveTitle: destination.driveTitle, destination: destination.destination,
         encrypt, fileCount, transferId: `xfer:up:${id}`, files };
+}
+
+function safeURLDisplayName(rawURL: string): string {
+    try {
+        const parsed = new URL(rawURL);
+        const segment = parsed.pathname.split('/').filter(Boolean).pop();
+        const decoded = segment ? decodeURIComponent(segment) : '';
+        const clean = decoded.replace(/[\\/\\u0000-\\u001f\\u007f]/g, '').trim();
+        return clean.slice(0, 160) || parsed.hostname;
+    } catch {
+        return 'URL import';
+    }
+}
+
+async function uploadURLBatch(rawURL: string, parentID: string, encrypt: boolean, target: UploadDestination): Promise<void> {
+    const generation = transferSurfaceGeneration;
+    const { driveId } = target;
+    const activityId = activeUploadActivityId ?? undefined;
+    setTransferDirectionActive('upload', true);
+    state.uploadBatch = { total: 1, done: 0, failed: 0 };
+    pushTransferStart({ id: UPLOAD_BATCH_TRANSFER_ID, direction: 'up', name: safeURLDisplayName(rawURL) });
+    let uploadThrew = false;
+    let failures: UploadFailure[] = [];
+    try {
+        const upload = await withEventsDelivered(importURLToDriveFs(rawURL, parentID, encrypt, driveId));
+        if (generation !== transferSurfaceGeneration) return;
+        failures = upload.failures ?? [];
+        if (!upload.result.ok) {
+            if (upload.result.error.code === 'canceled') state.cancelingUpload = true;
+            throw upload.result.error;
+        }
+        const stored = upload.files[0];
+        if (stored?.name) {
+            updateTransferName({ id: UPLOAD_BATCH_TRANSFER_ID, direction: 'up', name: stored.name });
+            if (activityId) updateUploadActivityFile(activityId, 0, { name: stored.name, size: stored.size, status: 'done', progress: 100 });
+        }
+        invalidateFolderIndex(driveId);
+    } catch (error) {
+        if (generation !== transferSurfaceGeneration) return;
+        uploadThrew = true;
+        if (!state.cancelingUpload && !failures.length) {
+            failures = [{ index: 0, name: safeURLDisplayName(rawURL), message: humanizeBackendError(error), code: state.cancelingUpload ? 'canceled' : 'not_sent', retryable: !state.cancelingUpload }];
+        }
+        console.error('URL import failed:', error);
+    } finally {
+        if (generation === transferSurfaceGeneration) {
+            const problems = failures.filter(needsAttention);
+            if (activityId) finishUploadActivity(activityId, state.cancelingUpload ? 'canceled' : uploadThrew || problems.length ? 'failed' : 'done',
+                failures.map((failure) => ({ ...failure, message: humanizeBackendError(failure.message) })));
+            markTransferDone({ id: UPLOAD_BATCH_TRANSFER_ID, direction: 'up', status: state.cancelingUpload ? 'canceled' : uploadThrew || problems.length ? 'failed' : 'done' });
+            setTransferDirectionActive('upload', false);
+            state.uploadBatch = null;
+            state.cancelingUpload = false;
+            invalidateTransferCaches();
+        }
+    }
+}
+
+export function importURLForCurrentFolder(): void {
+    const parentID = state.currentFolderId;
+    const destination = captureUploadDestination(parentID);
+    if (!destination) return;
+    void withUploadSelection(async () => {
+        if (!isCurrentDestination(destination)) return;
+        const choice = await openURLImportModal({ destination: destination.destination, personal: destination.personal });
+        if (!choice || !isCurrentDestination(destination)) return;
+        const parsed = (() => { try { return new URL(choice.url); } catch { return null; } })();
+        if (!parsed || !['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) {
+            notify({ level: 'error', title: desktopText('Invalid URL'), body: desktopText('Only direct HTTP or HTTPS URLs without credentials can be imported.') });
+            return;
+        }
+        const encrypt = destination.personal ? get(encryptUploads) : false;
+        const displayName = safeURLDisplayName(choice.url);
+        const activity = uploadActivity(destination, [displayName], encrypt, 1, [
+            { index: 0, name: displayName, status: 'queued' },
+        ]);
+        enqueueUpload(activity, destination, () => uploadURLBatch(choice.url, parentID, encrypt, destination));
+    });
 }
 // First few distinct per-file failure reasons, folded into the aggregate
 // import summary toast. Imports report one toast for the whole batch, so this

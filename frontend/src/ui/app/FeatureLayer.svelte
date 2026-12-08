@@ -62,6 +62,7 @@
     } from '../../modules/modals/move';
     import { submitNewDrive } from '../../modules/modals/new-drive';
     import { submitRename } from '../../modules/modals/rename';
+    import { cancelURLImport, confirmURLImport } from '../../modules/modals/url-import';
     import {
         cancelUploadOptions,
         confirmUploadOptions,
@@ -84,6 +85,7 @@
     import ShareDriveModal from '../modals/ShareDriveModal.svelte';
     import FailedUploadsModal from '../modals/FailedUploadsModal.svelte';
     import UploadOptionsModal from '../modals/UploadOptionsModal.svelte';
+    import UrlImportModal from '../modals/UrlImportModal.svelte';
     import TrashConfirmModal from '../trash/TrashConfirmModal.svelte';
     import MountSelectionModal from '../mount/MountSelectionModal.svelte';
     import ChannelPickerModal from '../channels/ChannelPickerModal.svelte';
@@ -222,6 +224,9 @@
     </div>
     <div id="upload-options-modal" class="modal-overlay" style="display: none;" aria-hidden="true">
         <UploadOptionsModal onCancel={cancelUploadOptions} onConfirm={confirmUploadOptions} />
+    </div>
+    <div id="url-import-modal" class="modal-overlay" style="display: none;" aria-hidden="true">
+        <UrlImportModal onCancel={cancelURLImport} onConfirm={confirmURLImport} />
     </div>
     <div id="import-options-modal" class="modal-overlay" style="display: none;" aria-hidden="true">
         <ImportOptionsModal
