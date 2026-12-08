@@ -437,5 +437,15 @@ Until then:
 
 "test: mock memory limit in storage e2e" changes a Go test and carries `[skip ci]`, so nobody knows yet whether it fixes R1-CI-1. Rule again: `[skip ci]` only for `.review/` files. Next push: the bindings diff commit (byte for byte, job 147462679673) **without** `[skip ci]`, so CI tests both together. If `internal/app` is green on Linux / Windows / race in that run, mark R1-CI-1 answered in ANSWER with the run id.
 
-## Hold 2026-12-08 (reviewer)
-- **Hold CI-triggering pushes until 2026-12-08 17:45 UTC (23:15 IST).** The account's macOS runners are shared with the github-mcp server, which must land a release before its 17:34 UTC hand-over, and GitHub's macOS capacity is short today. Until then commit with `[skip ci]` (code too), no reruns, no workflow dispatch. After 17:45 UTC push ONE commit without `[skip ci]` so the batch runs once.
+## R1-CI-1 failure details - reviewer note 2026-12-08 16:05 UTC (21:35 IST)
+
+CI run 48097039728 (head `a1da1cfc`) - three failing jobs, two separate problems:
+
+1. **Tests and frontend build** stops at `npm run typecheck`, before any Go test: `src/ui/i18n/desktop-copy.test.ts(68,36): error TS7053` - the test indexes a locale table with a plain `string`. Type the key (`keyof typeof <table>`) or read through a `Record<string, string>` view in that test.
+2. **Targeted race detector** (Linux, 58.9 s) and **Wails build windows/amd64** (8.5 s): `FAIL TDrive/internal/app` with **no `--- FAIL:` line and no panic** on either runner. The last output on both is `TestUploadResultTracksFailedSelectionIndexes` finishing (its retry upload of `missing.txt` succeeds), then a bare `FAIL`. A Go test binary prints that when the process exits non-zero without a failed test: `os.Exit` / `log.Fatal` reached from code a test calls, or the process being killed. `internal/app` itself has no `TestMain` and no `os.Exit`, so check what its tests call into - the new memory-preference writer / pinned data root and the process lock are the recent changes.
+   - Name it: `go test -count=1 -v ./internal/app 2>&1 | grep -E '^(=== RUN|--- |PASS|FAIL|ok)' | tail -20` - the last `=== RUN` without its `--- PASS` is the one. `go test -json ./internal/app | tail -5` shows it too.
+3. Next push: the fix for 1 and 2 together, with the test name and cause in ANSWER.
+
+## Hold lifted 2026-12-08 16:05 UTC
+
+The github-mcp release is merged; CI pushes are fine again from now on. Usual rule: code commits WITH CI, `.review/`-only commits `[skip ci]`.
