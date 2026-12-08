@@ -579,3 +579,31 @@ Corrections committed:
 | Windows vs Unix | The Go test correction changes only the runtime-limit assertion; the frontend fix is platform-independent. Run 48104272784's matrix is pending. |
 | Unmounted volume | Recovery controls and marker validation behavior are untouched. |
 | Repeat hunt | Pending completion of run 48104272784; fix any new code-caused failure before starting another R1/R2 item.
+
+
+## R1-CI-2 interim checkpoint — 2026-12-08 16:29 UTC
+
+Run **48104272784** is running on code head `3f4be8b80689c6fee06f1c1bd0078d0eed1b2104` (`test: assert restored runtime limit and scoped notice actions`). Completed jobs:
+- Tests and frontend build: **success** (frontend typecheck, lint, coverage tests, frontend build, Go tests and `go vet` all passed).
+- Targeted race detector: **success**; its log ends `ok TDrive/internal/app 48.459s`. The silent app-package exit did not reproduce on this head, but the run was not verbose and therefore does not identify the last test name.
+- Wails Windows: **success**.
+- Android build: **success**.
+- Browser frontend contracts: **success**.
+- Static and vulnerability analysis: **success**.
+- Generated bindings: **success**.
+- Linux Wails: in progress.
+- macOS Wails, iOS, WebKit media contracts: queued.
+
+No full-run conclusion is claimed yet. No workflow was manually dispatched or rerun.
+
+### R1-CI-2 follow-up still required
+
+The reviewer asked for two additional test-quality fixes:
+1. Make `preserveGoMemoryLimit(t)` return the original runtime limit and restore it immediately after reading it; the successful-startup assertion must require the applied limit to be positive and lower than the captured value, and the failed-startup assertion must compare with that captured value (not hard-coded MaxInt64). This also allows the test to respect a pre-existing `GOMEMLIMIT`.
+2. Local `go test -race -v -count=1 ./internal/app` cannot be run in this GitHub-API-only session. Therefore the next race workflow should expand `./internal/...` excluding `TDrive/internal/app`, run the remaining race packages normally, then run `go test -race -v -count=1 ./internal/app` separately for one diagnostic cycle.
+
+The code scan across internal/app tests found no call to `Logout` or the direct `a.wails.Quit()` path. The only direct Wails quit remains in `internal/app/logout.go`; `App.quit()` in `services.go` checks for a nil Wails handle. The changed startup tests invoke `ServiceShutdown` and the nil-safe `a.quit()` path only. No source-level cause for the previously silent race exit is established; keep the verbose run to identify the final test if it recurs.
+
+### Workflow accounting
+
+The prior run 481042 is the one four-code-commit batch trigger on head `3f4be8b`; the intervening `4aa12456` and this checkpoint are Markdown-only log commits and do not count as code commits. Resume the four-code-commit budget from this run. Do not cancel the active run with a code push.
