@@ -22,6 +22,8 @@ const app = vi.hoisted(() => ({
     DownloadFile: vi.fn(),
     ImportPaths: vi.fn(),
     ImportURLToDriveFS: vi.fn(),
+    BeginURLImportBatch: vi.fn(),
+    EndURLImportBatch: vi.fn(),
     PlanImport: vi.fn(),
     SelectFiles: vi.fn(),
     SelectFolder: vi.fn(),

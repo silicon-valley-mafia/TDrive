@@ -16,6 +16,8 @@ vi.mock('./modules/app-shell', () => ({
 vi.mock('../bindings/TDrive/internal/app/app', () => ({
     CheckSystemStatus: vi.fn(async () => 'NEEDS_SETUP'),
     ImportURLToDriveFS: vi.fn(),
+    BeginURLImportBatch: vi.fn(),
+    EndURLImportBatch: vi.fn(),
 }));
 
 beforeEach(() => {
