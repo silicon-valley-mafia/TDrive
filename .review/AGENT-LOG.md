@@ -132,3 +132,30 @@ Wails beta.22 source and docs reviewed:
 - None of these tests have been executed locally: the container could not resolve `github.com` for repository checkout. CI is the verification path after this commit; no manual workflow dispatch or rerun will be used.
 - U2 static bug hunt also found the duplicate exported `importURLForCurrentFolder` left from the old single-URL implementation after the new multi-URL implementation. Removed the obsolete declaration and helper in `19e9cb7`; one exported importer remains.
 - Current limitations are unchanged: downloads in a URL batch are serialized (global and per-host concurrency 1) to stay within the existing single upload-transfer cancellation slot; no size preflight is performed, so size appears as each download starts. Both are documented in the U2 checkpoint above.
+
+
+### CI run 48065363282 / #275 2026-12-08 13:13 UTC
+
+Commit under test: `89e2ae542cb9d7449a26a1ce4ce01bc766d7e54f`. Run URL: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48065363282
+
+Job matrix observed:
+- **Generated bindings** — FAILED at `Build embedded frontend`: Rollup `MISSING_EXPORT` for `ImportURLToDriveFS` in `frontend/bindings/TDrive/internal/app/app.ts`. The Wails generator step was skipped, so this run produced no generated-binding diff.
+- **Browser frontend contracts** — FAILED at `Run production-build browser contracts` for the same missing-export build error; WebKit gallery tests skipped.
+- **Android build (arm64-v8a)** — FAILED at `Build embedded frontend` for the same missing export; APK/build/test steps skipped.
+- **WebKit media contracts** — FAILED because its web server's production build hit the same missing export.
+- **Targeted race detector** — FAILED at its embedded frontend build for the same missing export; race tests skipped.
+- **Static and vulnerability analysis** — FAILED at its embedded frontend build for the same missing export; staticcheck and govulncheck skipped.
+- **iOS build (simulator bundle + device archive)** — still **QUEUED / not started** at 13:13 UTC; no runner or step results had been assigned. This is pending, not green, failed, or cancelled.
+- **Wails build (darwin/arm64)** — FAILED at `Run daemon, mount, and folder-download tests`; the failing package was `backend/services/file`, with the streamed-oversize and timeout tests stopping at “download file name could not be determined”. Later build/package steps skipped.
+- **Wails build (windows/amd64)** — FAILED at the same Go test step. In addition to the two failures above, `TestURLDownloaderStreamsAndSanitizesFilename` assumed Unix permission bits: Windows reported mode 777, not 700. Other earlier Windows media/native/biometric steps passed.
+- **Wails build (linux/amd64)** — FAILED at the same Go test step, with the streamed-oversize and timeout filename precondition failures. Earlier Linux media packaging/script contracts passed.
+- **Tests and frontend build** — FAILED at `Typecheck frontend`: missing generated `ImportURLToDriveFS` export and two `boolean | null` → `boolean` type errors at `frontend/src/modules/transfers.ts:738,741`. Lint, frontend coverage/build, Go tests and vet skipped.
+- **Windows Store sideload package** — SKIPPED by workflow conditions.
+
+Common U1/U2 fixes prepared for the next small batch:
+- Use a namespace/Reflect lookup for the not-yet-generated Wails method so the frontend can build before the later binding-generation step; do not hand-edit `frontend/bindings`. The next CI run should now reach `wails3 generate bindings -clean=true -ts -i`, whose emitted diff must be applied byte-for-byte in a separate commit naming that job ID.
+- Coalesce optional encryption preference with `false` at both multi-URL upload call sites.
+- Make mode-bit assertions conditional on non-Windows platforms, and give the streamed-size and timeout test URLs a filename path so the intended byte-limit/timeout code is actually exercised.
+- The prepared test set also covers the synthetic-host/fake-resolver path, allowed/blocked redirect chains, header redaction, HTML landing pages, and cleanup.
+
+The iOS job was still queued, with no runner assigned. No jobs were manually rerun or dispatched. Do not label this run successful: all completed jobs above are failures, the iOS job is pending, and generated bindings were not produced.
