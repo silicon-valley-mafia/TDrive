@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 )
 // clearOverride resets the package-global override around a test so cases do
@@ -379,6 +380,51 @@ func TestCleanupPendingCacheLocationsDefersWhileMountStagingHasPendingFiles(t *t
 	}
 	if _, err := os.Lstat(filepath.Join(previous, appDir)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("previous cache remains after staging drained: %v", err)
+	}
+}
+
+
+func TestScheduleCacheCleanupPreservesConcurrentAppends(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+	const writers = 8
+	targets := make([]CacheCleanupTarget, writers)
+	for i := range targets {
+		targets[i] = CacheCleanupTarget{Base: t.TempDir(), Directory: appDir}
+	}
+
+	var wait sync.WaitGroup
+	failures := make(chan error, writers)
+	for _, target := range targets {
+		wait.Add(1)
+		go func(target CacheCleanupTarget) {
+			defer wait.Done()
+			failures <- ScheduleCacheCleanup(target)
+		}(target)
+	}
+	wait.Wait()
+	close(failures)
+	for err := range failures {
+		if err != nil {
+			t.Errorf("schedule concurrent cache cleanup: %v", err)
+		}
+	}
+
+	records, err := readPendingCacheCleanup(filepath.Join(mustDataDir(t), pendingCacheCleanupFileName))
+	if err != nil {
+		t.Fatalf("read concurrent cleanup journal: %v", err)
+	}
+	if len(records) != writers {
+		t.Fatalf("pending records = %d, want all %d concurrent appends", len(records), writers)
+	}
+	seen := make(map[string]bool, writers)
+	for _, record := range records {
+		seen[record.Base] = true
+	}
+	for _, target := range targets {
+		if !seen[target.Base] {
+			t.Errorf("concurrent append for cache base %q was lost", target.Base)
+		}
 	}
 }
 

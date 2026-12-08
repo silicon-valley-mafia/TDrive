@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -22,6 +23,10 @@ const (
 var (
 	errPendingMountStaging = errors.New("datadir: previous cache has staged mount writes awaiting recovery")
 	errInvalidPendingCacheCleanup = errors.New("datadir: invalid pending cache cleanup journal")
+
+	// The GUI and CLI daemon cannot own this data directory simultaneously.
+	// This mutex also serializes concurrent Settings actions within the GUI.
+	pendingCacheCleanupMu sync.Mutex
 )
 
 // CacheCleanupTarget describes the cache root that should be removed after a
@@ -94,6 +99,9 @@ func ScheduleCurrentCacheCleanup() error {
 // records are preserved so multiple preference changes before restart cannot
 // orphan earlier cache locations.
 func ScheduleCacheCleanup(target CacheCleanupTarget) error {
+	pendingCacheCleanupMu.Lock()
+	defer pendingCacheCleanupMu.Unlock()
+
 	target, err := normalizeCacheCleanupTarget(target)
 	if err != nil {
 		return err
@@ -148,6 +156,9 @@ func CleanupPendingCacheLocationsAfterLogout() error {
 }
 
 func cleanupPendingCacheLocations(preserveMountStaging bool) error {
+	pendingCacheCleanupMu.Lock()
+	defer pendingCacheCleanupMu.Unlock()
+
 	configDir, err := Dir()
 	if err != nil {
 		return fmt.Errorf("datadir: resolve cache cleanup journal directory: %w", err)
