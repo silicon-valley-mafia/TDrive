@@ -75,6 +75,7 @@ type SessionOptions struct {
 	Context               context.Context
 	EnableVideoThumbnails bool
 	MasterKey             []byte
+	RangeCache            *blockCache
 }
 
 // warmContainerIndex speculatively pulls the last block of the file.
@@ -130,7 +131,10 @@ func newSession(file LogicalFile, segments []resolvedSegment, ranges tgclient.Ra
 		cacheBytes = imageRangeCacheBytes
 		readAhead = 0
 	}
-	blocks := newBlockCache(cacheBytes)
+	blocks := opts.RangeCache
+	if blocks == nil {
+		blocks = newBlockCache(cacheBytes)
+	}
 	s.reader = NewRangeReader(RangeReaderConfig{
 		Client:    ranges,
 		Cache:     blocks,

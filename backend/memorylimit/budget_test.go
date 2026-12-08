@@ -122,3 +122,45 @@ func TestBudgetStressReservationsNeverExceedLimit(t *testing.T) {
 		t.Fatalf("reservations leaked: %d bytes remain", got)
 	}
 }
+
+func TestBudgetLimitDecreaseBelowUsageBlocksUntilRelease(t *testing.T) {
+	budget := NewBudget(100)
+	held, err := budget.Reserve(context.Background(), 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	budget.SetLimit(40)
+	if _, ok := budget.TryReserve(1); ok {
+		t.Fatal("admitted a reservation while existing usage exceeds the reduced limit")
+	}
+	result := make(chan *Reservation, 1)
+	errs := make(chan error, 1)
+	go func() {
+		reservation, reserveErr := budget.Reserve(context.Background(), 10)
+		if reserveErr != nil {
+			errs <- reserveErr
+			return
+		}
+		result <- reservation
+	}()
+	select {
+	case reservation := <-result:
+		reservation.Release()
+		t.Fatal("reservation passed while usage was still above the reduced limit")
+	case err := <-errs:
+		t.Fatalf("reservation failed before prior usage was released: %v", err)
+	case <-time.After(20 * time.Millisecond):
+	}
+	held.Release()
+	select {
+	case reservation := <-result:
+		reservation.Release()
+	case err := <-errs:
+		t.Fatalf("reservation after release failed: %v", err)
+	case <-time.After(time.Second):
+		t.Fatal("waiting reservation was not admitted after usage fell below the limit")
+	}
+	if got := budget.Used(); got != 0 {
+		t.Fatalf("used = %d after release, want 0", got)
+	}
+}

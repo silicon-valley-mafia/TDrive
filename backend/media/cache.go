@@ -3,6 +3,8 @@ package media
 import (
 	"container/list"
 	"sync"
+
+	"TDrive/backend/memorylimit"
 )
 
 type blockCache struct {
@@ -11,14 +13,21 @@ type blockCache struct {
 	used     int64
 	items    map[string]*list.Element
 	lru      *list.List
+	budget   *memorylimit.Budget
+	closed   bool
 }
 
 type cacheEntry struct {
-	key  string
-	data []byte
+	key         string
+	data        []byte
+	reservation *memorylimit.Reservation
 }
 
 func newBlockCache(maxBytes int64) *blockCache {
+	return newBudgetedBlockCache(maxBytes, nil)
+}
+
+func newBudgetedBlockCache(maxBytes int64, budget *memorylimit.Budget) *blockCache {
 	if maxBytes <= 0 {
 		return nil
 	}
@@ -26,6 +35,7 @@ func newBlockCache(maxBytes int64) *blockCache {
 		maxBytes: maxBytes,
 		items:    make(map[string]*list.Element),
 		lru:      list.New(),
+		budget:   budget,
 	}
 }
 
@@ -35,6 +45,9 @@ func (c *blockCache) get(key string) ([]byte, bool) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.closed {
+		return nil, false
+	}
 	elem, ok := c.items[key]
 	if !ok {
 		return nil, false
@@ -52,30 +65,65 @@ func (c *blockCache) put(key string, data []byte) {
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if elem, ok := c.items[key]; ok {
-		ent := elem.Value.(*cacheEntry)
-		c.used -= int64(len(ent.data))
-		ent.data = data
-		c.used += int64(len(data))
-		c.lru.MoveToFront(elem)
-		c.evictLocked()
+	if c.closed {
 		return
 	}
-	elem := c.lru.PushFront(&cacheEntry{key: key, data: data})
-	c.items[key] = elem
-	c.used += int64(len(data))
-	c.evictLocked()
-}
-
-func (c *blockCache) evictLocked() {
-	for c.used > c.maxBytes {
-		elem := c.lru.Back()
-		if elem == nil {
+	if elem, ok := c.items[key]; ok {
+		c.removeLocked(elem)
+	}
+	size := int64(len(data))
+	for c.used+size > c.maxBytes {
+		if !c.evictOneLocked() {
 			return
 		}
-		ent := elem.Value.(*cacheEntry)
-		delete(c.items, ent.key)
-		c.used -= int64(len(ent.data))
-		c.lru.Remove(elem)
+	}
+
+	var reservation *memorylimit.Reservation
+	if c.budget != nil {
+		var ok bool
+		reservation, ok = c.budget.TryReserve(uint64(len(data)))
+		for !ok && c.lru.Len() > 0 {
+			c.evictOneLocked()
+			reservation, ok = c.budget.TryReserve(uint64(len(data)))
+		}
+		if !ok {
+			return
+		}
+	}
+	elem := c.lru.PushFront(&cacheEntry{key: key, data: data, reservation: reservation})
+	c.items[key] = elem
+	c.used += size
+}
+
+// clear releases every cache reservation and permanently disables future puts.
+// It is called by the Service after its Sessions have been closed.
+func (c *blockCache) clear() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.closed = true
+	for c.lru.Len() > 0 {
+		c.evictOneLocked()
+	}
+}
+
+func (c *blockCache) evictOneLocked() bool {
+	elem := c.lru.Back()
+	if elem == nil {
+		return false
+	}
+	c.removeLocked(elem)
+	return true
+}
+
+func (c *blockCache) removeLocked(elem *list.Element) {
+	ent := elem.Value.(*cacheEntry)
+	delete(c.items, ent.key)
+	c.used -= int64(len(ent.data))
+	c.lru.Remove(elem)
+	if ent.reservation != nil {
+		ent.reservation.Release()
 	}
 }

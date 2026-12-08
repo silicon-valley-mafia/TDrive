@@ -85,7 +85,7 @@ func (b *Budget) TryReserve(bytes uint64) (*Reservation, bool) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if bytes > b.limit || bytes > b.limit-b.used {
+	if b.used > b.limit || bytes > b.limit-b.used {
 		return nil, false
 	}
 	b.used += bytes
@@ -108,7 +108,7 @@ func (b *Budget) Reserve(ctx context.Context, bytes uint64) (*Reservation, error
 			b.mu.Unlock()
 			return nil, fmt.Errorf("%w: requested %d bytes, limit %d", ErrReservationTooLarge, bytes, limit)
 		}
-		if bytes <= b.limit-b.used {
+		if b.used <= b.limit && bytes <= b.limit-b.used {
 			b.used += bytes
 			reservation := &Reservation{budget: b, bytes: bytes}
 			b.mu.Unlock()

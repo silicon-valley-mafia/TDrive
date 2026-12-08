@@ -147,21 +147,31 @@ func TestMobileMaximumIsHardCappedAt512MiB(t *testing.T) {
 	}
 }
 
-func TestApplySetsValidatedGoSoftMemoryLimit(t *testing.T) {
+func TestApplySetsValidatedGoSoftMemoryLimitAndTransientBudget(t *testing.T) {
 	previous := debug.SetMemoryLimit(-1)
 	defer debug.SetMemoryLimit(previous)
-	const want = int64(192) * int64(MiB)
-	Apply(Effective{EffectiveMiB: 192})
+	previousBudget := ProcessBudget().Limit()
+	defer ProcessBudget().SetLimit(previousBudget)
+
+	const effective = uint64(192)
+	want := int64(effective * MiB)
+	Apply(Effective{EffectiveMiB: effective})
 	got := debug.SetMemoryLimit(-1)
 	debug.SetMemoryLimit(got)
 	if got != want {
 		t.Fatalf("Go soft memory limit = %d bytes, want %d", got, want)
+	}
+	if got, want := ProcessBudget().Limit(), percentage(effective*MiB, 70); got != want {
+		t.Fatalf("transient budget = %d bytes, want 70%% of effective limit (%d)", got, want)
 	}
 	Apply(Effective{EffectiveMiB: 0})
 	got = debug.SetMemoryLimit(-1)
 	debug.SetMemoryLimit(got)
 	if got != want {
 		t.Fatalf("zero effective setting changed Go soft limit to %d, want %d", got, want)
+	}
+	if got, want := ProcessBudget().Limit(), percentage(effective*MiB, 70); got != want {
+		t.Fatalf("zero effective setting changed transient budget to %d, want %d", got, want)
 	}
 }
 
