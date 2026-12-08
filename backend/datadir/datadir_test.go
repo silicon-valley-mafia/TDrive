@@ -92,6 +92,68 @@ func TestScheduleCacheCleanupRejectsRelativeBase(t *testing.T) {
 	}
 }
 
+func TestPendingCacheStagingRootsRejectsPersistentDataOverlap(t *testing.T) {
+	clearOverride(t)
+	dataDir := t.TempDir()
+	Set(dataDir)
+	SetCache(t.TempDir())
+
+	const driveID int64 = 42
+	stagingRoot := filepath.Join(dataDir, appDir, "mount-staging", "42")
+	if err := os.MkdirAll(stagingRoot, 0o700); err != nil {
+		t.Fatalf("create overlapping staging root: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(stagingRoot, "pending.stage"), []byte("must stay private data"), 0o600); err != nil {
+		t.Fatalf("create staged file: %v", err)
+	}
+	if err := ScheduleCacheCleanup(CacheCleanupTarget{Base: dataDir, Directory: appDir}); err != nil {
+		t.Fatalf("schedule overlapping cleanup target: %v", err)
+	}
+
+	roots, err := PendingCacheStagingRoots(driveID)
+	if err != nil {
+		t.Fatalf("resolve previous cache staging roots: %v", err)
+	}
+	for _, root := range roots {
+		if filepath.Clean(root) == filepath.Clean(stagingRoot) {
+			t.Fatalf("pending staging roots included persistent application data path %q", root)
+		}
+	}
+}
+
+func TestPendingCacheStagingRootsSkipsActiveCacheLocation(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+	cacheBase := t.TempDir()
+	SetCache(cacheBase)
+
+	cacheDirectory, err := CacheDir()
+	if err != nil {
+		t.Fatalf("resolve active cache directory: %v", err)
+	}
+	activeStagingRoot := filepath.Join(cacheDirectory, "mount-staging", "42")
+	if err := os.MkdirAll(activeStagingRoot, 0o700); err != nil {
+		t.Fatalf("create active staging root: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(activeStagingRoot, "active.stage"), []byte("active write"), 0o600); err != nil {
+		t.Fatalf("create active stage: %v", err)
+	}
+	if err := ScheduleCacheCleanup(CacheCleanupTarget{Base: cacheBase, Directory: appDir}); err != nil {
+		t.Fatalf("schedule active cache cleanup: %v", err)
+	}
+
+	roots, err := PendingCacheStagingRoots(42)
+	if err != nil {
+		t.Fatalf("resolve previous cache staging roots: %v", err)
+	}
+	if len(roots) != 0 {
+		t.Fatalf("pending staging roots = %#v, want none for the active cache location", roots)
+	}
+	if _, err := PendingCacheStagingRoots(0); err == nil {
+		t.Fatal("expected zero drive ID to be rejected")
+	}
+}
+
 func TestCurrentCacheCleanupTargetUsesResolvedDefaultCacheBase(t *testing.T) {
 	clearOverride(t)
 	profile := t.TempDir()
@@ -2483,69 +2545,6 @@ func TestCreateCacheTempErrorNamesUnavailableCustomCacheFolder(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "is unavailable") {
 		t.Fatalf("cache temp error = %q, want unavailable cause", err)
-	}
-}
-
-
-func TestPendingCacheStagingRootsRejectsPersistentDataOverlap(t *testing.T) {
-	clearOverride(t)
-	dataDir := t.TempDir()
-	Set(dataDir)
-	SetCache(t.TempDir())
-
-	const driveID int64 = 42
-	stagingRoot := filepath.Join(dataDir, appDir, "mount-staging", "42")
-	if err := os.MkdirAll(stagingRoot, 0o700); err != nil {
-		t.Fatalf("create overlapping staging root: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(stagingRoot, "pending.stage"), []byte("must stay private data"), 0o600); err != nil {
-		t.Fatalf("create staged file: %v", err)
-	}
-	if err := ScheduleCacheCleanup(CacheCleanupTarget{Base: dataDir, Directory: appDir}); err != nil {
-		t.Fatalf("schedule overlapping cleanup target: %v", err)
-	}
-
-	roots, err := PendingCacheStagingRoots(driveID)
-	if err != nil {
-		t.Fatalf("resolve previous cache staging roots: %v", err)
-	}
-	for _, root := range roots {
-		if filepath.Clean(root) == filepath.Clean(stagingRoot) {
-			t.Fatalf("pending staging roots included persistent application data path %q", root)
-		}
-	}
-}
-
-func TestPendingCacheStagingRootsSkipsActiveCacheLocation(t *testing.T) {
-	clearOverride(t)
-	Set(t.TempDir())
-	cacheBase := t.TempDir()
-	SetCache(cacheBase)
-
-	cacheDirectory, err := CacheDir()
-	if err != nil {
-		t.Fatalf("resolve active cache directory: %v", err)
-	}
-	activeStagingRoot := filepath.Join(cacheDirectory, "mount-staging", "42")
-	if err := os.MkdirAll(activeStagingRoot, 0o700); err != nil {
-		t.Fatalf("create active staging root: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(activeStagingRoot, "active.stage"), []byte("active write"), 0o600); err != nil {
-		t.Fatalf("create active stage: %v", err)
-	}
-	if err := ScheduleCacheCleanup(CacheCleanupTarget{Base: cacheBase, Directory: appDir}); err != nil {
-		t.Fatalf("schedule active cache cleanup: %v", err)
-	}
-
-	roots, err := PendingCacheStagingRoots(42)
-	if err != nil {
-		t.Fatalf("resolve previous cache staging roots: %v", err)
-	}
-	if len(roots) != 0 {
-		t.Fatalf("pending staging roots = %#v, want none for the active cache location", roots)
-	}
-	if _, err := PendingCacheStagingRoots(0); err == nil {
-		t.Fatal("expected zero drive ID to be rejected")
 	}
 }
 
