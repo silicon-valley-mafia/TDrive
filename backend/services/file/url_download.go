@@ -148,7 +148,7 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	}
 	if response.ContentLength > maxBytes { return result, ErrURLDownloadTooLarge }
 
-	filename := safeURLDownloadFilename(response.Header.Get("Content-Disposition"), current)
+	filename := safeURLDownloadFilename(response.Header.Get("Content-Disposition"), response.Request.URL)
 	if filename == "" { return result, errors.New("download file name could not be determined") }
 
 	stageDir, createErr := os.MkdirTemp(stagingDir, "tdrive-url-import-")
