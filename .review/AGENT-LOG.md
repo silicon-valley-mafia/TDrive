@@ -884,3 +884,18 @@ R2 now extends this custom-cache-location PR into a process-wide RAM-budget feat
 ### Verification limits
 - Local Go/Vitest execution remains BLOCKED: this runtime has Go 1.23.2 while the repository requires Go 1.26.11; a GitHub remote lookup also failed because DNS resolution is unavailable. I have not claimed these new tests passed.
 - Static source review was performed for touched call sites and reservation ownership. CI on the pushed code commit is the required compile/test gate.
+
+
+## CI closeout — run 48127747911 (HEAD f46e67662d89e85fb41e156693624a6a10ddec34)
+
+- Tests and frontend build: **success** (Go tests, frontend checks/build, and Go vet).
+- Targeted race detector: **success**. The workflow explicitly ran `go test -race -v -count=1 ./internal/app`; this reviewer-requested diagnostic passed.
+- Static/vulnerability analysis, generated bindings, browser frontend contracts, Android, Linux Wails/AppImage smoke test, and Windows Wails: **success**.
+- Wails macOS/arm64, iOS simulator/device, and WebKit media contracts: **cancelled — not run to completion**. Windows Store sideload: **skipped**. No executed validation job failed; overall workflow conclusion is failure because the platform jobs were cancelled. No rerun or manual dispatch was issued.
+
+## R2 follow-up — correct range-reader regression test (validation pending)
+
+- The prior `TestRangeReaderCancellationWhileWaitingForBudgetDoesNotFetch` cancelled the caller context before calling `ReadStoredAt`, so it only tested immediate pre-cancellation and did **not** prove cancellation of a shared fetch blocked on budget admission.
+- The corrected test holds the entire aggregate budget with an external reservation, starts a reader-owned fetch with a live caller context, waits for `PeakInFlight`, proves the operation remains blocked and issues no remote range calls while capacity is unavailable, then cancels the reader context and checks that the waiter returns `context.Canceled` without a fetch or reservation leak.
+- The test that observes a foreground waiter joining a background flight now retains the returned `blockLease` until after comparing its bytes. The bytes-returning `block()` helper (which released the lease before the caller finished observing the data) is removed.
+- This patch is not marked DONE yet: the repository requires Go 1.26.11 while the local runtime is Go 1.23.2; this correction awaits the next scheduled CI batch under the four-code-commit cadence.

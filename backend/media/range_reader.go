@@ -516,16 +516,6 @@ func (r *RangeReader) wantsOpeningPrefix(ref tgclient.DocumentRef, absolute, blo
 	return !full
 }
 
-// block returns one whole block for a reader that needs it now.
-func (r *RangeReader) block(ctx context.Context, ref tgclient.DocumentRef, blockStart int64) ([]byte, error) {
-	lease, err := r.fetch(ctx, ref, blockKey(ref, blockStart), blockStart, blockLimit(ref.Size, blockStart))
-	if err != nil {
-		return nil, err
-	}
-	defer lease.Release()
-	return lease.data, nil
-}
-
 // fetch returns the bytes behind key, joining the flight already fetching them
 // or starting one. The caller waits under its own ctx; the fetch itself runs
 // on the reader's context, so an aborted HTTP request never fails a second
@@ -569,8 +559,6 @@ func (r *RangeReader) fetch(ctx context.Context, ref tgclient.DocumentRef, key s
 	return nil, context.Canceled
 }
 
-// leaseFromFlight claims the reference pre-counted when this reader joined the
-// flight. The flight is removed before done closes, so its result cannot change.
 func (r *RangeReader) leaseFromFlight(f *flight) *blockLease {
 	r.mu.Lock()
 	entry := f.entry
@@ -582,7 +570,6 @@ func (r *RangeReader) leaseFromFlight(f *flight) *blockLease {
 	return &blockLease{data: data, release: func() { r.releaseFlightData(f) }}
 }
 
-// dropFlightWaiter releases a waiter that cancelled or received an error.
 func (r *RangeReader) dropFlightWaiter(f *flight) {
 	r.mu.Lock()
 	var entry *cacheEntry
@@ -606,8 +593,6 @@ func (r *RangeReader) dropFlightWaiter(f *flight) {
 	}
 }
 
-// releaseFlightData keeps uncached flight bytes and their reservation alive
-// until the last waiter has copied the block.
 func (r *RangeReader) releaseFlightData(f *flight) {
 	r.mu.Lock()
 	if f.waiters > 0 {
@@ -631,8 +616,6 @@ func (r *RangeReader) releaseFlightData(f *flight) {
 func (r *RangeReader) flightFor(key string, ref tgclient.DocumentRef, start int64, background, speculative, waiter bool) (*flight, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	// Close the cache-miss/flight-removal race: run publishes the entry and
-	// removes its flight while holding the same lock.
 	if _, ok := r.cache.get(key); ok {
 		return nil, false
 	}

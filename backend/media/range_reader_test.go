@@ -293,13 +293,13 @@ func TestRangeReaderForegroundJoinsBackgroundFlightOnTheWire(t *testing.T) {
 	}
 
 	type result struct {
-		block []byte
+		block *blockLease
 		err   error
 	}
 	foreground := make(chan result, 1)
 	go func() {
-		block, err := reader.block(context.Background(), ref, 0)
-		foreground <- result{block: block, err: err}
+		lease, err := reader.fetch(context.Background(), ref, blockKey(ref, 0), 0, blockLimit(ref.Size, 0))
+		foreground <- result{block: lease, err: err}
 	}()
 
 	select {
@@ -317,9 +317,14 @@ func TestRangeReaderForegroundJoinsBackgroundFlightOnTheWire(t *testing.T) {
 		if res.err != nil {
 			t.Fatalf("foreground block: %v", res.err)
 		}
-		if !bytes.Equal(res.block, data) {
+		if res.block == nil {
+			t.Fatal("foreground block lease is nil")
+		}
+		if !bytes.Equal(res.block.data, data) {
+			res.block.Release()
 			t.Fatal("foreground block bytes mismatch")
 		}
+		res.block.Release()
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for foreground block")
 	}
@@ -755,15 +760,42 @@ func TestRangeReaderCancellationWhileWaitingForBudgetDoesNotFetch(t *testing.T) 
 	}
 	defer held.Release()
 	cache := newBudgetedBlockCache(defaultRangeCacheBytes, budget)
-	reader := NewRangeReader(RangeReaderConfig{Client: fake, Cache: cache})
+	readerCtx, cancelReader := context.WithCancel(context.Background())
+	reader := NewRangeReader(RangeReaderConfig{Client: fake, Cache: cache, Context: readerCtx})
 	defer reader.Close()
 
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	_, err := reader.ReadStoredAt(ctx, fake.ref(), make([]byte, 64), int64(tgclient.RangeReadMaxBytes+64))
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("ReadStoredAt error = %v, want context.Canceled", err)
+	result := make(chan error, 1)
+	go func() {
+		_, err := reader.ReadStoredAt(context.Background(), fake.ref(), make([]byte, 64), int64(tgclient.RangeReadMaxBytes+64))
+		result <- err
+	}()
+	deadline := time.Now().Add(time.Second)
+	for reader.Stats().PeakInFlight == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
 	}
+	if reader.Stats().PeakInFlight == 0 {
+		t.Fatal("range fetch did not start")
+	}
+	// Keep the full budget occupied long enough to prove this flight is
+	// blocked on admission, rather than merely cancelling before it runs.
+	select {
+	case err := <-result:
+		t.Fatalf("range read completed while the budget was full: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if calls := fake.calls(); len(calls) != 0 {
+		t.Fatalf("remote reads while waiting for budget = %+v, want none", calls)
+	}
+	cancelReader()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("ReadStoredAt error = %v, want context.Canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("range fetch did not stop after reader cancellation")
+	}
+	reader.Close()
 	if calls := fake.calls(); len(calls) != 0 {
 		t.Fatalf("remote reads = %+v, want no fetch after cancellation", calls)
 	}
