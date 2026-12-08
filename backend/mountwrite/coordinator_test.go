@@ -1656,3 +1656,130 @@ func TestCoordinatorCloseReleasesPinnedStagingRoot(t *testing.T) {
 		t.Fatalf("second coordinator close: %v", err)
 	}
 }
+
+
+func TestCoordinatorCloseWaitsForActiveOperationBeforeClosingPinnedStagingRoot(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	db := openJournalDB(t, filepath.Join(t.TempDir(), "journal.db"))
+	if err := EnsureJournalSchema(ctx, db); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+	journal, err := NewSQLiteJournal(db)
+	if err != nil {
+		t.Fatalf("new journal: %v", err)
+	}
+
+	cacheRoot := t.TempDir()
+	parent, err := os.OpenRoot(cacheRoot)
+	if err != nil {
+		t.Fatalf("open cache root: %v", err)
+	}
+	staging, err := NewDiskStagingStore(DiskStagingConfig{
+		Root:              filepath.Join(cacheRoot, "mount-staging", "42"),
+		ParentRoot:        parent,
+		RootRelative:      filepath.Join("mount-staging", "42"),
+		MaxObjectBytes:    1024,
+		MaxAggregateBytes: 2048,
+		MaxConcurrent:     1,
+	})
+	if err != nil {
+		_ = parent.Close()
+		t.Fatalf("new pinned staging store: %v", err)
+	}
+	if err := parent.Close(); err != nil {
+		t.Fatalf("close borrowed cache root: %v", err)
+	}
+
+	remote := &fakeRemote{commitStarted: make(chan struct{}), commitRelease: make(chan struct{})}
+	releaseCommit := sync.OnceFunc(func() { close(remote.commitRelease) })
+	coordinator, err := NewCoordinator(CoordinatorConfig{
+		Journal:             journal,
+		Staging:             staging,
+		Remote:              remote,
+		Invalidator:         SnapshotInvalidatorFunc(func(context.Context, SnapshotInvalidation) error { return nil }),
+		IDGenerator:         &sequenceIDGenerator{},
+		MaxActiveOperations: 1,
+		MaxQueuedOperations: 0,
+	})
+	if err != nil {
+		releaseCommit()
+		_ = staging.Close()
+		t.Fatalf("new coordinator: %v", err)
+	}
+
+	var workers sync.WaitGroup
+	t.Cleanup(func() {
+		releaseCommit()
+		workers.Wait()
+		_ = coordinator.Close(context.Background())
+	})
+	operationDone := make(chan error, 1)
+	workers.Add(1)
+	go func() {
+		defer workers.Done()
+		_, err := coordinator.Move(ctx, MoveRequest{
+			OperationID:         "close-waits-for-active",
+			DriveID:             42,
+			ObjectID:            "file-1",
+			SourceParentID:      "",
+			DestinationParentID: "folder",
+			DestinationName:     "file.txt",
+		})
+		operationDone <- err
+	}()
+
+	select {
+	case <-remote.commitStarted:
+	case <-ctx.Done():
+		t.Fatalf("operation did not reach remote commit: %v", ctx.Err())
+	}
+
+	closeDone := make(chan error, 1)
+	workers.Add(1)
+	go func() {
+		defer workers.Done()
+		closeDone <- coordinator.Close(ctx)
+	}()
+	waitForStatus(ctx, t, coordinator, Status{Accepting: false, Active: 1})
+	select {
+	case err := <-closeDone:
+		t.Fatalf("Close returned before the active operation drained: %v", err)
+	default:
+	}
+
+	// The staging descriptor must remain open while an admitted mutation is
+	// still active, otherwise its rollback/recovery path could lose its volume.
+	file, err := staging.scratch.CreateExclusive("during-drain.stage", os.O_RDWR)
+	if err != nil {
+		t.Fatalf("staging root closed before active operation drained: %v", err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatalf("close probe file: %v", err)
+	}
+	if err := staging.scratch.Remove("during-drain.stage"); err != nil {
+		t.Fatalf("remove probe file: %v", err)
+	}
+
+	releaseCommit()
+	select {
+	case err := <-operationDone:
+		if err != nil {
+			t.Fatalf("active move: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatalf("active move did not finish: %v", ctx.Err())
+	}
+	select {
+	case err := <-closeDone:
+		if err != nil {
+			t.Fatalf("close coordinator after drain: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatalf("coordinator close did not finish: %v", ctx.Err())
+	}
+	if _, err := staging.scratch.CreateExclusive("after-drain.stage", os.O_RDWR); !errors.Is(err, mountscratch.ErrClosed) {
+		t.Fatalf("staging create after Close = %v, want mountscratch.ErrClosed", err)
+	}
+}

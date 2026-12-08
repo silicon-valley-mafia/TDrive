@@ -954,3 +954,10 @@ R2 now extends this custom-cache-location PR into a process-wide RAM-budget feat
 - Code commit 2: eeb4f5a20083a260d58dfc63eefd715f7600ca86 — reject a replaced absolute child path during staging-store construction.
 - Code commit 3 is the Unicode/long-path/concurrent-call test and its log entry. All three commits in this batch use [skip ci]; the fourth code commit after run 307 must run CI.
 - CI on F4 is still pending. No Go tests or platform tests are being claimed as passed.
+
+
+### F4 lifecycle regression — close only after admitted writes drain
+
+- Added TestCoordinatorCloseWaitsForActiveOperationBeforeClosingPinnedStagingRoot. It blocks an admitted Move at the remote commit, starts Coordinator.Close, proves the coordinator has stopped accepting new work while Active remains 1, and verifies the pinned staging root is still usable during that active operation.
+- After the remote commit is released, the test waits for both Move and Close, then asserts further staging creates fail with mountscratch.ErrClosed. This would fail if Coordinator.Close closed the staging descriptor before Drain completed, or if the closeable staging root were never released.
+- This is code commit 4 after run 307. Its commit message intentionally does not include [skip ci], so it triggers the next scheduled validation run. No workflow was manually dispatched.
