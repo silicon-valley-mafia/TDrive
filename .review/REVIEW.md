@@ -513,3 +513,13 @@ From Deepesh (owner), for every agent working on this PR:
 - **At most one CI-triggering code commit per 10 minutes.** Batch your code changes and push them as one commit per window, instead of several code pushes back to back. Each push queues the full 11-job workflow (3 of them on scarce macOS runners), and on this branch a new push cancels the run still in progress, including macOS jobs that waited a long time for a runner.
 - **Never hide code under `[skip ci]`** to get around this: every commit that changes code must run CI.
 
+
+## 2026-12-08 22:10 UTC - run 48171067920 (head f845e81): DEFECT - a test file was cut off and committed
+
+- **DEFECT (blocking): `backend/datadir/datadir_test.go` is truncated.** Commit `dc03ebe` ("fix: retain cache journal until mount recovery [skip ci]") shows +71 / -982 lines: the file went from 90,015 bytes (blob `bd245fdd` at `ee03d36`) to 60,031 bytes. It now ends mid-line at 1683 (`base := fil`), and line 1684 is literally `...[32751 more characters cut]` - a tool-output truncation marker written into the source. Go stops at that line, so tests, race, static, Linux and Windows builds all fail with `datadir_test.go:1684:1: expected statement, found '...'`. About 30 KB of tests (from `TestOpenCacheFileTreatsWindowsFileSymlinkToJunctionBackedCacheAsCacheOwned` to the end) are gone.
+- **Fix:** restore the file from `ee03d36` (`git show ee03d36:backend/datadir/datadir_test.go`), then re-apply only the +71 lines `dc03ebe` meant to add. Do not rebuild the lost tests from memory. Check the result: no `characters cut]` anywhere, and a size near 90 KB plus your additions.
+- **Also cut:** `.review/AGENT-LOG.md` line 494-495 (RAM budget section) stops mid-sentence at "It " followed by `...[29398 more characters cut]`. This is older and doc-only; restore it from the commit before the cut if you still have it.
+- **Why it was not caught:** `dc03ebe` and two other code commits went in under `[skip ci]`, so no CI ran on them. This is exactly what the 22:00 UTC owner rule above forbids.
+- **Prevention:** before every commit run `git diff --stat` and reject any commit where a file loses far more lines than intended, and `git grep -n "characters cut]"` must return nothing.
+- Good news in the same run: **WebKit media contracts passed** (the first time it got a Mac on this PR). Android, bindings and browser contracts passed. iOS and darwin are still queued for a Mac.
+
