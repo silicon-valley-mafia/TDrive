@@ -47,6 +47,32 @@ describe('browser drop payload classifier', () => {
         });
     });
 
+    it('accepts a plain-text HTTP(S) URL when richer URL formats are absent', () => {
+        expect(readDropPayload(transfer({
+            'text/plain': '  https://cdn.test/plain-video.mp4  ',
+        })).toEqual({
+            kind: 'urls',
+            urls: ['https://cdn.test/plain-video.mp4'],
+            source: 'text/plain',
+        });
+    });
+
+    it('bounds both FileList and DataTransfer.items to 21 entries', () => {
+        const files = Array.from({ length: 25 }, (_, index) =>
+            new File([String(index)], `file-${index}.png`, { type: 'image/png' }),
+        );
+        const fromFiles = readDropPayload(transfer({}, files));
+        expect(fromFiles.kind).toBe('files');
+        if (fromFiles.kind === 'files') expect(fromFiles.files).toHaveLength(21);
+
+        const items = files.map((file) =>
+            ({ kind: 'file', getAsFile: () => file }) as unknown as DataTransferItem,
+        );
+        const fromItems = readDropPayload(transfer({}, [], items));
+        expect(fromItems.kind).toBe('files');
+        if (fromItems.kind === 'files') expect(fromItems.files).toHaveLength(21);
+    });
+
     it('reads Firefox URL drags from the first text/x-moz-url line', () => {
         expect(readDropPayload(transfer({
             'text/x-moz-url': 'https://cdn.test/lecture.mp4\r\nLecture recording',

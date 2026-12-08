@@ -46,9 +46,11 @@ function isSupportedDrag(event: DragEvent) {
     if (offered.some((type) => ['Files', 'text/uri-list', 'text/x-moz-url', 'text/html'].includes(type))) {
         return true;
     }
-    return offered.includes('text/plain')
-        && isFileListTarget(event.target)
-        && readDropPayload(transfer).kind !== 'unsupported';
+    // Accept plain text on the non-editable import surface even when it
+    // is not a usable URL. The resulting drop event can show explicit
+    // unsupported feedback (notably for blob: URLs) instead of being silently
+    // discarded by browsers that require dragover.preventDefault().
+    return offered.includes('text/plain') && isFileListTarget(event.target);
 }
 
 function isFileListTarget(target: EventTarget | null): boolean {
@@ -62,7 +64,9 @@ function handleDropPayload(event: DragEvent | ClipboardEvent, transfer: DataTran
     if (payload.kind === 'files') {
         event.preventDefault();
         event.stopPropagation();
-        if (typeof DragEvent !== 'undefined' && event instanceof DragEvent && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
+        const x = event.type === 'drop' ? (event as DragEvent).clientX : Number.NaN;
+        const y = event.type === 'drop' ? (event as DragEvent).clientY : Number.NaN;
+        if (Number.isFinite(x) && Number.isFinite(y)) {
             // Wails' native path event wins for ordinary OS file drops. Delay
             // the browser-byte fallback briefly so the native event can arrive.
             if (consumeNativeFileDropMatch(event.clientX, event.clientY)) return;
@@ -75,8 +79,6 @@ function handleDropPayload(event: DragEvent | ClipboardEvent, transfer: DataTran
                 return;
             }
             const importFiles = captureBrowserFileImport(payload.files);
-            const x = event.clientX;
-            const y = event.clientY;
             const timer = setTimeout(() => {
                 browserFileDropTimers.delete(timer);
                 if (!consumeNativeFileDropMatch(x, y)) importFiles();

@@ -29,6 +29,12 @@ function fileDrag(type: string, kinds: string[], values: Record<string, string> 
     const event = typeof DragEvent !== 'undefined'
         ? new DragEvent(type, { bubbles: true, cancelable: true, clientX: 240, clientY: 180 })
         : new Event(type, { bubbles: true, cancelable: true });
+    if (typeof DragEvent === 'undefined' || !(event instanceof DragEvent)) {
+        Object.defineProperties(event, {
+            clientX: { value: 240 },
+            clientY: { value: 180 },
+        });
+    }
     Object.defineProperty(event, 'dataTransfer', { value: {
         types: kinds,
         files,
@@ -199,6 +205,50 @@ describe('drop overlay', () => {
 
         vi.advanceTimersByTime(250);
         expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenCalledTimes(10);
+    });
+
+    it('shows unsupported feedback for a blob-only plain-text browser drag', () => {
+        const list = document.getElementById('file-list')!;
+        const values = { 'text/plain': 'blob:https://example.test/opaque-token' };
+
+        const dragOver = fileDrag('dragover', ['text/plain'], values);
+        list.dispatchEvent(dragOver);
+        expect(dragOver.defaultPrevented).toBe(true);
+
+        const drop = fileDrag('drop', ['text/plain'], values);
+        list.dispatchEvent(drop);
+        expect(drop.defaultPrevented).toBe(true);
+        expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
+            level: 'warning',
+            title: 'Browser item cannot be imported',
+            body: 'Save the file first, then drop or paste it into TDrive.',
+        }));
+    });
+
+    it('shows unsupported feedback for ordinary plain-text drops on the import surface', () => {
+        const list = document.getElementById('file-list')!;
+        const dragOver = fileDrag('dragover', ['text/plain'], { 'text/plain': 'not a file URL' });
+        list.dispatchEvent(dragOver);
+        expect(dragOver.defaultPrevented).toBe(true);
+
+        const drop = fileDrag('drop', ['text/plain'], { 'text/plain': 'not a file URL' });
+        list.dispatchEvent(drop);
+        expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
+            level: 'warning',
+            title: 'Browser item cannot be imported',
+            body: 'Drop a direct HTTP or HTTPS file link, or an image or video, into TDrive.',
+        }));
+    });
+
+    it('does not intercept ordinary text paste inside an editable control', () => {
+        const input = document.createElement('textarea');
+        document.getElementById('file-list')!.append(input);
+        const paste = clipboardPaste({ 'text/plain': 'ordinary note text' });
+
+        input.dispatchEvent(paste);
+
+        expect(paste.defaultPrevented).toBe(false);
+        expect(mocks.notify).not.toHaveBeenCalled();
     });
 
     it('accepts a browser File drag over the file list so the DOM drop event can arrive', () => {

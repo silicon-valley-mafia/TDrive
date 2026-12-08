@@ -33,10 +33,9 @@ export function consumeNativeFileDropMatch(x: number, y: number): boolean {
         pendingNativeFileDrops.splice(index, 1);
         return true;
     }
-    // Preserve the previous one-shot behavior for an unmatched fallback event:
-    // it consumes the oldest native notification instead of letting it suppress
-    // a later, unrelated browser drop at a coincidentally similar position.
-    if (pendingNativeFileDrops.length > 0) pendingNativeFileDrops.shift();
+    // A browser callback can arrive before a different native callback that
+    // belongs to a later drop. Keep unmatched notifications available for their
+    // own coordinate match; stale entries expire through discardExpired().
     return false;
 }
 

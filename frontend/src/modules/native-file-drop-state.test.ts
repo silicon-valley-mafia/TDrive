@@ -14,9 +14,13 @@ describe('native file-drop precedence', () => {
         expect(consumeNativeFileDropMatch(240, 180)).toBe(false);
     });
 
-    it('does not suppress a browser File drop at a different location', () => {
+    it('preserves another native notification when a browser drop does not match its coordinates', () => {
         noteNativeFileDrop(240, 180);
+        noteNativeFileDrop(520, 340);
+
         expect(consumeNativeFileDropMatch(400, 300)).toBe(false);
+        expect(consumeNativeFileDropMatch(520, 340)).toBe(true);
+        expect(consumeNativeFileDropMatch(240, 180)).toBe(true);
         expect(consumeNativeFileDropMatch(240, 180)).toBe(false);
     });
 
