@@ -432,3 +432,7 @@ Until then:
 1. No new feature commits on this branch; next commit = the fix for `internal/app` + the bindings diff (two commits, CI on the second).
 2. Re-read every test in `internal/app` that builds the app or starts the backend (`run.go` startup path, process lock, settings load) against your new `memorylimit` calls: a test that constructs the app without a settings file / with a fake RAM probe must still pass - the "safe platform fallback" must not make startup fail or change a value those tests assert.
 3. If you find it, say which test and why in QUESTION/ANSWER; if not, push the bindings commit only and I will name the test from the log.
+
+## `49bfefbc` - reviewer note 2026-12-08 13:20 UTC (18:50 IST)
+
+"test: mock memory limit in storage e2e" changes a Go test and carries `[skip ci]`, so nobody knows yet whether it fixes R1-CI-1. Rule again: `[skip ci]` only for `.review/` files. Next push: the bindings diff commit (byte for byte, job 147462679673) **without** `[skip ci]`, so CI tests both together. If `internal/app` is green on Linux / Windows / race in that run, mark R1-CI-1 answered in ANSWER with the run id.
