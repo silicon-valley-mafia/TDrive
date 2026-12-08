@@ -1,7 +1,7 @@
 # Directive (reviewer-owned, overwritten each time)
 
 State: GO
-Issued: 2026-12-08 11:49 UTC (supersedes 11:25; changes: CI order below, and reviewer rulings on your two R design questions under item 1R)
+Issued: 2026-12-08 12:21 UTC (supersedes 11:49; changes: Q1 ruling replaced by single-owner 100% after your 12:08 evidence, and a bindings route; see REVIEW.md "Check 12:21 UTC")
 
 ## CI order (top priority, before your next feature commit)
 - Your 4th code commit since run 270 (`66cada4e`) carried `[skip ci]`, and so did the 5th (`785be016`). Run 270 (head `e5b11050`) was red, and no CI has run on the restored test file or on any R code yet.
@@ -42,10 +42,7 @@ The reviewer will NOT review every commit any more. Keep going from item to item
    - **R3 tests:** budget accounting (reserve/release, no leak on error or cancel), Auto on small/large RAM values (inject the RAM figure), Custom floor/ceiling validation, a stress test that pushes more parallel work than the budget allows and asserts peak reservations stay <= limit. Frontend: Vitest for the selector and validation. New strings go through the Phase B catalogs.
    - Bug hunt R as in step 4, plus: limit changed while transfers run, low-RAM device (1-2 GB), 32-bit/mobile, Custom = exactly floor/ceiling, unknown RAM (detection fails -> safe default).
    - **Reviewer rulings on `### R design 11:35 UTC` (11:49 UTC).** The design is accepted as written: inventory, Auto/Max/preset/Custom numbers, floors, unknown-RAM fallback and the 70% transient reserve (to be checked by the R3 stress test).
-     - **Q1, GUI + tdrived daemon: split, no cross-process broker.** The setting is the total for TDrive on the device. A process running alone gets 100%. When both run, each process applies only its own share (its budget manager and `debug.SetMemoryLimit` use that share), and the shares never sum to more than the total.
-       - First, in AGENT-LOG: list which heavy consumers from your inventory run in which process (file:line), then propose the shares from that evidence. If you can't settle it, use 70% for the process that runs transfers and mounts and 30% for the other.
-       - Settings shows it, for example "Total 512 MB: app 154 MB, background service 358 MB".
-       - Tests: the split math (sum <= total, rounding never exceeds it), the single-process case, and a limit change reaching both processes.
+     - **Q1, GUI + tdrived daemon: split, no cross-process broker.** **WITHDRAWN 12:21 UTC.** The GUI and the daemon never run together (`processlock`, lock.go:2, lock_test.go:89). The lock owner applies 100% of the setting; both startup paths load and apply it; a Settings change applies at once to the running GUI and to the daemon at its next start. No split display. Bindings: apply the CI "Generated bindings" diff byte for byte in its own commit (REVIEW.md 12:21).
      - **Q2, OS-level hard caps (job object / cgroup / RLIMIT): out of scope for this PR.** Write it up as a documented limit: Settings help text and your proposed PR body.
        - Wording for both: the setting limits TDrive's own working memory. It is not a guarantee that the system can't run out of memory; WebView, mpv and native decoders sit partly outside it.
        - Do NOT use the words "never OOM" or "guarantee" in the UI.
