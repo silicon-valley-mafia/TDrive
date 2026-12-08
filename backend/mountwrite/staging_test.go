@@ -447,3 +447,72 @@ func TestDiskStagingStoreRejectsSymlinkedLegacyStageFile(t *testing.T) {
 		t.Fatalf("outside target was affected: %v", err)
 	}
 }
+
+func TestDiskStagingStoreKeepsWritesOnOpenedRootAfterPathReplacement(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming an opened cache directory is not supported on Windows")
+	}
+	cacheRoot := filepath.Join(t.TempDir(), "TDrive")
+	if err := os.Mkdir(cacheRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	parent, err := os.OpenRoot(cacheRoot)
+	if err != nil {
+		t.Fatalf("open cache root: %v", err)
+	}
+	stagingRoot := filepath.Join(cacheRoot, "mount-staging", "42")
+	store, err := NewDiskStagingStore(DiskStagingConfig{
+		Root:              stagingRoot,
+		ParentRoot:        parent,
+		RootRelative:      filepath.Join("mount-staging", "42"),
+		MaxObjectBytes:    1024,
+		MaxAggregateBytes: 2048,
+		MaxConcurrent:     1,
+	})
+	if err != nil {
+		_ = parent.Close()
+		t.Fatalf("new pinned staging store: %v", err)
+	}
+	if err := parent.Close(); err != nil {
+		t.Fatalf("close borrowed cache root: %v", err)
+	}
+	defer store.Close()
+
+	movedRoot := cacheRoot + "-opened"
+	if err := os.Rename(cacheRoot, movedRoot); err != nil {
+		t.Fatalf("move opened cache root: %v", err)
+	}
+	if err := os.MkdirAll(stagingRoot, 0o700); err != nil {
+		t.Fatalf("replace staging path: %v", err)
+	}
+
+	payload := []byte("must remain on the opened cache volume")
+	staged, err := store.Stage(context.Background(), plaintextStageRequest("root-replaced", int64(len(payload)), 0), bytes.NewReader(payload))
+	if err != nil {
+		t.Fatalf("stage after root replacement: %v", err)
+	}
+	pinnedPath := filepath.Join(movedRoot, "mount-staging", "42", staged.Key)
+	if got, err := os.ReadFile(pinnedPath); err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("staged data on originally opened root = %q, %v; want %q", got, err, payload)
+	}
+	replacementPath := filepath.Join(stagingRoot, staged.Key)
+	if _, err := os.Lstat(replacementPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("staging wrote through replaced path %q: %v", replacementPath, err)
+	}
+
+	reader, err := store.Open(staged)
+	if err != nil {
+		t.Fatalf("open stage after root replacement: %v", err)
+	}
+	got, readErr := io.ReadAll(reader)
+	closeErr := reader.Close()
+	if readErr != nil || closeErr != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("read stage after root replacement: got=%q read=%v close=%v", got, readErr, closeErr)
+	}
+	if err := store.Remove(context.Background(), staged); err != nil {
+		t.Fatalf("remove stage after root replacement: %v", err)
+	}
+	if _, err := os.Lstat(pinnedPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stage remained on opened root after removal: %v", err)
+	}
+}

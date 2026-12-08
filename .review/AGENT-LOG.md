@@ -899,3 +899,22 @@ R2 now extends this custom-cache-location PR into a process-wide RAM-budget feat
 - The corrected test holds the entire aggregate budget with an external reservation, starts a reader-owned fetch with a live caller context, waits for `PeakInFlight`, proves the operation remains blocked and issues no remote range calls while capacity is unavailable, then cancels the reader context and checks that the waiter returns `context.Canceled` without a fetch or reservation leak.
 - The test that observes a foreground waiter joining a background flight now retains the returned `blockLease` until after comparing its bytes. The bytes-returning `block()` helper (which released the lease before the caller finished observing the data) is removed.
 - This patch is not marked DONE yet: the repository requires Go 1.26.11 while the local runtime is Go 1.23.2; this correction awaits the next scheduled CI batch under the four-code-commit cadence.
+
+
+## CI closeout — run 48134016311 (HEAD 2ac18abac725c61e18b6cb1064c63bad46985b2e)
+
+- Tests and frontend build: **success** (frontend typecheck, lint, coverage tests/build, Go tests and Go vet).
+- Targeted race detector: **success**, including the explicit verbose `./internal/app` race test.
+- Static/vulnerability analysis, generated bindings, browser frontend contracts, WebKit media contracts, iOS simulator/device build, Android, Wails Linux and Wails Windows: **success**.
+- Wails macOS/arm64: **cancelled — not run to completion**. Windows Store sideload package: **skipped**. No executed job failed; overall workflow conclusion is failure solely because the macOS job was cancelled. No rerun or manual dispatch was issued.
+- The corrected R2 range-reader cancellation and lease-lifetime regression tests in `2ac18aba` passed the Go test suite and targeted race job.
+- Cadence correction: `2ac18aba` did not contain the required `[skip ci]` marker for the first code commit after run 305, so GitHub started run 307 earlier than intended. This deviation is recorded; future code commits follow the four-code-commit cadence.
+
+## Phase A F4 — pin mounted-write staging to the selected cache volume (in progress)
+
+- The active writer already resolves its staging path under `datadir.CacheDir()`, but `mountscratch.NewStore` previously retained only the absolute pathname. Active `CreateExclusive`, `Open`, `Lstat`, and `Remove` calls then used path-based OS operations. If a removable cache volume was unmounted after writer construction, the same mount-point path could resolve to the underlying filesystem.
+- The in-progress fix adds `datadir.OpenCacheDir()`: it validates the selected volume, opens the cache directory as an `os.Root`, and rechecks that the path still identifies the opened directory. The writer borrows this parent root during adapter construction; `mountscratch.Store` opens and owns the `mount-staging/<driveID>` child root using root-relative operations.
+- Active staging creation, open, stat and removal now go through the pinned child root. The returned staged path remains an absolute display/recovery path; it is not used for active I/O. Legacy staging roots retain their existing guarded compatibility path.
+- `Coordinator.Close` now drains admitted writes before closing a closeable staging store. This keeps the root handle valid through staged-file operations and releases it after orderly unmount.
+- Regression tests added for cache-root replacement, staging-root replacement, symlinked staging components, and coordinator close releasing its pinned staging descriptor. These tests are authored but not yet run: the local toolchain is Go 1.23.2 while the repository requires Go 1.26.11.
+- This is a cache-volume path/lifecycle correction for F4, not a new RAM-budget feature. The reviewer’s RAM-budget HOLD remains in force; no budget code or call sites were added. The present commit is code commit 1 after run 307 and therefore carries `[skip ci]`.

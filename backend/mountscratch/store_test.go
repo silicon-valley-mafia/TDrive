@@ -2,6 +2,7 @@ package mountscratch
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -134,5 +135,112 @@ func TestNewStoreValidatesConfiguration(t *testing.T) {
 		if _, err := NewStore(config); !errors.Is(err, ErrInvalidConfig) {
 			t.Fatalf("config %#v error = %v, want ErrInvalidConfig", config, err)
 		}
+	}
+}
+
+func TestStoreKeepsOperationsOnOpenedRootAfterPathReplacement(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming an opened directory is not supported on Windows")
+	}
+	base := t.TempDir()
+	parent, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatalf("open parent root: %v", err)
+	}
+	store, err := NewStore(Config{
+		Root:         filepath.Join(base, "scratch"),
+		ParentRoot:   parent,
+		RootRelative: "scratch",
+		MaxBytes:     32,
+	})
+	if err != nil {
+		_ = parent.Close()
+		t.Fatalf("new pinned store: %v", err)
+	}
+	if err := parent.Close(); err != nil {
+		t.Fatalf("close borrowed parent: %v", err)
+	}
+	defer store.Close()
+
+	moved := base + "-opened"
+	if err := os.Rename(base, moved); err != nil {
+		t.Fatalf("move opened parent: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(moved) })
+	if err := os.MkdirAll(filepath.Join(base, "scratch"), 0o700); err != nil {
+		t.Fatalf("replace parent path: %v", err)
+	}
+
+	file, err := store.CreateExclusive("pinned.tmp", os.O_RDWR)
+	if err != nil {
+		t.Fatalf("create after path replacement: %v", err)
+	}
+	if _, err := file.WriteString("pinned"); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	pinnedPath := filepath.Join(moved, "scratch", "pinned.tmp")
+	if data, err := os.ReadFile(pinnedPath); err != nil || string(data) != "pinned" {
+		t.Fatalf("pinned file = %q, %v", data, err)
+	}
+	replacementPath := filepath.Join(base, "scratch", "pinned.tmp")
+	if _, err := os.Lstat(replacementPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("created through replaced path %q: %v", replacementPath, err)
+	}
+
+	opened, err := store.Open("pinned.tmp")
+	if err != nil {
+		t.Fatalf("open pinned file: %v", err)
+	}
+	data, readErr := io.ReadAll(opened)
+	closeErr := opened.Close()
+	if readErr != nil || closeErr != nil || string(data) != "pinned" {
+		t.Fatalf("read pinned file = %q read=%v close=%v", data, readErr, closeErr)
+	}
+	if info, err := store.Lstat("pinned.tmp"); err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("lstat pinned file = %v, %v", info, err)
+	}
+	if err := store.Remove("pinned.tmp"); err != nil {
+		t.Fatalf("remove pinned file: %v", err)
+	}
+	if _, err := os.Lstat(pinnedPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("pinned file remains: %v", err)
+	}
+
+	if err := store.Close(); err != nil {
+		t.Fatalf("close pinned store: %v", err)
+	}
+	if _, err := store.CreateExclusive("after-close.tmp", os.O_RDWR); !errors.Is(err, ErrClosed) {
+		t.Fatalf("create after close error = %v, want ErrClosed", err)
+	}
+}
+
+func TestNewStoreRejectsSymlinkedRootComponent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating directory symlinks may require elevated privileges on Windows")
+	}
+	base := t.TempDir()
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(base, "linked")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	parent, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parent.Close()
+	if _, err := NewStore(Config{
+		Root:         filepath.Join(base, "linked", "scratch"),
+		ParentRoot:   parent,
+		RootRelative: filepath.Join("linked", "scratch"),
+		MaxBytes:     10,
+	}); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("new store through symlink = %v, want ErrInvalidConfig", err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "scratch")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("symlink target was modified: %v", err)
 	}
 }

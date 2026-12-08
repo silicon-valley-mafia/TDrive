@@ -739,6 +739,67 @@ func CacheDir() (string, error) {
 	return ensureCacheDirOnOpenBase(root, base, baseInfo, marker, markerRequired)
 }
 
+// OpenCacheDir returns the selected cache directory and pins it with an
+// os.Root. The path is checked against the opened directory before and after
+// volume validation, so a removed or replaced mount cannot redirect later
+// staging operations into the underlying mount-point directory.
+func OpenCacheDir() (string, *os.Root, error) {
+	mu.RLock()
+	configuredBase := cacheOverride
+	configuredMarker := cacheMarker
+	markerRequired := cacheMarkerRequired
+	unavailable := cacheUnavailable
+	mu.RUnlock()
+	if unavailable {
+		return "", nil, ErrCacheUnavailable
+	}
+
+	directory, err := CacheDir()
+	if err != nil {
+		return "", nil, err
+	}
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		return "", nil, fmt.Errorf("datadir: open cache directory root: %w", err)
+	}
+	closeOnError := func(cause error) (string, *os.Root, error) {
+		_ = root.Close()
+		return "", nil, cause
+	}
+	openedInfo, err := root.Stat(".")
+	if err != nil {
+		return closeOnError(fmt.Errorf("datadir: inspect opened cache directory: %w", err))
+	}
+	pathInfo, err := os.Lstat(directory)
+	if err != nil {
+		return closeOnError(fmt.Errorf("datadir: inspect cache directory path: %w", err))
+	}
+	if !pathInfo.IsDir() || pathInfo.Mode()&os.ModeSymlink != 0 || !os.SameFile(openedInfo, pathInfo) {
+		return closeOnError(fmt.Errorf("%w: cache directory changed while opening", ErrCacheUnavailable))
+	}
+
+	if err := ValidateCacheVolume(); err != nil {
+		return closeOnError(err)
+	}
+	pathInfo, err = os.Lstat(directory)
+	if err != nil || !pathInfo.IsDir() || pathInfo.Mode()&os.ModeSymlink != 0 || !os.SameFile(openedInfo, pathInfo) {
+		if err != nil {
+			return closeOnError(fmt.Errorf("datadir: recheck cache directory path: %w", err))
+		}
+		return closeOnError(fmt.Errorf("%w: cache directory changed during volume validation", ErrCacheUnavailable))
+	}
+	mu.RLock()
+	stillSelected := cacheOverride == configuredBase &&
+		cacheMarker == configuredMarker &&
+		cacheMarkerRequired == markerRequired &&
+		cacheUnavailable == unavailable
+	mu.RUnlock()
+	if !stillSelected {
+		return closeOnError(fmt.Errorf("%w: cache selection changed while opening", ErrCacheUnavailable))
+	}
+	return directory, root, nil
+}
+
 // resolveDefaultCacheDir keeps disposable cache data separate from TDrive's
 // persistent data and isolates nonstandard Windows APPDATA profiles that share
 // one LOCALAPPDATA root.

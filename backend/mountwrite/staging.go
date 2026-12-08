@@ -24,6 +24,8 @@ const stagingBufferSize = 256 * 1024
 
 type DiskStagingConfig struct {
 	Root              string
+	ParentRoot        *os.Root
+	RootRelative      string
 	LegacyRoots       []string
 	MaxObjectBytes    int64
 	MaxAggregateBytes int64
@@ -50,6 +52,8 @@ func NewDiskStagingStore(config DiskStagingConfig) (*DiskStagingStore, error) {
 	}
 	scratch, err := mountscratch.NewStore(mountscratch.Config{
 		Root:            config.Root,
+		ParentRoot:      config.ParentRoot,
+		RootRelative:    config.RootRelative,
 		MaxBytes:        config.MaxAggregateBytes,
 		AccountExisting: true,
 	})
@@ -76,6 +80,12 @@ func (s *DiskStagingStore) UsedBytes() int64 {
 	s.legacyMu.Lock()
 	defer s.legacyMu.Unlock()
 	return s.scratch.UsedBytes() + s.legacyBytes
+}
+
+// Close releases the pinned staging directory after the coordinator has
+// drained admitted writes.
+func (s *DiskStagingStore) Close() error {
+	return s.scratch.Close()
 }
 
 func (s *DiskStagingStore) Stage(ctx context.Context, request StageRequest, source io.Reader) (StagedObject, error) {
@@ -119,7 +129,12 @@ func (s *DiskStagingStore) Stage(ctx context.Context, request StageRequest, sour
 		}
 		return StagedObject{}, fmt.Errorf("create staged file: %w", err)
 	}
-	path := file.Name()
+	path, err := s.scratch.FilePath(key)
+	if err != nil {
+		_ = file.Close()
+		_ = s.scratch.Remove(key)
+		return StagedObject{}, fmt.Errorf("resolve staged file path: %w", err)
+	}
 
 	slog.Debug("mountwrite: staging started", "operation_id", request.OperationID,
 		"plaintext_size", request.PlaintextSize, "encrypted", request.EncryptionVersion != EncryptionNone)
@@ -130,7 +145,7 @@ func (s *DiskStagingStore) Stage(ctx context.Context, request StageRequest, sour
 	}
 	if stageErr != nil {
 		slog.Warn("mountwrite: staging failed", "operation_id", request.OperationID, "error", stageErr)
-		removeErr := os.Remove(path)
+		removeErr := s.scratch.Remove(key)
 		if removeErr == nil || errors.Is(removeErr, os.ErrNotExist) {
 			s.releaseBytes(reserved)
 			return StagedObject{}, stageErr
@@ -313,7 +328,7 @@ func (s *DiskStagingStore) Open(staged StagedObject) (ReadSeekCloser, error) {
 		}
 	}
 	if file == nil {
-		file, err = os.Open(activePath)
+		file, err = s.scratch.Open(staged.Key)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				return nil, ErrNotFound
@@ -376,7 +391,7 @@ func (s *DiskStagingStore) Remove(ctx context.Context, staged StagedObject) erro
 			return s.removeLegacyStagedFile(legacyRoot, staged.Key)
 		}
 	}
-	info, err := os.Lstat(path)
+	info, err := s.scratch.Lstat(staged.Key)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
@@ -386,7 +401,7 @@ func (s *DiskStagingStore) Remove(ctx context.Context, staged StagedObject) erro
 	if !info.Mode().IsRegular() {
 		return ErrInvalidRequest
 	}
-	if err := os.Remove(path); err != nil {
+	if err := s.scratch.Remove(staged.Key); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
@@ -405,7 +420,7 @@ func (s *DiskStagingStore) RemoveOperation(ctx context.Context, operationID stri
 	if err != nil {
 		return err
 	}
-	if _, err := os.Lstat(activePath); err == nil {
+	if _, err := s.scratch.Lstat(key); err == nil {
 		return s.Remove(ctx, StagedObject{Key: key, Path: activePath})
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("inspect staged file: %w", err)

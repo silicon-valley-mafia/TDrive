@@ -7,10 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 	"time"
+
+	"TDrive/backend/mountscratch"
 )
 
 func TestCoordinatorPutCommitsBeforeInvalidatingAndReturnsCommittedResult(t *testing.T) {
@@ -1598,3 +1601,58 @@ var _ Remote = (*fakeRemote)(nil)
 var _ Remote = (*concurrencyRemote)(nil)
 var _ SnapshotInvalidator = (*fakeInvalidator)(nil)
 var _ = (*sql.DB)(nil)
+
+func TestCoordinatorCloseReleasesPinnedStagingRoot(t *testing.T) {
+	ctx := context.Background()
+	db := openJournalDB(t, filepath.Join(t.TempDir(), "journal.db"))
+	if err := EnsureJournalSchema(ctx, db); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+	journal, err := NewSQLiteJournal(db)
+	if err != nil {
+		t.Fatalf("new journal: %v", err)
+	}
+
+	cacheRoot := t.TempDir()
+	parent, err := os.OpenRoot(cacheRoot)
+	if err != nil {
+		t.Fatalf("open cache root: %v", err)
+	}
+	staging, err := NewDiskStagingStore(DiskStagingConfig{
+		Root:              filepath.Join(cacheRoot, "mount-staging", "42"),
+		ParentRoot:        parent,
+		RootRelative:      filepath.Join("mount-staging", "42"),
+		MaxObjectBytes:    1024,
+		MaxAggregateBytes: 2048,
+		MaxConcurrent:     1,
+	})
+	if err != nil {
+		_ = parent.Close()
+		t.Fatalf("new pinned staging store: %v", err)
+	}
+	if err := parent.Close(); err != nil {
+		t.Fatalf("close borrowed cache root: %v", err)
+	}
+
+	coordinator, err := NewCoordinator(CoordinatorConfig{
+		Journal:             journal,
+		Staging:             staging,
+		Remote:              &fakeRemote{},
+		Invalidator:         &fakeInvalidator{},
+		IDGenerator:         &sequenceIDGenerator{},
+		MaxActiveOperations: 1,
+		MaxQueuedOperations: 0,
+	})
+	if err != nil {
+		t.Fatalf("new coordinator: %v", err)
+	}
+	if err := coordinator.Close(ctx); err != nil {
+		t.Fatalf("close coordinator: %v", err)
+	}
+	if _, err := staging.scratch.CreateExclusive("after-close.stage", 0); !errors.Is(err, mountscratch.ErrClosed) {
+		t.Fatalf("create through closed staging store = %v, want mountscratch.ErrClosed", err)
+	}
+	if err := coordinator.Close(ctx); err != nil {
+		t.Fatalf("second coordinator close: %v", err)
+	}
+}

@@ -1480,6 +1480,7 @@ func TestCacheDirRejectsReplacedBaseBeforeCreatingCacheChild(t *testing.T) {
 	if err := os.Rename(base, relocated); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = os.RemoveAll(relocated) })
 	if err := os.Mkdir(base, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -2548,3 +2549,47 @@ func TestCreateCacheTempErrorNamesUnavailableCustomCacheFolder(t *testing.T) {
 	}
 }
 
+
+func TestOpenCacheDirKeepsSelectedVolumeDescriptorAfterPathReplacement(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming an opened cache directory is not supported on Windows")
+	}
+	clearOverride(t)
+	base := t.TempDir()
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, marker)
+	cacheDir, root, err := OpenCacheDir()
+	if err != nil {
+		t.Fatalf("open cache directory: %v", err)
+	}
+	defer root.Close()
+
+	relocated := base + "-opened"
+	if err := os.Rename(base, relocated); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := root.OpenFile("pinned-staging-root-test", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatalf("create through opened cache directory: %v", err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	pinnedPath := filepath.Join(relocated, appDir, "pinned-staging-root-test")
+	if _, err := os.Stat(pinnedPath); err != nil {
+		t.Fatalf("file was not created on originally selected cache volume %q: %v", pinnedPath, err)
+	}
+	replacementPath := filepath.Join(cacheDir, "pinned-staging-root-test")
+	if _, err := os.Lstat(replacementPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("cache write followed replaced mount path %q: %v", replacementPath, err)
+	}
+}

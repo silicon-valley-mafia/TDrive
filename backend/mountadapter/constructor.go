@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"os"
 
 	"TDrive/backend/mountfs"
 	"TDrive/backend/mountwrite"
@@ -34,6 +35,8 @@ type Config struct {
 	Policy               DrivePolicy
 	DB                   *sql.DB
 	StagingRoot          string
+	StagingParentRoot    *os.Root
+	StagingRootRelative  string
 	LegacyStagingRoots   []string
 	Resolver             Resolver
 	Remote               mountwrite.Remote
@@ -119,6 +122,8 @@ func buildCoordinator(ctx context.Context, config Config) (*mountwrite.Coordinat
 	}
 	staging, err := mountwrite.NewDiskStagingStore(mountwrite.DiskStagingConfig{
 		Root:              config.StagingRoot,
+		ParentRoot:        config.StagingParentRoot,
+		RootRelative:      config.StagingRootRelative,
 		LegacyRoots:       config.LegacyStagingRoots,
 		MaxObjectBytes:    positiveInt64(config.MaxObjectBytes, defaultMaxObjectBytes),
 		MaxAggregateBytes: positiveInt64(config.MaxAggregateBytes, defaultMaxObjectBytes),

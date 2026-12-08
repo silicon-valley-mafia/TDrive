@@ -82,10 +82,15 @@ func (builder engineWriterBuilder) Build(ctx context.Context, drive Drive, files
 	if err != nil {
 		return nil, fmt.Errorf("%w: writable Telegram adapter is unavailable", ErrInvalidConfiguration)
 	}
-	cacheRoot, err := datadir.CacheDir()
+	cacheRoot, cacheRootHandle, err := datadir.OpenCacheDir()
 	if err != nil {
 		return nil, fmt.Errorf("%w: writable cache directory is unavailable: %w", ErrInvalidConfiguration, err)
 	}
+	defer func() {
+		if err := cacheRootHandle.Close(); err != nil {
+			slog.Warn("mountcontroller: close borrowed cache root", "drive_id", drive.ID, "error", err)
+		}
+	}()
 
 	canonical, err := mountadapter.New(ctx, mountadapter.Config{
 		DriveID: drive.ID,
@@ -98,6 +103,8 @@ func (builder engineWriterBuilder) Build(ctx context.Context, drive Drive, files
 		MasterKeys:           masterKeys,
 		DB:                   backend.DB,
 		StagingRoot:          writerStagingRoot(cacheRoot, drive.ID),
+		StagingParentRoot:    cacheRootHandle,
+		StagingRootRelative:  filepath.Join("mount-staging", strconv.FormatInt(drive.ID, 10)),
 		LegacyStagingRoots:   writerLegacyStagingRoots(cacheRoot, drive.ID),
 		Resolver:             resolver,
 		Remote:               remote,
