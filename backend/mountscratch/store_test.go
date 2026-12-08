@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -273,5 +275,70 @@ func TestNewStoreRejectsDisplayPathReplacedDuringConstruction(t *testing.T) {
 		MaxBytes:     10,
 	}); !errors.Is(err, ErrInvalidConfig) {
 		t.Fatalf("new store with replaced display path = %v, want ErrInvalidConfig", err)
+	}
+}
+
+func TestPinnedStoreSupportsUnicodeLongPathsAndConcurrentOperations(t *testing.T) {
+	base := t.TempDir()
+	relative := filepath.Join("缓存-数据", strings.Repeat("long-segment-", 4), "drive-42")
+	rootPath := filepath.Join(base, relative)
+	if err := os.MkdirAll(rootPath, 0o700); err != nil {
+		t.Fatalf("create Unicode staging root: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(rootPath, "existing.stage"), []byte("saved"), 0o600); err != nil {
+		t.Fatalf("seed existing file: %v", err)
+	}
+	parent, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatalf("open parent root: %v", err)
+	}
+	store, err := NewStore(Config{
+		Root:            rootPath,
+		ParentRoot:      parent,
+		RootRelative:    relative,
+		MaxBytes:        128,
+		AccountExisting: true,
+	})
+	if err != nil {
+		_ = parent.Close()
+		t.Fatalf("new pinned store: %v", err)
+	}
+	defer store.Close()
+	defer parent.Close()
+	if got := store.UsedBytes(); got != int64(len("saved")) {
+		t.Fatalf("startup usage = %d, want %d", got, len("saved"))
+	}
+
+	const workers = 24
+	var wait sync.WaitGroup
+	errCh := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		wait.Add(1)
+		go func(index int) {
+			defer wait.Done()
+			name := "并发-" + strconv.Itoa(index) + ".stage"
+			file, err := store.CreateExclusive(name, os.O_WRONLY)
+			if err != nil {
+				errCh <- err
+				return
+			}
+			_, writeErr := file.Write([]byte("data"))
+			closeErr := file.Close()
+			if writeErr != nil || closeErr != nil {
+				errCh <- errors.Join(writeErr, closeErr)
+			}
+		}(i)
+	}
+	wait.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Errorf("concurrent create: %v", err)
+	}
+	entries, err := os.ReadDir(rootPath)
+	if err != nil {
+		t.Fatalf("read Unicode staging root: %v", err)
+	}
+	if got, want := len(entries), workers+1; got != want {
+		t.Fatalf("entry count = %d, want %d", got, want)
 	}
 }

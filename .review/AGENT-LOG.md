@@ -925,3 +925,32 @@ R2 now extends this custom-cache-location PR into a process-wide RAM-budget feat
 - A second boundary exists during writer construction: the cache parent descriptor can still refer to the selected volume while the absolute staging display path has already been replaced. The pinned store now compares the newly opened child-root identity with the path used for journal/recovery metadata and refuses construction if they differ.
 - Added `TestNewStoreRejectsDisplayPathReplacedDuringConstruction`; this covers the interval between opening the cache parent and opening the child staging root. The F4 tests remain pending the next scheduled CI batch.
 - This is code commit 2 after run 307 and carries `[skip ci]`.
+
+### Bug hunt F4 — pinned mounted staging root (source review; CI pending)
+
+| Edge / interaction | Result |
+|---|---|
+| Empty root / invalid config | Existing TestNewStoreValidatesConfiguration covers empty config, missing root and nonpositive quota; pinned config additionally rejects missing RootRelative and a relative path escape. |
+| Missing or unmounted custom volume | OpenCacheDir runs CacheDir and ValidateCacheVolume, then opens and identity-checks the cache directory. The pinned child store fails closed if its descriptor is closed; it does not fall back to the old absolute path. |
+| Path replaced after cache root is opened | TestOpenCacheDirKeepsSelectedVolumeDescriptorAfterPathReplacement plus TestDiskStagingStoreKeepsWritesOnOpenedRootAfterPathReplacement; active Stage/Open/Remove remain on the original opened volume. |
+| Staging path replaced during child-root construction | TestNewStoreRejectsDisplayPathReplacedDuringConstruction compares the opened child root with the visible path and rejects a mismatch. |
+| Symlinked staging component | TestNewStoreRejectsSymlinkedRootComponent rejects a symlink in the relative child path before creating anything under its target. |
+| Unicode / long path | TestPinnedStoreSupportsUnicodeLongPathsAndConcurrentOperations exercises a Unicode multi-component root, long repeated components, and Unicode child names. |
+| Concurrent calls | The same test starts 24 independent creates against one pinned root; Root descriptor operations are protected by the Store RW lock while file handles remain independently owned by each caller. |
+| Close / unmount lifecycle | TestCoordinatorCloseReleasesPinnedStagingRoot asserts the coordinator drains and closes the staging descriptor, and later store operations return mountscratch.ErrClosed. Controller Stop drains writes before detach/close; logout holds the lifecycle gate and calls the close path before cache cleanup. |
+| Windows vs Unix | Root-relative operations are platform-neutral. Rename-based path-replacement tests skip Windows because rename semantics differ with open directory handles; Windows compilation and actual removable-volume behavior remain for the CI/device matrix. |
+| Legacy recovery | Existing TestDiskStagingStoreRecoversAndRemovesLegacyStagedFiles and TestDiskStagingStoreRejectsSymlinkedLegacyStageFile still cover read/remove-only prior roots. Active new writes use the pinned root. |
+| Other mountscratch caller | Repository-wide grep finds only backend/mountwrite/staging.go and backend/mountdav/resume.go as production constructors. The latter remains path-only under a private os.MkdirTemp root and is cleaned by Server.Stop; new optional pinning is not forced onto it. |
+| Cache switch / logout interaction | Settings changes only persist the preference for next restart; they do not delete the old root while services are live. Full logout goes through runWithClosedMountForLogout, which closes/drains the mount before auth.ClearUserData; that function best-effort cleans current cache locations and pending previous roots after the persistent mount-write journal is removed. |
+
+- TestPinnedStoreSupportsUnicodeLongPathsAndConcurrentOperations was added in the third code commit after run 307. It is authored but not locally executed: local Go is 1.23.2 while the repository requires 1.26.11.
+- Source grep of all mountscratch.NewStore, scratch.CreateExclusive/Open/Lstat/Remove, OpenCacheDir, and runWithClosedMountForLogout callers found no additional production consumers that need the new close lifecycle.
+- F4 test assertions are designed to fail against the old path-only implementation: after renaming the selected root, path-based create/open/remove would resolve against the replacement path rather than the original descriptor. The constructor mismatch test also fails if the visible recovery path no longer names the opened root.
+- No changes to RAM-budget code, reservations, call sites or UI were made. Reviewer RAM-budget HOLD remains in force.
+
+## F4 implementation progress — 2026-12-08
+
+- Code commit 1: ee03d361a28b86fa405d6c3a2a8a859e4901bd10 — pin the cache directory and per-drive staging child, route active staging I/O through the child root, and close it after coordinator drain.
+- Code commit 2: eeb4f5a20083a260d58dfc63eefd715f7600ca86 — reject a replaced absolute child path during staging-store construction.
+- Code commit 3 is the Unicode/long-path/concurrent-call test and its log entry. All three commits in this batch use [skip ci]; the fourth code commit after run 307 must run CI.
+- CI on F4 is still pending. No Go tests or platform tests are being claimed as passed.
