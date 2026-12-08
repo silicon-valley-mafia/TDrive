@@ -620,3 +620,16 @@ Commit under test: `a7eab7ed8187833df182ce49b4576d6f1a6f8508`.
 - **Windows Store sideload package — skipped** by draft-PR workflow conditions.
 
 Overall GitHub conclusion: `failure` because the macOS job was cancelled; no other executed job failed. No manual rerun or workflow dispatch was made.
+
+
+### Bug hunt U1 — Azure WireServer SSRF address 2026-12-08 16:44 UTC
+
+A source-level security review found a cloud-platform address missing from the direct downloader's deny policy:
+
+- `backend/services/file/url_download.go:309-327` checks global-unicast/private/link-local ranges and a list of IANA special-purpose prefixes, but does not reject `168.63.129.16`. `netip.Addr.IsGlobalUnicast` classifies it as global unicast, and it is not in any current blocked prefix.
+- Microsoft documents `168.63.129.16` as the Azure WireServer / platform virtual IP used for VM-agent communication and other host-platform services. Microsoft also describes WireServer alongside IMDS as an Azure infrastructure service involved in metadata and credential bootstrapping:
+  - [Azure IP address 168.63.129.16 overview](https://learn.microsoft.com/azure/virtual-network/what-is-ip-address-168-63-129-16) — the address is used across Azure regions and supports VM-agent, DNS, DHCP and health-probe communication; Microsoft shows direct HTTP communication to it from a VM.
+  - [Azure Metadata Security Protocol](https://learn.microsoft.com/azure/virtual-machines/metadata-security-protocol/overview) — identifies IMDS at 169.254.169.254 and WireServer at 168.63.129.16 as Azure VM infrastructure services.
+- This is reachable only from the relevant Azure fabric, but a TDrive instance running inside an Azure VM could submit the literal IP or a hostname resolving to it. The current downloader would accept that destination unless a later network layer blocks it. This violates the stated cloud-metadata/host-platform SSRF policy.
+
+**Required fix:** add `168.63.129.16/32` to the blocked prefixes in `publicInternetIP`, add it to `TestPublicInternetIPPolicy`, and add or extend a dial-time fake-resolver test to prove a hostname resolving to this address is rejected before the test dialer can connect. Keep the ordinary public-IP cases unchanged. This is a U1 security defect and takes priority over U2 code once the reviewer-requested macOS attempt on CI #292 has settled. No product code was changed in this entry.
