@@ -29,7 +29,7 @@ import { appActions } from './app-actions';
 import { loadEncryptionStatus } from './encryption';
 import { openUploadOptionsModal, cancelUploadOptions } from './modals/upload-options';
 import { openURLImportModal } from './modals/url-import';
-import type { URLImportItem } from './url-import-model';
+import { parseURLImportList, type URLImportItem } from './url-import-model';
 import { normalizeURLImportFailures } from './url-import-outcomes';
 import { encryptUploads, setEncryptUploads } from './upload-preferences';
 import { activateFileSelectionProgress } from './file-selection';
@@ -879,6 +879,61 @@ async function uploadURLBatch(items: URLImportItem[], parentID: string, encrypt:
         if (wakeSessionQueueAfterRelease) void sessionUploadQueue.wake();
     }
 }
+function enqueueURLImportItems(items: URLImportItem[], parentID: string, destination: UploadDestination): void {
+    if (!items.length || !isCurrentDestination(destination)) return;
+    const encrypt = destination.personal ? (get(encryptUploads) ?? false) : false;
+    const activity = uploadActivity(destination, items.map((item) => item.displayName), encrypt, items.length,
+        items.map((item, index) => ({ index, name: item.displayName, status: 'queued' })));
+    const activityId = activity.id;
+    try {
+        enqueueUpload(activity, destination, () => uploadURLBatch(items, parentID, encrypt, destination, activityId));
+    } catch (error) {
+        if (!isCurrentDestination(destination)) return;
+        if (error instanceof UploadQueueFullError) {
+            notify({
+                level: 'warning',
+                title: desktopText('Upload queue is full'),
+                body: desktopText('Finish or remove a waiting batch before adding another.'),
+            });
+            return;
+        }
+        notify({ level: 'error', title: desktopText('Could not queue upload'), body: backendErrorNotice(error) });
+    }
+}
+
+export function importURLsForCurrentFolder(rawURLs: string[]): void {
+    if (!state.activeChannel || state.virtualView !== null) return;
+    const parsed = parseURLImportList(rawURLs.join('\n'));
+    if (parsed.inputTooLarge) {
+        notify({ level: 'warning', title: desktopText('URL drop is too large'), body: desktopText('The pasted URL list exceeds the text limit.') });
+        return;
+    }
+    if (!parsed.items.length) {
+        notify({
+            level: 'warning',
+            title: desktopText('No usable links found'),
+            body: desktopText('Drop a direct HTTP or HTTPS file link to import it.'),
+        });
+        return;
+    }
+    const parentID = state.currentFolderId;
+    const destination = captureUploadDestination(parentID);
+    if (!destination) return;
+    void withUploadSelection(async () => {
+        if (!isCurrentDestination(destination)) return;
+        if (parsed.exceededLimit || parsed.invalid.length) {
+            notify({
+                level: 'warning',
+                title: desktopText('Some dropped items were skipped'),
+                body: parsed.exceededLimit
+                    ? desktopText('The import list is limited to 20 URLs.')
+                    : desktopText('Only direct HTTP or HTTPS links can be imported.'),
+            });
+        }
+        enqueueURLImportItems(parsed.items, parentID, destination);
+    });
+}
+
 export function importURLForCurrentFolder(): void {
     const parentID = state.currentFolderId;
     const destination = captureUploadDestination(parentID);
@@ -887,24 +942,7 @@ export function importURLForCurrentFolder(): void {
         if (!isCurrentDestination(destination)) return;
         const choice = await openURLImportModal({ destination: destination.destination, personal: destination.personal });
         if (!choice?.length || !isCurrentDestination(destination)) return;
-        const encrypt = destination.personal ? (get(encryptUploads) ?? false) : false;
-        const activity = uploadActivity(destination, choice.map((item) => item.displayName), encrypt, choice.length,
-            choice.map((item, index) => ({ index, name: item.displayName, status: 'queued' })));
-        const activityId = activity.id;
-        try {
-            enqueueUpload(activity, destination, () => uploadURLBatch(choice, parentID, encrypt, destination, activityId));
-        } catch (error) {
-            if (!isCurrentDestination(destination)) return;
-            if (error instanceof UploadQueueFullError) {
-                notify({
-                    level: 'warning',
-                    title: desktopText('Upload queue is full'),
-                    body: desktopText('Finish or remove a waiting batch before adding another.'),
-                });
-                return;
-            }
-            notify({ level: 'error', title: desktopText('Could not queue upload'), body: backendErrorNotice(error) });
-        }
+        enqueueURLImportItems(choice, parentID, destination);
     });
 }
 

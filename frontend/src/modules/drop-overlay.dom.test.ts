@@ -3,14 +3,35 @@ import { flushSync, mount, unmount } from 'svelte';
 import { state } from '../state';
 import DropOverlay from '../ui/transfers/DropOverlay.svelte';
 import { dropOverlayState, resetDropOverlayState } from '../ui/transfers/drop-overlay-store';
+const mocks = vi.hoisted(() => ({
+    importURLsForCurrentFolder: vi.fn(),
+    notify: vi.fn(),
+}));
+
+vi.mock('./transfers', () => ({ importURLsForCurrentFolder: mocks.importURLsForCurrentFolder }));
+vi.mock('./notifications', () => ({ notify: mocks.notify }));
+
 import { activateDropOverlay } from './drop-overlay';
 
 let disposeDropOverlay: (() => void) | undefined;
 let overlayComponent: Record<string, unknown> | null = null;
 
-function fileDrag(type: string, kinds: string[]) {
+function fileDrag(type: string, kinds: string[], values: Record<string, string> = {}) {
     const event = new Event(type, { bubbles: true, cancelable: true });
-    Object.defineProperty(event, 'dataTransfer', { value: { types: kinds } });
+    Object.defineProperty(event, 'dataTransfer', { value: {
+        types: kinds,
+        files: [],
+        getData: (format: string) => values[format] ?? '',
+    } });
+    return event;
+}
+
+function clipboardPaste(values: Record<string, string>) {
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: {
+        files: [],
+        getData: (format: string) => values[format] ?? '',
+    } });
     return event;
 }
 
@@ -41,6 +62,9 @@ describe('drop overlay', () => {
         state.activeChannel = { id: 1, title: 'Personal', kind: 'personal' };
         state.folderPath = [{ id: 'a', name: 'Photos' }];
         state.dragState = null;
+        state.virtualView = null;
+        mocks.importURLsForCurrentFolder.mockClear();
+        mocks.notify.mockClear();
         disposeDropOverlay = activateDropOverlay();
     });
 
@@ -53,6 +77,58 @@ describe('drop overlay', () => {
         vi.useRealTimers();
         state.activeChannel = null;
         state.folderPath = [];
+    });
+
+    it('imports URL-list drops only when dropped over the file list', () => {
+        const outside = document.createElement('div');
+        document.body.append(outside);
+        const ignored = fileDrag('drop', ['text/uri-list'], {
+            'text/uri-list': 'https://cdn.test/ignored.mp4',
+        });
+        outside.dispatchEvent(ignored);
+        expect(mocks.importURLsForCurrentFolder).not.toHaveBeenCalled();
+
+        const accepted = fileDrag('drop', ['text/uri-list'], {
+            'text/uri-list': '# comment\nhttps://cdn.test/lecture.mp4\nhttps://cdn.test/slides.pdf',
+        });
+        document.getElementById('file-list')!.dispatchEvent(accepted);
+        expect(accepted.defaultPrevented).toBe(true);
+        expect(mocks.importURLsForCurrentFolder).toHaveBeenCalledWith([
+            'https://cdn.test/lecture.mp4',
+            'https://cdn.test/slides.pdf',
+        ]);
+    });
+
+    it('shows the URL-import overlay for URI-list drags', async () => {
+        window.dispatchEvent(fileDrag('dragover', ['text/uri-list']));
+        await vi.advanceTimersByTimeAsync(20);
+        expect(overlay().hidden).toBe(false);
+        expect(title()).toBe('Drop to add to Photos');
+    });
+
+    it('imports image and video sources carried in HTML paste only on the file list', () => {
+        const paste = clipboardPaste({
+            'text/html': '<img src="https://cdn.test/photo.png"><video src="https://cdn.test/movie.mp4"></video>',
+        });
+        document.getElementById('file-list')!.dispatchEvent(paste);
+        expect(paste.defaultPrevented).toBe(true);
+        expect(mocks.importURLsForCurrentFolder).toHaveBeenCalledWith([
+            'https://cdn.test/photo.png',
+            'https://cdn.test/movie.mp4',
+        ]);
+    });
+
+    it('shows an actionable message for blob-only browser drops', () => {
+        const drop = fileDrag('drop', ['text/uri-list'], {
+            'text/uri-list': 'blob:https://example.test/opaque-resource',
+        });
+        document.getElementById('file-list')!.dispatchEvent(drop);
+        expect(drop.defaultPrevented).toBe(true);
+        expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
+            level: 'warning',
+            title: expect.anything(),
+            body: expect.anything(),
+        }));
     });
 
     it('covers the file list with the target folder name while an OS file drag hovers, then fades out', async () => {

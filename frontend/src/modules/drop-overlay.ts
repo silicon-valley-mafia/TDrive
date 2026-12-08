@@ -4,6 +4,10 @@
 // which box it covers.
 
 import { state } from '../state';
+import { desktopText } from '../ui/i18n/desktop-copy';
+import { notify } from './notifications';
+import { importURLsForCurrentFolder } from './transfers';
+import { readDropPayload } from './drop-payload';
 import {
     resetDropOverlayState,
     setDropOverlayState,
@@ -31,9 +35,45 @@ let sentVisible = false;
 let sentTitle = '';
 let sentBox: DropOverlayBox | null = null;
 
-function isFileDrag(event: DragEvent) {
+function isSupportedDrag(event: DragEvent) {
     const types = event.dataTransfer?.types;
-    return Boolean(types && Array.from(types).includes('Files'));
+    if (!types) return false;
+    return Array.from(types).some((type) => ['Files', 'text/uri-list', 'text/x-moz-url', 'text/html'].includes(type));
+}
+
+function isFileListTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof Element) || !target.closest('#file-list')) return false;
+    return !target.closest('input, textarea, select, [contenteditable="true"]');
+}
+
+function handleDropPayload(event: DragEvent | ClipboardEvent, transfer: DataTransfer | null): void {
+    if (!transfer || !isFileListTarget(event.target) || !state.activeChannel || state.virtualView !== null) return;
+    const payload = readDropPayload(transfer);
+    if (payload.kind === 'urls') {
+        event.preventDefault();
+        event.stopPropagation();
+        importURLsForCurrentFolder(payload.urls);
+        return;
+    }
+    if (payload.kind === 'unsupported' && payload.reason === 'blob') {
+        event.preventDefault();
+        event.stopPropagation();
+        notify({
+            level: 'warning',
+            title: desktopText('Browser item cannot be imported'),
+            body: desktopText('Save the file first, then drop or paste it into TDrive.'),
+        });
+        return;
+    }
+    if (payload.kind === 'data-uri') {
+        event.preventDefault();
+        event.stopPropagation();
+        notify({
+            level: 'warning',
+            title: desktopText('Browser item cannot be imported yet'),
+            body: desktopText('Save the image or video first, then drop it into TDrive.'),
+        });
+    }
 }
 
 function targetName() {
@@ -164,12 +204,16 @@ export function activateDropOverlay(): () => void {
     if (!listEl) return () => {};
 
     const onDragOver = (event: DragEvent) => {
-        if (!isFileDrag(event) || state.dragState || !state.activeChannel || state.virtualView !== null) return;
+        if (!isSupportedDrag(event) || state.dragState || !state.activeChannel || state.virtualView !== null) return;
         show();
         if (hideTimer !== null) clearTimeout(hideTimer);
         hideTimer = setTimeout(hide, HIDE_AFTER_IDLE_MS);
     };
-    const onDrop = () => hide();
+    const onDrop = (event: DragEvent) => {
+        hide();
+        handleDropPayload(event, event.dataTransfer);
+    };
+    const onPaste = (event: ClipboardEvent) => handleDropPayload(event, event.clipboardData);
     const onDragEnd = () => hide();
     const onViewportChange = () => {
         if (visible) scheduleLayout();
@@ -177,6 +221,7 @@ export function activateDropOverlay(): () => void {
 
     window.addEventListener('dragover', onDragOver);
     window.addEventListener('drop', onDrop);
+    window.addEventListener('paste', onPaste);
     window.addEventListener('dragend', onDragEnd);
     window.addEventListener('resize', onViewportChange);
     window.addEventListener('scroll', onViewportChange, true);
@@ -184,6 +229,7 @@ export function activateDropOverlay(): () => void {
     disposeOverlay = () => {
         window.removeEventListener('dragover', onDragOver);
         window.removeEventListener('drop', onDrop);
+        window.removeEventListener('paste', onPaste);
         window.removeEventListener('dragend', onDragEnd);
         window.removeEventListener('resize', onViewportChange);
         window.removeEventListener('scroll', onViewportChange, true);
