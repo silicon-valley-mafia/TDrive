@@ -1498,7 +1498,15 @@ describe('URL import item cancellation and upload event identity', () => {
         expect(detail).not.toMatch(/\d+ B of \d+ B/);
         finishSecond({ result: { ok: true }, files: [], failures: [] });
         const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
-        await vi.waitFor(() => expect(get(uploadActivities)[0].status).toBe('done'));
+        await vi.waitFor(() => expect(get(uploadActivities)[0].files[1]?.status).toBe('done'));
+        const [activity] = get(uploadActivities);
+        expect(activity.status).toBe('failed');
+        expect(activity.files.map((file) => file.status)).toEqual(['failed', 'done']);
+        const finalProgress = mocks.updateTransferProgress.mock.calls
+            .map(([value]) => value as Record<string, unknown>)
+            .filter((value) => value.itemsDone === 2 && value.itemsTotal === 2)
+            .pop();
+        expect(finalProgress).toMatchObject({ progress: 100, itemsDone: 2, itemsTotal: 2 });
     });
 
     it('keeps URL batch byte totals cumulative and advances aggregate progress during Telegram upload', async () => {
