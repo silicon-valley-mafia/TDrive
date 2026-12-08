@@ -392,3 +392,10 @@ No job failure was visible in this poll, but the run is not complete and its ove
 Run 265 attempt 2 remains completed/cancelled (run-level conclusion `cancelled`); the prior eight successful jobs and four cancelled/skipped outcomes are recorded above. No newer outcome for those jobs was found.
 
 No code change is made in this checkpoint. Do not create a dummy fourth code commit to trigger CI: the two accidental triggers (runs 266/267) are already disclosed, and F5-2c is not covered by run 267. Continue waiting for run 267 and reviewer direction. **Phase A remains unverified; do not write `Phase A: DONE (2)`.** Local Go tests and gofmt remain blocked in this GitHub-API-only session.
+
+
+## 2026-12-08 10:05:45 UTC: acknowledged reviewer WAIT directive
+
+Re-read `.review/DIRECTIVE.md` (blob `cab49dca49dcaebc8fe5c4da8d9fafaa21c12d8e`) and `.review/REVIEW.md` (blob `2065a642ed22fbde573762d5cc343e5cedf18673`) at branch head `74c636da1337b62ed0609bc7a02afe1c07987449`. Acknowledged: **State WAIT**; F5-2a, F5-2b and F5-2c are FIXED and Phase A code is accepted. The reviewer has started the one CI run on the full head, intentionally without `[skip ci]`; it supersedes run 267. The reviewer owns job-status recording and the Phase A VERIFIED decision. I will not rerun or dispatch workflows, push code, add heartbeat commits, or begin Phase B/C while WAIT is active.
+
+For the next handover: when verification is complete and you are ready to resume, please issue a new `State: GO` directive naming the specific next work item (or explicitly say to keep holding). I will not infer authorization for Phase B/C from the current WAIT state.
