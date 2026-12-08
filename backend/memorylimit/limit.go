@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 )
 
@@ -208,10 +209,28 @@ func Apply(settings Effective) {
 
 const maxPreferenceBytes int64 = 4 << 10
 
-// ReadPreference loads a small regular preference file. Symlinks, malformed
-// JSON, trailing values and oversized files are rejected.
+// ReadPreference loads a small regular preference file. It pins the parent
+// directory and opens the entry relative to that root so symlink/path swaps
+// cannot redirect this read. Symlinks, malformed JSON, trailing values and
+// oversized files are rejected.
 func ReadPreference(path string) (Preference, error) {
-	info, err := os.Lstat(path)
+	dir, name := filepath.Split(path)
+	if dir == "" {
+		dir = "."
+	}
+	if name == "" || name == "." || name == string(filepath.Separator) {
+		return Preference{}, fmt.Errorf("invalid memory preference path")
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return Preference{Mode: ModeAuto}, nil
+		}
+		return Preference{}, fmt.Errorf("open memory preference directory: %w", err)
+	}
+	defer root.Close()
+
+	info, err := root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
 		return Preference{Mode: ModeAuto}, nil
 	}
@@ -221,7 +240,7 @@ func ReadPreference(path string) (Preference, error) {
 	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxPreferenceBytes {
 		return Preference{}, fmt.Errorf("invalid memory preference: expected a regular file no larger than %d bytes", maxPreferenceBytes)
 	}
-	file, err := os.Open(path)
+	file, err := root.Open(name)
 	if err != nil {
 		return Preference{}, fmt.Errorf("open memory preference: %w", err)
 	}
@@ -230,7 +249,11 @@ func ReadPreference(path string) (Preference, error) {
 	if err != nil {
 		return Preference{}, fmt.Errorf("inspect open memory preference: %w", err)
 	}
-	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+	current, err := root.Lstat(name)
+	if err != nil {
+		return Preference{}, fmt.Errorf("reinspect memory preference: %w", err)
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) || !os.SameFile(opened, current) {
 		return Preference{}, fmt.Errorf("invalid memory preference: file changed while opening")
 	}
 	payload, err := io.ReadAll(io.LimitReader(file, maxPreferenceBytes+1))
@@ -258,7 +281,6 @@ func ReadPreference(path string) (Preference, error) {
 	}
 	return preference, nil
 }
-
 // ResolveFromFile uses Auto whenever the saved preference is missing or
 // invalid. A bad file is reported to the caller, but the returned settings
 // are still safe to apply so startup is not blocked by a corrupt preference.
