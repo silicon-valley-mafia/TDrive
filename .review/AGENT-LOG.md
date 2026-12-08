@@ -397,3 +397,36 @@ Manual per-OS U3 validation required before declaring browser drag complete:
 4. On all three, also test a normal local file drop and multi-file drop to ensure the existing native path flow remains intact.
 
 Until these manual tests are run, browser-originated non-file drops are not claimed as supported on macOS/Linux. Keep U3 behavior conditional on the payload actually reaching the renderer; URL-only payloads must still be sent to the backend URL importer, never fetched from renderer code.
+
+
+### CI run 48088166739 / #285 final result (2026-12-08 15:16 UTC)
+
+Commit under test: `6e752b2f7f56599b9b2ddfc149aae301aa25d958`.
+
+- **Generated bindings — passed.**
+- **Tests and frontend build — passed**, including typecheck, lint, Vitest coverage (U1 cancellation regressions), production build, Go tests and vet.
+- **Browser frontend contracts — passed.**
+- **Static and vulnerability analysis — passed.**
+- **Targeted race detector — passed.**
+- **Android build (arm64-v8a) — passed.**
+- **Wails build (linux/amd64) — passed**, including AppImage packaging/smoke checks.
+- **Wails build (windows/amd64) — passed**, including Windows application and installer checks.
+- **Wails build (darwin/arm64) — cancelled.**
+- **iOS build (simulator bundle + device archive) — cancelled.**
+- **WebKit media contracts — cancelled.**
+- **Windows Store sideload package — skipped** by the draft-PR condition.
+
+GitHub concluded the workflow as `failure` because Darwin, iOS and WebKit were cancelled. All eight completed jobs passed; three jobs were cancelled. No manual workflow dispatch or rerun was performed. F6's platform verification remains unresolved; macOS/iOS have not produced a result, and WebKit contracts likewise remain unverified.
+
+### CI count correction 2026-12-08 15:16 UTC
+
+- The earlier CI #284 entry at 14:58 said “the other nine executed jobs passed”; the correct number is **eight** passed, with WebKit, Darwin and iOS cancelled and Windows Store skipped.
+- The CI #285 progress entry at 15:11 said “seven completed platform/test jobs”; the correct number is **eight** passed, with Darwin, iOS and WebKit subsequently cancelled and Windows Store skipped. The job-by-job matrix above is authoritative.
+
+### Bug hunt U1: limits and partial-failure UX 2026-12-08 15:16 UTC
+
+- Confirmed the URL downloader enforces its 2,000,000,000-byte per-file limit using Content-Length and a streaming counter, but it does not query free cache space or preserve the **1 GiB headroom** specified in the Design entry at line 34. The current code can therefore start a download that fits the per-file cap but leaves the cache volume nearly full. This remains an U1 gap to fix with a platform-aware free-space query and an injectable test seam; ENOSPC cleanup alone is not the reserve policy.
+- The proposed **8 GiB aggregate intake cap** and concurrency of at most two globally / one per host apply to the multi-URL U2 scheduler. The current URL runner is serial (at most one download active), which is conservative for concurrency, but it does not yet account for cumulative bytes across the intake. Keep this on the U2 checklist rather than claiming the limit is implemented.
+- The current batch continues to the next URL after a structured per-item failure, but there is no regression test for “first URL fails, second URL still uploads”. Add this alongside the partial-failure outcome test.
+- Found a concrete summary-copy defect: `uploadURLBatch` calls `desktopText('${failuresCount} of ${items.length} URLs could not be imported.')`. `desktopText` interpolates named `{key}` placeholders only when a values object is supplied; the JavaScript `${...}` text inside a single-quoted string is literal. The user sees unexpanded placeholders. Correct to named placeholders with `{failed}` and `{total}` values and add a test asserting the rendered “1 of 2” summary.
+
