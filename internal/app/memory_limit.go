@@ -1,6 +1,8 @@
 package app
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -13,7 +15,15 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-const memoryLimitPreferenceFilename = memorylimit.PreferenceFileName\n\nfunc randomMemoryPreferenceSuffix() string {\n\tvar value [8]byte\n\tif _, err := rand.Read(value[:]); err != nil {\n\t\treturn fmt.Sprintf("%d", os.Getpid())\n\t}\n\treturn hex.EncodeToString(value[:])\n}
+const memoryLimitPreferenceFilename = memorylimit.PreferenceFileName
+
+func randomMemoryPreferenceSuffix() string {
+	var value [8]byte
+	if _, err := rand.Read(value[:]); err != nil {
+		return fmt.Sprintf("%d", os.Getpid())
+	}
+	return hex.EncodeToString(value[:])
+}
 
 var (
 	detectPhysicalMemory             = memorylimit.DetectPhysicalRAM
