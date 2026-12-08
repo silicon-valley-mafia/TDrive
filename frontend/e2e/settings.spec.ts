@@ -52,6 +52,16 @@ test('Storage settings show the active cache location and handle changes', async
     const mock = await bootTDrive(page, {
         GetCacheLocation: resolves({ directory: selectedDirectory, base: '/mnt/fast-cache' }),
         GetCacheLocationStartupIssue: resolves(''),
+        GetMemoryLimit: resolves({
+            preference: { mode: 'auto', custom_mib: 0 },
+            physical_mib: 8192,
+            effective_mib: 819,
+            max_mib: 1228,
+            minimum_custom_mib: 128,
+            mobile: false,
+            ram_known: true,
+            reason: 'Auto: 819 MiB of 8192 MiB physical RAM',
+        }),
         SelectCacheLocation: resolves({ directory: nextDirectory, base: '/mnt/new-cache' }),
         UseDefaultCacheLocation: resolves(undefined),
         OpenCacheLocation: resolves(undefined),
@@ -59,6 +69,8 @@ test('Storage settings show the active cache location and handle changes', async
 
     const settings = await openSettingsSection(page, 'Storage');
     await expect(settings.locator('#settings-section-title')).toHaveText('Storage');
+    await expect(settings.locator('#settings-memory-limit-mode')).toBeVisible();
+    await expect.poll(() => mock.calls('GetMemoryLimit')).toHaveLength(1);
     await expect(settings.locator('#settings-cache-location-path')).toContainText(selectedDirectory);
     await expect(settings.locator('#settings-cache-location-default')).toBeVisible();
 
