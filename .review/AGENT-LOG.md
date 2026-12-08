@@ -98,3 +98,10 @@ Wails beta.22 source and docs reviewed:
 - Go test execution, gofmt, generated Wails binding check, frontend typecheck/Vitest, and CI have not yet been run. Do not mark U1 complete until they pass and a bug-hunt has been logged.
 - CI budget deviation to reconcile: the fourth code commit in this sequence was also marked `[skip ci]`; no manual run/re-run will be started. Subsequent batches must respect the 4-code-commit budget and end with one CI-triggering commit.
 - Strings awaiting T localization include: Import from URL; Paste a direct link to a downloadable file; File URL; Only direct HTTP or HTTPS file links are supported; Private-network addresses and redirects to them are blocked; Enter a valid HTTP or HTTPS URL without embedded credentials; Review import; Only direct HTTP or HTTPS URLs without credentials can be imported; URL import; Switch back to the original drive before importing this URL; unsupported/invalid URL; blocked URL; timeout; download failed; name could not be determined; oversized download.
+
+
+### U1 follow-up correction 2026-12-08 13:25 UTC
+
+- The previous U1 privacy/progress note described blobs that were not yet present in the branch. At `2089a8d`, the app still had five `NotSentFailures([]string{rawURL})` call sites and no progress event. This correction records that discrepancy instead of treating the changes as committed.
+- This fix applies basename-only failure names, avoids wrapping standard-library HTTP errors that may echo signed query strings, and adds a byte-count-only `url_import_progress` event consumed by existing transfer Activity UI. The frontend no longer logs the raw thrown object for URL imports.
+- U1 remains unverified; no DONE claim until tests, build, and bug hunt run.

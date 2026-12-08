@@ -668,6 +668,13 @@ async function uploadURLBatch(rawURL: string, parentID: string, encrypt: boolean
     setTransferDirectionActive('upload', true);
     state.uploadBatch = { total: 1, done: 0, failed: 0 };
     pushTransferStart({ id: UPLOAD_BATCH_TRANSFER_ID, direction: 'up', name: safeURLDisplayName(rawURL) });
+    const offProgress = onRuntimeEvent('url_import_progress', (received, total) => {
+        const bytes = Math.max(0, Number(received) || 0);
+        const full = Math.max(0, Number(total) || 0);
+        const percent = full > 0 ? Math.max(0, Math.min(99, bytes / full * 100)) : 0;
+        if (activityId) updateUploadActivityFile(activityId, 0, { status: 'active', size: full || undefined, progress: percent, message: desktopText('Downloading') });
+        updateTransferProgress({ id: UPLOAD_BATCH_TRANSFER_ID, direction: 'up', progress: percent, bytes, total: full });
+    });
     let uploadThrew = false;
     let failures: UploadFailure[] = [];
     try {
@@ -690,8 +697,9 @@ async function uploadURLBatch(rawURL: string, parentID: string, encrypt: boolean
         if (!state.cancelingUpload && !failures.length) {
             failures = [{ index: 0, name: safeURLDisplayName(rawURL), message: humanizeBackendError(error), code: state.cancelingUpload ? 'canceled' : 'not_sent', retryable: !state.cancelingUpload }];
         }
-        console.error('URL import failed:', error);
+        notify({ level: 'error', title: desktopText('URL import failed'), body: humanizeBackendError(error) });
     } finally {
+        offProgress();
         if (generation === transferSurfaceGeneration) {
             const problems = failures.filter(needsAttention);
             if (activityId) finishUploadActivity(activityId, state.cancelingUpload ? 'canceled' : uploadThrew || problems.length ? 'failed' : 'done',

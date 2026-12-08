@@ -47,6 +47,7 @@ export interface RuntimeEventMap {
     folder_download_progress: [payload: unknown];
     upload_start: [id: unknown, name: unknown, size: unknown, parentId: unknown];
     upload_progress: [id: unknown, percent: unknown];
+    url_import_progress: [receivedBytes: unknown, totalBytes: unknown];
     upload_complete: [id: unknown, name: unknown];
     upload_accepted: [id: unknown];
     upload_error: [id: unknown, name: unknown, message: unknown];

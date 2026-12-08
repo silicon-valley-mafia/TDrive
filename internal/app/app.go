@@ -310,30 +310,44 @@ func (a *App) CancelDownload() {
 	a.transfers.cancel(downloadTransfer)
 }
 
+func urlFailureName(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil { return "URL import" }
+	name := filepath.Base(u.Path)
+	if name == "." || name == "/" || name == "" { name = u.Hostname() }
+	name = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r == '/' || r == '\\' { return -1 }
+		return r
+	}, name)
+	if name == "" { return "URL import" }
+	if len(name) > 160 { name = name[:160] }
+	return name
+}
+
 // ImportURLToDriveFS acquires one direct HTTP(S) resource and sends it through
 // the same upload service as a locally selected file. The upload cancellation
 // slot covers acquisition and Telegram transfer so CancelUpload stops either.
 func (a *App) ImportURLToDriveFS(rawURL, parentID string, encrypt bool, expectedChannelID int64) UploadResult {
 	if expectedChannelID == 0 || a.ActiveChannelID() != expectedChannelID {
 		err := errors.New("upload destination changed")
-		return UploadResult{Result: operationFailureMessage(err, "Switch back to the original drive before importing this URL"), Failures: fileservice.NotSentFailures([]string{rawURL}, err)}
+		return UploadResult{Result: operationFailureMessage(err, "Switch back to the original drive before importing this URL"), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
 	}
 	svc, err := a.requireFileService()
 	if err != nil {
-		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{rawURL}, err)}
+		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
 	}
 	ctx, finish := a.transfers.begin(a.ctx, uploadTransfer)
 	defer finish()
 	if err := ctx.Err(); err != nil {
-		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{rawURL}, err)}
+		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
 	}
 	cacheDir, err := datadir.CacheDir()
 	if err != nil {
-		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{rawURL}, err)}
+		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
 	}
-	download, err := fileservice.NewURLDownloader().Download(ctx, rawURL, cacheDir, nil)
+	download, err := fileservice.NewURLDownloader().Download(ctx, rawURL, cacheDir, func(received, total int64) { a.emit("url_import_progress", received, total) })
 	if err != nil {
-		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{rawURL}, err)}
+		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
 	}
 	defer func() {
 		checkCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
