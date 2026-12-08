@@ -985,3 +985,20 @@ R2 now extends this custom-cache-location PR into a process-wide RAM-budget feat
 - **Validation state:** tests are authored but not locally executed. The local Go toolchain is 1.23.2 while the repository requires Go 1.26.11. The current batch's next CI is deliberately suppressed under the four-code-commit cadence; no test pass is claimed for this patch. T3 still requires the prescribed real-device checks on Windows, Linux and macOS where available.
 - Linux limitation: a filesystem path is reported only when GVFS exposes the active DAV mount through its FUSE directory. In a session without a local GVFS mount path there is no ordinary POSIX directory for the native folder picker to select; the existing safe display label is retained in that case.
 - This is **code commit 1 after run 311** and carries `[skip ci]`. The next three code commits in this cadence are also CI-suppressed; the fourth must run CI. The RAM-budget work remains in scope per the owner's decision above.
+
+
+## Telegram multipart upload buffer admission — 2026-12-08 20:19 UTC
+
+- Added an up-front reservation in `Gotd.sendFileWithThumbnail` before constructing/starting gotd's uploader. The reservation remains held through the document upload and any optional thumbnail upload, and is released on every return path.
+- The estimate is based on the pinned `github.com/gotd/td v0.145.1` source: `Uploader.bigLoop` holds at most `2*UploadThreads+1` part buffers (workers, queue and producer); `bin.Buffer.ResetN` temporarily allocates another part-sized scratch slice; each concurrent Telegram RPC serializes the same part into its own request buffer. With `UploadThreads=8` and `MaximumPartSize=512 KiB`, the conservative big/unknown-size estimate is `(3*8+2)*512 KiB = 13 MiB` per upload. Small uploads use `3*512 KiB = 1.5 MiB`. A thumbnail above the small-file threshold selects the larger estimate because the same uploader sends it after the source file.
+- The reservation is per active send operation, so concurrent upload operations add their admitted working sets to the same process budget. The existing global `uploadPartSlots` semaphore remains the independent cap on simultaneous Telegram part RPCs; it does not replace memory admission for gotd's queued and producer-side part buffers.
+- Added isolated-budget tests: `TestUploadPartWorkingSetBytesAccountsForGotdBuffers`, `TestSendFileRejectsBeforeUploaderWhenPartWorkingSetCannotFit`, `TestSendFileWaitsForPartWorkingSetAndCancelsWithoutLeak`, and `TestReserveUploadPartWorkingSetReleasesAfterUse`. The refusal test proves admission occurs before the uploader/network path; cancellation and repeated release prove reservation cleanup.
+- The `Gotd.uploadPartBudget` field is a package-level test seam; production defaults to `memorylimit.ProcessBudget()`. No call to the process singleton is made by these tests.
+- **Validation:** tests are authored but not locally executed. The local Go toolchain is 1.23.2; this repository requires Go 1.26.11. No test pass or gofmt pass is claimed. CI is intentionally suppressed under the four-code-commit cadence.
+- This is **code commit 2 after run 311** and carries `[skip ci]`. One more CI-suppressed code commit is available in the current batch; code commit 4 after run 311 must run CI. The owner-approved RAM-budget scope remains in PR #2.
+
+### Updated budget inventory — additional upload-side protection
+
+| Working set | Protection added | Remaining boundary |
+|---|---|---|
+| gotd Telegram multipart upload | A per-send reservation covers the big/small uploader's part buffers, `ResetN` scratch allocation and per-RPC serialized payloads before the first part buffer is allocated. Concurrent sends contend on the shared process budget. | The estimate covers TDrive/gotd-owned upload buffers; Telegram transport internals, kernel socket buffers and other native/runtime allocations are not an OS-level RSS cap. The existing part semaphore continues to limit simultaneous part RPCs separately. |
