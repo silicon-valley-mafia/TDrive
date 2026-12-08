@@ -139,11 +139,26 @@ describe('drop overlay', () => {
 
     it('shows the overlay for actionable plain-text data URIs over the file list', async () => {
         const list = document.getElementById('file-list')!;
-        list.dispatchEvent(fileDrag('dragover', ['text/plain'], {
+        const drag = fileDrag('dragover', ['text/plain'], {
             'text/plain': 'data:image/png;base64,AAAA',
-        }));
+        });
+        list.dispatchEvent(drag);
         await vi.advanceTimersByTimeAsync(20);
+        expect(drag.defaultPrevented).toBe(true);
         expect(overlay().hidden).toBe(false);
+    });
+
+    it('blocks unsupported URI-list drops and explains the accepted payloads', () => {
+        const drop = fileDrag('drop', ['text/uri-list'], {
+            'text/uri-list': 'ftp://cdn.test/movie.mp4',
+        });
+        document.getElementById('file-list')!.dispatchEvent(drop);
+        expect(drop.defaultPrevented).toBe(true);
+        expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
+            level: 'warning',
+            title: expect.anything(),
+            body: expect.anything(),
+        }));
     });
 
     it('shows an actionable message for blob-only browser drops', () => {

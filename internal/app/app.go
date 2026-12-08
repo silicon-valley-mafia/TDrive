@@ -314,11 +314,10 @@ func (a *App) CancelDownload() {
 
 func urlFailureName(raw string) string {
 	trimmed := strings.TrimSpace(raw)
-	lower := strings.ToLower(trimmed)
-	if strings.HasPrefix(lower, "data:video/") {
+	if len(trimmed) >= len("data:video/") && strings.EqualFold(trimmed[:len("data:video/")], "data:video/") {
 		return "Dropped video"
 	}
-	if strings.HasPrefix(lower, "data:image/") {
+	if len(trimmed) >= len("data:image/") && strings.EqualFold(trimmed[:len("data:image/")], "data:image/") {
 		return "Dropped image"
 	}
 	u, err := url.Parse(trimmed)
@@ -403,7 +402,9 @@ func (a *App) ImportURLToDriveFS(rawURL, parentID string, encrypt bool, expected
 		a.emit("url_import_progress", received, total)
 	}
 	var download fileservice.URLDownloadResult
-	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(rawURL)), "data:") {
+	trimmedURL := strings.TrimSpace(rawURL)
+	isDataURI := len(trimmedURL) >= len("data:") && strings.EqualFold(trimmedURL[:len("data:")], "data:")
+	if isDataURI {
 		download, err = downloader.DownloadDataURI(ctx, rawURL, cacheDir, progress)
 	} else {
 		download, err = downloader.Download(ctx, rawURL, cacheDir, progress)

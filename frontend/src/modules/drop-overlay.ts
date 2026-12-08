@@ -62,13 +62,15 @@ function handleDropPayload(event: DragEvent | ClipboardEvent, transfer: DataTran
         importURLsForCurrentFolder(payload.urls);
         return;
     }
-    if (payload.kind === 'unsupported' && payload.reason === 'blob') {
+    if (payload.kind === 'unsupported') {
         event.preventDefault();
         event.stopPropagation();
         notify({
             level: 'warning',
             title: desktopText('Browser item cannot be imported'),
-            body: desktopText('Save the file first, then drop or paste it into TDrive.'),
+            body: payload.reason === 'blob'
+                ? desktopText('Save the file first, then drop or paste it into TDrive.')
+                : desktopText('Drop a direct HTTP or HTTPS file link, or an image or video, into TDrive.'),
         });
         return;
     }
@@ -208,6 +210,12 @@ export function activateDropOverlay(): () => void {
 
     const onDragOver = (event: DragEvent) => {
         if (!isSupportedDrag(event) || state.dragState || !state.activeChannel || state.virtualView !== null) return;
+        // Accept the drag before drop so browsers keep delivering it to the
+        // file list. Native File drops remain with Wails' path-only handler.
+        if (isFileListTarget(event.target)) {
+            const payload = readDropPayload(event.dataTransfer!);
+            if (payload.kind !== 'files') event.preventDefault();
+        }
         show();
         if (hideTimer !== null) clearTimeout(hideTimer);
         hideTimer = setTimeout(hide, HIDE_AFTER_IDLE_MS);

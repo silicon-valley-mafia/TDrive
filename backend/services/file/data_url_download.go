@@ -80,11 +80,11 @@ func dataURIReader(raw string) (string, io.Reader, error) {
 	if int64(len(raw)) > URLDataURIMaxBytes*3+512 {
 		return "", nil, ErrURLDataURITooLarge
 	}
-	if !strings.HasPrefix(strings.ToLower(raw), "data:") {
+	if len(raw) < len("data:") || !strings.EqualFold(raw[:len("data:")], "data:") {
 		return "", nil, ErrURLDataURIInvalid
 	}
 	header, payload, found := strings.Cut(raw[len("data:"):], ",")
-	if !found || header == "" {
+	if !found || header == "" || len(header) > 512 {
 		return "", nil, ErrURLDataURIInvalid
 	}
 	base64Encoded := strings.HasSuffix(strings.ToLower(header), ";base64")
