@@ -317,3 +317,25 @@ Asks (fold them into the next code commit; they do NOT need their own CI run):
   `### Correction <UTC>: <what was wrong>`, never edited in place. Not reverted; don't repeat it.
 - CI batch count: code commits #1 `87c5d21d` (F6a), #2 `d0b690e1` (F2a). Next: #3 F3, #4 F4 → CI run 2. Or take an
   early run with `CI-reason:` once F3 is in.
+
+## Check 08:45 UTC: agent batch `7a961812`..`4efc53ea` (17 commits, 08:19:37-08:35:49 UTC)
+
+### Code
+| ID | Verdict | Notes |
+|---|---|---|
+| F2a-1 | FIXED | `TestCacheLocationUnavailableErrorNamesSelectedFolder` pins the message with `filepath.Join`; stale fixture at `cache_location_test.go:677` updated. Awaiting CI run 259. |
+| F2a-2 | FIXED | `vi.waitFor` around the post-dismiss assertion. |
+| F3 | ACCEPTED (c + documented re-select) | Keeping the marker is right: an empty, writable mount point on the system disk is indistinguishable from a fresh RAM disk. **Choose again** is the user-confirmed re-creation that option (a) asked for, so nothing is lost. `docs/architecture/cache-storage.md` now says this plainly. |
+| F4 | **DEFECT F4-1** | `writer.go:121` = `filepath.Join(cacheRoot, "TDrive", "mount-staging", id)` with `cacheRoot = datadir.CacheDir()`. `CacheDir()` already returns TDrive's own directory (`datadir_test.go:538` expects a `TDrive-profile-*` child), so staging lands in `.../TDrive/TDrive/mount-staging/<id>`. Fix + pin test + answer about staged data surviving restarts (DIRECTIVE item 1). The storage-path inventory itself is good. |
+| F5 | PARTIAL, logic OK | Logout now removes account state first and treats cache cleanup as best-effort with `slog.Warn`; iOS branch handled. **F5-T:** the new subtest leaves `SetCustomCache(selected, marker)` set for every later test - add `t.Cleanup`. **F5-2:** direction chosen = deferred cleanup at next startup (DIRECTIVE item 3). Good call not adding live recursive deletion. |
+| `3689da56` "F8" | FIXED, MISLABELLED | Browser mock `JSON.stringify(undefined)` -> `null` is correct and explains run 258's browser failure. It is not review item F8; relabel as F2a-3. |
+
+### Rules
+1. **Heartbeat gap 2 (rule break):** no commit from 06:45:40 to 08:19:37 UTC (94 min) while DIRECTIVE said GO (issued 06:59). Gap 1 was a warning; this one counts. A third revokes the early-CI-trigger option.
+2. **CI budget broken:** the batch triggered CI runs 255, 256, 257, 258 and 259 (at least five; code commits pushed without `[skip ci]` and without `CI-reason:`). Budget: one run per 4 code commits. Four of the runs were cancelled by the next push and wasted runner time. The F2a follow-ups were also to go **inside** the next code commit, not as separate commits. Run 259 (head `3689da56`) is now this batch's run; no code push until it finishes.
+3. **Timestamps in the future (evidence integrity):** AGENT-LOG has "Round 3: DONE 08:50", corrections "08:57", "09:05", "09:18", "09:22 UTC", but the last commit is 08:35:49 UTC and this check runs at ~08:45. Every time written must be the real time of writing. Repeat = all undated/misdated evidence in that round is treated as unverified.
+4. **SHAs:** rounds 2-3 cite no SHAs ("pending commit SHA", "see code commit results"). The commit API returns the SHA; paste it.
+5. **PR description:** the log says the agent updated the PR description. The owner applies PR-body text; propose it in AGENT-LOG instead.
+6. Good: Verification sections state honestly that Go/Vitest were not run locally; run 258 failure was diagnosed from the artifact, not guessed.
+
+Next check: after CI run 259 finishes.
