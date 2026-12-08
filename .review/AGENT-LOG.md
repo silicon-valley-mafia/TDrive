@@ -308,3 +308,11 @@ GitHub reported the overall workflow conclusion as `failure` because the Darwin 
 - Found that cancelling during URL acquisition returns an operation error with code `canceled`, while the backend's pre-send failure list labels the same item `not_sent` and retryable. The activity store gives any non-`canceled` failure a failed file status, so the canceled item was retained as failed and counted in the batch failure notification.
 - Added a narrow frontend normalization: only `not_sent` becomes `canceled`/non-retryable when the enclosing URL-import operation itself reports cancellation. `outcome_unknown` and all other upload-stage outcomes remain unchanged to preserve Telegram send uncertainty.
 - Added unit coverage for canceled acquisition, unresolved upload outcomes, and ordinary retryable pre-send failures. This commit is the CI-triggering verification point; no local Go/Wails execution or manual workflow dispatch was used.
+
+
+### Bug hunt U1: per-item URL cancellation 2026-12-08 14:40 UTC
+
+- Traced the Activity file Cancel controls: `ActivityDetails.svelte` renders them for active and queued files and calls `cancelActivityFile`. That handler currently routes non-Android files to `cancelSingleUpload(file.index)`.
+- This does not stop URL acquisition: `App.CancelUploadByID` delegates only to `Service.CancelUpload(uploadID)`, whereas the URL request is running under the app-level `uploadTransfer` context cancelled by `App.CancelUpload`. After acquisition, each `ImportURLToDriveFS` calls `UploadWithFailures` with one path and the default `idOffset == 0`; `backend/services/file/upload.go` therefore assigns upload ID 0 on every URL call, not the URL's Activity index.
+- A queued URL row is marked `canceled` in the Activity store, but `uploadURLBatch` does not consult that status before sending the item. Thus queued cancellation can still fetch/upload the URL, and active cancellation can miss the current URL request (particularly for items after index 0).
+- Follow-up fix required: make URL-batch per-item cancellation aware of its own active index and canceled-index set; stop only the selected active URL via the app-level cancel path, skip canceled queued URLs, and keep the direction-wide Cancel upload action as a whole-batch cancellation. Verify the result with frontend tests and the existing CI-only workflow.
