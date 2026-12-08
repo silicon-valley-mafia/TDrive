@@ -346,11 +346,12 @@ func removePendingCacheTree(target CacheCleanupTarget, preserveMountStaging bool
 			if !cacheRootInfo.IsDir() {
 				return fmt.Errorf("previous TDrive cache root is not a real directory")
 			}
-			cacheRoot, err := root.Open(appDir)
+			cacheRootPath := filepath.Join(target.Base, appDir)
+			cacheRoot, err := os.OpenRoot(cacheRootPath)
 			if err != nil {
 				return fmt.Errorf("open previous TDrive cache root: %w", err)
 			}
-			openedInfo, statErr := cacheRoot.Stat()
+			openedInfo, statErr := cacheRoot.Stat(".")
 			if statErr != nil || !os.SameFile(cacheRootInfo, openedInfo) {
 				_ = cacheRoot.Close()
 				if statErr == nil {
@@ -359,9 +360,12 @@ func removePendingCacheTree(target CacheCleanupTarget, preserveMountStaging bool
 				return fmt.Errorf("previous TDrive cache root changed: %w", statErr)
 			}
 			pending, pendingErr := hasPendingMountStaging(cacheRoot)
-			_ = cacheRoot.Close()
+			closeErr := cacheRoot.Close()
 			if pendingErr != nil {
 				return pendingErr
+			}
+			if closeErr != nil {
+				return fmt.Errorf("close previous TDrive cache root: %w", closeErr)
 			}
 			if pending {
 				return errPendingMountStaging
