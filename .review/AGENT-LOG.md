@@ -1241,3 +1241,25 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - The existing `backend/datadir/datadir_test.go` already treats Windows directory privacy as inherited per-user ACLs rather than POSIX mode bits (`assertPrivateDir`). U3's staging root is `datadir.CacheDir()` (the per-user cache directory), and the stage directory inherits that parent ACL. The regression fix will use the same Windows exception for the mode assertion and defer `store.abort(token)` immediately after stage creation so early test failures close and remove the stage.
 - Wails build (darwin/arm64), iOS build and standalone WebKit media contracts were still **QUEUED** at this snapshot; no pass is claimed for them. Browser frontend contracts included both the production-build browser contracts and WebKit gallery contracts and passed.
 - Next code commit is a single U3 test-portability repair and will run the scheduled PR workflow. The PR remains draft; no owner-only PR state was changed.
+
+
+### U3 CI matrix correction and current research delta 2026-12-08 21:49:45 UTC
+
+- Final matrix for CI run 48166167090 (immutable code head `f6d23f56abc091aa9fb077b148eaa96fe61bc8d1`):
+  - Tests and frontend build — **PASS**.
+  - Browser frontend contracts — **PASS**.
+  - Generated bindings — **PASS**.
+  - Targeted race detector — **PASS**.
+  - Static and vulnerability analysis — **PASS**.
+  - Android build — **PASS**.
+  - Linux Wails build — **PASS**.
+  - Windows Wails build — **FAILED** in the daemon/mount/folder-download Go test step due to the staging directory POSIX permission assertion; see the preceding Windows failure entry.
+  - macOS Wails build — **CANCELLED**.
+  - iOS build — **CANCELLED**.
+  - Standalone WebKit media contracts — **CANCELLED**.
+  - Windows Store sideload package — **CANCELLED**.
+- The next code head is `084eb7c4cfba9982130f23bb0e776454a469ca3f`, with the Windows permission assertion made platform-aware and test staging cleanup deferred. Corrected-head CI run 48168568254 is active; no full-matrix conclusion is claimed here.
+- Re-read the requested proposal documents directly from `silicon-valley-mafia/public-shed-1`: `04-security-and-reliability.md`, `07-verification-matrix.md`, `phase-issues/06-browser-file-intake-drag-drop-clipboard.md`, plus the November 24 community request.
+- Current implementation matches the updated browser payload priority for native paths, `DataTransfer.files`, URI-list / Firefox URL / HTML media sources, bounded image/video data URLs, and explicit unsupported feedback. Network URLs go through the backend URL importer; data/file bytes use 128 KiB chunks and backend-enforced 2 GiB per-file / 32 MiB data-URL caps. Browser File names and MIME types remain hints; Go sanitizes the display name and generates a private staging leaf. No object URLs are created by this path, so there is no object URL to revoke.
+- Research delta / remaining gap: the proposal also names `DataTransfer.items`; the classifier currently checks `DataTransfer.files` and string formats through `getData`, but does not directly fall back to file-kind items when the files list is empty. I will add a bounded defensive fallback with a regression test rather than assume the two surfaces are always identical. Ordinary paste remains scoped to the file-list surface (the app shell's `#file-list` is `tabindex="-1"`); inputs, textareas, selects and contenteditable targets are excluded. No background clipboard polling or arbitrary page scraping has been added.
+- Platform qualification remains unresolved where beta.22 source does not prove actual browser-originated event delivery: Linux GTK3/WebKitGTK's native URI-list path may consume HTTPS-only drags; macOS WKWebView overlay handling is filename-specific; Windows WebView2 source leaves HTML5 non-file events to DOM listeners, but real-browser delivery still needs manual verification. Keep the per-OS manual drag matrix in wrap-up and do not claim universal webpage URL-drop support.
