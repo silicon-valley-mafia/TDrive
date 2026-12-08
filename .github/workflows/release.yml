@@ -13,7 +13,7 @@ on:
       android_tag:
         description: Version to stamp into the Android signing check
         type: string
-        default: v2.3.0
+        default: v2.4.0
 
 permissions:
   contents: read
@@ -151,8 +151,11 @@ jobs:
       # build has no per-platform -o equivalent, unlike `wails build -o`.
       - name: Build
         shell: bash
+        env:
+          TDRIVE_ANALYTICS_ENDPOINT: ${{ vars.TDRIVE_ANALYTICS_ENDPOINT }}
         run: |
           set -euo pipefail
+          bash scripts/configure-release-analytics.sh
           if [ "$RUNNER_OS" = "macOS" ]; then
             wails3 task package VERSION="$TDRIVE_ARTIFACT_VERSION"
           else
@@ -237,7 +240,8 @@ jobs:
           APP_PATH="build/bin/TDrive.app"
 
           echo "Packaging application from: $APP_PATH"
-          ./scripts/package-mpv-darwin.sh "$APP_PATH"
+          # Runtime preparation sets this only for the unpinned Homebrew fallback.
+          ./scripts/package-mpv-darwin.sh "$APP_PATH" "${TDRIVE_MPV_TEST_VERSION:-}"
           ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "dist/TDrive-${TDRIVE_ARTIFACT_VERSION}-macos-arm64.zip"
 
       - name: Package CLI (macOS/Linux)
@@ -445,7 +449,10 @@ jobs:
       - name: Build Android library
         env:
           GOFLAGS: ""
-        run: wails3 task android:build PRODUCTION=true ARCH=arm64 VERSION="$GITHUB_REF_NAME"
+          TDRIVE_ANALYTICS_ENDPOINT: ${{ vars.TDRIVE_ANALYTICS_ENDPOINT }}
+        run: |
+          bash scripts/configure-release-analytics.sh
+          wails3 task android:build PRODUCTION=true ARCH=arm64 VERSION="$GITHUB_REF_NAME"
 
       - name: Assemble signed Android APK
         env:
