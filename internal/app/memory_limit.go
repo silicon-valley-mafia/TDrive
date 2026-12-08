@@ -13,7 +13,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-const memoryLimitPreferenceFilename = memorylimit.PreferenceFileName
+const memoryLimitPreferenceFilename = memorylimit.PreferenceFileName\n\nfunc randomMemoryPreferenceSuffix() string {\n\tvar value [8]byte\n\tif _, err := rand.Read(value[:]); err != nil {\n\t\treturn fmt.Sprintf("%d", os.Getpid())\n\t}\n\treturn hex.EncodeToString(value[:])\n}
 
 var (
 	detectPhysicalMemory             = memorylimit.DetectPhysicalRAM
@@ -85,6 +85,11 @@ func saveMemoryLimitPreference(preference memorylimit.Preference) error {
 	if err != nil {
 		return fmt.Errorf("resolve memory preference directory: %w", err)
 	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return fmt.Errorf("open memory preference directory: %w", err)
+	}
+	defer root.Close()
 	payload, err := json.MarshalIndent(preference, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode memory preference: %w", err)
@@ -92,14 +97,15 @@ func saveMemoryLimitPreference(preference memorylimit.Preference) error {
 	if len(payload) == 0 || len(payload) > 4<<10 {
 		return fmt.Errorf("memory preference exceeds 4 KiB")
 	}
-	file, err := os.CreateTemp(dir, ".memory-limit-*.tmp")
+	file, err := root.OpenFile(".memory-limit-"+randomMemoryPreferenceSuffix()+".tmp", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return fmt.Errorf("create memory preference: %w", err)
 	}
-	path := file.Name()
+	name := file.Name()
+	path := filepath.Join(dir, name)
 	cleanup := func() {
 		_ = file.Close()
-		_ = os.Remove(path)
+		_ = root.Remove(name)
 	}
 	if err := file.Chmod(0o600); err != nil {
 		cleanup()
@@ -119,7 +125,7 @@ func saveMemoryLimitPreference(preference memorylimit.Preference) error {
 	}
 	destination := filepath.Join(dir, memoryLimitPreferenceFilename)
 	if err := replaceMemoryLimitPreferenceFile(path, destination); err != nil {
-		_ = os.Remove(path)
+		_ = root.Remove(name)
 		return fmt.Errorf("replace memory preference: %w", err)
 	}
 	return nil
