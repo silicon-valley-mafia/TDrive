@@ -122,6 +122,13 @@ describe('persistent application root', () => {
         setLocalePreference('hi');
         const translated = desktopCopyFor('hi')('The cache folder {folder} is unavailable.', { folder: '/mnt/archive/TDrive' });
         await vi.waitFor(() => expect(host.textContent).toContain(translated));
+        const openSettingsLabel = desktopCopyFor('hi')('Open Settings');
+        await vi.waitFor(() => {
+            const action = [...host.querySelectorAll('button')].find((button) =>
+                button.textContent?.trim() === openSettingsLabel,
+            );
+            expect(action).toBeDefined();
+        });
     });
     it('offers the default-cache recovery action and confirms restart is required', async () => {
         cacheLocationMocks.getCacheLocationStartupIssue.mockResolvedValue(
