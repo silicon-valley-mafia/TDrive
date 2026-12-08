@@ -200,7 +200,7 @@ func PendingCacheStagingRoots(driveID int64) ([]string, error) {
 			_ = baseRoot.Close()
 			continue
 		}
-		cacheRoot, err := baseRoot.Open(target.Directory)
+		cacheRoot, err := baseRoot.OpenRoot(target.Directory)
 		if err != nil {
 			_ = baseRoot.Close()
 			continue
@@ -217,7 +217,7 @@ func PendingCacheStagingRoots(driveID int64) ([]string, error) {
 			_ = baseRoot.Close()
 			continue
 		}
-		stagingRoot, err := cacheRoot.Open("mount-staging")
+		stagingRoot, err := cacheRoot.OpenRoot("mount-staging")
 		if err != nil {
 			_ = cacheRoot.Close()
 			_ = baseRoot.Close()
@@ -233,7 +233,7 @@ func PendingCacheStagingRoots(driveID int64) ([]string, error) {
 		driveDirectory := strconv.FormatInt(driveID, 10)
 		driveInfo, err := stagingRoot.Lstat(driveDirectory)
 		if err == nil && driveInfo.IsDir() {
-			driveRoot, openErr := stagingRoot.Open(driveDirectory)
+			driveRoot, openErr := stagingRoot.OpenRoot(driveDirectory)
 			if openErr == nil {
 				openedDriveInfo, driveStatErr := driveRoot.Stat(".")
 				if driveStatErr == nil && os.SameFile(driveInfo, openedDriveInfo) {

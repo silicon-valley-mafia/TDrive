@@ -27,15 +27,13 @@
     // The cache latch is a plain memo, so desktop resolves synchronously with no
     // flash and mobile stays mobile for the session.
     let cacheLocationNotice = $state<{ kind: 'unavailable'; message: string; folder: string; details: string } | { kind: 'restart'; message: string } | null>(null);
-    let cacheLocationNoticeMessage = $derived.by(() => {
-        const locale = $desktopLocale;
-        const notice = cacheLocationNotice;
-        if (!locale || !notice) return '';
-        if (notice.kind === 'unavailable' && notice.folder) {
-            return desktopText(notice.message, { folder: notice.folder });
-        }
-        return desktopText(notice.message);
-    });
+    let cacheLocationNoticeMessage = $derived(
+        !cacheLocationNotice || !$desktopLocale
+            ? ''
+            : cacheLocationNotice.kind === 'unavailable' && cacheLocationNotice.folder
+                ? desktopText(cacheLocationNotice.message, { folder: cacheLocationNotice.folder })
+                : desktopText(cacheLocationNotice.message),
+    );
     let cacheLocationActionBusy = $state(false);
 
     let frozenShell: 'mobile' | 'desktop' | null = null;

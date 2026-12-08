@@ -69,10 +69,9 @@
     let cacheLocationIssue = $state('');
     let cacheLocationError = $state('');
     let cacheLocationStatus = $state('');
-    let cacheLocationStatusText = $derived.by(() => {
-        const locale = $locale;
-        return locale && cacheLocationStatus ? desktopText(cacheLocationStatus) : '';
-    });
+    let cacheLocationStatusText = $derived(
+        $locale && cacheLocationStatus ? desktopText(cacheLocationStatus) : '',
+    );
     let cacheLocationBusy = $state(false);
     let storageWasVisible = false;
 

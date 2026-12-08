@@ -153,6 +153,19 @@ func TestWriterLegacyStagingRootsIncludesPendingPreviousCustomVolume(t *testing.
 		t.Fatalf("schedule previous custom cache cleanup: %v", err)
 	}
 
+	markerPath := filepath.Join(previousBase, datadir.CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte("replacement-volume-token\n"), 0o600); err != nil {
+		t.Fatalf("replace previous volume marker: %v", err)
+	}
+	for _, root := range writerLegacyStagingRoots(currentCacheDir, driveID) {
+		if filepath.Clean(root) == filepath.Clean(previousStagingRoot) {
+			t.Fatal("legacy staging roots included a previous cache volume with a mismatched marker")
+		}
+	}
+	if err := os.WriteFile(markerPath, []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatalf("restore previous volume marker: %v", err)
+	}
+
 	roots := writerLegacyStagingRoots(currentCacheDir, driveID)
 	for _, root := range roots {
 		if filepath.Clean(root) == filepath.Clean(previousStagingRoot) {
