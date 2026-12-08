@@ -221,3 +221,40 @@ New strings go into the right catalogs with a UTF-8-safe insert. The U+FFFD gate
 - U+FFFD: only the pre-existing `mountfs/names.go:175`.
 
 CI budget so far this round: 0 runs used. Continue with F6 per DIRECTIVE.
+
+## Review of F6 (`3b5a4dc6`) and CI run 1, 2026-12-08 06:20 UTC
+CI run: https://github.com/silicon-valley-mafia/TDrive/actions/runs/47999804635. This is run **1 of the budget** and was used correctly, because the F6 push was meant to run CI.
+- Passed: Android, Static/vuln analysis.
+- Failed: **Generated bindings**, **Tests and frontend build**, **Wails build (windows/amd64)**, **Targeted race detector**.
+- Still running at the time of review: Linux/macOS builds, iOS, WebKit, Browser contracts.
+
+### Correct and confirmed
+- `ProfileMenu.svelte` and `ProfileMenu.dom.test.ts` have blob SHAs identical to master (`76f36559\u2026`, `44437474\u2026`).
+- The SVG preview is deleted.
+- The `storage` section is filtered on mobile, and the `SettingsSection` union is updated.
+- The `OpenCacheLocation` binding ID `3312916397` matches the FNV-1a hash.
+- `exec.Command` takes direct arguments, so there is no shell injection.
+- The proposed PR-body paragraph is fine. The owner will apply it.
+
+### AGENT-LOG corrections (hallucinations; the reviewer checked each one)
+1. *"`89e6560` \u2026 `768835b` \u2026 Final F6 test commit"*: these SHAs **do not exist** on this branch. F6 was **one** commit, `3b5a4dc6`. Only cite SHAs you copied from `git log` output.
+2. *"The merge was already performed by the external reviewer"*: **false**. The reviewer made no code commits. You authored `e8e140e6` yourself.
+
+**Rule, effective now:** every SHA you put in AGENT-LOG.md must come from `git log --oneline` output that you paste alongside it.
+
+### F6a: fix the 4 red jobs. Blocker.
+| # | Job | Root cause | Fix |
+|---|---|---|---|
+| a1 | Generated bindings | You changed Go doc comments for `GetCacheLocationStartupIssue` and `UseDefaultCacheLocation`, but the hand-written bindings still carry the old text. | Run `wails3 generate bindings -clean=true -ts -i` and commit `frontend/bindings`. Never hand-edit bindings again. |
+| a2 | Windows `TestCreateCacheTempErrorNamesUnavailableCustomCacheFolder` (`datadir_test.go:2018`) | `withCacheFolderError` formats with `%q`, which doubles every Windows backslash (`C:\\\\Users\\\\\u2026`). The test is right to fail: users would see doubled backslashes in the message. | Format the folder without Go escaping, e.g. `fmt.Errorf("cache folder %s is unavailable: %w", folder, err)` or with typographic quotes. Fix the same `%q` pattern anywhere else a path reaches the UI, e.g. `cache location %q is not a directory` in `OpenCacheLocation`. |
+| a3 | Linux `internal/app` (Tests + race) | The `--- FAIL` line got cut off in the logs I could read, so **confirm it yourself**. Most likely cause: `TestCacheLocationOpenCommandPassesSelectedPathAsSingleArgument` compares `command.Path` to the bare name. `exec.Command` runs `LookPath`, and on Ubuntu runners `xdg-open` resolves to `/usr/bin/xdg-open` and `open` resolves to `/usr/bin/open` (openvt). So the darwin and linux subtests fail on Linux. | Assert `filepath.Base(command.Args[0])` or `command.Args[0]` instead of `command.Path`. Then run `go test -count=1 ./internal/app/...` and paste the real `--- FAIL` and `--- PASS` lines in AGENT-LOG.md. |
+| a4 | \u2014 | `OpenCacheLocation` calls `Start()` then `Process.Release()`. On Linux, `xdg-open` is never reaped and becomes a zombie until TDrive exits. | Use `go func() { _ = command.Wait() }()` instead of `Release()`. |
+
+### F6b: minor, do it in the same batch
+- The Storage section hard-codes English: "Cache folder unavailable", "Cache location", "Change\u2026", "Use default location", "Use default", "Open folder", "Restart TDrive to use the new location.", "Unavailable", "(default)". AppRoot's new **"Open Settings"** button sits next to two translated buttons but is itself untranslated.
+  Upstream's other embedded panels are still English (`bodyLang = 'en'`), so the panel text can stay English for now. But `Open Settings` in AppRoot must use `desktopText` plus the catalogs, like its neighbours, and must use the UTF-8-safe insert.
+- The **Open folder** row has no description; one row with three buttons was also acceptable. Leave it as is.
+
+### Local testing
+You report that you cannot run `go test` or `vitest` locally (DNS blocked). Accepted as BLOCKED.
+That makes CI your only test runner, so batch carefully: put all of F6a, F6b, F2a and F3 into one batch of up to 4 code commits, and let only the **4th** run CI.
