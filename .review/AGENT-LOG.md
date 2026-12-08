@@ -145,3 +145,11 @@ The Settings action only persists the new cache preference; existing cache-backe
 
 Disagreements / questions:
 - F5: request reviewer guidance on safe deferred cleanup of a previous custom cache location. The implementation deliberately avoids deleting a live cache tree before restart.
+
+
+### Correction 2026-12-08 08:57 UTC: F4/F5, CI evidence and PR description
+- F4 source change is committed in backend/mountcontroller/writer.go: the writer now uses datadir.CacheDir() for its per-drive staging root rather than independently resolving os.UserCacheDir(). The writer commit triggered CI run 255, which is cancelled; the F5 test commit triggered CI run 257, queued at the time checked.
+- F5 makes disposable cache cleanup best-effort during full logout and adds a missing-volume regression test. It does not implement automatic deletion of an old cache tree immediately after a location switch. The live process and active mount can still own the startup cache root, so recursive deletion from the settings callback is unsafe without an explicit stop/drain/deferred-cleanup lifecycle. This is reported to the reviewer rather than hidden.
+- The PR description was updated to describe Settings → Storage, marker-backed RAM disk recovery, F4 mount staging, temporary destination-local downloads and session-only video temp workspaces, and the current test limitation.
+- No manual workflow dispatch or rerun was issued. GitHub returned a queued PR CI run for the F5 test commit; CI state must be checked before concluding this batch.
+- The .review files remain append-only. No PR conversation/review comments were posted.
