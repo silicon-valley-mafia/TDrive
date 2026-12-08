@@ -286,6 +286,26 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	return result, nil
 }
 
+// SafeURLImportDisplayName applies the same filename policy to browser File
+// names as to URL and Content-Disposition-derived names.
+func SafeURLImportDisplayName(name string) string {
+	return safeURLImportDisplayName(name)
+}
+
+// CheckURLImportStagingSpace preserves the cache free-space reserve while
+// accounting for the next bounded browser-file chunk.
+func CheckURLImportStagingSpace(path string, incoming uint64) error {
+	d := NewURLDownloader()
+	available, err := d.availableFreeSpace(path)
+	if err != nil {
+		return fmt.Errorf("check browser file staging space: %w", err)
+	}
+	if available <= urlDownloadMinFreeBytes || incoming > available-urlDownloadMinFreeBytes {
+		return ErrURLDownloadInsufficientStorage
+	}
+	return nil
+}
+
 func (d *URLDownloader) availableFreeSpace(path string) (uint64, error) {
 	if d.freeSpaceOverride != nil {
 		return d.freeSpaceOverride(path)

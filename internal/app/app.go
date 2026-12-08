@@ -89,8 +89,9 @@ type App struct {
 	fileDropMu      sync.Mutex
 	fileDropEnabled bool
 
-	transfers            transferState
-	urlImportBatchBudget urlImportBatchBudget
+	transfers             transferState
+	urlImportBatchBudget  urlImportBatchBudget
+	browserFileImports    browserFileImportStore
 
 	// The domains lifted out of App into their own bound services. They are
 	// built once in initServices; see services.go for the graph and for
@@ -356,6 +357,7 @@ func (a *App) BeginURLImportBatch() (string, error) {
 
 // EndURLImportBatch releases the backend-owned acquisition budget.
 func (a *App) EndURLImportBatch(batchID string) {
+	a.browserFileImports.abortBatch(batchID)
 	a.urlImportBatchBudget.end(batchID)
 }
 
@@ -434,6 +436,105 @@ func (a *App) ImportURLToDriveFS(rawURL, parentID string, encrypt bool, expected
 	a.sweepOrphanParts(ctx, expectedChannelID)
 	files, failures, uploadErr := svc.UploadWithFailuresNamed(ctx, expectedChannelID, []string{download.Path}, []string{parentID}, []string{download.Name}, encrypt)
 	return uploadOperationResult(files, failures, uploadErr)
+}
+
+
+
+// BeginBrowserFileImport opens backend-owned private staging for one browser
+// File. Its size, item count, cache headroom and drive are checked in Go.
+func (a *App) BeginBrowserFileImport(name string, size int64, expectedChannelID int64, batchID string) (string, error) {
+	if expectedChannelID <= 0 || a.ActiveChannelID() != expectedChannelID {
+		return "", errors.New("upload destination changed")
+	}
+	if size <= 0 || size > fileservice.URLDownloadMaxBytes {
+		return "", fileservice.ErrURLDownloadTooLarge
+	}
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		return "", err
+	}
+	if err := fileservice.CheckURLImportStagingSpace(cacheDir, uint64(size)); err != nil {
+		return "", err
+	}
+	if err := a.urlImportBatchBudget.reserveItem(batchID); err != nil {
+		return "", err
+	}
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, finish := a.transfers.begin(parent, uploadTransfer)
+	if err := ctx.Err(); err != nil {
+		finish()
+		return "", err
+	}
+	token, err := a.browserFileImports.begin(cacheDir, name, size, batchID, expectedChannelID, ctx, finish)
+	if err != nil {
+		finish()
+		return "", err
+	}
+	return token, nil
+}
+
+// WriteBrowserFileImportChunk appends one strict base64 chunk at an exact byte
+// offset. The decoded size is capped at 128 KiB and charged before disk write.
+func (a *App) WriteBrowserFileImportChunk(token string, offset int64, chunkBase64 string) (int64, error) {
+	stage, ok := a.browserFileImports.lookup(token)
+	if !ok {
+		return 0, errBrowserFileImportUnknown
+	}
+	return a.browserFileImports.write(
+		token,
+		offset,
+		chunkBase64,
+		func(count int64) error {
+			return a.urlImportBatchBudget.charge(stage.batchID, count)
+		},
+		func(count uint64) error {
+			return fileservice.CheckURLImportStagingSpace(stage.dir, count)
+		},
+	)
+}
+
+// ImportBrowserFileToDriveFS uploads a complete browser-file stage with the
+// normal uploader, preserving the original safe display name and destination.
+func (a *App) ImportBrowserFileToDriveFS(token, parentID string, encrypt bool, expectedChannelID int64, batchID string) UploadResult {
+	stage, err := a.browserFileImports.takeComplete(token)
+	if err != nil {
+		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{"Browser file"}, err)}
+	}
+	if stage.batchID != batchID || stage.channelID != expectedChannelID || expectedChannelID <= 0 || a.ActiveChannelID() != expectedChannelID {
+		destinationErr := errors.New("upload destination changed")
+		stage.cleanup(true)
+		return UploadResult{Result: operationFailureMessage(destinationErr, "Switch back to the original drive before importing this file"), Failures: fileservice.NotSentFailures([]string{stage.name}, destinationErr)}
+	}
+	svc, err := a.requireFileService()
+	if err != nil {
+		stage.cleanup(true)
+		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{stage.name}, err)}
+	}
+	defer func() {
+		checkCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		retained, checkErr := svc.StagedSourceReferenced(checkCtx, stage.path)
+		if checkErr != nil {
+			slog.Warn("could not check browser file staging ownership", "name", stage.name, "error", checkErr)
+			stage.cleanup(false)
+			return
+		}
+		stage.cleanup(!retained)
+	}()
+	if err := stage.ctx.Err(); err != nil {
+		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{stage.name}, err)}
+	}
+	a.sweepOrphanParts(stage.ctx, expectedChannelID)
+	files, failures, uploadErr := svc.UploadWithFailuresNamed(stage.ctx, expectedChannelID, []string{stage.path}, []string{parentID}, []string{stage.name}, encrypt)
+	return uploadOperationResult(files, failures, uploadErr)
+}
+
+// AbortBrowserFileImport discards an incomplete stage. It is safe after upload.
+func (a *App) AbortBrowserFileImport(token string) {
+	a.browserFileImports.abort(token)
 }
 
 // UploadToDriveFS uploads the selected batch. Encryption is chosen per batch;

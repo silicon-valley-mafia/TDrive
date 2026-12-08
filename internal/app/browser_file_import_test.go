@@ -1,0 +1,121 @@
+package app
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestBrowserFileImportStoreStagesOrderedChunksAndCleans(t *testing.T) {
+	root := t.TempDir()
+	finished := 0
+	var store browserFileImportStore
+	token, err := store.begin(root, "../photo.png", 6, "batch", 12, context.Background(), func() { finished++ })
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage, ok := store.lookup(token)
+	if !ok {
+		t.Fatal("stage was not registered")
+	}
+	if filepath.Base(stage.path) == "photo.png" || !strings.HasPrefix(filepath.Base(stage.path), "payload-") {
+		t.Fatalf("staging path %q should be generated and opaque", stage.path)
+	}
+	info, err := os.Stat(stage.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o700 {
+		t.Fatalf("staging directory mode = %o, want 700", info.Mode().Perm())
+	}
+	var charged int64
+	charge := func(n int64) error { charged += n; return nil }
+	space := func(uint64) error { return nil }
+	if _, err := store.write(token, 1, base64.StdEncoding.EncodeToString([]byte("x")), charge, space); !errors.Is(err, errBrowserFileImportOffset) {
+		t.Fatalf("out-of-order write error = %v", err)
+	}
+	if got, err := store.write(token, 0, base64.StdEncoding.EncodeToString([]byte("abc")), charge, space); err != nil || got != 3 {
+		t.Fatalf("first write = %d, %v", got, err)
+	}
+	if got, err := store.write(token, 3, base64.StdEncoding.EncodeToString([]byte("def")), charge, space); err != nil || got != 6 {
+		t.Fatalf("second write = %d, %v", got, err)
+	}
+	if charged != 6 {
+		t.Fatalf("charged bytes = %d, want 6", charged)
+	}
+	complete, err := store.takeComplete(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(complete.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "abcdef" {
+		t.Fatalf("staged data = %q, want abcdef", got)
+	}
+	complete.cleanup(true)
+	if _, err := os.Stat(complete.dir); !os.IsNotExist(err) {
+		t.Fatalf("staging directory remains: %v", err)
+	}
+	if finished != 1 {
+		t.Fatalf("finish callbacks = %d, want 1", finished)
+	}
+}
+
+func TestBrowserFileImportStoreRejectsBadChunksAndCleansOnAbort(t *testing.T) {
+	var store browserFileImportStore
+	root := t.TempDir()
+	finished := 0
+	token, err := store.begin(root, "clip.mp4", 4, "batch", 12, context.Background(), func() { finished++ })
+	if err != nil {
+		t.Fatal(err)
+	}
+	oversized := base64.StdEncoding.EncodeToString(make([]byte, browserFileImportChunkMaxBytes+1))
+	if _, err := store.write(token, 0, oversized, nil, nil); !errors.Is(err, errBrowserFileImportChunk) {
+		t.Fatalf("oversized chunk error = %v, want chunk error", err)
+	}
+	if _, err := store.write(token, 0, "%%%=", nil, nil); !errors.Is(err, errBrowserFileImportChunk) {
+		t.Fatalf("invalid base64 error = %v, want chunk error", err)
+	}
+	stage, ok := store.lookup(token)
+	if !ok {
+		t.Fatal("stage disappeared after rejected chunks")
+	}
+	stage.ctx = canceledContextForBrowserFileTest()
+	if _, err := store.write(token, 0, base64.StdEncoding.EncodeToString([]byte("data")), nil, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled chunk error = %v, want context canceled", err)
+	}
+	dir := stage.dir
+	store.abort(token)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("aborted staging directory remains: %v", err)
+	}
+	if finished != 1 {
+		t.Fatalf("finish callbacks = %d, want 1", finished)
+	}
+}
+
+func TestBrowserFileImportStoreRejectsIncompleteFile(t *testing.T) {
+	var store browserFileImportStore
+	token, err := store.begin(t.TempDir(), "partial.png", 5, "batch", 12, context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.write(token, 0, base64.StdEncoding.EncodeToString([]byte("abc")), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.takeComplete(token); err == nil {
+		t.Fatal("incomplete stage unexpectedly completed")
+	}
+}
+
+func canceledContextForBrowserFileTest() context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	return ctx
+}
