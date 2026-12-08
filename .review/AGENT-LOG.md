@@ -961,3 +961,27 @@ R2 now extends this custom-cache-location PR into a process-wide RAM-budget feat
 - Added TestCoordinatorCloseWaitsForActiveOperationBeforeClosingPinnedStagingRoot. It blocks an admitted Move at the remote commit, starts Coordinator.Close, proves the coordinator has stopped accepting new work while Active remains 1, and verifies the pinned staging root is still usable during that active operation.
 - After the remote commit is released, the test waits for both Move and Close, then asserts further staging creates fail with mountscratch.ErrClosed. This would fail if Coordinator.Close closed the staging descriptor before Drain completed, or if the closeable staging root were never released.
 - This is code commit 4 after run 307. Its commit message intentionally does not include [skip ci], so it triggers the next scheduled validation run. No workflow was manually dispatched.
+
+
+## CI closeout — run 48142270317 (head eb6d3d9260caed52b71a2c49c0a614205b373792)
+
+- **Success:** Tests and frontend build (Go tests, frontend tests/build, Go vet); Browser frontend contracts; Wails Windows/amd64; Generated bindings; Android arm64; Static and vulnerability analysis; Targeted race detector; Wails Linux/amd64.
+- **Cancelled:** iOS simulator/device archive, WebKit media contracts, and Wails darwin/arm64. **Skipped:** Windows Store sideload package.
+- The run's overall conclusion is `failure` because the three platform jobs were cancelled; no executed validation job failed. Treat the cancelled/skipped platform work as unvalidated, not as a pass. No manual dispatch or rerun was issued.
+- F4 descriptor-backed staging code and the drain-before-close regression were included in this head and passed the executed Go and targeted-race suites. macOS/iOS/WebKit remain platform-coverage gaps; the current reviewer directive says these cancelled legs are not blockers.
+
+## Owner decision — RAM-budget scope stays in PR #2 (2026-12-08 20:05 UTC)
+
+- The reviewer recorded the owner's decision in `.review/REVIEW.md`: the seven process-wide RAM-budget changes and the two R2 gap fixes stay in this PR. The earlier RAM-budget HOLD is lifted.
+- Continue finishing any remaining memory-budget call sites from the existing inventory, with a regression test for each. Do not split or revert the accepted budget work. Keep the inventory current for the final PR description.
+
+## T3 cache-location validation — implementation batch after run 311 (2026-12-08 20:10 UTC)
+
+- **Defect found:** `validateCacheBaseOnOpenDirectory` rejected persistent-data overlap, but did not reject a selected folder nested inside the OS-default TDrive cache tree or the active TDrive mount itself. The previous test suite did not cover these T3 cases.
+- Added `datadir.DefaultCachePath()`, a non-creating canonical path helper. Cache selection now rejects the selected base when it is equal to or beneath that default cache directory. `cachePathIsWithin` uses `filepath.Rel`/component boundaries rather than string-prefix comparison, with tests for same path, child, parent and sibling-prefix cases.
+- Cache selection now reads the active mount controller's internal status and rejects a selected base/cache child that is equal to or beneath the active mount path. Windows contributes its drive root; macOS contributes the connector's mounted directory; Linux now resolves the active DAV mount to its local GVFS FUSE path when one is exposed.
+- Linux GVFS discovery matches exact `host` and `port` GMountSpec fields under `$XDG_RUNTIME_DIR/gvfs`, with `~/.gvfs` as the legacy fallback. Ambiguous or symlinked matches are ignored. When a local GVFS path is available, it remains internal to the controller; `mountView` maps it back to the pre-existing friendly mount label so it is not exposed to the webview.
+- Regression tests added: `TestValidateCacheBaseRejectsDirectoryInsideDefaultCacheDirectory`, `TestValidateCacheBaseRejectsActiveTDriveMountRootAndDescendants`, `TestCachePathIsWithinUsesPathComponents`, Linux exact host/port and GVFS root/fallback/ambiguity/symlink tests, and `TestMountViewKeepsLinuxGVFSPathInternal`.
+- **Validation state:** tests are authored but not locally executed. The local Go toolchain is 1.23.2 while the repository requires Go 1.26.11. The current batch's next CI is deliberately suppressed under the four-code-commit cadence; no test pass is claimed for this patch. T3 still requires the prescribed real-device checks on Windows, Linux and macOS where available.
+- Linux limitation: a filesystem path is reported only when GVFS exposes the active DAV mount through its FUSE directory. In a session without a local GVFS mount path there is no ordinary POSIX directory for the native folder picker to select; the existing safe display label is retained in that case.
+- This is **code commit 1 after run 311** and carries `[skip ci]`. The next three code commits in this cadence are also CI-suppressed; the fourth must run CI. The RAM-budget work remains in scope per the owner's decision above.

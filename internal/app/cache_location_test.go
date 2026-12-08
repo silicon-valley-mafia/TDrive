@@ -740,3 +740,83 @@ func TestCacheLocationOpenCommandPassesSelectedPathAsSingleArgument(t *testing.T
 		})
 	}
 }
+
+
+func TestValidateCacheBaseRejectsDirectoryInsideDefaultCacheDirectory(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	cacheBase := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CACHE_HOME", cacheBase)
+	t.Setenv("LOCALAPPDATA", cacheBase)
+	t.Setenv("APPDATA", filepath.Join(cacheBase, "Roaming"))
+
+	defaultCache, err := datadir.DefaultCachePath()
+	if err != nil {
+		t.Fatalf("resolve default cache path: %v", err)
+	}
+	selected := filepath.Join(defaultCache, "nested-location")
+	if err := os.MkdirAll(selected, 0o700); err != nil {
+		t.Fatalf("create selected nested directory: %v", err)
+	}
+	root, err := os.Open(selected)
+	if err != nil {
+		t.Fatalf("open selected directory: %v", err)
+	}
+	defer root.Close()
+
+	if _, _, err := validateCacheBaseOnOpenDirectory(selected, root); !errors.Is(err, errUnsafeCacheLocation) {
+		t.Fatalf("nested default-cache selection error = %v, want errUnsafeCacheLocation", err)
+	}
+	if _, err := os.Lstat(filepath.Join(selected, "TDrive")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("validation created nested cache directory before rejecting selection: %v", err)
+	}
+}
+
+func TestValidateCacheBaseRejectsActiveTDriveMountRootAndDescendants(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	mountRoot := filepath.Join(t.TempDir(), "mounts", "mount-123")
+	if err := os.MkdirAll(mountRoot, 0o700); err != nil {
+		t.Fatalf("create synthetic mount root: %v", err)
+	}
+	for _, selected := range []string{mountRoot, filepath.Join(mountRoot, "nested-cache")} {
+		t.Run(filepath.Base(selected), func(t *testing.T) {
+			if err := os.MkdirAll(selected, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			root, err := os.Open(selected)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer root.Close()
+			if _, _, err := validateCacheBaseOnOpenDirectory(selected, root, mountRoot); !errors.Is(err, errUnsafeCacheLocation) {
+				t.Fatalf("active mount selection error = %v, want errUnsafeCacheLocation", err)
+			}
+			if _, err := os.Lstat(filepath.Join(selected, "TDrive")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("validation created cache directory inside active mount before rejecting selection: %v", err)
+			}
+		})
+	}
+}
+
+
+func TestCachePathIsWithinUsesPathComponents(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "cache", "TDrive")
+	for _, test := range []struct {
+		name      string
+		candidate string
+		want      bool
+	}{
+		{name: "same path", candidate: root, want: true},
+		{name: "child", candidate: filepath.Join(root, "nested"), want: true},
+		{name: "sibling prefix", candidate: root + "-other", want: false},
+		{name: "parent", candidate: filepath.Dir(root), want: false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := cachePathIsWithin(root, test.candidate); got != test.want {
+				t.Fatalf("cachePathIsWithin(%q, %q) = %v, want %v", root, test.candidate, got, test.want)
+			}
+		})
+	}
+}

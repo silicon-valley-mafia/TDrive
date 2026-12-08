@@ -167,7 +167,17 @@ func (a *App) SelectCacheLocation() (CacheLocation, error) {
 		return CacheLocation{}, fmt.Errorf("open selected cache directory: %w", err)
 	}
 	defer selectedRoot.Close()
-	base, directory, err := validateCacheBaseOnOpenDirectory(selected, selectedRoot)
+	var mountedLocations []string
+	if controller := a.currentMountController(); controller != nil {
+		status := controller.Status()
+		if status.Mounted && status.Location != "" {
+			mountedLocations = append(mountedLocations, status.Location)
+		}
+		if status.Mounted && status.WindowsDrive != "" {
+			mountedLocations = append(mountedLocations, status.WindowsDrive+string(filepath.Separator))
+		}
+	}
+	base, directory, err := validateCacheBaseOnOpenDirectory(selected, selectedRoot, mountedLocations...)
 	if err != nil {
 		return CacheLocation{}, err
 	}
@@ -236,7 +246,7 @@ func validateCacheBase(selected string) (string, string, error) {
 	return validateCacheBaseOnOpenDirectory(selected, root)
 }
 
-func validateCacheBaseOnOpenDirectory(selected string, root *os.File) (string, string, error) {
+func validateCacheBaseOnOpenDirectory(selected string, root *os.File, mountedLocations ...string) (string, string, error) {
 	if selected == "" {
 		return "", "", fmt.Errorf("cache location cannot be empty")
 	}
@@ -288,6 +298,29 @@ func validateCacheBaseOnOpenDirectory(selected string, root *os.File) (string, s
 	directory := filepath.Join(absolute, "TDrive")
 	if pathsOverlap(directory, dataDir) || pathsOverlap(directory, resolvedDataDir) {
 		return "", "", fmt.Errorf("%w: cache location cannot overlap TDrive's persistent data directory", errUnsafeCacheLocation)
+	}
+
+	defaultCachePath, err := datadir.DefaultCachePath()
+	if err != nil {
+		return "", "", fmt.Errorf("%w: resolve default cache directory: %v", errUnsafeCacheLocation, err)
+	}
+	if cachePathIsWithin(defaultCachePath, absolute) {
+		return "", "", fmt.Errorf("%w: cache location cannot be inside TDrive's default cache directory", errUnsafeCacheLocation)
+	}
+	for _, mountedLocation := range mountedLocations {
+		if mountedLocation == "" || (!filepath.IsAbs(mountedLocation) && filepath.VolumeName(mountedLocation) == "") {
+			continue
+		}
+		mountedPath, err := filepath.Abs(mountedLocation)
+		if err != nil {
+			return "", "", fmt.Errorf("%w: resolve active TDrive mount location: %v", errUnsafeCacheLocation, err)
+		}
+		if resolved, resolveErr := filepath.EvalSymlinks(mountedPath); resolveErr == nil {
+			mountedPath = resolved
+		}
+		if cachePathIsWithin(mountedPath, absolute) || cachePathIsWithin(mountedPath, directory) {
+			return "", "", fmt.Errorf("%w: cache location cannot overlap the active TDrive mount", errUnsafeCacheLocation)
+		}
 	}
 
 	// Probe the existing TDrive cache directory when present; otherwise probe
@@ -372,6 +405,17 @@ func validateCacheBaseOnOpenDirectory(selected string, root *os.File) (string, s
 	}
 
 	return absolute, directory, nil
+}
+
+// cachePathIsWithin reports whether candidate is equal to or below parent.
+// filepath.Rel keeps comparisons volume-aware on Windows and separator-aware
+// on Unix; IsLocal rejects parent traversal and absolute results.
+func cachePathIsWithin(parent, candidate string) bool {
+	relative, err := filepath.Rel(filepath.Clean(parent), filepath.Clean(candidate))
+	if err != nil {
+		return false
+	}
+	return relative == "." || filepath.IsLocal(relative)
 }
 
 // ensureCacheVolumeMarkerOnOpenDirectory binds marker operations to the

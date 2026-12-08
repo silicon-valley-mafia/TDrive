@@ -521,6 +521,21 @@ func dataDirectoryPath() (string, error) {
 	return filepath.Clean(absolute), nil
 }
 
+// DefaultCachePath returns the OS-default TDrive cache path without creating it.
+// It resolves existing symlink/junction ancestors so callers can safely check
+// whether a selected directory would be nested inside the default cache tree.
+func DefaultCachePath() (string, error) {
+	path, err := cacheDirectoryPath("")
+	if err != nil {
+		return "", fmt.Errorf("datadir: resolve default cache path: %w", err)
+	}
+	resolved, err := resolveExistingPath(path)
+	if err != nil {
+		return "", fmt.Errorf("datadir: canonicalize default cache path: %w", err)
+	}
+	return resolved, nil
+}
+
 // cacheDirectoryPath returns the active cache path spelling without creating it.
 // An empty base means the operating-system default and therefore includes the
 // profile isolation rule used by resolveDefaultCacheDir.

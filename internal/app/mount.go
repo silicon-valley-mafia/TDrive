@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"runtime"
 
 	"TDrive/backend/core"
 	"TDrive/backend/mountcontroller"
@@ -343,6 +345,12 @@ func (a *App) appContext() context.Context {
 
 func mountView(status mountcontroller.Status) MountView {
 	location := status.Location
+	// Linux keeps the GVFS FUSE path internally so cache validation can
+	// reject choosing the mounted TDrive itself. Preserve the established
+	// user-facing label rather than exposing GVFS's implementation path.
+	if runtime.GOOS == "linux" && filepath.IsAbs(location) {
+		location = status.Label
+	}
 	if mountsafe.ContainsSensitive(location) {
 		location = ""
 	}

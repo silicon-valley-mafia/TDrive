@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -414,4 +415,21 @@ func (fake *fakeAppMountController) Stop(ctx context.Context) (mountcontroller.S
 func (fake *fakeAppMountController) Close(context.Context) error {
 	fake.closeCalls++
 	return fake.closeErr
+}
+
+
+func TestMountViewKeepsLinuxGVFSPathInternal(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux GVFS filesystem paths are only exposed by the Linux connector")
+	}
+	internalPath := "/run/user/1000/gvfs/dav:host=127.0.0.1,port=49123"
+	view := mountView(mountcontroller.Status{
+		Phase:    mountcontroller.PhaseMounted,
+		Mounted:  true,
+		Location: internalPath,
+		Label:    "TDrive",
+	})
+	if view.Location != "TDrive" {
+		t.Fatalf("MountView.Location = %q, want user-facing label TDrive", view.Location)
+	}
 }

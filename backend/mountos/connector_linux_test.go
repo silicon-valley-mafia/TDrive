@@ -5,6 +5,8 @@ package mountos
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -297,5 +299,82 @@ func TestLinuxMountInspectionRequiresExactURIBoundary(t *testing.T) {
 	}
 	if mountOutputContainsURI([]byte("Mount -> x"+testLinuxURI+"\n"), testLinuxURI) {
 		t.Fatal("URI embedded in a longer token was accepted")
+	}
+}
+
+
+func TestLinuxGVFSMountSpecMatchesExactHostAndPort(t *testing.T) {
+	if !linuxGVFSMountSpecMatches("dav:host=127.0.0.1,port=49123,user=tdrive", "127.0.0.1", "49123") {
+		t.Fatal("expected exact host/port mount spec to match")
+	}
+	for _, name := range []string{
+		"dav:host=127.0.0.10,port=49123",
+		"dav:host=127.0.0.1,port=49124",
+		"dav:host=127.0.0.1",
+		"smb:host=127.0.0.1,port=49123",
+	} {
+		if linuxGVFSMountSpecMatches(name, "127.0.0.1", "49123") {
+			t.Fatalf("mount spec %q unexpectedly matched TDrive endpoint", name)
+		}
+	}
+}
+
+func TestLinuxGVFSMountPathUsesRuntimeGVFSDirectory(t *testing.T) {
+	runtimeDir := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
+	t.Setenv("HOME", home)
+	mountName := "dav:host=127.0.0.1,port=49123"
+	mountPath := filepath.Join(runtimeDir, "gvfs", mountName)
+	if err := os.MkdirAll(mountPath, 0o700); err != nil {
+		t.Fatalf("create GVFS mount directory: %v", err)
+	}
+	got := linuxGVFSMountPath("dav://127.0.0.1:49123/tdrive-capability")
+	if got != mountPath {
+		t.Fatalf("linuxGVFSMountPath = %q, want %q", got, mountPath)
+	}
+}
+
+func TestLinuxGVFSMountPathUsesLegacyHomeDirectory(t *testing.T) {
+	runtimeDir := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
+	t.Setenv("HOME", home)
+	mountName := "dav:host=127.0.0.1,port=49124"
+	mountPath := filepath.Join(home, ".gvfs", mountName)
+	if err := os.MkdirAll(mountPath, 0o700); err != nil {
+		t.Fatalf("create legacy GVFS mount directory: %v", err)
+	}
+	got := linuxGVFSMountPath("dav://127.0.0.1:49124/tdrive-capability")
+	if got != mountPath {
+		t.Fatalf("linuxGVFSMountPath = %q, want %q", got, mountPath)
+	}
+}
+
+func TestLinuxGVFSMountPathRejectsAmbiguousOrSymlinkedEntries(t *testing.T) {
+	runtimeDir := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
+	t.Setenv("HOME", home)
+	name := "dav:host=127.0.0.1,port=49125"
+	first := filepath.Join(runtimeDir, "gvfs", name)
+	second := filepath.Join(home, ".gvfs", name)
+	if err := os.MkdirAll(first, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(second, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := linuxGVFSMountPath("dav://127.0.0.1:49125/capability"); got != "" {
+		t.Fatalf("ambiguous GVFS path = %q, want empty", got)
+	}
+	if err := os.RemoveAll(second); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(first, second); err != nil {
+		t.Skipf("directory symlink unavailable: %v", err)
+	}
+	if got := linuxGVFSMountPath("dav://127.0.0.1:49125/capability"); got != first {
+		t.Fatalf("symlinked legacy entry should be ignored; path = %q, want %q", got, first)
 	}
 }
