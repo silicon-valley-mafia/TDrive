@@ -39,6 +39,7 @@ Branch baseline: `feature/url-import` at `44b53d768ec4e6c1ce578dc2e2bf544b853441
 - Hook points: `internal/app/run.go:72-105` native event; `internal/app/app.go:309-355` upload bridge and stage ownership; `:840-913` app context/startup; `frontend/src/ui/chrome/UploadMenu.svelte` menu entry; `frontend/src/modules/transfers.ts:1461-1514` selection and queue; `frontend/src/modules/upload-queue.ts:8-65` queue lifecycle/bound; `frontend/src/api/files.ts:174-176,277-287` native API wrappers; `backend/datadir/datadir.go` private cache staging.
 
 ## Strings to localize
+- `Too many browser drops are waiting. Try again in a moment.` (U3: bounded delayed browser-drop timer overflow)
 - `The drop destination changed before the file could be imported. Drop it again in the intended folder.` (U3: delayed browser-drop destination changed before staging)
 - Import from URL
 - Paste one or more direct file URLs, one per line
@@ -1294,4 +1295,17 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Prepared correction moves native marker registration after the file-list hit test. Regression coverage asserts that an outside-surface native drop leaves no consumable marker; the transfer test suite now resets the native correlator before/after each test so prior events cannot contaminate the assertion.
 - Prepared ESLint correction replaces the single-assignment `let timer; timer = setTimeout(...)` with `const timer = setTimeout(...)`. Both changes will be included in the next code commit with CI enabled, subject to the owner 10-minute CI cadence.
 - No branch code was changed by this preparation; CI run 48171508574 remains tied to `ae1dd339`.
+
+
+
+### U3 lint, marker-scope, and timer-bound correction 2026-12-08 22:10:35 UTC
+
+- Code commit `00cd938a8c48cfde17d6e3461448a5870f14f3db` — `U3: bound delayed browser drop fallbacks`.
+- `drop-overlay.ts`: fixed the sole lint failure from run 48171508574 by using `const timer = setTimeout(...)`. The delayed browser-byte fallback set now has an explicit maximum of 10 outstanding timers (each 250 ms) and refuses additional pending drops with a visible warning. This bounds the retained closures/File references even under a burst of synthetic or user-driven events.
+- `transfers.ts`: moved `noteNativeFileDrop(x, y)` to after `elementFromPoint(x, y)` confirms the native drop targeted `#file-list`. A native file drop over the sidebar or other non-import region can no longer leave a marker that suppresses a later browser File fallback at similar coordinates.
+- Added DOM regression coverage for the 10-timer maximum and visible overflow feedback, plus transfer-event coverage for an outside-surface native drop leaving no marker. The transfer test resets the correlator in setup/teardown to make the test independent of prior events. These tests fail on the previous state because it has an unbounded timer Set and records native markers before checking the target.
+- Added UI string to localization backlog: `Too many browser drops are waiting. Try again in a moment.` The earlier destination-changed warning is also still queued for T.
+- CI run for exact code head: [48173466630](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48173466630), created 2026-12-08 22:10:35 UTC; queued at time of writing. It includes the full 11-job matrix. No test or platform result is claimed yet.
+- Older run 48171508574 (head `ae1dd3399e86efab55b7a51383de5ca22427207b`) snapshot: Generated bindings, Android, static/vulnerability, race detector, browser frontend contracts and Windows Wails **PASS**; Tests/frontend **FAIL** at ESLint `prefer-const` (the corrected line is in this commit); Linux Wails **IN PROGRESS**; macOS Wails, iOS, and standalone WebKit **QUEUED**. The full run is not marked green.
+- The PR remains open and draft; no owner-only action was taken.
 
