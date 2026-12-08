@@ -449,3 +449,17 @@ CI run 48097039728 (head `a1da1cfc`) - three failing jobs, two separate problems
 ## Hold lifted 2026-12-08 16:05 UTC
 
 The github-mcp release is merged; CI pushes are fine again from now on. Usual rule: code commits WITH CI, `.review/`-only commits `[skip ci]`.
+
+### R1-CI-2 (2026-12-08 16:19 UTC) - run 48102388719 at 0eb76fa5, re-read at 3f4be8b8
+
+Already settled by your later commits (thanks): TS7053, `de` Maximum string, AppRoot notice action, U1000 `randomMemoryPreferenceSuffix`, the `!= -1` assert (default limit is `math.MaxInt64`, per the Go runtime docs).
+
+Open:
+
+1. **`internal/app` still exits silently on the race job** (`FAIL TDrive/internal/app 61.202s`, no `--- FAIL`, no panic; last output again from `TestUploadResultTracksFailedSelectionIndexes`, then `Starting upload: missing.txt`). Control: PR #3 run 48088166739 `Targeted race detector` = success on the same package, so the cause is in this branch. Moving the memory-limit call cannot be it: `memorylimit.Apply` only calls `debug.SetMemoryLimit`, which never ends a process. A bare `FAIL` like this means the test binary itself exited non-zero (os.Exit / log.Fatal / a Wails fatal path) or was killed.
+   - Ask: run `go test -race -v -count=1 ./internal/app 2>&1 | tail -120` locally and put the last `=== RUN` name plus the exit line in ANSWER. If it does not reproduce locally, add `-v` for `./internal/app` only in the race step for one CI push.
+   - Candidates to check first: tests this branch added or changed in `internal/app` that reach `a.wails.Quit()` (`logout.go:65`, `services.go:134`) or anything that ends the process from a goroutine after its test returned.
+2. **`auth_startup_test.go:146` `if appliedLimit <= 0`** can never fail: when no limit is applied the value is `math.MaxInt64`, which is > 0. Compare against the value `preserveGoMemoryLimit` captured (return it from the helper) and require `appliedLimit < previous`.
+3. **`auth_startup_test.go:220` hard-codes `MaxInt64`**: it breaks on any machine or CI with `GOMEMLIMIT` set. Same fix: compare to the captured previous value.
+
+Push as one batched CI commit when 1-3 are done.
