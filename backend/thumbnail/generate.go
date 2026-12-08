@@ -126,6 +126,10 @@ const maxNativeSourcePixels = 200_000_000
 // reservePixelSurface accounts for a conservative four-byte-per-pixel source
 // surface before a native sampler or Go image decoder allocates pixel storage.
 func reservePixelSurface(width, height int) (*memorylimit.Reservation, error) {
+	return reservePixelSurfaceWithBudget(memorylimit.ProcessBudget(), width, height)
+}
+
+func reservePixelSurfaceWithBudget(budget *memorylimit.Budget, width, height int) (*memorylimit.Reservation, error) {
 	if width <= 0 || height <= 0 {
 		return nil, ErrUnsupported
 	}
@@ -136,7 +140,7 @@ func reservePixelSurface(width, height int) (*memorylimit.Reservation, error) {
 	if w > ^uint64(0)/h || w*h > ^uint64(0)/4 {
 		return nil, ErrTooLarge
 	}
-	reservation, ok := memorylimit.ProcessBudget().TryReserve(w * h * 4)
+	reservation, ok := budget.TryReserve(w * h * 4)
 	if !ok {
 		return nil, ErrMemoryBudgetExceeded
 	}

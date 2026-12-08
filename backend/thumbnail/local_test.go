@@ -216,3 +216,39 @@ func TestGenerateReservesPixelSurfaceAndReleasesIt(t *testing.T) {
 		t.Fatalf("budget use after refused decode = %d, want baseline %d", got, previousUsed)
 	}
 }
+
+func TestSampledNativePixelReservationUsesBoundedImageIOSurfaces(t *testing.T) {
+	budget := memorylimit.NewBudget(64 * memorylimit.MiB)
+	reservation, err := reserveLocalPixelSurfaceWithBudget(budget, 6144, 8192, 1600, true)
+	if err != nil {
+		t.Fatalf("reserve sampled 50MP JPEG: %v", err)
+	}
+	const wantSampledBytes = uint64(3*1200*1600*4) + 16*memorylimit.MiB
+	if used := budget.Used(); used != wantSampledBytes {
+		t.Fatalf("sampled working-set reservation = %d bytes, want %d", used, wantSampledBytes)
+	}
+	reservation.Release()
+	if used := budget.Used(); used != 0 {
+		t.Fatalf("budget after sampled reservation release = %d, want 0", used)
+	}
+	if _, err := reserveLocalPixelSurfaceWithBudget(budget, 6144, 8192, 1600, false); !errors.Is(err, ErrMemoryBudgetExceeded) {
+		t.Fatalf("full-raster reservation = %v, want ErrMemoryBudgetExceeded", err)
+	}
+	if used := budget.Used(); used != 0 {
+		t.Fatalf("budget after refused full-raster reservation = %d, want 0", used)
+	}
+}
+
+func TestNativeImageDimensionsReportsJPEGDecodeSampling(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "ios" {
+		t.Skip("ImageIO source-type metadata")
+	}
+	var encoded bytes.Buffer
+	if err := jpeg.Encode(&encoded, image.NewGray(image.Rect(0, 0, 640, 480)), nil); err != nil {
+		t.Fatal(err)
+	}
+	width, height, known, sampled, err := nativeImageDimensionsBytes(encoded.Bytes())
+	if err != nil || !known || !sampled || width != 640 || height != 480 {
+		t.Fatalf("native JPEG dimensions = %dx%d known=%v sampled=%v err=%v", width, height, known, sampled, err)
+	}
+}

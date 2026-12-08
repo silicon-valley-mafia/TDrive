@@ -1002,3 +1002,19 @@ R2 now extends this custom-cache-location PR into a process-wide RAM-budget feat
 | Working set | Protection added | Remaining boundary |
 |---|---|---|
 | gotd Telegram multipart upload | A per-send reservation covers the big/small uploader's part buffers, `ResetN` scratch allocation and per-RPC serialized payloads before the first part buffer is allocated. Concurrent sends contend on the shared process budget. | The estimate covers TDrive/gotd-owned upload buffers; Telegram transport internals, kernel socket buffers and other native/runtime allocations are not an OS-level RSS cap. The existing part semaphore continues to limit simultaneous part RPCs separately. |
+
+
+## Run 311 closeout and macOS ImageIO preview correction
+
+- Run [48142270317](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48142270317), tested head `eb6d3d9260caed52b71a2c49c0a614205b373792`, completed with overall conclusion `failure`.
+- Successful jobs: Tests and frontend build; Targeted race detector; Static and vulnerability analysis; Generated bindings; Browser frontend contracts; Android arm64; Wails Linux/amd64; Wails Windows/amd64; iOS simulator/device.
+- Wails darwin/arm64 failed; WebKit media contracts were cancelled; Windows Store sideload was skipped. No other executed job failed.
+- Darwin failure: `backend/media` `TestOpenImageSamples50MegapixelJPEG` failed because the 6144x8192 grayscale JPEG reached `thumbnail.GenerateLocal` and was refused with `ErrMemoryBudgetExceeded`; `OpenImage` consequently returned no preview. The native ImageIO path samples JPEG/HEIC/HEIF during decode, but the Go side had reserved the full 50 MP RGBA source surface (201,326,592 bytes).
+
+### ImageIO sampled-surface admission correction (validation pending)
+
+- The Apple metadata probe now reports whether the source type is one of ImageIO's decode-time sampled formats (JPEG, HEIC, HEIF). The flag is passed through the common `GenerateLocal` path; Android and portable builds conservatively report no sampled source.
+- Sampled sources reserve three bounded RGBA thumbnail surfaces plus 16 MiB for the capped native JPEG encoder output and the Go/native copy. For the failing 6144x8192 JPEG at edge 1600, the estimate is `3 * 1200 * 1600 * 4 + 16 MiB = 39,817,216 bytes`, which fits the 64 MiB regression-test budget. Other codecs continue to reserve their full source raster.
+- Added `TestSampledNativePixelReservationUsesBoundedImageIOSurfaces` to assert the exact bounded estimate, full-raster refusal and release; added the Apple-only `TestNativeImageDimensionsReportsJPEGDecodeSampling` to verify ImageIO identifies JPEG as sampled.
+- The existing `TestOpenImageSamples50MegapixelJPEG` is unchanged.
+- **Validation:** the tests have not been executed locally. The available local Go toolchain is 1.23.2; this repository requires Go 1.26.11. No local test or gofmt pass is claimed. This commit intentionally runs CI (no `[skip ci]`) to validate the macOS-only path and the full matrix.

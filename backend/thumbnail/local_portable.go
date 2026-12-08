@@ -10,10 +10,10 @@ func generateNativeBytes(_ []byte, _ int) ([]byte, bool, error) {
 	return nil, false, nil
 }
 
-func nativeImageDimensionsLocal(_ string) (int, int, bool, error) {
-	return 0, 0, false, nil
+func nativeImageDimensionsLocal(_ string) (int, int, bool, bool, error) {
+	return 0, 0, false, false, nil
 }
 
-func nativeImageDimensionsBytes(_ []byte) (int, int, bool, error) {
-	return 0, 0, false, nil
+func nativeImageDimensionsBytes(_ []byte) (int, int, bool, bool, error) {
+	return 0, 0, false, false, nil
 }

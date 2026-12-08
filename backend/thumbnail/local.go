@@ -61,12 +61,12 @@ func GenerateLocal(ctx context.Context, source io.ReadSeeker, maxEdge int) ([]by
 		// Native metadata probes cover HEIC/HEIF as well as formats known to Go.
 		// A successful probe lets ImageIO / BitmapFactory sample directly from
 		// the pinned file without first making a second compressed byte copy.
-		width, height, known, err := nativeImageDimensionsLocal(file.Name())
+		width, height, known, sampled, err := nativeImageDimensionsLocal(file.Name())
 		if err != nil {
 			return nil, err
 		}
 		if known {
-			reservation, err := reservePixelSurface(width, height)
+			reservation, err := reserveLocalPixelSurface(width, height, maxEdge, sampled)
 			if err != nil {
 				return nil, err
 			}
@@ -118,7 +118,7 @@ func GenerateLocal(ctx context.Context, source io.ReadSeeker, maxEdge int) ([]by
 		return nil, err
 	}
 
-	width, height, known, err := nativeImageDimensionsBytes(raw)
+	width, height, known, sampled, err := nativeImageDimensionsBytes(raw)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +129,7 @@ func GenerateLocal(ctx context.Context, source io.ReadSeeker, maxEdge int) ([]by
 		}
 		width, height = cfg.Width, cfg.Height
 	}
-	pixelReservation, err := reservePixelSurface(width, height)
+	pixelReservation, err := reserveLocalPixelSurface(width, height, maxEdge, sampled)
 	if err != nil {
 		return nil, err
 	}
@@ -145,6 +145,58 @@ func GenerateLocal(ctx context.Context, source io.ReadSeeker, maxEdge int) ([]by
 		return result, generateErr
 	}
 	return generatePortableLocalReserved(ctx, raw, maxEdge)
+}
+
+const (
+	// ImageIO can keep a sampled CGImage, a flattened bitmap context, and the
+	// resulting CGImage alive during JPEG encoding. The native encoder caps its
+	// CFData/malloc output at 8 MiB; the Go bridge makes one additional copy.
+	nativeSampledImageSurfaceCopies      = uint64(3)
+	nativeSampledImageEncodedBufferBytes = uint64(16 << 20)
+)
+
+// reserveLocalPixelSurface admits the source surface before a native decoder
+// starts. Formats known to ImageIO's decode-time sampler are charged for the
+// bounded thumbnail surfaces and bounded encode/copy buffers, not the much
+// larger compressed image dimensions. Other codecs retain the full-raster
+// reservation because they may expand the source before downsampling.
+func reserveLocalPixelSurface(width, height, maxEdge int, sampled bool) (*memorylimit.Reservation, error) {
+	return reserveLocalPixelSurfaceWithBudget(memorylimit.ProcessBudget(), width, height, maxEdge, sampled)
+}
+
+func reserveLocalPixelSurfaceWithBudget(budget *memorylimit.Budget, width, height, maxEdge int, sampled bool) (*memorylimit.Reservation, error) {
+	if !sampled {
+		return reservePixelSurfaceWithBudget(budget, width, height)
+	}
+	if width <= 0 || height <= 0 || maxEdge <= 0 {
+		return nil, ErrUnsupported
+	}
+	if int64(width) > maxNativeSourcePixels/int64(height) {
+		return nil, ErrTooLarge
+	}
+	outWidth, outHeight := fitWithin(width, height, maxEdge)
+	w, h := uint64(outWidth), uint64(outHeight)
+	if w == 0 || h == 0 || w > ^uint64(0)/h {
+		return nil, ErrTooLarge
+	}
+	pixels := w * h
+	if pixels > ^uint64(0)/4 {
+		return nil, ErrTooLarge
+	}
+	surfaceBytes := pixels * 4
+	if surfaceBytes > ^uint64(0)/nativeSampledImageSurfaceCopies {
+		return nil, ErrTooLarge
+	}
+	workingBytes := surfaceBytes * nativeSampledImageSurfaceCopies
+	if workingBytes > ^uint64(0)-nativeSampledImageEncodedBufferBytes {
+		return nil, ErrTooLarge
+	}
+	workingBytes += nativeSampledImageEncodedBufferBytes
+	reservation, ok := budget.TryReserve(workingBytes)
+	if !ok {
+		return nil, ErrMemoryBudgetExceeded
+	}
+	return reservation, nil
 }
 
 func generatePortableLocal(ctx context.Context, raw []byte, maxEdge int) ([]byte, error) {

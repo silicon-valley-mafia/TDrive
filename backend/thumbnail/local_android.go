@@ -12,8 +12,7 @@ import "C"
 
 import "unsafe"
 
-
-func nativeImageDimensionsLocal(path string) (int, int, bool, error) {
+func nativeImageDimensionsLocal(path string) (int, int, bool, bool, error) {
 	name := C.CString(path)
 	defer C.free(unsafe.Pointer(name))
 	var width, height C.uint64_t
@@ -21,26 +20,26 @@ func nativeImageDimensionsLocal(path string) (int, int, bool, error) {
 	return nativeAndroidDimensionsResult(code, width, height)
 }
 
-func nativeImageDimensionsBytes(input []byte) (int, int, bool, error) {
+func nativeImageDimensionsBytes(input []byte) (int, int, bool, bool, error) {
 	if len(input) == 0 {
-		return 0, 0, false, nil
+		return 0, 0, false, false, nil
 	}
 	var width, height C.uint64_t
 	code := C.tdrive_android_image_dimensions((*C.char)(unsafe.Pointer(&input[0])), C.size_t(len(input)), 1, &width, &height)
 	return nativeAndroidDimensionsResult(code, width, height)
 }
 
-func nativeAndroidDimensionsResult(code C.int, width, height C.uint64_t) (int, int, bool, error) {
+func nativeAndroidDimensionsResult(code C.int, width, height C.uint64_t) (int, int, bool, bool, error) {
 	if code == 2 {
-		return 0, 0, true, ErrTooLarge
+		return 0, 0, true, false, ErrTooLarge
 	}
 	if code != 0 {
-		return 0, 0, false, nil
+		return 0, 0, false, false, nil
 	}
 	if width == 0 || height == 0 || width > C.uint64_t(maxNativeSourcePixels)/height {
-		return 0, 0, true, ErrTooLarge
+		return 0, 0, true, false, ErrTooLarge
 	}
-	return int(width), int(height), true, nil
+	return int(width), int(height), true, false, nil
 }
 
 func generateNativeLocal(path string, edge int) ([]byte, bool, error) {
