@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	URLDownloadMaxBytes int64 = LargeFileMaxBytes
+	URLDownloadMaxBytes int64 = 2_000_000_000 // The cache scratch is swept before resumable journal recovery.
 	urlDownloadBufferSize = 128 << 10
 	urlDownloadOverallTimeout = 30 * time.Minute
 	urlDownloadConnectTimeout = 10 * time.Second
@@ -45,6 +45,9 @@ type URLDownloadResult struct {
 
 type URLDownloader struct {
 	Resolver *net.Resolver
+	// dialOverride is used by package tests to route a validated public dial
+	// target to a local test listener. Production instances leave it nil.
+	dialOverride func(context.Context, string, string) (net.Conn, error)
 	MaxBytes int64
 	ConnectTimeout time.Duration
 	HeaderTimeout time.Duration
@@ -104,7 +107,10 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 			dialer := net.Dialer{Timeout: connectTimeout, KeepAlive: -1}
 			var last error
 			for _, ip := range ips {
-				conn, dialErr := dialer.DialContext(dialCtx, "tcp", net.JoinHostPort(ip.String(), port))
+				target := net.JoinHostPort(ip.String(), port)
+				var conn net.Conn
+				var dialErr error
+				if d.dialOverride != nil { conn, dialErr = d.dialOverride(dialCtx, "tcp", target) } else { conn, dialErr = dialer.DialContext(dialCtx, "tcp", target) }
 				if dialErr == nil { return conn, nil }
 				last = dialErr
 			}
@@ -126,22 +132,16 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 			return nil
 		},
 	}
-
-	current := source
-	var response *http.Response
-	for redirects := 0; redirects <= urlDownloadMaxRedirects; redirects++ {
-		request, requestErr := http.NewRequestWithContext(ctx, http.MethodGet, current.String(), nil)
-		if requestErr != nil { return result, ErrURLDownloadInvalid }
-		request.Header.Set("Accept", "*/*")
-		response, err = client.Do(request)
-		if err != nil {
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) { return result, ErrURLDownloadTimeout }
-			if errors.Is(err, ErrURLDownloadBlocked) { return result, ErrURLDownloadBlocked }
-			return result, fmt.Errorf("download from %s failed: %w", current.Hostname(), err)
-		}
-		break
+	request, requestErr := http.NewRequestWithContext(ctx, http.MethodGet, source.String(), nil)
+	if requestErr != nil { return result, ErrURLDownloadInvalid }
+	request.Header.Set("Accept", "*/*")
+	response, err := client.Do(request)
+	if err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, errURLDownloadIdle) { return result, ErrURLDownloadTimeout }
+		if errors.Is(err, ErrURLDownloadBlocked) { return result, ErrURLDownloadBlocked }
+		if ctx.Err() != nil { return result, ctx.Err() }
+		return result, fmt.Errorf("download from %s failed: %w", source.Hostname(), err)
 	}
-	if response == nil { return result, errors.New("download did not return a response") }
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return result, fmt.Errorf("download returned HTTP %d", response.StatusCode)
@@ -151,13 +151,25 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	filename := safeURLDownloadFilename(response.Header.Get("Content-Disposition"), current)
 	if filename == "" { return result, errors.New("download file name could not be determined") }
 
-	staged, createErr := os.CreateTemp(stagingDir, "tdrive-url-import-*.part")
-	if createErr != nil { return result, fmt.Errorf("create private URL staging file: %w", createErr) }
-	result.Path = staged.Name()
+	stageDir, createErr := os.MkdirTemp(stagingDir, "tdrive-url-import-")
+	if createErr != nil { return result, fmt.Errorf("create private URL staging directory: %w", createErr) }
+	if err = os.Chmod(stageDir, 0o700); err != nil {
+		_ = os.RemoveAll(stageDir)
+		return result, fmt.Errorf("secure URL staging directory: %w", err)
+	}
+	result.Path = filepath.Join(stageDir, filename)
+	staged, createErr := os.OpenFile(result.Path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if createErr != nil {
+		_ = os.RemoveAll(stageDir)
+		return result, fmt.Errorf("create private URL staging file: %w", createErr)
+	}
+	closed := false
 	defer func() {
-		if closeErr := staged.Close(); err == nil && closeErr != nil { err = closeErr }
+		if !closed {
+			if closeErr := staged.Close(); err == nil && closeErr != nil { err = closeErr }
+		}
 		if err != nil {
-			_ = os.Remove(staged.Name())
+			_ = os.RemoveAll(stageDir)
 			result.Path = ""
 		}
 	}()
@@ -189,8 +201,7 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	if response.ContentLength >= 0 && written != response.ContentLength { return result, errors.New("download ended before the advertised content length") }
 	if err = staged.Sync(); err != nil { return result, fmt.Errorf("sync URL staging file: %w", err) }
 	if err = staged.Close(); err != nil { return result, fmt.Errorf("close URL staging file: %w", err) }
-	if err = os.Rename(result.Path, strings.TrimSuffix(result.Path, ".part")); err != nil { return result, fmt.Errorf("finalize URL staging file: %w", err) }
-	result.Path = strings.TrimSuffix(result.Path, ".part")
+	closed = true
 	result.Name = filename
 	result.Size = written
 	result.ContentType = response.Header.Get("Content-Type")

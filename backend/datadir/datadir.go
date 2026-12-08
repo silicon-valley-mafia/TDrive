@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"strings"
 )
 
 // appDir is the per-app subdirectory every TDrive file lives under, kept the
@@ -106,11 +107,16 @@ func CleanupCacheTemps() error {
 		return fmt.Errorf("datadir: read cache temp directory: %w", err)
 	}
 	for _, entry := range entries {
-		if entry.IsDir() || !isOwnedCacheTemp(entry.Name()) {
-			continue
+		if !isOwnedCacheTemp(entry.Name()) { continue }
+		path := filepath.Join(dir, entry.Name())
+		var removeErr error
+		if entry.IsDir() && strings.HasPrefix(entry.Name(), "tdrive-url-import-") {
+			removeErr = os.RemoveAll(path)
+		} else if !entry.IsDir() {
+			removeErr = os.Remove(path)
 		}
-		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil && !os.IsNotExist(err) {
-			slog.Debug("datadir: cache temp left in place", "name", entry.Name(), "error", err)
+		if removeErr != nil && !os.IsNotExist(removeErr) {
+			slog.Debug("datadir: cache temp left in place", "name", entry.Name(), "error", removeErr)
 		}
 	}
 	return nil

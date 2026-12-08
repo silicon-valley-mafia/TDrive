@@ -153,6 +153,7 @@ func TestCleanupCacheTempsRemovesOnlyOwnedScratchFiles(t *testing.T) {
 			t.Fatalf("owned temp %q remains: %v", name, err)
 		}
 	}
+	if _, err := os.Stat(urlDir); !os.IsNotExist(err) { t.Fatalf("URL import scratch directory remains: %v", err) }
 	if _, err := os.Stat(filepath.Join(cacheDir, "keep.cache")); err != nil {
 		t.Fatalf("unrelated cache removed: %v", err)
 	}

@@ -341,8 +341,8 @@ func (a *App) ImportURLToDriveFS(rawURL, parentID string, encrypt bool, expected
 		if checkErr == nil && retained {
 			return
 		}
-		if removeErr := os.Remove(download.Path); removeErr != nil && !os.IsNotExist(removeErr) {
-			slog.Warn("remove URL import staging source", "error", removeErr)
+		if removeErr := os.RemoveAll(filepath.Dir(download.Path)); removeErr != nil && !os.IsNotExist(removeErr) {
+			slog.Warn("remove URL import staging directory", "error", removeErr)
 		}
 	}()
 	a.sweepOrphanParts(ctx, expectedChannelID)

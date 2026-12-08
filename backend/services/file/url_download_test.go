@@ -3,6 +3,7 @@ package file
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -16,9 +17,27 @@ import (
 
 type urlTestResolver struct {
 	ips []netip.Addr
+	byHost map[string][]netip.Addr
 }
-func (r urlTestResolver) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
+func (r urlTestResolver) LookupNetIP(_ context.Context, _ string, host string) ([]netip.Addr, error) {
+	if ips, ok := r.byHost[strings.ToLower(host)]; ok { return ips, nil }
 	return r.ips, nil
+}
+func localURLDialer(t *testing.T, listeners ...net.Listener) func(context.Context, string, string) (net.Conn, error) {
+	t.Helper()
+	byPort := make(map[string]string)
+	for _, listener := range listeners {
+		_, port, err := net.SplitHostPort(listener.Addr().String())
+		if err != nil { t.Fatal(err) }
+		byPort[port] = listener.Addr().String()
+	}
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		_, port, err := net.SplitHostPort(address)
+		if err != nil { return nil, err }
+		local, ok := byPort[port]
+		if !ok { return nil, errors.New("no test listener for destination port") }
+		return (&net.Dialer{}).DialContext(ctx, network, local)
+	}
 }
 
 func TestURLDownloaderStreamsAndSanitizesFilename(t *testing.T) {
@@ -31,6 +50,7 @@ func TestURLDownloaderStreamsAndSanitizesFilename(t *testing.T) {
 	dir := t.TempDir()
 	d := NewURLDownloader()
 	d.Resolver = urlTestResolver{ips: []netip.Addr{netip.MustParseAddr("8.8.8.8")}}
+	d.dialOverride = localURLDialer(t, server.Listener)
 	result, err := d.Download(context.Background(), server.URL+"/ignored", dir, nil)
 	if err != nil { t.Fatal(err) }
 	defer os.Remove(result.Path)
@@ -55,6 +75,7 @@ func TestURLDownloaderRejectsOversizeHeaderAndBody(t *testing.T) {
 			d := NewURLDownloader()
 			d.MaxBytes = 8
 			d.Resolver = urlTestResolver{ips: []netip.Addr{netip.MustParseAddr("8.8.8.8")}}
+			d.dialOverride = localURLDialer(t, server.Listener)
 			_, err := d.Download(context.Background(), server.URL, t.TempDir(), nil)
 			if !errors.Is(err, ErrURLDownloadTooLarge) { t.Fatalf("error = %v", err) }
 		})
@@ -67,21 +88,24 @@ func TestURLDownloaderRejectsUnsafeDNSAnswers(t *testing.T) {
 	for _, ip := range []string{"127.0.0.1", "10.0.0.1", "169.254.169.254", "100.64.0.1", "::1", "fc00::1", "fe80::1", "::ffff:127.0.0.1"} {
 		d := NewURLDownloader()
 		d.Resolver = urlTestResolver{ips: []netip.Addr{netip.MustParseAddr(ip)}}
+		d.dialOverride = localURLDialer(t, server.Listener)
 		_, err := d.Download(context.Background(), server.URL, t.TempDir(), nil)
 		if !errors.Is(err, ErrURLDownloadBlocked) { t.Errorf("DNS answer %s: error=%v", ip, err) }
 	}
 }
 
 func TestURLDownloaderRejectsPrivateRedirect(t *testing.T) {
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("private")) }))
-	defer target.Close()
 	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Location", target.URL)
+		w.Header().Set("Location", "http://redirect.private.test/private")
 		w.WriteHeader(http.StatusFound)
 	}))
 	defer redirect.Close()
 	d := NewURLDownloader()
-	d.Resolver = urlTestResolver{ips: []netip.Addr{netip.MustParseAddr("8.8.8.8")}}
+	d.Resolver = urlTestResolver{
+		ips: []netip.Addr{netip.MustParseAddr("8.8.8.8")},
+		byHost: map[string][]netip.Addr{"redirect.private.test": {netip.MustParseAddr("127.0.0.1")}},
+	}
+	d.dialOverride = localURLDialer(t, redirect.Listener)
 	_, err := d.Download(context.Background(), redirect.URL, t.TempDir(), nil)
 	if !errors.Is(err, ErrURLDownloadBlocked) { t.Fatalf("error = %v, want blocked", err) }
 }
@@ -101,6 +125,7 @@ func TestURLDownloaderStripsSensitiveHeadersOnCrossOriginRedirect(t *testing.T) 
 	u, _ := url.Parse(source.URL)
 	d := NewURLDownloader()
 	d.Resolver = urlTestResolver{ips: []netip.Addr{netip.MustParseAddr("8.8.8.8")}}
+	d.dialOverride = localURLDialer(t, source.Listener, target.Listener)
 	_, err := d.Download(context.Background(), u.String(), t.TempDir(), nil)
 	if err != nil { t.Fatal(err) }
 	if authorization != "" || cookie != "" { t.Fatalf("sensitive headers crossed origin: authorization=%q cookie=%q", authorization, cookie) }
@@ -117,6 +142,7 @@ func TestURLDownloaderTimeoutAndCancellation(t *testing.T) {
 	d := NewURLDownloader()
 	d.OverallTimeout = 80 * time.Millisecond
 	d.Resolver = urlTestResolver{ips: []netip.Addr{netip.MustParseAddr("8.8.8.8")}}
+	d.dialOverride = localURLDialer(t, server.Listener)
 	_, err := d.Download(context.Background(), server.URL, t.TempDir(), nil)
 	if !errors.Is(err, ErrURLDownloadTimeout) { t.Fatalf("timeout error = %v", err) }
 	ctx, cancel := context.WithCancel(context.Background())
