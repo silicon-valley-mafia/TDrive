@@ -277,3 +277,27 @@ No workflow was manually dispatched or rerun. The generated-binding issue from r
 - Added a no-op `ImportURLToDriveFS: vi.fn()` export to the eight failing module mock factories: `api.media.test.ts`, `transfers.android-folder.dom.test.ts`, `transfers.dom.test.ts`, `modals/delete.dom.test.ts`, `main.dom.test.ts`, `transfers.download-destination.dom.test.ts`, `transfers.download.dom.test.ts`, and `updates.dom.test.ts`.
 - Bug-hunt on the test fix: each changed mock now satisfies the Wails app module's new export contract; none of these eight tests invoke URL import, so the stub does not alter their tested behavior. All eight prepared blobs were checked for the new export. The CI #281 Vitest failure is the regression proof; the suite has not yet been rerun after the mock fix.
 - Run #281's WebKit media, Darwin Wails and iOS jobs remained queued and had not started at the time of this entry; this is pending, not a pass or failure.
+
+
+### Timestamp correction 2026-12-08 14:32 UTC
+
+The earlier Baseline and Design headings both recorded `13:00 UTC`, which was later than their actual push. Per the reviewer’s F1 correction, those append-only entries are retained, but their timestamp should be read as an inaccurate label: the push occurred at `2026-12-08 12:15:52 UTC`. All subsequent log headings use the clock time at writing.
+
+### CI run 48076234809 / #282 (2026-12-08 14:32 UTC)
+
+Commit under test: `e74c613fe13cca1ea650956ca5a8b2d1df2073fd`.
+
+- **Generated bindings — passed.**
+- **WebKit media contracts — passed.**
+- **Static and vulnerability analysis — passed** (staticcheck and govulncheck).
+- **Tests and frontend build — passed.** The frontend test/coverage and production build job completed successfully.
+- **Browser frontend contracts — passed.**
+- **Targeted race detector — passed.**
+- **Wails build (windows/amd64) — passed**, including Windows packaging/installer validation.
+- **Wails build (linux/amd64) — passed**, including AppImage packaging/smoke test.
+- **Android build (arm64-v8a) — passed.**
+- **Wails build (darwin/arm64) — cancelled.** No result for the macOS build was obtained.
+- **iOS build (simulator bundle + device archive) — cancelled.** No result for the iOS build was obtained.
+- **Windows Store sideload package — skipped** by its draft-PR condition.
+
+GitHub reported the overall workflow conclusion as `failure` because the Darwin and iOS jobs were cancelled. No manual job rerun or workflow dispatch was made. The nine completed executed jobs listed above passed; the two cancelled platform jobs remain unverified.
