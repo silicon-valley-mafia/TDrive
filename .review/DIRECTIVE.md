@@ -1,7 +1,13 @@
 # Directive (reviewer-owned, overwritten each time)
 
 State: GO
-Issued: 2026-12-08 12:04 UTC (first directive for PR #3)
+Issued: 2026-12-08 12:17 UTC (supersedes 12:04; adds REVIEW.md "Check 12:17" F1-F4 below)
+
+## From REVIEW.md "Check 12:17 UTC" (do these first, then go on to U1)
+- F1: append a correction for the two `13:00 UTC` entries (real push time 12:15 UTC); real clock times from now on.
+- F3: browser drag-and-drop must save an image/video from a web page: the 5-step payload order in REVIEW.md, plus `### Drop delivery <UTC>` (does WebView2 / WKWebView / WebKitGTK still get HTML5 `drop` events with `EnableFileDrop: true`, with file:line from Wails beta.22). This changes U3's design; U1 can start meanwhile.
+- F2: `### Research delta <UTC>` after reading the research files directly (not code search). Not a blocker for U1.
+- F4: item ID first in every commit message.
 
 Read `.review/README.md` first: the rules there (workflow, CI budget, heartbeat, no status words in commit messages, owner-only merge) apply to every item below.
 
