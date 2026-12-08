@@ -269,3 +269,32 @@ The cleanup journal now derives the OS-default cleanup base from `cacheDirectory
 
 ### F5-2 journal validation
 Added rejection of relative cache-cleanup bases. Journal paths must remain stable across GUI/daemon working-directory changes; resolving a relative path during cleanup could target a different directory. Added `TestScheduleCacheCleanupRejectsRelativeBase`.
+
+
+### CI run 264 results — head f2df4839a224d193517497023a91c63881fcaadd
+Run: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48025463126
+Overall conclusion: **cancelled** by the following PR run after the code correction was pushed.
+
+| Job | Conclusion |
+|---|---|
+| Android build (arm64-v8a) | failure |
+| Tests and frontend build | failure |
+| Wails build (linux/amd64) | failure |
+| Targeted race detector | failure |
+| Static and vulnerability analysis | failure |
+| Wails build (windows/amd64) | failure |
+| Generated bindings | success |
+| Browser frontend contracts | success |
+| WebKit media contracts | cancelled |
+| Wails build (darwin/arm64) | cancelled |
+| iOS build (simulator bundle + device archive) | cancelled |
+| Windows Store sideload package | cancelled |
+
+The completed source-build failures all traced to one Go compile error in the head used by run 264: `backend/datadir/cache_cleanup.go:361:50: cannot use cacheRoot (variable of type *os.File) as *os.Root value in argument to hasPendingMountStaging`. The correction was committed as `05f06160e1593adbf0fce694cb6eb87ab67733fd`: it opens the previous TDrive cache child with `os.OpenRoot`, compares its identity against the child returned by the pinned parent root, and passes the `*os.Root` to the staging-preservation scan. The run did not include that correction; run 265 validates the later head.
+
+Additional batch corrections after run 264's source head:
+- `2035a8d319f04f0e2eae27db5d5ebd7eba204c96`: resolve the real OS-default TDrive cache path, including Windows profile-specific defaults.
+- `31f41baf178336238a30482a7c448f8c64655b50`: deduplicate identical pending base+marker entries so duplicate preference changes do not spend multiple retry attempts in one startup.
+- `bac5ac578432bd14b4ce3fa2c1bf7ec0c2dc23cd`: reject relative cleanup journal bases and add a regression test.
+
+Run 265 was created on head `bac5ac578432bd14b4ce3fa2c1bf7ec0c2dc23cd`: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48026848383. It is queued at the time of this entry. No workflow was manually dispatched or rerun.
