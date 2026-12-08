@@ -130,6 +130,22 @@ func TestLoadMemoryLimitPreferenceRejectsSymlinkAndTrailingJSON(t *testing.T) {
 }
 
 
+
+func TestReadPreferenceRejectsSymlinkedPreference(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target.json")
+	if err := os.WriteFile(target, []byte(`{"mode":"auto"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, memorylimit.PreferenceFileName)
+	if err := os.Symlink(target, path); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if _, err := memorylimit.ReadPreference(path); err == nil {
+		t.Fatal("accepted symlinked memory preference")
+	}
+}
+
 func TestSetMemoryLimitAppliesToCurrentGoProcess(t *testing.T) {
 	datadir.Set(t.TempDir())
 	t.Cleanup(func() { datadir.Set("") })
