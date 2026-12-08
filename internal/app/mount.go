@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 
 	"TDrive/backend/core"
@@ -384,25 +383,30 @@ func isLinuxGVFSMountPath(location string) bool {
 		return false
 	}
 	location = filepath.Clean(location)
-	components := strings.Split(strings.TrimPrefix(location, string(filepath.Separator)), string(filepath.Separator))
-	if len(components) >= 4 && components[0] == "run" && components[1] == "user" && components[3] == "gvfs" {
-		if _, err := strconv.ParseUint(components[2], 10, 32); err == nil {
-			return true
+
+	// Match the same roots used by the Linux connector. XDG_RUNTIME_DIR can
+	// be customized by the desktop session, so do not hard-code /run/user.
+	roots := make([]string, 0, 2)
+	if runtimeDir := os.Getenv("XDG_RUNTIME_DIR"); runtimeDir != "" && filepath.IsAbs(runtimeDir) {
+		roots = append(roots, filepath.Join(runtimeDir, "gvfs"))
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		legacyRoot := filepath.Join(home, ".gvfs")
+		if len(roots) == 0 || legacyRoot != roots[0] {
+			roots = append(roots, legacyRoot)
 		}
 	}
 
-	// Older GVFS versions expose mounts below ~/.gvfs instead of
-	// $XDG_RUNTIME_DIR/gvfs. Keep the same strict path-component check.
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return false
+	for _, root := range roots {
+		relative, err := filepath.Rel(root, location)
+		if err != nil || filepath.IsAbs(relative) {
+			continue
+		}
+		if relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))) {
+			return true
+		}
 	}
-	legacyRoot := filepath.Join(home, ".gvfs")
-	relative, err := filepath.Rel(legacyRoot, location)
-	if err != nil || filepath.IsAbs(relative) {
-		return false
-	}
-	return relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)))
+	return false
 }
 
 func mountViewPhase(phase mountcontroller.Phase) string {

@@ -422,23 +422,28 @@ func TestIsLinuxGVFSMountPathMatchesOnlyGVFSRoots(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux GVFS filesystem paths are only exposed by the Linux connector")
 	}
+	runtimeDir := t.TempDir()
 	home := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
 	t.Setenv("HOME", home)
+	runtimeRoot := filepath.Join(runtimeDir, "gvfs")
 	cases := []struct {
 		name string
 		path string
 		want bool
 	}{
-		{name: "runtime GVFS", path: "/run/user/1000/gvfs/dav:host=127.0.0.1,port=49123", want: true},
-		{name: "runtime GVFS root", path: "/run/user/1000/gvfs", want: true},
+		{name: "configured runtime GVFS", path: filepath.Join(runtimeRoot, "dav:host=127.0.0.1,port=49123"), want: true},
+		{name: "configured runtime GVFS root", path: runtimeRoot, want: true},
+		{name: "configured runtime GVFS nested Unicode path", path: filepath.Join(runtimeRoot, strings.Repeat("長", 80), "nested"), want: true},
 		{name: "legacy GVFS", path: filepath.Join(home, ".gvfs", "dav:host=127.0.0.1,port=49123"), want: true},
 		{name: "legacy GVFS nested Unicode path", path: filepath.Join(home, ".gvfs", strings.Repeat("長", 80), "nested"), want: true},
 		{name: "empty path", path: "", want: false},
 		{name: "ordinary absolute path", path: "/safe/mount", want: false},
-		{name: "runtime path outside GVFS", path: "/run/user/1000/doc", want: false},
-		{name: "normalized path escaping GVFS", path: "/run/user/1000/gvfs/../other", want: false},
-		{name: "non-numeric runtime user", path: "/run/user/alice/gvfs/mount", want: false},
-		{name: "similar runtime directory", path: "/run/user/1000/gvfs-other/mount", want: false},
+		{name: "different runtime root", path: filepath.Join(t.TempDir(), "gvfs", "mount"), want: false},
+		{name: "runtime path outside GVFS", path: filepath.Join(runtimeDir, "doc"), want: false},
+		{name: "normalized path escaping GVFS", path: filepath.Join(runtimeRoot, "..", "other"), want: false},
+		{name: "standard-looking but unconfigured path", path: "/run/user/1000/gvfs/mount", want: false},
+		{name: "similar runtime directory", path: filepath.Join(runtimeDir, "gvfs-other", "mount"), want: false},
 		{name: "legacy sibling directory", path: filepath.Join(home, ".gvfs-other", "mount"), want: false},
 		{name: "relative path", path: "gvfs/mount", want: false},
 	}
