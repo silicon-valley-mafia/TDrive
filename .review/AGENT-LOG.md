@@ -1159,3 +1159,27 @@ Rechecked the dependency pinned by TDrive: `go.mod:10` pins Wails `v3.0.0-beta.2
 - Corrected the compile defect in follow-up code commit `6a7aeba83f65b408bdd9c06776089b9a4f9a2845` by importing `fmt` in `upload_failures.go`. It is the first code commit after #310 and carries `[skip ci]` under the one-run-per-four-code-commits budget. It cannot affect #310's immutable checked-out SHA; the code fix needs the next scheduled CI batch before being marked verified.
 - Run #310 has not yet reached a final conclusion at the time of this entry. No pass is claimed for the named-upload Go tests or for U2 end-to-end on any platform.
 
+
+### CI #311 final matrix and U3 follow-up 2026-12-08 20:20 UTC
+
+Run: 48149952237; immutable code head: 6ad5e07970a4c91bd8ae17a22d96d217a3c59954; run conclusion: **CANCELLED**.
+
+- Tests and frontend build — **FAILED** at TypeScript/Vitest parsing. drop-payload.test.ts had three missing closing parentheses in the test expectations. The same job's downstream Go test/build steps did not run.
+- Targeted race detector — **FAILED** on unused imports in the new data-URI downloader.
+- Wails build (linux/amd64) — **FAILED** on the same unused imports.
+- Wails build (windows/amd64) — **FAILED** on the same unused imports.
+- Android build (arm64-v8a) — **FAILED** on the same unused imports.
+- Static and vulnerability analysis — **FAILED** on the Go build/static-analysis stage due to the same unused imports.
+- Generated bindings — **PASS**.
+- Browser frontend contracts — **CANCELLED**; no result claimed.
+- WebKit media contracts — **CANCELLED**; no result claimed.
+- iOS build — **CANCELLED**; no result claimed.
+- macOS build — **CANCELLED**; no result claimed.
+- Windows Store sideload package — **CANCELLED**; no result claimed.
+
+Follow-up fixes, all with [skip ci] because #311 checked out the earlier immutable SHA:
+- 9343d04104f3c77fd7f95b19cf7b51abf24882be fixes the three test syntax errors, removes the unused Go imports, parenthesizes free-space test expressions and makes text/plain overlay detection payload-aware.
+- a2ce8a9d982cc8fcaf08f20886e384f0ea67c0e5 adds preventDefault during browser dragover on the actual file-list target, provides a user-facing warning for unusable non-blob payloads, caps data-URI header length to 512 bytes and uses case-insensitive prefix checks without allocating a lowercase copy of the full data URL.
+- Neither follow-up has CI verification. #311 does not verify the current PR head.
+
+Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [skip ci]. Keep the next code changes within this four-code-commit budget and let the fourth code commit trigger CI. No manual run or workflow dispatch was made.
