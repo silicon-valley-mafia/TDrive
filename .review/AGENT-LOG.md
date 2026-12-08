@@ -740,3 +740,14 @@ The macOS job did complete the Wails app build and the macOS media-bundle contra
 - Updated `backend/services/file/url_download.go` to prefix both stems with `_`, using the same sanitization path as `CON`, `NUL`, `COMn` and `LPTn`.
 - Added `TestSafeURLDownloadFilenamePrefixesWindowsConsoleAliases` for bare `CONIN$` / `CONOUT$` and extension forms `CONIN$.mp4` / `CONOUT$.txt`. Each case asserts the sanitized name and creates the resulting staged basename with exclusive creation.
 - The test fails on the prior code because the helper returned the unprefixed alias. The file-creation assertion will also run on the Windows CI runner. No local Go test pass is claimed; the next unsuppressed U1 code commit triggers CI for the Windows-specific regression and retries the cancelled iOS/WebKit jobs.
+
+
+### Bug hunt U1 — oversized filename extension bypasses byte cap 2026-12-08 17:35 UTC
+
+A follow-up filename-boundary check found that the current 180-byte truncation can fail when the extension itself is longer than the cap:
+
+- `backend/services/file/url_download.go:449-458` derives `ext := filepath.Ext(name)`, then only removes UTF-8 runes from `base` while `len(base)+len(ext) > 180`.
+- If `ext` alone exceeds 180 bytes, the basename becomes empty; `utf8.DecodeLastRuneInString(base)` then returns width zero and the loop exits. The function returns the still-oversized extension.
+- An unusually long `Content-Disposition filename` can therefore escape the stated 180-byte cap and may subsequently fail at filesystem creation due to platform path-component limits.
+
+**Required fix/test candidate:** make the truncation enforce the 180-byte cap across both basename and extension, removing complete UTF-8 runes only. Add `TestSafeURLDownloadFilenameCapsLongExtensions` using a Unicode extension exceeding 180 bytes, asserting the returned basename is at most 180 bytes and remains valid UTF-8. The current implementation fails this test because the extension alone exceeds the limit. This is a U1 follow-up; no product code changed while CI #302 is running.
