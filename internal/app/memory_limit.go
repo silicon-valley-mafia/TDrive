@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -44,8 +43,8 @@ func (a *App) GetMemoryLimit() (memorylimit.Effective, error) {
 	return effective, nil
 }
 
-// SetMemoryLimit validates and atomically persists a memory preference. The
-// new setting is applied by the backend runtime on the next TDrive restart.
+// SetMemoryLimit validates and atomically persists a memory preference, then
+// applies the new Go soft memory limit immediately in this process.
 func (a *App) SetMemoryLimit(preference memorylimit.Preference) (memorylimit.Effective, error) {
 	physical, err := detectPhysicalMemory()
 	if err != nil {

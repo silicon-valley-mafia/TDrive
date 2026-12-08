@@ -381,7 +381,7 @@ describe('SettingsWindow', () => {
 
         await vi.waitFor(() => expect(cacheLocationApi.setMemoryLimit).toHaveBeenCalledWith({ mode: 'balanced', customMiB: 0 }));
         await vi.waitFor(() => expect(host?.querySelector('#settings-memory-limit-effective')?.textContent).toContain('512 MiB'));
-        await vi.waitFor(() => expect(host?.querySelector('#settings-memory-limit-status')?.textContent).toContain('Restart TDrive'));
+        await vi.waitFor(() => expect(host?.querySelector('#settings-memory-limit-status')?.textContent).toContain('Memory limit saved and applied to this process.'));
     });
 
     it('shows the memory setting on mobile while keeping desktop cache controls hidden', async () => {
