@@ -13,6 +13,9 @@ import (
 	"TDrive/backend"
 	"TDrive/backend/applog"
 	"TDrive/backend/core"
+	"log/slog"
+	"time"
+
 	"TDrive/backend/datadir"
 	"TDrive/backend/galleryimage"
 	"TDrive/backend/mountcontroller"
@@ -304,6 +307,47 @@ func (a *App) ResumeUploads() {
 // CancelDownload cancels the active download.
 func (a *App) CancelDownload() {
 	a.transfers.cancel(downloadTransfer)
+}
+
+// ImportURLToDriveFS acquires one direct HTTP(S) resource and sends it through
+// the same upload service as a locally selected file. The upload cancellation
+// slot covers acquisition and Telegram transfer so CancelUpload stops either.
+func (a *App) ImportURLToDriveFS(rawURL, parentID string, encrypt bool, expectedChannelID int64) UploadResult {
+	if expectedChannelID == 0 || a.ActiveChannelID() != expectedChannelID {
+		err := errors.New("upload destination changed")
+		return UploadResult{Result: operationFailureMessage(err, "Switch back to the original drive before importing this URL"), Failures: fileservice.NotSentFailures([]string{rawURL}, err)}
+	}
+	svc, err := a.requireFileService()
+	if err != nil {
+		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{rawURL}, err)}
+	}
+	ctx, finish := a.transfers.begin(a.ctx, uploadTransfer)
+	defer finish()
+	if err := ctx.Err(); err != nil {
+		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{rawURL}, err)}
+	}
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{rawURL}, err)}
+	}
+	download, err := fileservice.NewURLDownloader().Download(ctx, rawURL, cacheDir, nil)
+	if err != nil {
+		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{rawURL}, err)}
+	}
+	defer func() {
+		checkCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		retained, checkErr := svc.StagedSourceReferenced(checkCtx, download.Path)
+		if checkErr == nil && retained {
+			return
+		}
+		if removeErr := os.Remove(download.Path); removeErr != nil && !os.IsNotExist(removeErr) {
+			slog.Warn("remove URL import staging source", "error", removeErr)
+		}
+	}()
+	a.sweepOrphanParts(ctx, expectedChannelID)
+	files, failures, uploadErr := svc.UploadWithFailures(ctx, expectedChannelID, []string{download.Path}, []string{parentID}, encrypt)
+	return uploadOperationResult(files, failures, uploadErr)
 }
 
 // UploadToDriveFS uploads the selected batch. Encryption is chosen per batch;
