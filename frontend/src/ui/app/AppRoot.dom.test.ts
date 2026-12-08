@@ -81,7 +81,7 @@ describe('persistent application root', () => {
 
     it('shows cache recovery actions after startup when the selected folder is unavailable', async () => {
         cacheLocationMocks.getCacheLocationStartupIssue.mockResolvedValue(
-            'Cache folder "/mnt/archive/TDrive" is unavailable: device is missing',
+            'Cache folder /mnt/archive/TDrive is unavailable: device is missing',
         );
         cacheLocationMocks.selectCacheLocation.mockResolvedValue({
             base: '/mnt/recovered',
@@ -92,7 +92,7 @@ describe('persistent application root', () => {
         mountRoot(lifecycle);
         await vi.waitFor(() => {
             expect(host.textContent).toContain('Cache folder unavailable');
-            expect(host.textContent).toContain('/mnt/archive/TDrive');
+            expect(host.textContent).toContain('The cache folder /mnt/archive/TDrive is unavailable.');
             expect(host.textContent).toContain('Choose again');
             expect(host.textContent).toContain('Use default location');
         });
@@ -108,7 +108,7 @@ describe('persistent application root', () => {
 
     it('offers the default-cache recovery action and confirms restart is required', async () => {
         cacheLocationMocks.getCacheLocationStartupIssue.mockResolvedValue(
-            'Cache folder "/mnt/archive/TDrive" is unavailable: device is missing',
+            'Cache folder /mnt/archive/TDrive is unavailable: device is missing',
         );
         cacheLocationMocks.useDefaultCacheLocation.mockResolvedValue(undefined);
         const lifecycle: AppLifecycle = { start: vi.fn(async () => undefined), stop: vi.fn() };
@@ -128,7 +128,7 @@ describe('persistent application root', () => {
     it('does not query or show desktop cache recovery UI on mobile', async () => {
         cacheLocationMocks.isMobilePlatform.mockReturnValue(true);
         cacheLocationMocks.getCacheLocationStartupIssue.mockResolvedValue(
-            'Cache folder "/mnt/archive/TDrive" is unavailable: device is missing',
+            'Cache folder /mnt/archive/TDrive is unavailable: device is missing',
         );
         const lifecycle: AppLifecycle = { start: vi.fn(async () => undefined), stop: vi.fn() };
 
@@ -137,5 +137,47 @@ describe('persistent application root', () => {
         expect(cacheLocationMocks.getCacheLocationStartupIssue).not.toHaveBeenCalled();
         expect(host.textContent).not.toContain('Choose again');
     });
+
+    it('allows dismissing an unavailable cache notice', async () => {
+        cacheLocationMocks.getCacheLocationStartupIssue.mockResolvedValue(
+            'Cache folder /mnt/archive/TDrive is unavailable: device is missing',
+        );
+        const lifecycle: AppLifecycle = { start: vi.fn(async () => undefined), stop: vi.fn() };
+
+        mountRoot(lifecycle);
+        await vi.waitFor(() => expect(host.textContent).toContain('The cache folder /mnt/archive/TDrive is unavailable.'));
+        const dismiss = host.querySelector<HTMLButtonElement>('.cache-location-notice-dismiss');
+        expect(dismiss).not.toBeNull();
+        dismiss?.click();
+        await vi.waitFor(() => expect(host.querySelector('.cache-location-notice')).toBeNull());
+    });
+
+    it('keeps the raw startup error behind Details and allows dismissing the notice in both states', async () => {
+        cacheLocationMocks.getCacheLocationStartupIssue.mockResolvedValue(
+            'Cache folder /mnt/archive/TDrive is unavailable: device is missing',
+        );
+        cacheLocationMocks.selectCacheLocation.mockResolvedValue({
+            base: '/mnt/recovered',
+            directory: '/mnt/recovered/TDrive',
+        });
+        const lifecycle: AppLifecycle = { start: vi.fn(async () => undefined), stop: vi.fn() };
+
+        mountRoot(lifecycle);
+        await vi.waitFor(() => expect(host.textContent).toContain('The cache folder /mnt/archive/TDrive is unavailable.'));
+        const details = host.querySelector<HTMLDetailsElement>('.cache-location-notice-details');
+        expect(details?.open).toBe(false);
+        expect(details?.textContent).toContain('device is missing');
+
+        const choose = [...host.querySelectorAll('button')].find((button) =>
+            button.textContent?.includes('Choose again'),
+        );
+        choose?.click();
+        await vi.waitFor(() => expect(host.textContent).toContain('Restart TDrive to use the selected cache location.'));
+
+        const dismiss = host.querySelector<HTMLButtonElement>('.cache-location-notice-dismiss');
+        dismiss?.click();
+        expect(host.querySelector('.cache-location-notice')).toBeNull();
+    });
+
 
 });

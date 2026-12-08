@@ -37,7 +37,7 @@ Output: no output (zero removed lines). The equivalent filter over `git diff d53
 
 ## M: merge current master
 
-Verified merge commit `e8e140e690b38ae321fe06a0409931757ed0a4af`: it has parents `7588e1b7df7a68d4135f0e250d169acebfba2530` and `d1f8b257f2aecebbbc2da542b2f4d17df86d3c24`. The required master commit is an ancestor of the PR head. The merge was already performed by the external reviewer before this work resumed; no conflicts were present.
+Verified merge commit `e8e140e690b38ae321fe06a0409931757ed0a4af`: it has parents `7588e1b7df7a68d4135f0e250d169acebfba2530` and `d1f8b257f2aecebbbc2da542b2f4d17df86d3c24`. The required master commit is an ancestor of the PR head. The merge commit was authored on this branch as part of the requested implementation. The reviewer did not create it; no merge conflicts were present.
 
 ## Proposed PR-body paragraph (owner to apply)
 
@@ -45,13 +45,11 @@ Verified merge commit `e8e140e690b38ae321fe06a0409931757ed0a4af`: it has parents
 
 ## F6: move cache location into desktop Settings
 
-- `89e6560`: added the native `OpenCacheLocation` bridge method for Windows, macOS and Linux. The selected path is passed as a single process argument (no shell interpretation); the OS command mapping has a focused test.
-- `768835b`: added the desktop-only Storage section, localized its navigation label across all 25 Settings locales, added Change / Use default / Open folder controls and inline restart status, moved startup recovery access into the Settings section, removed the two cache entries from the profile menu, and deleted the outdated profile-menu SVG preview.
-- Final F6 test commit adds Settings DOM coverage for desktop/mobile visibility, current path and warning, default-location conditional visibility, Change/Use default/Open folder behavior, plus the Storage E2E journey. The shared Wails E2E mock now has defaults for all cache-location bridge methods.
-- `ProfileMenu.svelte` and `ProfileMenu.dom.test.ts` are byte-identical to `d1f8b257`; the old profile-menu cache test selectors are absent.
-- Local checks: `git diff --check` PASS; `git grep -nP '\\x{FFFD}' -- frontend/src` PASS (no output); profile-menu comparisons PASS.
-- Local Go/TypeScript test execution is BLOCKED in this session: the connected repository runner allows Git operations only, and an attempt to clone the public repository into the local validation container failed because DNS could not resolve `github.com`. Do not interpret this as a test pass. The final F6 push is the scheduled first CI run for this round; record actual CI results after they are available.
-## F6a: address the four CI failures (source head 7130dfb)
+- `3b5a4dc` contains the complete F6 implementation: native cache-folder opener, desktop-only Storage section, current-path and recovery controls, profile-menu removal, Settings DOM coverage, Storage E2E journey, and removal of the outdated profile-menu SVG.
+- `ProfileMenu.svelte` and `ProfileMenu.dom.test.ts` are byte-identical to master commit `d1f8b257`; the profile-menu cache selectors are absent.
+- CI run 1 (workflow run `47999804635`) passed Android and static/vulnerability analysis but failed generated bindings, Windows Wails build, tests/frontend build and targeted race detector. The follow-up F6a section records the concrete failures and corrections.
+
+## F6a: address the four CI failures (commit 87c5d21)
 
 The four reported failures were traced to the run 1 logs:
 
@@ -69,3 +67,20 @@ The four reported failures were traced to the run 1 logs:
   Changed the test to compare filepath.Base(command.Args[0]) while preserving the one-argument path assertion.
 - Replaced Process.Release() with a goroutine that calls command.Wait(), so the spawned file manager is reaped.
 - The Generated bindings job showed exactly two doc-comment differences for GetCacheLocationStartupIssue and UseDefaultCacheLocation. Updated the checked-in generated comments to match the generator's reported output. The Wails generator executable is not available through this Git-only session, so I did not claim to run it locally; CI run 2 is required to verify the checked-in bindings.
+
+## Phase A: F2a functional notice recovery
+
+- Added a dismiss control that closes both the unavailable-volume and restart-required notice states.
+- Replaced the visible raw Go error chain with a plain-English sentence naming the unavailable cache folder. The original error is retained in a collapsed Details disclosure for diagnosis.
+- Replaced the non-existent --fg/--border CSS fallbacks with the Settings design tokens: --color-border-soft, --color-surface-1, --color-text, --color-text-muted, --radius-md and the existing spacing/control tokens.
+- Added DOM coverage for dismissing the unavailable state, keeping the raw error closed under Details, and dismissing the restart-required state.
+- Static checks on the worktree: git diff --check produced no output; git grep -nP '\\x{FFFD}' -- frontend/src produced no matches; git grep -nF 'var(--fg' -- frontend/src/ui/app/AppRoot.svelte produced no matches. Go and Vitest execution remain BLOCKED in the Git-only session; CI is reserved for code commit four.
+
+## Strings to localize
+
+- `frontend/src/ui/app/AppRoot.svelte:59-60`: "The configured cache folder is unavailable."; "The cache folder {folder} is unavailable."
+- `frontend/src/ui/app/AppRoot.svelte:94,110`: "Restart TDrive to use the selected cache location."; "The default cache location will be used after TDrive restarts."
+- `frontend/src/ui/app/AppRoot.svelte:174,179,188,193,196,199`: "Cache folder unavailable"; "Dismiss cache location notice"; "Details"; "Choose again"; "Use default location"; "Open Settings".
+- `frontend/src/ui/settings/SettingsWindow.svelte:49` and `frontend/src/ui/i18n/catalogs/en.ts:9`: "Storage".
+- `frontend/src/ui/settings/SettingsWindow.svelte:126,141,344,358,360-361,364,369,371,376,378`: "Restart TDrive to use the new location."; "Cache folder unavailable"; "Cache location"; "Unavailable"; "(default)"; "Change…"; "Use default location"; "Use default"; "Open folder".
+- The Settings Storage label currently has catalog entries in `chinese.ts:14,41`, `asia.ts:14,41,69,96,123,150,177,204`, `europe-mena.ts:14,41,68,95,123,151,179` and `western-europe.ts:14,41,68,95,122,149,176`. Revisit these with the rest of the catalog changes in Phase B.

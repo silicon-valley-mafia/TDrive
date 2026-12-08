@@ -1,4 +1,5 @@
 <script lang="ts">
+    import XIcon from '@lucide/svelte/icons/x';
     import { onMount } from 'svelte';
     import { formatAppErrorDiagnostic, toAppError } from '../../modules/errors';
     import { authScreenActions } from '../../modules/auth';
@@ -25,7 +26,7 @@
     // lands before the auth or dashboard view shows, so this reads true by then.
     // The cache latch is a plain memo, so desktop resolves synchronously with no
     // flash and mobile stays mobile for the session.
-    let cacheLocationNotice = $state<{ kind: 'unavailable' | 'restart'; message: string } | null>(null);
+    let cacheLocationNotice = $state<{ kind: 'unavailable'; message: string; details: string } | { kind: 'restart'; message: string } | null>(null);
     let cacheLocationActionBusy = $state(false);
 
     let frozenShell: 'mobile' | 'desktop' | null = null;
@@ -49,7 +50,16 @@
             if (!mounted || isMobilePlatform()) return;
             try {
                 const issue = await getCacheLocationStartupIssue();
-                if (mounted && issue) cacheLocationNotice = { kind: 'unavailable', message: issue };
+                if (mounted && issue) {
+                    const prefix = 'Cache folder ';
+                    const separator = ' is unavailable:';
+                    const separatorAt = issue.startsWith(prefix) ? issue.indexOf(separator, prefix.length) : -1;
+                    const folder = separatorAt > prefix.length ? issue.slice(prefix.length, separatorAt) : '';
+                    const message = !folder || folder === 'the configured cache folder'
+                        ? 'The configured cache folder is unavailable.'
+                        : `The cache folder ${folder} is unavailable.`;
+                    cacheLocationNotice = { kind: 'unavailable', message, details: issue };
+                }
             } catch (cause) {
                 if (mounted) notifyAppError(cause, { source: 'backend' });
             }
@@ -159,11 +169,25 @@
         aria-live={cacheLocationNotice.kind === 'unavailable' ? 'assertive' : 'polite'}
         aria-labelledby={cacheLocationNotice.kind === 'unavailable' ? 'cache-location-notice-title' : undefined}
     >
-        {#if cacheLocationNotice.kind === 'unavailable'}
-            <strong id="cache-location-notice-title">{desktopText('Cache folder unavailable')}</strong>
-        {/if}
+        <div class="cache-location-notice-header">
+            {#if cacheLocationNotice.kind === 'unavailable'}
+                <strong id="cache-location-notice-title">{desktopText('Cache folder unavailable')}</strong>
+            {/if}
+            <button
+                class="cache-location-notice-dismiss"
+                type="button"
+                aria-label="Dismiss cache location notice"
+                onclick={() => cacheLocationNotice = null}
+            >
+                <XIcon size={16} aria-hidden="true" />
+            </button>
+        </div>
         <p>{cacheLocationNotice.message}</p>
         {#if cacheLocationNotice.kind === 'unavailable'}
+            <details class="cache-location-notice-details">
+                <summary>Details</summary>
+                <code>{cacheLocationNotice.details}</code>
+            </details>
             <div class="cache-location-notice-actions">
                 <button type="button" disabled={cacheLocationActionBusy} onclick={() => void chooseCacheAgain()}>
                     {desktopText('Choose again')}
@@ -211,23 +235,42 @@
         position: fixed;
         inset: auto 1rem 1rem auto;
         z-index: 1000;
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1rem;
+        display: grid;
+        gap: var(--space-3);
         width: min(36rem, calc(100vw - 2rem));
-        padding: 1rem;
-        border: 1px solid var(--border, currentColor);
-        border-radius: 0.75rem;
-        background: var(--bg-panel, Canvas);
-        color: var(--fg, CanvasText);
-        box-shadow: 0 0.5rem 2rem rgb(0 0 0 / 18%);
+        padding: var(--space-4);
+        border: 1px solid var(--color-border-soft);
+        border-radius: var(--radius-md);
+        background: var(--color-surface-1);
+        color: var(--color-text);
     }
 
-    .cache-location-notice p { min-width: 0; flex: 1 1 18rem; margin: 0; overflow-wrap: anywhere; }
-    .cache-location-notice strong { flex-basis: 100%; }
-    .cache-location-notice-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-    .cache-location-notice-actions button { min-height: 2.75rem; padding: 0.5rem 0.8rem; }
+    .cache-location-notice-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-2);
+    }
+
+    .cache-location-notice-dismiss {
+        display: inline-grid;
+        place-items: center;
+        flex: 0 0 auto;
+        min-width: var(--control-md);
+        min-height: var(--control-md);
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--color-text-muted);
+        cursor: pointer;
+    }
+
+    .cache-location-notice-dismiss:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+    .cache-location-notice p { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+    .cache-location-notice-details { color: var(--color-text-muted); font-size: var(--type-xs); }
+    .cache-location-notice-details summary { cursor: pointer; }
+    .cache-location-notice-details code { display: block; margin-top: var(--space-2); overflow-wrap: anywhere; white-space: pre-wrap; }
+    .cache-location-notice-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+    .cache-location-notice-actions button { min-height: var(--control-md); padding: 0 var(--space-3); }
 
 </style>
