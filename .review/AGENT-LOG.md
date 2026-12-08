@@ -615,3 +615,37 @@ All three red Go tests wrote/read memory-limit.json beneath the test's raw datad
 4. R2 thumbnail surface reservation.
 5. R3 integration/stress tests and Phase A interaction sweep, then Phase C checklist.
 
+## Mandatory next-session handover 2026-12-08T13:04:48.047Z
+
+This entry is deliberately durable for the next worker/session. The owner explicitly asked that the special project instructions not be lost between sessions.
+
+### Read before doing anything
+1. Re-read `.review/DIRECTIVE.md`, the latest section of `.review/REVIEW.md`, and the tail of `.review/AGENT-LOG.md` at the live PR head. The reviewer overwrites DIRECTIVE; never rely on a prior chat's copy.
+2. Re-read repository `AGENTS.md`, `CONTRIBUTING.md`, and `TESTING.md` before code changes.
+3. Work on PR #2 only while it remains the selected task. Check the live PR head and branch immediately before every commit.
+
+### Non-negotiable workflow and communication rules
+- Owner (Deepesh) alone decides whether to merge. Never merge, squash, rebase-merge, close, approve, mark ready, or retarget a PR.
+- The external reviewer is authoritative while DIRECTIVE is GO. Respond to the reviewer only by adding/updating a Markdown file in a PR commit; never use GitHub PR comments or review replies.
+- Use the custom GitHub MCP and official GitHub connector as distinct tools. Before every push, re-read the current directive and branch head; build on the latest exact SHA and use a non-force compare-and-swap ref update.
+- CI budget: one workflow run per four code commits. The first three code commits after a run must include `[skip ci]`; the fourth must omit it and triggers CI. Count from the most recent workflow run, not from a phase. Reviewer-triggered runs are not agent dispatches. Never dispatch or rerun Actions yourself. Inspect every commit message before pushing.
+- Never hand-edit `frontend/bindings`. For new Wails methods, wait for the pinned Generated bindings CI job, then copy its generated diff byte-for-byte in a bindings-only commit with the run URL in the commit body and AGENT-LOG.
+- Heartbeat while GO: make a durable progress/log entry at least every 10 minutes. If blocked, append a timestamped QUESTION and continue with independent work rather than waiting silently.
+- Every code item follows: develop -> re-read/verify imports, types and call sites -> add failing regression test -> run available tests -> bug hunt edge cases and callers -> fix -> repeat the hunt -> append a timestamped DONE entry with the actual commit SHA. Report local test limitations honestly.
+- AGENT-LOG and REVIEW are append-only. Use real UTC timestamps and commit SHAs from GitHub's commit response. No U+FFFD in frontend source; gofmt touched Go files.
+
+### Current R1 checkpoint and CI gate
+- Current known R1 app/binding work: generated binding-only commit `3a1f4697c39daa8cf3cea7dab1eb0a13f58afa20`; persistence-test path and GUI/daemon startup coverage correction `bf8100b4090b8ddc9c09f9e24bb6cdf0d606e56d`; reviewer/logging commits followed through head `d0108fae8da6dc267d56f4ff69f886c767d678e6`.
+- Run 48062138466 on pre-correction head `6e4210c0` failed three app tests because fixtures used the raw datadir base instead of `datadir.Dir()`. The three fixtures were corrected in `bf8100b4`. Generated binding output was committed separately in `3a1f4697`.
+- Corrected-head run 48065158223 targets `d0108fae8da6dc267d56f4ff69f886c767d678e6`: Generated bindings PASS, static/vulnerability analysis PASS, Android PASS. Windows Wails failed in unrelated `backend/mountfs/TestSnapshotCacheTimeoutAndAdmissionCancellationCleanUp` at `cache_test.go:548` (waiter received nil instead of its own context deadline). Tests/frontend, targeted race, Linux Wails were still in progress at this handover. Fetch their final statuses/logs before deciding R1 is verified. Do not claim the corrected app tests passed until the logs actually show that.
+- A review entry labels R1-CI-1 blocking and requests the app correction plus generated binding diff. Both changes are already present by `bf8100b4` and `3a1f4697`; if corrected-head CI still shows an app failure, fix it before Phase B/R2. The Windows mountfs timing failure is outside the memory-limit diff; investigate only if it repeats or the reviewer directs it.
+- Once the R1 CI evidence is resolved, follow the live DIRECTIVE queue in order: Phase B translations first; then R2 memory budgeting/guards; then Phase A sweep and Phase C. Do not skip to R2 just because an older AGENT-LOG section says R2 next; the live DIRECTIVE takes precedence.
+
+### Remaining Phase B / R2 scope
+- Phase B: F6b AppRoot "Open Settings" localization; F2a startup cache notice localization; every key listed under `## Strings to localize` inserted UTF-8-safely into every catalog. Keep identical source keys/placeholders, ensure catalog JSON parses, check RTL/long-string layout, no U+FFFD, list English fallbacks under `untranslated`.
+- R2: shared memory budget used by uploads, downloads, previews, staging; 70% transient-work reserve; reserve before allocation, wait/lower parallelism/skip preview with visible note. Aggregate media range-cache cap with cross-session LRU; pixel-surface reservations before direct image and thumbnail decode (fallback to 1600px preview with visible note); bounded/charged or streamed fMP4 segment building; large files stream rather than whole-file reads. Each fix needs a focused regression test.
+- R3: reservation/release/no-leak on error/cancel; Auto low/high RAM; Custom floor/Max boundaries; stress test asserting peak reservation <= budget; frontend Vitest. Bug hunt must include limit changes during active transfers, 1-2 GiB RAM, mobile/32-bit, unknown RAM, exact floor/ceiling.
+- OS-level hard caps remain out of scope. UI wording must say the limit applies to TDrive's own working memory and that WebView/mpv/native decoders use additional memory; do not claim a system-wide cap or OOM guarantee.
+
+### Current-session heartbeat marker
+- This checkpoint is documentation-only and does not consume a code-commit slot. Current branch base when this entry was prepared: `d0108fae8da6dc267d56f4ff69f886c767d678e6`.
