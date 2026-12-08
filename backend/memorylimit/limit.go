@@ -28,9 +28,9 @@ const (
 )
 
 var (
-	ErrInvalidMode      = errors.New("invalid memory-limit mode")
-	ErrCustomBelowFloor = errors.New("custom memory limit is below the minimum")
-	ErrCustomAboveMax   = errors.New("custom memory limit exceeds the device maximum")
+	ErrInvalidMode       = errors.New("invalid memory-limit mode")
+	ErrCustomBelowFloor  = errors.New("custom memory limit is below the minimum")
+	ErrCustomAboveMax    = errors.New("custom memory limit exceeds the device maximum")
 	ErrCustomUnavailable = errors.New("custom memory limit is unavailable on this device")
 )
 
@@ -40,14 +40,14 @@ type Preference struct {
 }
 
 type Effective struct {
-	Preference  Preference `json:"preference"`
-	PhysicalMiB uint64     `json:"physical_mib"`
-	EffectiveMiB uint64    `json:"effective_mib"`
-	MaxMiB      uint64     `json:"max_mib"`
-	MinimumCustomMiB uint64 `json:"minimum_custom_mib"`
-	Mobile      bool       `json:"mobile"`
-	RAMKnown    bool       `json:"ram_known"`
-	Reason      string     `json:"reason"`
+	Preference       Preference `json:"preference"`
+	PhysicalMiB      uint64     `json:"physical_mib"`
+	EffectiveMiB     uint64     `json:"effective_mib"`
+	MaxMiB           uint64     `json:"max_mib"`
+	MinimumCustomMiB uint64     `json:"minimum_custom_mib"`
+	Mobile           bool       `json:"mobile"`
+	RAMKnown         bool       `json:"ram_known"`
+	Reason           string     `json:"reason"`
 }
 
 const (

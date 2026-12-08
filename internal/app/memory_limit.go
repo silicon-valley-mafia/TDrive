@@ -16,8 +16,8 @@ import (
 const memoryLimitPreferenceFilename = memorylimit.PreferenceFileName
 
 var (
-	detectPhysicalMemory = memorylimit.DetectPhysicalRAM
-	memoryLimitWriteMu sync.Mutex
+	detectPhysicalMemory             = memorylimit.DetectPhysicalRAM
+	memoryLimitWriteMu               sync.Mutex
 	replaceMemoryLimitPreferenceFile = replaceCacheLocationFile
 )
 

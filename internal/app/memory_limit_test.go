@@ -5,8 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"runtime/debug"
+	"strings"
 	"testing"
 
 	"TDrive/backend/datadir"
@@ -179,7 +179,6 @@ func TestSaveMemoryLimitPreferenceUsesPrivateModeAndPreservesOldFileOnReplaceFai
 		t.Fatalf("existing preference changed on failed replacement: %q", got)
 	}
 }
-
 
 func TestGetMemoryLimitUsesAutoWhenSavedPreferenceIsMalformed(t *testing.T) {
 	dir := t.TempDir()

@@ -2,6 +2,8 @@ package memorylimit
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"runtime/debug"
 	"testing"
 )
@@ -160,5 +162,71 @@ func TestApplySetsValidatedGoSoftMemoryLimit(t *testing.T) {
 	debug.SetMemoryLimit(got)
 	if got != want {
 		t.Fatalf("zero effective setting changed Go soft limit to %d, want %d", got, want)
+	}
+}
+
+
+func TestReadPreferenceDefaultsToAutoAndRejectsNonObjects(t *testing.T) {
+	path := filepath.Join(t.TempDir(), PreferenceFileName)
+	got, err := ReadPreference(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Mode != ModeAuto {
+		t.Fatalf("missing preference = %+v, want Auto", got)
+	}
+
+	for _, test := range []struct {
+		name    string
+		payload string
+	}{
+		{name: "empty", payload: ""},
+		{name: "null", payload: "null"},
+		{name: "array", payload: "[]"},
+		{name: "trailing value", payload: "{\"mode\":\"auto\"} []"},
+		{name: "malformed trailing bytes", payload: "{\"mode\":\"auto\"} trailing"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(test.payload), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ReadPreference(path); err == nil {
+				t.Fatalf("accepted invalid preference payload %q", test.payload)
+			}
+		})
+	}
+
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadPreference(path); err == nil {
+		t.Fatal("accepted a directory as a memory preference file")
+	}
+}
+
+func TestReadPreferenceLoadsCustomMebibytes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), PreferenceFileName)
+	if err := os.WriteFile(path, []byte("{\"mode\":\"custom\",\"custom_mib\":256}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadPreference(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Mode != ModeCustom || got.CustomMiB != 256 {
+		t.Fatalf("preference = %+v, want Custom 256 MiB", got)
+	}
+}
+
+func TestCalculateSaturatesExtremePhysicalMemoryWithoutOverflow(t *testing.T) {
+	got, err := Calculate(Preference{Mode: ModeAuto}, ^uint64(0), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.MaxMiB != desktopAbsoluteMax || got.EffectiveMiB != desktopAbsoluteMax {
+		t.Fatalf("extreme RAM result = %+v, want Max and Auto capped at %d MiB", got, desktopAbsoluteMax)
 	}
 }
