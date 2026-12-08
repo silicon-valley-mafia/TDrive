@@ -159,14 +159,6 @@ func (s *Service) photoSnapshotBudgetForUploads() *memorylimit.Budget {
 	return memorylimit.ProcessBudget()
 }
 
-// reservePhotoSnapshot admits the immutable in-memory copy used by native
-// photo derivatives. It is optional: if a single snapshot can never fit under
-// the current effective budget, upload continues from the source file without
-// preparing in-memory derivative bytes.
-func reservePhotoSnapshot(ctx context.Context, size int64) (*memorylimit.Reservation, bool, error) {
-	return reservePhotoSnapshotWithBudget(ctx, memorylimit.ProcessBudget(), size)
-}
-
 // reservePhotoSnapshotWithBudget allows deterministic tests to use an isolated
 // Budget instead of mutating the process-wide singleton from test bubbles.
 func reservePhotoSnapshotWithBudget(ctx context.Context, budget *memorylimit.Budget, size int64) (*memorylimit.Reservation, bool, error) {
