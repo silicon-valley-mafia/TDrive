@@ -1,0 +1,106 @@
+# PR #2 review
+
+Status key: OPEN · FIXED (agent claims) · VERIFIED (reviewer confirmed) · WONTFIX (agreed) · REOPENED.
+
+## Round 1 review: 2026-12-08
+Reviewed head `c999a5546c64d4b2407ae662e3bf408b34179d13` (152 commits, +10,261 / -463, 69 files).
+
+Priority: F1 → F2 → F3 → F7 (proposal only, **wait for the reviewer's answer before cutting**) → the rest. Run T1–T6 alongside.
+
+| ID | Sev | Status | Summary |
+|---|---|---|---|
+| F1 | blocker | OPEN | There is no way back to the default cache location. |
+| F2 | blocker | OPEN | A missing cache volume breaks uploads, and the user is never told why. |
+| F3 | blocker | OPEN | The RAM disk the PR body advertises stops working after the first reboot. |
+| F4 | major | OPEN | Mount write staging still goes to the system disk. |
+| F5 | major | OPEN | Thumbnails survive logout; a logout with the volume missing can stop halfway. |
+| F6 | major | OPEN | The menu item never shows the current path, and the toast reuses download strings. |
+| F7 | major | OPEN | Scope: 10k lines, mostly hardening against same-user path swaps. Needs splitting. |
+| F8 | minor | OPEN | CI: the Windows mountfs failure is probably unrelated; macOS and iOS never ran. |
+| F9 | minor | OPEN | The default cache path changes for non-standard Windows APPDATA profiles. Out of scope. |
+
+### F1: no way back to the default location
+`SelectCacheLocation` (`internal/app/cache_location.go`) can only set a custom base. The repo has no reset or clear function.
+The only way back is to find `cache-location.json` in the data directory and delete it by hand.
+**Want:** a "Use default location" action that removes the preference atomically and asks for a restart. Add a test for it.
+
+### F2: unavailable volume breaks uploads with no explanation
+These paths use `datadir.CreateCacheTemp`, which returns `ErrCacheUnavailable` or a validation error when the volume is gone:
+- encrypted upload: `backend/services/encryption/service.go:282`
+- upload temp: `backend/services/file/service.go:412`
+- WebDAV PUT buffer (mount writes): `backend/mountdav/put_body_buffer.go:39`
+
+At startup a failed `loadCacheLocation()` is only `fmt.Printf`-ed (`internal/app/app.go:868-870`).
+Result: the user unplugs a USB drive, and from then on encrypted uploads and mount writes fail. No message appears and there is no way to fix it from the UI.
+**Want:** a visible startup notice ("Cache folder X is not available") with two actions, **Choose again** and **Use default**. Upload errors should name the cache folder as the cause.
+
+### F3: the advertised RAM-disk case fails after the first reboot
+The marker `.tdrive-cache-volume` lives on the selected volume (`backend/datadir/datadir.go:29-33`).
+A RAM disk comes back empty after a reboot. `validateCacheRoot` then returns "marker is unavailable" (`datadir.go:663-666`), and the cache stays disabled on every launch.
+A freshly formatted USB stick behaves the same way.
+The PR body says: *"A mounted RAM disk can be selected as a filesystem path"*.
+**Want:** a decision, written down in AGENT-LOG.md, then code. Options:
+- (a) If the marker is missing and the directory is empty and writable, re-create the marker after the user confirms, through the F2 notice.
+- (b) Drop the marker and accept the unmounted-mount-point risk. The cache is disposable.
+- (c) Keep the current behaviour, and delete the RAM-disk sentence from the PR body.
+
+The reviewer leans to (a) or (b).
+
+### F4: mount write staging still uses the system disk
+`backend/mountcontroller/writer.go:82` still calls `os.UserCacheDir()` for `StagingRoot`.
+Writing large files through the mounted drive is one of the biggest disk users, and it is exactly what a user with a small system disk wants moved.
+**Want:** either route it through `datadir.CacheDir()`, or say clearly in the PR body that mount staging stays on the system disk.
+Also list every other disk-heavy path and where it lands: mount read cache, download part files, video-thumbnail temp under `os.TempDir()`.
+
+### F5: old cache and logout
+- Existing cache files are not migrated. After a switch, the old location keeps the previous account's thumbnails and staging.
+  A full logout clears only the *current* location (`backend/auth/logout.go:55-69`). Result: privacy residue on the system disk.
+- `Logout` deletes the session files first (lines 47-51), then calls `datadir.RemoveCacheDir`.
+  If the custom volume is missing, that call probably returns an error. Logout then fails after the session is already gone, and the user is left half logged out.
+  **Confirm this with a test (T4).**
+
+**Want:** clean the previous location when switching, or at full logout. Logout must still complete, best-effort, when the cache volume is unavailable.
+
+### F6: placement and copy
+- The profile-menu item never shows the current location. Since #181 there is a Settings window; this belongs there under Storage with:
+  - the current path
+  - **Change…**
+  - **Use default** (F1)
+  - **Open folder**
+- The toast reuses `Saved to {path}`, the download-finished string from `frontend/src/modules/transfers.ts:276`, and `Restart needed`, the resumable-upload status.
+  It reads as if a download finished. Use dedicated strings, e.g. "Cache location changed. Restart TDrive to use it.", with a **Restart now** action if feasible.
+
+### F7: scope
+- `datadir.go` +1,168, `thumbnail/cache.go` +1,050, updater about +1,300, plus about 6,000 lines of tests.
+- Most of it is TOCTOU hardening: `os.SameFile` re-checks before and after every operation, and `os.Root` pinning, to defend against someone swapping directories inside the user's own cache folder.
+  Anyone who can do that already runs as the user. Upstream will not review 10k lines for one menu item.
+
+**Want:** a proposal in AGENT-LOG.md for splitting the work:
+- (1) a minimal feature PR: preference, picker, reset, startup notice, routing. Target under about 1,500 lines including tests.
+- (2) optional follow-up hardening PRs.
+- (3) CI-only changes in their own PR: `.github/appimage-smoke.Dockerfile`, `ci.yml` concurrency and AppImage network.
+
+Don't start cutting until the reviewer has answered the proposal.
+
+### F8: CI
+On head `c999a554`:
+- Windows fails in `backend/mountfs` `TestSnapshotCacheTimeoutAndAdmissionCancellationCleanUp` (`cache_test.go:548`: "admission waiter error = <nil>, want its own context deadline"). This PR doesn't touch that package, so it is probably a flake or a master failure. Classify it (T6).
+- darwin/arm64, iOS and WebKit media were cancelled. The Windows Store package was skipped.
+
+TDrive needs green on macOS before this can leave draft. Intel macOS runners worked for PR #201 when arm64 kept cancelling.
+
+### F9: default-path change (out of scope)
+`defaultCachePath` (`datadir.go:546-583`) gives a new per-profile cache dir to Windows users whose APPDATA is non-standard.
+That silently orphans their existing cache. It may be a good change, but it is a separate one. Move it to its own PR, or drop it.
+
+### Test tasks for the agent
+Report each one as PASS, FAIL or BLOCKED, with the steps you ran and the output.
+
+| ID | Status | Task |
+|---|---|---|
+| T1 | OPEN | Pick a custom folder and restart. Delete the marker, or point it at a missing path, and restart. Record what the UI shows, whether an **encrypted** upload works, and whether you can get back to the default without touching files. |
+| T2 | OPEN | RAM-disk simulation. Select a dir and restart. `rm -rf` the dir, recreate it empty at the same path, and restart. Record what happens. |
+| T3 | OPEN | Select the TDrive mount itself as the cache location: Windows `T:\`, Linux mount path, macOS `~/Library/Caches/TDrive/mounts/mount-N`. It must be rejected. `validateCacheBaseOnOpenDirectory` has no such check. Also try a folder *inside* the default cache dir. |
+| T4 | OPEN | Full logout with the custom volume missing. Does logout complete? Which files remain? After switching locations, are the old thumbnails removed? |
+| T5 | OPEN | Custom cache on a second drive, then copy a 2 GB file into the mounted drive. Measure free space on the system disk during the copy. Where does staging land? |
+| T6 | OPEN | Run `go test -count=20 -run TestSnapshotCacheTimeoutAndAdmissionCancellationCleanUp ./backend/mountfs` on Windows, against both `master` and the PR head. Flake or regression? |
