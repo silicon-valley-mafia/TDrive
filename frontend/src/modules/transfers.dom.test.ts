@@ -1428,6 +1428,7 @@ describe('URL import item cancellation and upload event identity', () => {
         state.currentFolderId = '';
         let finishFirst = (_result: unknown) => {};
         mocks.openURLImportModal.mockResolvedValueOnce(items).mockResolvedValueOnce([items[1]]);
+        app.BeginURLImportBatch.mockResolvedValueOnce('first-url-batch').mockResolvedValueOnce('second-url-batch');
         app.ImportURLToDriveFS.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }))
             .mockResolvedValue({ result: { ok: true }, files: [], failures: [] });
 
@@ -1457,7 +1458,10 @@ describe('URL import item cancellation and upload event identity', () => {
         await vi.waitFor(() => expect(get(uploadActivities)[0]?.status).toBe('done'));
         expect(app.BeginURLImportBatch).toHaveBeenCalledOnce();
         expect(app.EndURLImportBatch).toHaveBeenCalledOnce();
-        expect(app.ImportURLToDriveFS).toHaveBeenNthCalledWith(2, items[1].url, '', false, 1, 'test-url-batch-id');
+        expect(app.ImportURLToDriveFS).toHaveBeenNthCalledWith(2, items[1].url, '', false, 1, 'second-url-batch');
+        expect(app.BeginURLImportBatch).toHaveBeenCalledTimes(2);
+        expect(app.EndURLImportBatch).toHaveBeenCalledTimes(2);
+        expect(app.EndURLImportBatch.mock.invocationCallOrder[0]).toBeLessThan(app.BeginURLImportBatch.mock.invocationCallOrder[1]);
         expect(mocks.markTransferDone).toHaveBeenCalledWith(expect.objectContaining({ direction: 'up', status: 'canceled' }));
     });
 

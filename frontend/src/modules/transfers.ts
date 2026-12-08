@@ -855,6 +855,7 @@ async function uploadURLBatch(items: URLImportItem[], parentID: string, encrypt:
             }
         }
     } finally {
+        let wakeSessionQueueAfterRelease = false;
         if (activeURLImportRun === run) {
             activeURLImportRun = null;
             if (generation !== transferSurfaceGeneration) {
@@ -865,7 +866,7 @@ async function uploadURLBatch(items: URLImportItem[], parentID: string, encrypt:
                 setTransferDirectionActive('upload', false);
                 state.uploadBatch = null;
                 state.cancelingUpload = false;
-                void sessionUploadQueue.wake();
+                wakeSessionQueueAfterRelease = true;
             }
         }
         try {
@@ -875,6 +876,7 @@ async function uploadURLBatch(items: URLImportItem[], parentID: string, encrypt:
                 notify({ level: 'error', title: desktopText('Some URL imports failed'), body: backendErrorNotice(error) });
             }
         }
+        if (wakeSessionQueueAfterRelease) void sessionUploadQueue.wake();
     }
 }
 export function importURLForCurrentFolder(): void {

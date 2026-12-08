@@ -73,8 +73,8 @@ type URLImportBinding = (
     batchID: string
 ) => ReturnType<typeof rawRetryUploadToDriveFs>;
 
-type BeginURLImportBatchBinding = () => Promise<string>;
-type EndURLImportBatchBinding = (batchID: string) => Promise<void>;
+type BeginURLImportBatchBinding = () => ReturnType<typeof rawSelectFolder>;
+type EndURLImportBatchBinding = (batchID: string) => ReturnType<typeof rawCancelUpload>;
 
 const rawImportURLToDriveFs = Reflect.get(
     appBindingNamespace,
