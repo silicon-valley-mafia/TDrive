@@ -84,7 +84,7 @@ function htmlMediaSources(html: string): string[] {
     }
 
     const sources: string[] = [];
-    const tags = /<(img|video|source)\\b([^>]*)>|<\\/video\\s*>/gi;
+    const tags = /<(img|video|source)\b([^>]*)>|<\/video\s*>/gi;
     let insideVideo = false;
     let match: RegExpExecArray | null;
     while (sources.length < MAX_HTML_MEDIA_SOURCES && (match = tags.exec(html)) !== null) {
@@ -96,7 +96,7 @@ function htmlMediaSources(html: string): string[] {
         if (tag === 'video') insideVideo = true;
         if (tag === 'source' && !insideVideo) continue;
         const attributes = match[2] ?? '';
-        const src = /\\bsrc\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>\x60]+))/i.exec(attributes);
+        const src = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(attributes);
         const value = src?.[1] ?? src?.[2] ?? src?.[3] ?? '';
         if (value && value.length <= 8192) sources.push(value);
     }
