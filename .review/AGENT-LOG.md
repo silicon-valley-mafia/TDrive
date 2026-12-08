@@ -1211,3 +1211,9 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Commit bb18e902795f077482e41e1ff4691ae6b9e8e809 corrects the JavaScript regex literal escaping in the HTML fallback. Verified from the branch that the generated methods are present, all eight mocks now include them, and the fallback regex has single backslash escapes in the source.
 - CI run 48163967443 was created for e74e0c09 but is not the final head; CI run 48164098987 was created for corrected head bb18e902. At 21:23 UTC all 11 jobs in 48164098987 were queued; no pass/fail results are available yet. Do not mark these changes CI-verified until the job matrix completes.
 - Prior failed run evidence: run 48159580871 had TypeScript typecheck and lint succeed, frontend coverage fail due four missing mock exports plus the HTML extraction regression, Linux and Windows Wails jobs fail on malformed_base64, Android and static/vulnerability analysis pass, while macOS/iOS/other jobs were cancelled or race detection cancelled. The first generated-bindings job explicitly supplied the four missing methods and IDs copied into e74e0c09.
+
+### U3 CI repair follow-up 2026-12-08 21:25 UTC
+
+- The browser drop fallback is now re-read from branch head `bb18e902`; its media-tag and src regex literals use single JavaScript regex escapes (`\\b`, `\\s`) as intended, the 64 KiB HTML and 8 KiB source bounds are present, and source extraction is restricted to image/video media elements.
+- Current PR head after the documentation-only log commit: 3dad38775954dbf803af32c86c1331c0a314b0fc. PR remains open and draft. Reviewer directive state observed: State: GO.
+- Corrected-head CI run 48164098987: Generated bindings job 147824155393 has started; no job conclusion is available yet. All other matrix jobs remained queued on last inspection.
