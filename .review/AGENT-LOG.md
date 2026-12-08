@@ -858,3 +858,21 @@ CI #303 at this checkpoint (run [48123966530](https://github.com/silicon-valley-
 ### F8 console-alias test compile correction 2026-12-08 18:09 UTC
 
 Applied the reviewer-directed one-line compile fix: copied the exact valid `Content-Disposition` expression from the superscript-device test at line 412 into `TestSafeURLDownloadFilenamePrefixesWindowsConsoleAliases` at line 426. Both are now byte-for-byte identical Go string literals with one escaped quote on each side. This avoids the bad four-backslash form that broke the previous Go parse. This small U1 test-only code commit runs CI; no other U1 implementation work will be started until its test/build result is green. The existing raw-string candidate `8b06236a` was not used.
+
+
+### 18:26 UTC progress
+
+CI run [48127010449](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48127010449) on U1 test correction commit `281face36d9df89649678b1901d9a5d95a35bff5` has passed Go tests, Go vet, race detector, static/vulnerability analysis, generated bindings, frontend/browser contracts, Android, and Windows build/installer. Linux Wails build and CLI tests passed; its AppImage package/smoke step is the only active job. macOS Wails, iOS build and WebKit media contracts remain queued (not passed).
+
+Latest job state:
+- Static and vulnerability analysis: completed (success)
+- Browser frontend contracts: completed (success)
+- Tests and frontend build: completed (success)
+- Android build (arm64-v8a): completed (success)
+- Wails build (windows/amd64): completed (success)
+- Wails build (darwin/arm64): queued
+- iOS build (simulator bundle + device archive): completed (cancelled)
+- Targeted race detector: completed (success)
+- Wails build (linux/amd64): in_progress
+- WebKit media contracts: queued
+- Generated bindings: completed (success)
