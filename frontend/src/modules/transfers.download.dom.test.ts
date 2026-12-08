@@ -4,6 +4,8 @@ const bindings = vi.hoisted(() => ({
     DownloadFile: vi.fn(),
     DownloadFolder: vi.fn(),
     ImportURLToDriveFS: vi.fn(),
+    BeginURLImportBatch: vi.fn(),
+    EndURLImportBatch: vi.fn(),
     ListResumableDownloads: vi.fn(async () => ({ result: { ok: true }, jobs: [] as unknown[] })),
     ResumeDownload: vi.fn(),
     SelectFiles: vi.fn(async () => []),

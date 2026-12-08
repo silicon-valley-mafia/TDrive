@@ -1456,8 +1456,8 @@ describe('URL import item cancellation and upload event identity', () => {
         await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(2));
         const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
         await vi.waitFor(() => expect(get(uploadActivities)[0]?.status).toBe('done'));
-        expect(app.BeginURLImportBatch).toHaveBeenCalledOnce();
-        expect(app.EndURLImportBatch).toHaveBeenCalledOnce();
+        expect(app.BeginURLImportBatch).toHaveBeenCalledTimes(2);
+        expect(app.EndURLImportBatch).toHaveBeenCalledTimes(2);
         expect(app.ImportURLToDriveFS).toHaveBeenNthCalledWith(2, items[1].url, '', false, 1, 'second-url-batch');
         expect(app.BeginURLImportBatch).toHaveBeenCalledTimes(2);
         expect(app.EndURLImportBatch).toHaveBeenCalledTimes(2);
