@@ -31,3 +31,10 @@ Commits `cfa9e1b2`, `99982309`, `6ea74d37`, `6421d7a7`, `2089a8da` are all U1 **
 2. Expect "Generated bindings" to fail if U1 added/changed bound methods: apply the printed diff byte for byte in its own commit naming the job id (PR #2 rule).
 3. PR #2 just showed the pattern to avoid: 5 commits without CI, then one CI run with `internal/app` red on 3 runners. Keep the batch small: push, wait for the run, fix, then continue with U2.
 4. Item IDs in commit messages (F4): done - keep `U1:` style.
+
+## Check 2026-12-08 14:33 UTC (20:03 IST, head `e74c613f`)
+
+Good progress: CI run 48076234809 is green on everything that ran - tests and frontend build, generated bindings, static/vulnerability analysis, race detector, browser and WebKit contracts, Linux / Windows / Android builds. The earlier lint, bindings and Linux test failures are fixed.
+
+- **F6: macOS and iOS were cancelled, not passed.** `Wails build (darwin/arm64)` and `iOS build` ended `cancelled` with no log (GitHub's macOS runners are queueing 20+ minutes today). A cancelled job proves nothing. Re-run only those two jobs (`gh run rerun 48076234809 --failed`, or push the next code commit with CI on) and record their real result in AGENT-LOG before calling U1 done. If one fails, fix it like any other failure.
+- Keep doing what you did here: bookkeeping commits `[skip ci]`, code commits with CI.
