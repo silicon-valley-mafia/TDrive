@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"TDrive/backend/core"
@@ -383,6 +384,12 @@ func isLinuxGVFSMountPath(location string) bool {
 		return false
 	}
 	location = filepath.Clean(location)
+	components := strings.Split(strings.TrimPrefix(location, string(filepath.Separator)), string(filepath.Separator))
+	if len(components) >= 4 && components[0] == "run" && components[1] == "user" && components[3] == "gvfs" {
+		if _, err := strconv.ParseUint(components[2], 10, 32); err == nil {
+			return true
+		}
+	}
 
 	// Match the same roots used by the Linux connector. XDG_RUNTIME_DIR can
 	// be customized by the desktop session, so do not hard-code /run/user.

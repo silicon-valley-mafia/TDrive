@@ -442,7 +442,8 @@ func TestIsLinuxGVFSMountPathMatchesOnlyGVFSRoots(t *testing.T) {
 		{name: "different runtime root", path: filepath.Join(t.TempDir(), "gvfs", "mount"), want: false},
 		{name: "runtime path outside GVFS", path: filepath.Join(runtimeDir, "doc"), want: false},
 		{name: "normalized path escaping GVFS", path: filepath.Join(runtimeRoot, "..", "other"), want: false},
-		{name: "standard-looking but unconfigured path", path: "/run/user/1000/gvfs/mount", want: false},
+		{name: "standard GVFS root", path: "/run/user/1000/gvfs/mount", want: true},
+		{name: "nonstandard runtime path", path: "/run/session/1000/gvfs/mount", want: false},
 		{name: "similar runtime directory", path: filepath.Join(runtimeDir, "gvfs-other", "mount"), want: false},
 		{name: "legacy sibling directory", path: filepath.Join(home, ".gvfs-other", "mount"), want: false},
 		{name: "relative path", path: "gvfs/mount", want: false},
@@ -475,8 +476,8 @@ func TestIsLinuxGVFSMountPathFallsBackToLegacyHomeWithoutAbsoluteRuntimeDir(t *t
 			if !isLinuxGVFSMountPath(legacyPath) {
 				t.Fatalf("legacy GVFS path %q was not recognized with XDG_RUNTIME_DIR=%q", legacyPath, runtimeDir.value)
 			}
-			if isLinuxGVFSMountPath("/run/user/1000/gvfs/dav:host=127.0.0.1,port=49123") {
-				t.Fatalf("unconfigured runtime GVFS path was recognized with XDG_RUNTIME_DIR=%q", runtimeDir.value)
+			if isLinuxGVFSMountPath("/run/session/1000/gvfs/dav:host=127.0.0.1,port=49123") {
+				t.Fatalf("nonstandard unconfigured GVFS path was recognized with XDG_RUNTIME_DIR=%q", runtimeDir.value)
 			}
 		})
 	}
