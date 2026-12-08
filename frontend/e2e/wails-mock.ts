@@ -263,7 +263,7 @@ export async function bootTDrive(
         const RUNTIME_PATH = '/wails/runtime';
         const originalFetch = window.fetch.bind(window);
 
-        const jsonResponse = (status: number, body: unknown): Response => new Response(JSON.stringify(body), {
+        const jsonResponse = (status: number, body: unknown): Response => new Response(JSON.stringify(body === undefined ? null : body), {
             status,
             headers: { 'Content-Type': 'application/json' },
         });
