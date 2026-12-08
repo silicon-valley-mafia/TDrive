@@ -2,8 +2,12 @@ package remux
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"sync"
 	"time"
+
+	"TDrive/backend/memorylimit"
 
 	"github.com/Eyevinn/mp4ff/avc"
 	"github.com/Eyevinn/mp4ff/hevc"
@@ -74,7 +78,99 @@ func InitSegment(tracks []Track, firstFrames map[uint64][]byte) ([]byte, error) 
 // offsets are the gap between the two.
 //
 // Samples whose decode times are not yet filled in are completed in place.
+
+const (
+	maxMediaSegmentBytes       uint64 = 64 << 20
+	segmentFixedOverheadBytes  uint64 = 4096
+	segmentPerSampleOverhead   uint64 = 64
+)
+
+var (
+	ErrSegmentTooLarge       = errors.New("remux: media segment exceeds the size limit")
+	ErrMemoryBudgetExceeded  = errors.New("remux: media segment exceeds the available memory budget")
+)
+
+// EncodedSegment owns a muxed fMP4 segment and the memory-budget reservations
+// covering source samples and the encoded output. The caller must Release it
+// after the bytes have been written to their consumer.
+type EncodedSegment struct {
+	Data         []byte
+	reservations []*memorylimit.Reservation
+	once         sync.Once
+}
+
+// Release returns all source/output memory reservations exactly once.
+func (s *EncodedSegment) Release() {
+	if s == nil {
+		return
+	}
+	s.once.Do(func() {
+		for _, reservation := range s.reservations {
+			reservation.Release()
+		}
+		s.reservations = nil
+	})
+}
+
+// limitedSegmentBuffer prevents mp4ff from growing the segment buffer beyond
+// the amount admitted by the process memory budget.
+type limitedSegmentBuffer struct {
+	bytes.Buffer
+	limit int
+}
+
+func (b *limitedSegmentBuffer) Write(p []byte) (int, error) {
+	if len(p) > b.limit-b.Len() {
+		return 0, ErrSegmentTooLarge
+	}
+	return b.Buffer.Write(p)
+}
+
+// MediaSegment keeps the historical byte-slice API for callers that do not
+// retain budget ownership. Streaming delivery should use MediaSegmentBudgeted
+// and release the returned EncodedSegment after writing it.
 func MediaSegment(tracks []Track, samples map[uint64][]Sample, sequence uint32, baseDecodeTime map[uint64]uint64) ([]byte, error) {
+	segment, err := MediaSegmentBudgeted(tracks, samples, sequence, baseDecodeTime)
+	if err != nil {
+		return nil, err
+	}
+	defer segment.Release()
+	return segment.Data, nil
+}
+
+// MediaSegmentBudgeted builds one bounded, budget-accounted HLS media segment.
+func MediaSegmentBudgeted(tracks []Track, samples map[uint64][]Sample, sequence uint32, baseDecodeTime map[uint64]uint64) (*EncodedSegment, error) {
+	return mediaSegmentBudgeted(tracks, samples, sequence, baseDecodeTime, memorylimit.ProcessBudget(), nil, 0)
+}
+
+// mediaSegmentBudgeted accepts an optional reservation already covering the
+// source cluster bytes. It reserves any additional encoded-output overhead
+// before allocating the bounded output buffer.
+func mediaSegmentBudgeted(
+	tracks []Track,
+	samples map[uint64][]Sample,
+	sequence uint32,
+	baseDecodeTime map[uint64]uint64,
+	budget *memorylimit.Budget,
+	sourceReservation *memorylimit.Reservation,
+	sourceBytes uint64,
+) (*EncodedSegment, error) {
+	reservations := make([]*memorylimit.Reservation, 0, 2)
+	if sourceReservation != nil {
+		reservations = append(reservations, sourceReservation)
+	}
+	succeeded := false
+	defer func() {
+		if !succeeded {
+			for _, reservation := range reservations {
+				reservation.Release()
+			}
+		}
+	}()
+	if budget == nil {
+		return nil, ErrMemoryBudgetExceeded
+	}
+
 	// A track with nothing in this segment gets no traf. An empty one would
 	// still carry a tfdt, and a player would believe it.
 	carried := make([]int, 0, len(tracks))
@@ -88,6 +184,27 @@ func MediaSegment(tracks []Track, samples map[uint64][]Sample, sequence uint32, 
 	}
 	if len(carried) == 0 {
 		return nil, fmt.Errorf("%w: segment %d carries no samples", ErrUnsupported, sequence)
+	}
+
+	estimatedBytes, err := estimateMediaSegmentBytes(tracks, samples, maxMediaSegmentBytes)
+	if err != nil {
+		return nil, err
+	}
+	reservedBytes := sourceBytes
+	if sourceReservation == nil {
+		reservedBytes = 0
+	}
+	if estimatedBytes > reservedBytes {
+		additional := estimatedBytes - reservedBytes
+		reservation, ok := budget.TryReserve(additional)
+		if !ok {
+			return nil, fmt.Errorf("%w: segment %d needs %d additional bytes", ErrMemoryBudgetExceeded, sequence, additional)
+		}
+		reservations = append(reservations, reservation)
+	} else if sourceReservation == nil {
+		// The empty segment case is rejected above; this branch is retained as
+		// a defensive guard should the estimate ever become zero.
+		return nil, ErrMemoryBudgetExceeded
 	}
 
 	frag, err := mp4.CreateMultiTrackFragment(sequence, ids)
@@ -115,8 +232,6 @@ func MediaSegment(tracks []Track, samples map[uint64][]Sample, sequence uint32, 
 		decode := base
 		durations := sampleDurations(run, track)
 		for j, sample := range run {
-			// DecodeTime is read only for the first sample of a run, where it
-			// becomes the traf's tfdt; the rest accumulate from the durations.
 			full := mp4.FullSample{
 				Sample: mp4.Sample{
 					Flags:                 sampleFlags(track.Kind, sample),
@@ -134,14 +249,49 @@ func MediaSegment(tracks []Track, samples map[uint64][]Sample, sequence uint32, 
 		}
 	}
 
-	buf := bytes.Buffer{}
-	if err := mp4.CreateStyp().Encode(&buf); err != nil {
+	buffer := &limitedSegmentBuffer{limit: int(estimatedBytes)}
+	buffer.Grow(int(estimatedBytes))
+	if err := mp4.CreateStyp().Encode(buffer); err != nil {
 		return nil, fmt.Errorf("remux: encoding segment %d: %w", sequence, err)
 	}
-	if err := frag.Encode(&buf); err != nil {
+	if err := frag.Encode(buffer); err != nil {
 		return nil, fmt.Errorf("remux: encoding segment %d: %w", sequence, err)
 	}
-	return buf.Bytes(), nil
+	succeeded = true
+	return &EncodedSegment{Data: buffer.Bytes(), reservations: reservations}, nil
+}
+
+// estimateMediaSegmentBytes reserves the sample payload plus conservative box
+// overhead before the muxer allocates. The limited writer enforces this bound
+// exactly, so an underestimated box layout fails rather than growing uncharged.
+func estimateMediaSegmentBytes(tracks []Track, samples map[uint64][]Sample, maximum uint64) (uint64, error) {
+	var payloadBytes uint64
+	var sampleCount uint64
+	for _, track := range tracks {
+		for _, sample := range samples[track.Number] {
+			size := uint64(len(sample.Data))
+			if size > uint64(^uint32(0)) {
+				return 0, fmt.Errorf("%w: one sample exceeds the MP4 sample-size field", ErrSegmentTooLarge)
+			}
+			if size > ^uint64(0)-payloadBytes {
+				return 0, ErrSegmentTooLarge
+			}
+			payloadBytes += size
+			sampleCount++
+		}
+	}
+	if sampleCount > (^uint64(0)-segmentFixedOverheadBytes)/segmentPerSampleOverhead {
+		return 0, ErrSegmentTooLarge
+	}
+	overhead := segmentFixedOverheadBytes + sampleCount*segmentPerSampleOverhead
+	if payloadBytes > ^uint64(0)-overhead {
+		return 0, ErrSegmentTooLarge
+	}
+	estimated := payloadBytes + overhead
+	if estimated > maximum {
+		return 0, fmt.Errorf("%w: estimated %d bytes exceeds %d", ErrSegmentTooLarge, estimated, maximum)
+	}
+	return estimated, nil
 }
 
 // sampleDurations gives each sample the time it actually occupies.
