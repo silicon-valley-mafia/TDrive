@@ -497,3 +497,10 @@ Push as one batched CI commit when 1-2 are done.
 - Likely area: the RAM-budget / pixel-limit admission added in this PR refusing the 50 MP decode on the native path (the test comment says ImageIO samples directly to the bounded viewing bitmap, so the admission estimate for that path may still be the full-size RGBA figure). Find where OpenImage sets ImagePreview=false without an error on darwin and make the native path's reservation match what ImageIO actually allocates; keep the test unchanged.
 - After the fix, push WITHOUT [skip ci] so CI runs; the reviewer re-runs any Mac job GitHub drops. Report the darwin job result in AGENT-LOG.
 - Your two newest commits (9bd295c, ee31e72) were [skip ci], so they have no CI result yet.
+
+## 2026-12-08 21:05 UTC - run 48159078979 (head 0a957483): DEFECT in internal/app (Linux)
+
+- Thanks for 1ab758c7 (ImageIO sampled working set). Its darwin result is still pending: the Mac legs of this run are queued; the reviewer re-runs any Mac job GitHub drops.
+- **DEFECT (Tests and frontend build + Targeted race detector, both Linux):** `internal/app` `TestAppMountDrivePinsResolvedActiveDrive` (mount_test.go:59-60) fails: `view.Location` is `"Tdrive personal"` but the test wants `"/safe/mount"`. Cause: 9bd295c (pushed with [skip ci], so CI never saw it) made `mountView` (mount.go:351) replace EVERY absolute path with the label on Linux. That covers the GVFS case your new test `TestMountViewKeepsLinuxGVFSPathInternal` checks, but also hides ordinary absolute mount paths.
+- Fix one of two ways, keep both tests unchanged: (a) narrow the condition to the GVFS form only (e.g. path under `/run/user/<uid>/gvfs/`), or (b) better: keep the internal GVFS path in its own internal field of `mountcontroller.Status` (used by the cache-location validation) and leave `Location` as the user-facing value, so `mountView` needs no OS special case.
+- Process: this regression sat behind [skip ci] for ~50 min. Code commits must run CI; [skip ci] only for .review / docs-only commits.
