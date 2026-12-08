@@ -140,16 +140,34 @@ func writerLegacyStagingRoots(cacheRoot string, driveID int64) []string {
 	if goruntime.GOOS == "android" || goruntime.GOOS == "ios" {
 		return nil
 	}
+	var roots []string
 	userCacheRoot, err := os.UserCacheDir()
 	if err != nil {
 		slog.Warn("mountcontroller: legacy mount staging root unavailable", "error", err)
-		return nil
+	} else {
+		legacyRoot := writerLegacyStagingRoot(userCacheRoot, driveID)
+		if !sameMountStagingPath(legacyRoot, writerStagingRoot(cacheRoot, driveID)) {
+			roots = append(roots, legacyRoot)
+		}
 	}
-	legacyRoot := writerLegacyStagingRoot(userCacheRoot, driveID)
-	if sameMountStagingPath(legacyRoot, writerStagingRoot(cacheRoot, driveID)) {
-		return nil
+	previousRoots, err := datadir.PendingCacheStagingRoots(driveID)
+	if err != nil {
+		slog.Warn("mountcontroller: previous cache mount staging roots unavailable", "error", err)
+	} else {
+		for _, root := range previousRoots {
+			duplicate := false
+			for _, existing := range roots {
+				if sameMountStagingPath(existing, root) {
+					duplicate = true
+					break
+				}
+			}
+			if !duplicate && !sameMountStagingPath(root, writerStagingRoot(cacheRoot, driveID)) {
+				roots = append(roots, root)
+			}
+		}
 	}
-	return []string{legacyRoot}
+	return roots
 }
 
 func sameMountStagingPath(left, right string) bool {

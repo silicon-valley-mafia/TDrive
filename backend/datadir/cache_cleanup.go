@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -136,6 +137,116 @@ func ScheduleCacheCleanup(target CacheCleanupTarget) error {
 		Timestamp: time.Now().UTC(),
 	})
 	return writePendingCacheCleanup(configDir, records)
+}
+
+// PendingCacheStagingRoots returns the staging directories for previous cache
+// locations whose cleanup is still pending. Mount-write journal records store
+// absolute stage paths, so recovery must be able to open files under an older
+// custom cache root before that root can be safely removed.
+func PendingCacheStagingRoots(driveID int64) ([]string, error) {
+	if driveID <= 0 {
+		return nil, fmt.Errorf("datadir: mount staging drive ID must be positive")
+	}
+	pendingCacheCleanupMu.Lock()
+	defer pendingCacheCleanupMu.Unlock()
+
+	configDir, err := Dir()
+	if err != nil {
+		return nil, fmt.Errorf("datadir: resolve cache cleanup journal directory: %w", err)
+	}
+	path := filepath.Join(configDir, pendingCacheCleanupFileName)
+	records, err := readPendingCacheCleanup(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	active, activeErr := CurrentCacheCleanupTarget()
+	if activeErr != nil && !errors.Is(activeErr, ErrCacheUnavailable) {
+		return nil, activeErr
+	}
+	var roots []string
+	for _, record := range records {
+		target, err := normalizeCacheCleanupTarget(CacheCleanupTarget{
+			Base: record.Base, Directory: record.Directory, Marker: record.Marker, MarkerRequired: record.Marker != "",
+		})
+		if err != nil {
+			return nil, fmt.Errorf("datadir: validate previous cache staging target: %w", err)
+		}
+		if activeErr == nil && sameCacheCleanupDirectory(target.Base, target.Directory, active.Base, active.Directory) {
+			continue
+		}
+
+		baseRoot, err := os.OpenRoot(target.Base)
+		if err != nil {
+			continue
+		}
+		baseInfo, statErr := baseRoot.Stat(".")
+		if statErr == nil {
+			statErr = validateCacheBaseHandle(target.Base, baseInfo)
+		}
+		if statErr == nil && target.MarkerRequired {
+			statErr = validateCacheVolumeOnOpenBase(target.Base, baseRoot, baseInfo, target.Marker, true)
+		}
+		if statErr != nil {
+			_ = baseRoot.Close()
+			continue
+		}
+
+		cacheInfo, err := baseRoot.Lstat(target.Directory)
+		if err != nil || !cacheInfo.IsDir() {
+			_ = baseRoot.Close()
+			continue
+		}
+		cacheRoot, err := baseRoot.Open(target.Directory)
+		if err != nil {
+			_ = baseRoot.Close()
+			continue
+		}
+		openedCacheInfo, openStatErr := cacheRoot.Stat(".")
+		if openStatErr != nil || !os.SameFile(cacheInfo, openedCacheInfo) {
+			_ = cacheRoot.Close()
+			_ = baseRoot.Close()
+			continue
+		}
+		stagingInfo, err := cacheRoot.Lstat("mount-staging")
+		if err != nil || !stagingInfo.IsDir() {
+			_ = cacheRoot.Close()
+			_ = baseRoot.Close()
+			continue
+		}
+		stagingRoot, err := cacheRoot.Open("mount-staging")
+		if err != nil {
+			_ = cacheRoot.Close()
+			_ = baseRoot.Close()
+			continue
+		}
+		openedStagingInfo, stagingStatErr := stagingRoot.Stat(".")
+		if stagingStatErr != nil || !os.SameFile(stagingInfo, openedStagingInfo) {
+			_ = stagingRoot.Close()
+			_ = cacheRoot.Close()
+			_ = baseRoot.Close()
+			continue
+		}
+		driveDirectory := strconv.FormatInt(driveID, 10)
+		driveInfo, err := stagingRoot.Lstat(driveDirectory)
+		if err == nil && driveInfo.IsDir() {
+			driveRoot, openErr := stagingRoot.Open(driveDirectory)
+			if openErr == nil {
+				openedDriveInfo, driveStatErr := driveRoot.Stat(".")
+				if driveStatErr == nil && os.SameFile(driveInfo, openedDriveInfo) {
+					roots = append(roots, filepath.Join(target.Base, target.Directory, "mount-staging", driveDirectory))
+				}
+				_ = driveRoot.Close()
+			}
+		}
+		_ = stagingRoot.Close()
+		_ = cacheRoot.Close()
+		_ = baseRoot.Close()
+	}
+	return roots, nil
 }
 
 // CleanupPendingCacheLocations consumes pending records at startup. Records
