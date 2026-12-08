@@ -1279,3 +1279,10 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Current corrected-head PR run: [48171508574](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48171508574), head `ae1dd3399e86efab55b7a51383de5ca22427207b`. At log time, 8 jobs were in progress (Tests/frontend, Browser frontend contracts, Generated bindings, Race detector, Static/vulnerability, Android, Linux, Windows); macOS, iOS and standalone WebKit were queued. No result is claimed yet.
 - Reviewer owner rule added at `.review/REVIEW.md` commit `4d9f6402`: at most one CI-triggering code commit per 10 minutes; every code commit must run CI; do not hide code under `[skip ci]`. This commit is documentation-only and uses `[skip ci]`.
 
+
+
+### U3 CI lint finding 2026-12-08 22:02:47 UTC
+
+- Run 48171508574 / job 147850416061 fails in `Tests and frontend build` at `npm run lint`, before frontend tests or Go test/vet stages execute. TypeScript typecheck and Svelte diagnostics passed (0 errors, 0 warnings). The only reported lint error is `frontend/src/modules/drop-overlay.ts:72:13`: `timer` is assigned once and ESLint `prefer-const` requires a `const` declaration. Exact correction: declare `const timer = setTimeout(...)` and keep `browserFileDropTimers.add(timer)` after it. No test failure has yet been observed because lint stops the job first.
+- Other run 48171508574 jobs remain active: Browser frontend contracts, Generated bindings, Targeted race detector, Static/vulnerability analysis, Android, Linux Wails, and Windows Wails. macOS Wails, iOS, and standalone WebKit remain queued at this timestamp. This is an interim snapshot, not the final matrix.
+- Owner's 22:00 reviewer rule in `.review/REVIEW.md` requires at most one code-triggered PR run per 10 minutes and prohibits `[skip ci]` on code commits. The lint correction is queued for the next allowed code push after 22:10 UTC; no code is hidden from CI.
