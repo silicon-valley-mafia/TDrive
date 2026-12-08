@@ -600,3 +600,23 @@ Latest job snapshot:
 - **iOS build (simulator bundle + device archive) — completed (success).**
 
 The iOS simulator/device build has now completed successfully. The macOS Wails build completed as **cancelled**, not passed; the Linux Wails build remains in progress. All other completed jobs remain successful. The workflow is not yet complete, and U1 is not marked DONE because the macOS platform result is still unavailable. No rerun or manual dispatch was made.
+
+
+### CI run 48102973808 / #292 final result 2026-12-08 16:39 UTC
+
+Commit under test: `a7eab7ed8187833df182ce49b4576d6f1a6f8508`.
+
+- **Targeted race detector — passed.**
+- **Browser frontend contracts — passed.**
+- **Static and vulnerability analysis — passed.**
+- **Generated bindings — passed.**
+- **Wails build (windows/amd64) — passed.**
+- **WebKit media contracts — passed.**
+- **Tests and frontend build — passed** (Go tests/vet, frontend typecheck/lint/coverage/build).
+- **Wails build (linux/amd64) — passed.**
+- **Android build (arm64-v8a) — passed.**
+- **iOS build (simulator bundle + device archive) — passed.**
+- **Wails build (darwin/arm64) — cancelled.** No compilation or packaging result; F6 remains unresolved and U1 is not marked DONE.
+- **Windows Store sideload package — skipped** by draft-PR workflow conditions.
+
+Overall GitHub conclusion: `failure` because the macOS job was cancelled; no other executed job failed. No manual rerun or workflow dispatch was made.
