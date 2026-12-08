@@ -52,6 +52,9 @@ export function BeginBrowserFileImport(name: string, size: number, expectedChann
     return $Call.ByID(4100068756, name, size, expectedChannelID, batchID, dataURI);
 }
 
+/**
+ * BeginURLImportBatch creates a backend-owned 8 GiB cumulative acquisition budget.
+ */
 export function BeginURLImportBatch(): $CancellablePromise<string> {
     return $Call.ByID(3982248209);
 }
@@ -279,6 +282,12 @@ export function ImportBrowserFileToDriveFS(token: string, parentID: string, encr
     return $Call.ByID(743951975, token, parentID, encrypt, expectedChannelID, batchID);
 }
 
+/**
+ * ImportPaths recreates the folder structure of the selected paths under
+ * parentID and uploads their files. Archives are extracted when extractArchives
+ * is set, otherwise uploaded as-is. Progress flows through aggregate import_*
+ * events.
+ */
 export function ImportPaths(paths: string[] | null, parentID: string, encrypt: boolean, extractArchives: boolean): $CancellablePromise<$models.OperationResult> {
     return $Call.ByID(3650510347, paths, parentID, encrypt, extractArchives);
 }

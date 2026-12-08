@@ -16,6 +16,16 @@ const mocks = vi.hoisted(() => ({
     refreshFiles: vi.fn(),
     wasUploadCanceled: vi.fn(() => false),
     cancelSingleUpload: vi.fn(),
+    BrowserFileImportError: class extends Error {
+        readonly phase: 'staging' | 'upload';
+        constructor(phase: 'staging' | 'upload', message: string) {
+            super(message);
+            this.phase = phase;
+        }
+    },
+    importBrowserFile: vi.fn(),
+    importBrowserDataURI: vi.fn(),
+    inspectBrowserDataURI: vi.fn(),
 }));
 
 // Go always emits an event's payload as a JSON array of its original args
@@ -69,6 +79,12 @@ vi.mock('./notif-bell', () => ({
 }));
 vi.mock('./encryption', () => ({ loadEncryptionStatus: vi.fn() }));
 vi.mock('./modals/url-import', () => ({ openURLImportModal: mocks.openURLImportModal }));
+vi.mock('./browser-file-import', () => ({
+    BrowserFileImportError: mocks.BrowserFileImportError,
+    importBrowserFile: mocks.importBrowserFile,
+    importBrowserDataURI: mocks.importBrowserDataURI,
+    inspectBrowserDataURI: mocks.inspectBrowserDataURI,
+}));
 vi.mock('./modals/import-options', () => ({
     openImportOptionsModal: mocks.openImportOptionsModal, cancelImportOptions: vi.fn(),
 }));
@@ -78,7 +94,14 @@ vi.mock('./modals/encryption-password', () => ({ openEncryptionPasswordModal: vi
 vi.mock('../ui/chrome/UploadMenu.svelte', () => ({ default: {} }));
 vi.mock('../ui/mount', () => ({ mountSvelte: vi.fn() }));
 
-import { activateTransferSurfaces, importFolderWithParentID, importURLForCurrentFolder, uploadWithParentID } from './transfers';
+import {
+    activateTransferSurfaces,
+    importBrowserFilesForCurrentFolder,
+    importDataURLForCurrentFolder,
+    importFolderWithParentID,
+    importURLForCurrentFolder,
+    uploadWithParentID,
+} from './transfers';
 import { activateResumableUploads, resumeUpload } from './resumable-uploads';
 import { englishCopy } from '../ui/i18n/desktop-copy';
 import { renderNoticeText, type NoticeText } from '../ui/notifications/notice-copy';
@@ -107,6 +130,8 @@ beforeEach(() => {
     vi.clearAllMocks();
     handlers.clear();
     state.activeChannel = { id: 1, title: 'Test drive', kind: 'shared' };
+    state.currentFolderId = '';
+    state.virtualView = null;
     state.transferActivity = idleTransferActivity;
     state.cancelingUpload = false;
     state.importBatch = null;
@@ -119,6 +144,15 @@ beforeEach(() => {
     app.BeginURLImportBatch.mockResolvedValue('test-url-batch-id');
     app.EndURLImportBatch.mockResolvedValue(undefined);
     app.CancelUpload.mockResolvedValue(undefined);
+    mocks.inspectBrowserDataURI.mockReturnValue({ name: 'Dropped image.png', size: 5 });
+    mocks.importBrowserFile.mockImplementation(async (file: File, _parent: string, _encrypt: boolean, _drive: number, _batch: string, progress: (received: number, total: number) => void) => {
+        progress(file.size, file.size);
+        return { result: { ok: true }, files: [{ name: '', size: file.size }], failures: [] };
+    });
+    mocks.importBrowserDataURI.mockImplementation(async (_raw: string, _parent: string, _encrypt: boolean, _drive: number, _batch: string, progress: (received: number, total: number) => void) => {
+        progress(5, 5);
+        return { result: { ok: true }, files: [{ name: 'Dropped image.png', size: 5 }], failures: [] };
+    });
     mocks.openURLImportModal.mockResolvedValue(null);
 
     mocks.openImportOptionsModal.mockResolvedValue({ encrypt: false, extract: false });
@@ -1597,5 +1631,88 @@ describe('URL import item cancellation and upload event identity', () => {
         finishSecond({ result: { ok: true }, files: [], failures: [] });
         const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
         await vi.waitFor(() => expect(get(uploadActivities)[0].status).toBe('done'));
+    });
+});
+
+
+describe('browser drop and paste imports', () => {
+    it('uploads dropped File bytes through the shared upload queue and Activity row', async () => {
+        const file = new File(['photo'], 'browser-photo.png', { type: 'image/png' });
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const before = get(uploadActivities).length;
+
+        importBrowserFilesForCurrentFolder([file]);
+
+        await vi.waitFor(() => expect(mocks.importBrowserFile).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(get(uploadActivities)[before]?.status).toBe('done'));
+
+        expect(mocks.importBrowserFile).toHaveBeenCalledWith(
+            file, '', false, 1, 'test-url-batch-id', expect.any(Function),
+        );
+        expect(app.BeginURLImportBatch).toHaveBeenCalledOnce();
+        expect(app.EndURLImportBatch).toHaveBeenCalledOnce();
+        expect(get(uploadActivities)[before]?.files[0]).toMatchObject({
+            name: 'browser-photo.png', size: 5, status: 'done', progress: 100,
+        });
+    });
+
+    it('uses the bounded browser staging path for a valid pasted image data URL', async () => {
+        mocks.inspectBrowserDataURI.mockReturnValueOnce({ name: 'clipboard-image.png', size: 5 });
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const before = get(uploadActivities).length;
+
+        importDataURLForCurrentFolder('data:image/png;base64,SGVsbG8=');
+
+        await vi.waitFor(() => expect(mocks.importBrowserDataURI).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(get(uploadActivities)[before]?.status).toBe('done'));
+        expect(mocks.importBrowserDataURI).toHaveBeenCalledWith(
+            'data:image/png;base64,SGVsbG8=', '', false, 1, 'test-url-batch-id', expect.any(Function),
+        );
+        expect(get(uploadActivities)[before]?.files[0]).toMatchObject({
+            name: 'Dropped image.png', size: 5, status: 'done',
+        });
+    });
+
+    it('rejects unsupported pasted data before creating an Activity row', async () => {
+        mocks.inspectBrowserDataURI.mockImplementationOnce(() => { throw new Error('Only image and video data can be imported.'); });
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const before = get(uploadActivities).length;
+
+        importDataURLForCurrentFolder('data:text/html;base64,SGVsbG8=');
+
+        expect(renderedNotices()).toContainEqual(expect.objectContaining({
+            level: 'warning', title: 'Browser item cannot be imported',
+        }));
+        expect(get(uploadActivities)).toHaveLength(before);
+        expect(mocks.importBrowserDataURI).not.toHaveBeenCalled();
+    });
+
+    it('skips empty and over-limit browser drops without starting an upload batch', () => {
+        const emptyFiles = Array.from({ length: 21 }, (_, index) => new File([], `empty-${index}.png`, { type: 'image/png' }));
+        const oversized = { name: 'large.bin', size: 2_000_000_001 } as File;
+
+        importBrowserFilesForCurrentFolder([...emptyFiles, oversized]);
+
+        expect(renderedNotices()).toContainEqual(expect.objectContaining({
+            level: 'warning', title: 'Some dropped items were skipped',
+        }));
+        expect(app.BeginURLImportBatch).not.toHaveBeenCalled();
+        expect(mocks.importBrowserFile).not.toHaveBeenCalled();
+    });
+
+    it('reports a staging failure as a failed browser import and still releases its batch', async () => {
+        const file = new File(['photo'], 'disk-full.png', { type: 'image/png' });
+        mocks.importBrowserFile.mockRejectedValueOnce(new mocks.BrowserFileImportError('staging', 'disk full'));
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const before = get(uploadActivities).length;
+
+        importBrowserFilesForCurrentFolder([file]);
+
+        await vi.waitFor(() => expect(mocks.importBrowserFile).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(get(uploadActivities)[before]?.status).toBe('failed'));
+        expect(app.EndURLImportBatch).toHaveBeenCalledOnce();
+        expect(renderedNotices()).toContainEqual(expect.objectContaining({
+            level: 'error', title: 'Some browser imports failed',
+        }));
     });
 });
