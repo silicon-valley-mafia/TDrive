@@ -10,6 +10,17 @@ Before merge, one final commit must delete the whole `.review/` folder.
   Neither the reviewer nor the agent may mark it ready for review, approve it, or merge it.
   When every item is VERIFIED, the reviewer writes `READY FOR OWNER DECISION` in REVIEW.md and stops there.
 
+## Reviewer authority
+The reviewer runs this loop on Deepesh's behalf. The agent works on what the reviewer assigns, in the order given, and nothing else.
+
+- **`.review/DIRECTIVE.md` is the agent's current instruction.** The reviewer overwrites it whenever priorities change. It always has a `State:` line:
+  - `State: GO`: work on the listed items only.
+  - `State: STOP`: finish nothing, push nothing further, write what you were doing in AGENT-LOG.md, then wait.
+  - `State: WAIT`: the round is done; wait for the reviewer's next directive.
+- **Before every push, the agent fetches the branch and re-reads `.review/DIRECTIVE.md`.** If the state is no longer GO, or the item you are working on is gone from the list, drop the work. Don't push it, and note it in AGENT-LOG.md.
+- **The reviewer may revert an agent commit** with a normal revert commit, never a force-push. Reverted work is not redone unless the directive asks for it again.
+- **Out-of-scope work is not accepted:** refactors, extra hardening, CI or workflow edits, and new features the directive didn't ask for. If you think something else is needed, propose it in AGENT-LOG.md and wait.
+
 ## The loop (repeat until Deepesh decides)
 1. **Develop:** the agent fixes the OPEN items in priority order.
 2. **Verify:** the agent runs the tests and the T* tasks, then records evidence in AGENT-LOG.md.
@@ -28,8 +39,8 @@ Before merge, one final commit must delete the whole `.review/` folder.
   The reviewer replies with `## Round N review` in REVIEW.md.
 - **Pull before you push.** Both sides write to this branch. Never force-push.
 
-## CI budget (set by Deepesh)
-- **At most one PR workflow run per 4 code commits.** Every code commit carries `[skip ci]`, except the 4th, which runs CI on the batch.
+## CI budget (set by Deepesh, applies to the agent only)
+- **The agent may trigger at most one PR workflow run per 4 code commits.** Every code commit carries `[skip ci]`, except the 4th, which runs CI on the batch.
   Commits that touch only `.review/*` always carry `[skip ci]` and do not count toward the 4.
 - Fewer than 4 code commits at the end of a round: the round's last code commit may run CI, so every round ends with one CI run on its final head.
 - No manual re-runs, `workflow_dispatch`, empty commits or extra branches to get more CI. A flaky job counts against the budget; report it as a flake (with the job URL) instead of re-running it.
