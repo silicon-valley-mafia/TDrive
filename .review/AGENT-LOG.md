@@ -491,561 +491,161 @@ Per WAIT, no code changes, heartbeat commits, Phase B/C work, PR comments or CI 
 - If physical RAM detection fails, use a conservative fallback ceiling/effective default of 128 MiB desktop or 64 MiB mobile, disable larger Custom choices, and show “Physical memory unavailable; using safe default.”
 - Reserve at most 70% of the effective setting for TDrive-managed transient work; hold the remaining 30% for Go runtime metadata, service baseline, fragmentation and allocations that cannot yet be charged to the manager. This is a first-pass engineering budget, to be validated against measurements/stress tests.
 - The shared in-process budget manager must reserve before TDrive-owned allocations and release exactly once on success, error and cancellation. Requests larger than the entire transient budget must be streamed in smaller chunks or skipped with a visible user-facing reason; never wait forever for an impossible reservation. Long-running work waits with context cancellation or reduces concurrency. Cache residency requires explicit leases/eviction and must be counted too; otherwise per-session 64 MiB caches defeat the cap.
-- debug.SetMemoryLimit(effectiveLimit) is a Go-runtime soft heap target, not an OS-enforced ceiling. It 
-...[29398 more characters cut]
+- debug.SetMemoryLimit(effectiveLimit) is a Go-runtime soft heap target, not an OS-enforced ceiling. It helps GC react to the configured budget but cannot cap WebView, mpv, CGo decoders, kernel page cache, or other processes. The product must not describe it as a guarantee that a machine can never OOM; R2 must pair it with pre-allocation reservations and lower image pixel limits / decoder limits where possible.
 
-## R1-CI correction submitted: 2026-12-08 16:12 UTC
+#### Questions / unresolved architecture boundaries
 
-Code commit: `0eb76fa594fe5f7a663f4b0612d7152d827d5449` (`fix: apply memory limits after backend initialization`).
+- **QUESTION — process-wide budget:** the GUI Wails process builds its own engine at internal/app/app.go:886, while the separately launched tdrived daemon builds another at backend/daemon/server.go:150 (entrypoint cmd/tdrived/main.go:17-24). Each process has a separate Go heap and debug.SetMemoryLimit; a shared in-process manager would therefore permit the desktop and daemon to each consume the full preference. Should R2 use a shared cross-process broker/OS memory coordinator, or explicitly split the physical-RAM-derived Max between the GUI and daemon processes? I will not claim this is a device-wide cap until that design is chosen.
+- **QUESTION — non-Go decode memory:** WebView, native image decoders and mpv may allocate outside the Go heap. I propose that R2 also lowers direct image pixel admission and remux segment limits, and that the UI explains that the Go budget covers app-managed Go work plus known buffers, not total OS process RSS. Confirm whether a strict process RSS/OS job-object/cgroup limit is in scope or whether that remains an explicitly documented boundary.
 
-Files changed:
-- `internal/app/app.go`: moved the memory-limit application from before `core.New` to after successful engine construction. This prevents the configured Go soft limit from constraining database/core bootstrap.
-- `backend/daemon/server.go`: applied the shared preference after successful `core.New`, consistent with GUI startup.
-- `internal/app/auth_startup_test.go`: added `preserveGoMemoryLimit` to restore process-global runtime state after startup tests. A successful startup asserts that the limit is applied; a failed core construction asserts the limit remains unchanged.
-- `frontend/src/ui/i18n/desktop-copy.test.ts`: reads the locale catalog through `Readonly<Record<string, string>>` to fix TS7053 at the memory-setting source-key lookup.
+### R1 audit / blocking defects 2026-12-08 12:01 UTC
 
-### Diagnosis and evidence
+Current head at inspection: 40d12bb42fb8cac822ac5fa4928b049a80cb0e5a. This is an audit of commits dab4ae47, 66cada4e, and 785be016 after the reviewer accepted R0.
 
-Run 48097039728 (head `a1da1cfc`) showed TypeScript TS7053 at line 68. It also showed a bare `FAIL TDrive/internal/app` in the race and Windows jobs, without a `--- FAIL` assertion or panic. The same verbose output includes the startup scenario `TestBackendConstructionFailureReleasesReadinessAndLock` logging an SQLite initialization failure, `unable to open database file: out of memory (14)`, after the GUI startup path had already applied the host-derived Go soft limit before `core.New`.
+1. **Generated Wails bridge is missing.** frontend/src/api/memory-limit.ts imports GetMemoryLimit and SetMemoryLimit from frontend/bindings/TDrive/internal/app/app.ts, but neither symbol exists in the committed generated bindings. Wails bindings must be generated, never hand-edited. The next code commit is the CI-trigger commit as explicitly required by the directive; the generated-bindings job is expected to expose this blocker unless bindings can be regenerated before the push through an allowed generator path.
+2. **The preference is not applied to the Go runtime.** A repo-wide search found no debug.SetMemoryLimit call and no runtime/debug import. SetMemoryLimit persists the preference only and the UI says restart is needed, but GUI startup and daemon startup never load/apply it. Therefore the current setting currently has no effect on the Go heap target, even after restart.
+3. **The separate tdrived daemon has no memory-limit startup path.** backend/daemon/server.go loads cache location then constructs a separate core Engine; there is no read of memory-limit.json or process share calculation. The GUI process also does not apply an initial target. Reviewer Q1 requires the setting to represent one device total, split 70% daemon / 30% GUI while both are alive, with 100% for a single process, and updates reaching both. This needs a cross-process-safe implementation or a justified no-broker equivalent.
+4. **Mobile Max assertion conflicts with accepted R0.** R0 says mobile Max = min(8% of physical RAM, 512 MiB). For 8 GiB, 8% is 655 MiB but the accepted absolute cap makes Max 512 MiB. The current limit.go has a 512-MiB cap; limit_test.go currently expects 655 MiB and must be corrected to 512 with a regression assertion.
+5. **Current persistence tests do not cover permissions/atomic replacement robustly.** saveMemoryLimitPreference uses CreateTemp and Rename without an explicit Chmod(0600), unlike the cache-location preference writer. Unix CreateTemp is private by default, but explicitly enforce/test the intended mode, and test replacement failure leaves the previous preference intact.
+6. **Custom/fallback UI validation needs review.** Verify that Custom is unavailable and disabled when RAM detection fails; ensure preset selections show effective clamped values; distinguish platform cap from percentage Max; test mobile values and unknown RAM. Do not silently describe a clamped preset as the full target value.
+7. **The API design currently claims only restart application.** Once the GUI and daemon startup paths are in place, update wording and tests to make clear that saved changes require a restart unless a safe live IPC update reaches both processes. Reviewer Q1 explicitly requires a limit change reaching both processes; do not claim it if only one process receives it.
 
-The CI output does not expose a definitive failing-test marker for the bare package failure, so I am not claiming that the log conclusively names the last failing test. The correction moves the process-wide cap beyond the bootstrap path and adds an assertion to the construction-failure test that the cap remains unchanged. The successful-startup test also asserts that the limit is applied. Both test paths restore the prior runtime limit at cleanup, avoiding cross-test leakage.
+No code change or workflow run was made by this audit. The next code commit must omit [skip ci] per directive issued 11:49 UTC; all subsequent commits resume the 1-run-per-4-code-commit cadence after that run. Never hand-edit frontend/bindings. Next: fix the calculator expectation, secure persistence, and design the daemon/GUI 70/30 application path; determine an allowed way to generate Wails bindings before publishing the CI-trigger commit.
 
-### Verification state at this checkpoint
+### Bug hunt R1 audit
 
-Run 48102388719, triggered by code commit `0eb76fa594fe5f7a663f4b0612d7152d827d5449`: pending/in progress.
-- Typecheck frontend: **success**.
-- Lint frontend: **success**.
-- Frontend coverage, Go tests, targeted race, generated bindings, browser contracts, static analysis, Android and desktop builds: still running or queued at this checkpoint; no PASS claimed.
-- Local Go/Vitest/gofmt execution: BLOCKED in this GitHub-API-only session.
-- No workflow was manually dispatched or rerun.
+- **Low RAM / unknown RAM:** desktop 1 GiB produces Max 153 MiB and minimum Custom 128 MiB; mobile 1 GiB produces Max 81 MiB and minimum Custom 64 MiB. When detection fails, fallback is 128 MiB desktop / 64 MiB mobile and Custom is unavailable. Re-test exact boundary and unknown-RAM Custom in unit tests.
+- **8-GiB mobile:** current percentage calculation yields 655 MiB before cap; accepted absolute mobile Max is 512 MiB. Current test expects 655 and will fail the accepted design.
+- **Unicode / paths:** preference is in the application data directory and contains only numeric/mode fields, so paths do not enter the setting. Atomic replacement and symlink handling still need Windows/macOS tests.
+- **Concurrent settings calls:** saveMemoryLimitPreference uses same deterministic final path with independent temp files and Rename. Concurrent writers are last-writer-wins, but tests and an in-process mutex are not present. Need assess and serialize or document semantics.
+- **Separate processes:** GUI and daemon can both apply their own Go soft limits, but a file-only setting without process-role split or update transport would allow twice the device total. Must implement reviewer Q1 70/30 split and prove sum <= total, single-process 100%, and update propagation.
+- **Native memory:** debug.SetMemoryLimit cannot constrain WebView/mpv/platform decoder RSS; reviewer explicitly marked OS hard caps out of scope. UI help must say TDrive's own working memory, not total system RAM or OOM guarantee.
 
-### Bug hunt R1-CI correction
+### R1 process ownership map / QUESTION 2026-12-08 12:08 UTC
 
-| Case | Result |
-|---|---|
-| Missing memory preference | The loader still resolves Auto; startup application remains best-effort if the preference directory cannot be read. |
-| Malformed preference | Existing Auto fallback and explanatory reason remain unchanged. |
-| Successful GUI startup | Memory limit is applied after `core.New` succeeds; regression assertion checks a positive applied limit. |
-| Failed GUI core initialization | Regression assertion checks the previous Go memory limit remains unchanged. |
-| Successful daemon startup path | Source inspection confirms application is now after successful `core.New`; existing daemon helper test covers persistence/application, but full daemon lifecycle execution remains CI-dependent. |
-| Runtime-state cleanup | Startup test helper captures and restores the prior Go memory limit. No startup test in this change runs in parallel. |
-| Windows vs Unix | Only common startup ordering/test code changed; OS atomic preference replacement remains platform-specific and unchanged. Windows execution is covered by the pending CI matrix. |
-| Long/Unicode paths and unmounted volumes | These cases are unaffected by the memory-setting relocation; Phase B cache notice tests and cache marker tests remain in the full suite. |
+**Heavy-consumer ownership evidence**
+- GUI path: internal/app/app.go:857 obtains processlock.Acquire("gui"); internal/app/app.go:886 constructs the shared core.Engine.
+- CLI daemon path: backend/daemon/server.go:129 obtains processlock.Acquire("daemon"); backend/daemon/server.go:150 constructs the same core.Engine.
+- The common engine wires file service and Telegram transfers at backend/core/engine.go:804-860. That engine owns the upload snapshot, multipart/crypto, direct and resumable downloads, media and preview services. The mount services consume the same engine from either owner. There is no subsystem whose heavy work is exclusively in the GUI while another runs exclusively in the daemon.
+- backend/processlock/lock.go documents "one TDrive backend per user data directory: the GUI and the CLI daemon cannot run at the same time". Both roles call Acquire against the same Path() and the same .guard inode. The role is metadata only; it does not create independent lock namespaces. A second process receives ErrAlreadyRunning. This is a real exclusivity boundary, not an assumption based on normal usage.
+- CLI is a client of the daemon protocol (backend/daemon/client.go, backend/daemon/server.go); it does not create a second engine while the GUI lock is held.
 
-Repeat hunt after CI completes. If any job reports a code-caused failure, it becomes the next blocking item before further R1/R2 work.
+**Proposed process share from this evidence**
+- For the current product contract, the single process that owns the per-user data-directory lock gets 100% of the configured total; the inactive owner gets 0%. The same Engine graph and heavy consumers execute in either process. This satisfies the reviewer's explicit single-process 100% case, avoids a broker, and ensures the configured total is not divided by role when only one process can run.
+- The 70% transient-work reserve remains inside that process's total as accepted in R0; the remaining 30% is not assigned to another process.
+- No GUI/daemon split is encoded until the product intentionally changes the single-backend lock contract. A fixed 70/30 split now would reduce the only active engine to 30% or 70% for no safety benefit and contradict the single-process rule.
 
+**QUESTION to reviewer:** Q1 says "when both run", but the current lock implementation makes that state impossible for one data directory. Should R1 preserve the existing exclusive-owner contract and apply 100% to whichever owner successfully holds the lock, or is changing processlock to permit concurrent GUI and daemon engines actually intended? I recommend preserving the current lock and 100% single-owner allocation.
 
-## R1-CI follow-up batch: 2026-12-08 16:19 UTC
+### R1 tooling blocker / bindings
 
-### Run 48102388719 results (head `0eb76fa594fe5f7a663f4b0612d7152d827d5449`)
+- The committed frontend API imports GetMemoryLimit and SetMemoryLimit, but those exports are absent from committed frontend/bindings/TDrive/internal/app/app.ts. The bindings must be generated with the pinned Wails CLI; AGENTS.md / TESTING.md explicitly prohibit hand-editing generated output.
+- The local container has Go 1.23.2 and Node 22, but outbound DNS/network access is unavailable, and the custom Git session only exposes Git commands, not arbitrary shell execution. The available GitHub connector has no Wails binding-generation action. Therefore I cannot faithfully regenerate the bindings from this execution environment. This is a genuine verification blocker, not permission to fabricate generated code.
+- The next code commit must trigger CI (no [skip ci]) per DIRECTIVE 11:49 UTC. The Generated bindings job will be the authoritative check; however, the current missing exports are expected to fail it until a pinned-generator path is available. No claim of compile/test success is made.
 
-Run was cancelled after later commits superseded this head. Completed job results:
-- Tests and frontend build: **FAIL**. Typecheck and lint succeeded. Vitest had two failures:
-  - `desktop-copy.test.ts`: German still used the English fallback for `Maximum: {maximum} MiB`.
-  - `AppRoot.dom.test.ts`: the startup cache notice's Open Settings action did not update to the selected Hindi translation.
-- Static and vulnerability analysis: **FAIL** because `internal/app/memory_limit.go:20` contained an unused `randomMemoryPreferenceSuffix` helper after the reviewer restored `os.CreateTemp`.
-- Wails Windows: **FAIL** at `TestBackendConstructionFailureReleasesReadinessAndLock`.
-- Browser frontend contracts: **success**.
-- Android build: **success**.
-- Generated bindings: **success**.
-- Targeted race detector: **cancelled** by later workflow; its log had reached the same Go assertion failure before cancellation.
-- Wails Linux, Wails macOS, WebKit media contracts, iOS and Windows Store: **cancelled** / not fully verified.
+## R1 follow-up checkpoint 2026-12-08T12:57:50Z (current code head bf8100b4090b8ddc9c09f9e24bb6cdf0d606e56d)
 
-### Root cause and correction
+### Work commits since the R1 trigger
+- 997219585a878863c33af8f9dbefffd3462b6d39 — initial R1 calculator, preference/UI, startup wiring and 24-catalog English fallbacks. This was the code commit that triggered CI run 271.
+- f834ffc21bb02224d8f8db054d39b2a36dfa0ca7 — dynamic Wails binding adapter and snake_case/camelCase normalization, plus API tests.
+- dbb36da54790ebf77466b444afcb2a91ec4bd49b — actual daemon startup Apply call and malformed-preference fallback test.
+- b0e8ea10c91f64752c57ce7953f75abe3647295b — strict preference parser coverage, mobile Max cap, extreme-RAM arithmetic test and Go formatting.
+- 6e4210c0625ba94a55d5faa0fc2225cc95492cd5 — disable presets whose device-specific target exceeds Max; desktop/mobile DOM coverage. This was code commit 4 and triggered run 272.
+- 3a1f4697c39daa8cf3cea7dab1eb0a13f58afa20 — generated-bindings-only commit from CI run 48062138466. Exactly three generated files; exact title R1: apply generated bindings from CI run 48062138466; CI URL in body and [skip ci].
+- bf8100b4090b8ddc9c09f9e24bb6cdf0d606e56d — corrected the three persistence-test paths to use datadir.Dir(), added GUI/daemon startup helper tests and the reviewer-required background-service restart explanation in all 24 desktop catalogs. Code commit 2 since run 272; [skip ci].
 
-The exact Go failing test is `TestBackendConstructionFailureReleasesReadinessAndLock`. The product startup change was not the cause of this assertion: the test's use of `debug.SetMemoryLimit(-1)` incorrectly expected the call to return `-1`. The API sets the runtime limit to the maximum when passed a negative value and returns the previous limit; the test fixture therefore sees `9223372036854775807` (MaxInt64) as the prior limit. The SQLite text `out of memory (14)` is the expected failed-open result for the fixture that deliberately creates a directory at the SQLite database path; it is not evidence that the memory cap was applied before `core.New`.
-
-Corrections committed:
-- `fd2cbf8b70d3f97af09777c7a6d4cabaec40abe9`: removed the unused memory-preference temp-name helper and its imports, resolving staticcheck U1000.
-- `ec6214bbdc65f87e855b150acc1eefe6e8cc2c4f`: translated the maximum label as `Obergrenze: {maximum} MiB` (German) and `Bovengrens: {maximum} MiB` (Dutch). All 18 memory-limit source strings were scanned across the 24 JSON locale catalogs; those were the only two English fallback values found.
-- `a885dac5acef2ef8503e65169097ceccfa07cab2`: made all cache-notice labels part of one `$derived.by` value keyed by `$desktopLocale`. The unavailable-folder message was already derived; direct `desktopText()` calls in buttons/headings were not reactive when the locale changed. The DOM test now checks the notice labels change with it.
-- `3f4be8b80689c6fee06f1c1bd0078d0eed1b2104`: corrected the test to expect the MaxInt64 baseline after calling `debug.SetMemoryLimit(-1)`; narrowed the dismiss/Open Settings selectors to buttons inside `.cache-location-notice`.
-
-### Workflow accounting and current validation
-
-- Code commits after run 481023: `fd2cbf8` and `ec6214b` carried `[skip ci]`; `a885dac` accidentally omitted it and created run **48103826567**, which was cancelled when the corrected head triggered run **48104272784** on `3f4be8b`. This excess trigger is disclosed as a workflow-budget process error.
-- Run 48104272784 is the current validation run. At 16:19 UTC it was pending/in progress: Tests/frontend, targeted race, static/vulnerability, generated bindings, Browser, Android and platform builds had started; WebKit, macOS Wails and iOS were queued. No result is claimed until job completion.
-- No workflow was manually dispatched or rerun.
-- Local Go/Vitest/gofmt execution remains BLOCKED in this GitHub-API-only session.
-
-### Bug-hunt follow-up
-
-| Case | Result |
-|---|---|
-| Locale change while notice is visible | All title/details/action/dismiss labels now derive from the active desktop locale, not a one-time string. The DOM test checks each label; execution pending run 48104272784. |
-| Missing notice / no configured path | The notice rendering branch and Go fallback are unchanged; existing tests still cover normal no-notice startup. |
-| Long or Unicode paths | Only labels were made reactive; the folder path remains an interpolation value and the Phase B path test remains in place. |
-| Concurrent locale updates | The label object is a pure derived value from one locale snapshot; no mutable shared catalog state was added. |
-| Windows vs Unix | The Go test correction changes only the runtime-limit assertion; the frontend fix is platform-independent. Run 48104272784's matrix is pending. |
-| Unmounted volume | Recovery controls and marker validation behavior are untouched. |
-| Repeat hunt | Pending completion of run 48104272784; fix any new code-caused failure before starting another R1/R2 item.
-
-
-## R1-CI-2 interim checkpoint — 2026-12-08 16:29 UTC
-
-Run **48104272784** is running on code head `3f4be8b80689c6fee06f1c1bd0078d0eed1b2104` (`test: assert restored runtime limit and scoped notice actions`). Completed jobs:
-- Tests and frontend build: **success** (frontend typecheck, lint, coverage tests, frontend build, Go tests and `go vet` all passed).
-- Targeted race detector: **success**; its log ends `ok TDrive/internal/app 48.459s`. The silent app-package exit did not reproduce on this head, but the run was not verbose and therefore does not identify the last test name.
-- Wails Windows: **success**.
-- Android build: **success**.
-- Browser frontend contracts: **success**.
-- Static and vulnerability analysis: **success**.
-- Generated bindings: **success**.
-- Linux Wails: in progress.
-- macOS Wails, iOS, WebKit media contracts: queued.
-
-No full-run conclusion is claimed yet. No workflow was manually dispatched or rerun.
-
-### R1-CI-2 follow-up still required
-
-The reviewer asked for two additional test-quality fixes:
-1. Make `preserveGoMemoryLimit(t)` return the original runtime limit and restore it immediately after reading it; the successful-startup assertion must require the applied limit to be positive and lower than the captured value, and the failed-startup assertion must compare with that captured value (not hard-coded MaxInt64). This also allows the test to respect a pre-existing `GOMEMLIMIT`.
-2. Local `go test -race -v -count=1 ./internal/app` cannot be run in this GitHub-API-only session. Therefore the next race workflow should expand `./internal/...` excluding `TDrive/internal/app`, run the remaining race packages normally, then run `go test -race -v -count=1 ./internal/app` separately for one diagnostic cycle.
-
-The code scan across internal/app tests found no call to `Logout` or the direct `a.wails.Quit()` path. The only direct Wails quit remains in `internal/app/logout.go`; `App.quit()` in `services.go` checks for a nil Wails handle. The changed startup tests invoke `ServiceShutdown` and the nil-safe `a.quit()` path only. No source-level cause for the previously silent race exit is established; keep the verbose run to identify the final test if it recurs.
-
-### Workflow accounting
-
-The prior run 481042 is the one four-code-commit batch trigger on head `3f4be8b`; the intervening `4aa12456` and this checkpoint are Markdown-only log commits and do not count as code commits. Resume the four-code-commit budget from this run. Do not cancel the active run with a code push.
-
-## R1-CI-2 follow-up implementation checkpoint — 2026-12-08 16:34 UTC
-
-Code commits after run 481042:
-- `cb651825c2be7e480db074165cebda068231ca0c`: `preserveGoMemoryLimit(t)` now returns the prior Go runtime limit and immediately restores it after reading; successful startup asserts `0 < applied < previous`; failed startup asserts the runtime limit equals the captured previous value. Added `TestPreserveGoMemoryLimitReturnsAndRestoresPreviousValue` for an existing 256 MiB setting. This avoids a MaxInt64 assumption and respects `GOMEMLIMIT`.
-- `94a661daa5debbcd275f73194099b8395aa2d7a9`: race workflow now expands `./internal/...` excluding `TDrive/internal/app`, runs the remaining packages normally, then runs `go test -race -v -count=1 ./internal/app` once. This preserves the full package coverage while making a future silent process exit identify its final test. Local race execution is blocked because this session has GitHub API access only.
-
-Workflow count since run 481042: two code-change commits; both carry `[skip ci]`. No workflow was triggered by them. The next code commit is number 3 and must carry `[skip ci]`; code commit 4 triggers one validation run.
-
-### Run 48104272784 at this checkpoint
-
-Head `3f4be8b80689c6fee06f1c1bd0078d0eed1b2104`. Green: Tests and frontend build (Go tests, go vet, frontend typecheck/lint/coverage/build), targeted race detector (including `TDrive/internal/app` = 48.459 s), Wails Linux, Wails Windows, Android, browser contracts, static/vulnerability analysis and generated bindings. Queued/not run: WebKit media contracts, Wails macOS, iOS. These three queued jobs are still open in GitHub; no overall run conclusion is claimed. No manual dispatch/rerun.
-
-### R2 design checkpoint: aggregate media range cache
-
-Source evidence:
-- `backend/media/session.go`: `newSession` creates a new `blockCache` for every media session; video/audio use 64 MiB, images 8 MiB. Playback and the session thumbnail reader share that one per-session cache.
-- `backend/media/cache.go`: existing block cache already has a mutex-protected LRU and a byte cap, but the cap is instance-local.
-- `backend/media/service.go`: the Service owns the session server; every `Open` reaches `newSession`, while `Close` closes the whole server and every session. This is the natural single-account/process ownership boundary for an aggregate cache.
-- Plan: give the Service one shared LRU cache with a single aggregate byte limit across every session; pass it via `SessionOptions` to playback and thumbnail RangeReaders. Keep the image session's no-read-ahead behavior. Avoid clearing a shared cache from an individual `Session.Close`; the Service/server shutdown owns its lifetime. Tests must open multiple sessions, force more bytes than the aggregate limit, verify LRU eviction across sessions, and confirm playback/thumb still share the same entry. The 64 MiB cap must also be accounted for in the memory budget in the next R2 integration step; do not claim that a per-service cap alone proves a whole-process memory budget.
-
-### Bug-hunt cases prepared for the shared cache
-
-- Session A/Session B concurrent cache puts and gets: cache's own mutex serializes residency changes; verify with `-race`.
-- Session close while another session is using the shared cache: do not purge or invalidate the shared cache on individual close.
-- Service close: all Sessions are closed before the shared cache is discarded with the Service.
-- Video/audio and image sessions: one aggregate cap; image ReadAhead remains zero.
-- Encrypted and protected sessions: reuse only immutable stored blocks; encrypted reads continue using their existing decryptors, and protected session restrictions remain unchanged.
-- Long-lived/idle sessions: server idle sweep/CloseSession removes their session but does not need per-session cache deletion because aggregate LRU evicts by byte demand.
-- Cross-account scope: Service is created per core engine/account, so caches are not shared across independent Service instances.
-- Oversized single entry: retain existing `blockCache.put` rejection; a block larger than cap must not displace valid entries.
-## R2 range-cache integration submitted — 2026-12-08 16:42 UTC
-
-Code commit: `d682179c583f28a657a54661be5377cea55ba74f` (`feat: share and budget media range cache`). It is the fourth code-change commit since run 48104272784 and has triggered CI run **48108843535**.
-
-### Changes
-- `backend/memorylimit.Apply` now updates the process-wide budget to 70% of the effective memory limit as well as updating `debug.SetMemoryLimit`.
-- Added `Budget.Reserve(ctx, bytes)`, `TryReserve`, `SetLimit`, `Limit`, `Used`, and idempotent `Reservation.Release`. Requests larger than the current limit fail immediately; waiting reservations wake on release or limit changes.
-- Added tests for successful admission, release-once behavior, cancellation, impossible requests, limit increase/decrease, and concurrent peak usage / leak-free stress.
-- `blockCache` can now use the process budget. Each resident block owns a reservation; LRU eviction, replacement, and service shutdown release it. A closed cache rejects late writes after shutdown.
-- `Media Service` creates one 64 MiB aggregate LRU backed by `memorylimit.ProcessBudget`, passes it into every normal and raw-drive session, and clears it after closing the session server. Sessions still use their private 64/8 MiB cache when no shared cache is supplied (direct construction/tests). Image sessions keep read-ahead disabled.
-- Added tests for cross-session LRU order, transient-work displacement, reservation release on clear, and sessions reusing one supplied cache.
-- Hardened `Budget.TryReserve` / `Reserve` against unsigned underflow when the limit is lowered below current reservations. Added a regression test for blocking until usage falls under the new limit.
-- Extended `TestApplySetsValidatedGoSoftMemoryLimit` to verify the 70% process budget tracks the effective setting and zero settings do not mutate either limit.
-
-### Source audit / bug hunt
-| Case | Result |
-|---|---|
-| Cross-session residency | One Service-owned `blockCache` is passed to normal and raw-drive `newSession`; 64 MiB cap and LRU now apply across sessions, not per session. |
-| Playback + video thumbnails | Both readers still point at the Session's same RangeCache; no change to thumbnail reader semantics. |
-| Image sessions | The image no-read-ahead setting remains 0; standalone Sessions without a Service cache retain the 8 MiB local cap. Service-owned sessions share the aggregate cap. |
-| Budget pressure | Cache tries `TryReserve`; on denial it evicts its own LRU before retrying; if transient work still consumes capacity it declines to retain the block rather than exceeding the budget. |
-| Lowered memory limit | Existing reservations may temporarily exceed the new limit; new `TryReserve` fails and waiters remain blocked until release. The explicit underflow test covers this. |
-| Close / concurrent range reads | Server closes Sessions first; `clear` marks the shared cache closed and releases residents. Late cache puts after shutdown are rejected. `-race` is pending CI. |
-| Cross-account scope | The cache is owned by a Media Service / Core engine, not package-global; the package-global object is only the process budget. |
-| Oversized block | The existing oversize-before-lock guard remains, so an oversized replacement cannot evict a valid cached entry. Existing regression test remains. |
-| Lock order | Cache operations may enter the budget lock while holding the cache lock. The budget has no callback or path back into the cache, so no reverse lock acquisition was introduced. |
-
-Local Go/gofmt tests are not available in this GitHub-API-only session. Do not claim execution outside CI.
-
-### Run 48108843535 at 16:42 UTC
-- Head: `d682179c583f28a657a54661be5377cea55ba74f`.
-- Jobs currently in progress: Generated bindings, Android, targeted race, static/vulnerability analysis, Windows Wails, Tests/frontend, Linux Wails, Browser contracts.
-- Queued: macOS Wails, iOS, WebKit media contracts.
-- No completed failure reported at this poll; no job is counted PASS until it finishes. No manual dispatch or rerun.
-
-### Workflow accounting
-- Code commits since run 481042: #1 `cb651825`, #2 `94a661da`, #3 `2a0f03c1`, #4 `d682179c` (triggered run 48108843535). Markdown-only agent-log commits do not count.
-- No PR comments were posted; reviewer communication remains in this append-only file.
-
-## CI closeout and R2 thumbnail admission — 2026-12-08 17:09 UTC
-
-### Run 48111887705 (tested head `b458d1c9cab80fa6ca95e105155890758414f074`) — completed cancelled
-
-| Job | Conclusion | Verified detail |
+### CI run 272 — complete ledger
+Run: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48062138466
+Triggered by code commit 6e4210c0625ba94a55d5faa0fc2225cc95492cd5. Full jobs at close:
+| Job | Result | Explanation |
 |---|---|---|
-| Tests and frontend build (147639050222) | **failure** | `backend/media/remux/stream.go` treated `Plan.Bytes` as an integer, but it is a `Range` struct. It also reported missing `errors` import in `fmp4_test.go`. |
-| Static and vulnerability analysis (147639050190) | **failure** | Same compile errors, including the fMP4 test import. |
-| Targeted race detector (147639050246) | **failure** | Same `Plan.Bytes` compile errors; this was not the earlier silent app-package exit. |
-| Wails Linux (147639050041) | **failure** | Same `Plan.Bytes` compile errors. |
-| Wails Windows (147639050323) | **failure** | Same `Plan.Bytes` compile errors. |
-| Android (147639050632) | **failure** | Also reported NDK `runtime/cgo/gcc_android.c: android/log.h: No such file or directory`; no evidence yet whether this is runner NDK setup or a reproducible source/toolchain issue. |
-| Browser contracts, WebKit, Generated bindings, iOS, macOS Wails, Windows Store | **cancelled** | No PASS claimed. The run was superseded by subsequent commits. |
+| WebKit media contracts | CANCELLED (not run) | runner/job was cancelled before execution |
+| Targeted race detector | FAIL | repeated the three internal/app persistence-fixture failures below |
+| Wails build (linux/amd64) | PASS | |
+| Browser frontend contracts | PASS | |
+| Android build (arm64-v8a) | PASS | |
+| Generated bindings | FAIL (expected diff) | frontend now built; pinned Wails generator emitted the three binding files, copied byte-for-byte in 3a1f4697 |
+| Static and vulnerability analysis | PASS | |
+| Wails build (darwin/arm64) | CANCELLED (not run) | |
+| Tests and frontend build | FAIL | three internal/app persistence-fixture failures below |
+| Wails build (windows/amd64) | FAIL | same persistence-fixture failures in internal/app |
+| iOS build (simulator bundle + device archive) | CANCELLED (not run) | |
+| Windows Store sideload package | SKIPPED | workflow configuration |
 
-Compile corrections landed after the tested head:
-- `a2456eb34bcdac563e79118864da41b2fbeb2cda`: introduced checked `segmentRangeBytes(Range)` handling rather than comparing/converting a `Range` struct directly.
-- `8df0de20924b9f0652018dc649734f7e5ca9e266`: added the missing `errors` test import in `fmp4_test.go`.
-- `9853ad821d5f1a8b95b5b909720cbf6552af9f25`: added the missing `errors` test import in `stream_test.go`.
+### R1 defect found from run 272 and correction
+All three red Go tests wrote/read memory-limit.json beneath the test's raw datadir.Set(dir) base, but production uses datadir.Dir() (the TDrive subdirectory). Thus the symlink test exercised a missing-file default, the permission test statted the wrong directory, and the malformed-preference test wrote a file the production reader never opened. The production path was already correct; the fixtures were wrong.
+- Corrected all three fixtures in bf8100b4 to resolve datadir.Dir().
+- Added TestApplyMemoryLimitPreferenceAppliesSavedSettingForGUIStartup to verify the GUI helper applies the persisted Custom value to debug.SetMemoryLimit.
+- Extracted backend/daemon.applyMemoryLimitPreference(dataDir) and added TestApplyMemoryLimitPreferenceUsesSharedPersistedAutoSetting, verifying the daemon helper applies the same persisted preference to the Go soft limit.
+- Added the exact Settings explanation required by the 12:21 ruling: This setting applies now. The background service uses it after restart. Inserted as an English fallback into all 24 desktop catalogs. The preceding 17 R1 keys were also English fallbacks in all 24 catalogs; no translations for these new memory-specific keys were supplied in the source catalogs.
+- These changes landed after run 272 closed; they have not yet been tested by CI. Do not report the fixture/startup tests as passed until the next workflow validates the current branch head.
 
-### Run 48113402929 (head `f4bd3117a84c8126f5497ba2404372dd9ba884ac`) — cancelled
+### R1 static/logic checklist
+- GUI and daemon are mutually exclusive via the shared per-data-directory process lock. The active lock owner receives 100% of the configured limit; no 70/30 split or cross-process broker.
+- Physical RAM: desktop Auto 10%, Max 15% capped at 2 GiB; mobile Auto 5%, Max 8% capped at 512 MiB. Unknown/failed detection uses safe Auto fallback (128 MiB desktop / 64 MiB mobile) and disables Custom.
+- Presets: desktop 256/512/1024 MiB; mobile 96/192/384 MiB. UI disables a preset above current Max. Custom floor desktop 128 MiB / mobile 64 MiB; Max validation is backend-enforced.
+- Saved preference file is small, regular-file-only, rejects symlinks/non-object/malformed/trailing/oversized JSON; save uses 0600 temporary file, sync and atomic replace. Invalid preference falls back to Auto with a reason.
+- Setting changes apply debug.SetMemoryLimit immediately in current process; both GUI and daemon apply saved value at startup. This is a Go runtime soft memory target only.
+- UI states WebView/mpv/native decoder memory can sit outside the Go limit; never claim a hard RSS/OOM guarantee.
 
-This short follow-up added a process-budget reservation for Telegram download buffers plus tests. It was superseded by the next CI-triggering code head; no job result from this run is counted as PASS.
-
-### New R2 thumbnail admission commit
-
-Code commit `0d0b824c9f0fedbe3338f692518670d465c660e8` (`feat: reserve memory before native and portable thumbnail decoding`) triggered run **48114686186**.
-
-Changes:
-- `thumbnail.Generate` now shares `reservePixelSurface` and retains a reservation through decode/render/encode. A private `generateDecoded` helper is used by callers that already own that reservation, preventing double-accounting.
-- `GenerateLocal` now reserves the compressed source snapshot (including a possible JNI-owned copy) before `ReadAll`, and validates that the source length stayed stable during the read.
-- Native file and byte paths probe dimensions before allocation. Apple uses ImageIO metadata only; Android uses `BitmapFactory.Options.inJustDecodeBounds` through a new JNI `dimensions` method. Both then reserve the estimated RGBA surface before the sampled native decode. Unsupported native probes fall back to Go `DecodeConfig`; non-native/!cgo builds have stubs.
-- Portable decoding retains its platform-specific pixel ceiling and uses `generateDecoded` under the caller-owned reservation.
-- Added tests for refusal when the pixel budget cannot fit and for the existing 25 MP Apple sampled path under an explicit budget.
-
-Source audit:
-- Successful named-file native sampling holds only the pixel reservation; it does not copy the compressed file into Go memory.
-- Reader-backed and native-byte paths hold a reservation for two compressed copies before reading or JNI copying, plus a separate pixel reservation before decoder entry.
-- Reservations are deferred/released on all successful and error returns; the original reader position is restored.
-- Android JNI-not-ready return code falls back to Go metadata/decode rather than treating the source as malformed.
-- No native bitmap is allocated by the metadata probe itself.
-- Local Go/gofmt/Android/Apple builds remain unavailable in this GitHub-API-only session; run 48114686186 is the validation source.
-
-### Current CI state — run 48114686186
-
-Triggered by code head `0d0b824c9f0fedbe3338f692518670d465c660e8`. At 17:09 UTC:
-- In progress: Tests/frontend, Browser contracts, Static/vulnerability analysis, Android, Targeted race, Linux Wails, Windows Wails, Generated bindings.
-- Queued: WebKit media contracts, macOS Wails, iOS.
-- No completed result is claimed yet. Do not push another code change until this run completes unless a confirmed code-caused failure requires correction.
-
-## R1-CI-3 synctest audit and current CI blocker — 2026-12-08T17:28:22.337Z
-
-### Current tested head and CI
-
-Run 48117569582 is testing code head `267fbdfc7881be2948e453be853e6e6387c19d4f` (`fix: isolate memory budgets used by synctest tests`).
-- Generated bindings: **success**.
-- Static and vulnerability analysis: **failure**. Exact analyzer finding: `backend/services/file/upload_single.go:166:6: func reservePhotoSnapshot is unused (U1000)`. `uploadSingleWithObserver` now calls the injected `reservePhotoSnapshotWithBudget` path through `photoSnapshotBudgetForUploads`; the old process-budget wrapper has no production or test callers. Remove only that dead wrapper as the R1-CI-3 correction.
-- At this poll the following were still in progress: Tests/frontend, targeted race, Wails Linux, Wails Windows, Android, Browser contracts.
-- Queued: macOS Wails, iOS and WebKit. No conclusion is claimed for jobs that have not finished.
-
-### Synctest isolation audit (reviewer request)
-
-I scanned the `_test.go` files under `internal/app` and `backend/services/file` for `synctest.Test`, `ProcessBudget()`, `SetLimit()` and `NewBudget()`, then inspected the matching tests and their code paths.
-
-- `internal/app/auth_startup_test.go`: its four synctest tests are only readiness publication/failure/cancel/shutdown tests. None calls `ServiceStartup`, `applyMemoryLimitPreference` or a path which reserves from `ProcessBudget`. The three startup/memory preference tests that call `ServiceStartup` are outside synctest.
-- `backend/services/file/upload_concurrency_test.go`: all five synctest tests upload `.txt` files (and one `hidden.txt` body); they do not enter the optional photo snapshot branch.
-- `backend/services/file/upload_control_test.go`: three synctest tests use text files. The one import test creates `.jpg` files and now injects `memorylimit.NewBudget(1 << 20)` from inside the synctest bubble via `svc.photoSnapshotBudget`.
-- `backend/services/file/backup_rendition_worker_test.go`: its synctest test uses the worker's own local rendition-byte reservation (`w.reserve`), not `memorylimit.ProcessBudget`.
-- `backend/services/file/upload_memory_budget_test.go` and `preview_memory_budget_test.go`: use standalone `memorylimit.NewBudget` instances outside synctest; neither changes the process singleton.
-- The production photo snapshot path selects `s.photoSnapshotBudget` when injected, otherwise `memorylimit.ProcessBudget`. No other synctest call path found in the two required packages reaches the process singleton's blocking `Reserve`/notification path.
-- `memorylimit.Budget` now uses `sync.Cond`. Its comment explicitly warns that a budget/waiter/signaller used in a synctest bubble must be created and signalled inside that same bubble; it no longer claims cross-bubble signalling is safe. The dedicated `TestBudgetWaiterWakesInsideSynctestBubble` creates its budget inside the bubble and releases it there.
-
-The original fatal finding in run 48114686186 was `fatal error: close of synctest channel from outside bubble` in the process-budget notification path during `TestReservePhotoSnapshotWaitsForBudgetAndReleases`. The test and upload code are now isolated from `ProcessBudget`, and the current race/Go test result is still pending. Do not claim the earlier silent `internal/app` exit is fixed until this run reports its race result.
-
-### Next corrective action
-
-Remove the unused `reservePhotoSnapshot` wrapper only. Keep the injectable helper, its production fallback to `ProcessBudget`, and the tests. No further R2 feature work until Linux and Windows are green.
-## R1-CI-3 verification and RAM-budget scope inventory — 2026-12-08T17:34:46.849Z
-
-### Run 48117569582 (tested head `267fbdfc7881be2948e453be853e6e6387c19d4f`)
-
-| Job | Result |
+### R1 bug hunt repeat after the test-path fix
+| Edge | Re-check / result |
 |---|---|
-| Tests and frontend build | **success** — frontend typecheck, lint, coverage, build, Go tests and Go vet all passed |
-| Targeted race detector | **success** — verbose `go test -race` includes `ok TDrive/internal/app 27.399s`; `TestUploadResultTracksFailedSelectionIndexes` and the subsequent tests all passed, so the former silent exit did not recur |
-| Wails Linux/amd64 | **success** — AppImage package and smoke test completed |
-| Wails Windows/amd64 | **success** — Wails app, Windows package and installer completed |
-| Android arm64 | **success** |
-| Browser frontend contracts | **success** |
-| Generated bindings | **success** |
-| Static and vulnerability analysis | **failure** — only reported issue was `backend/services/file/upload_single.go:166:6: func reservePhotoSnapshot is unused (U1000)` |
-| macOS Wails, iOS, WebKit | **queued / not run at this poll** — no result claimed |
-
-Code correction already on the branch: `b22ab22739da264521a31727773c7faa3af94886` removes the dead `reservePhotoSnapshot` wrapper. Production still uses `photoSnapshotBudgetForUploads()` and `reservePhotoSnapshotWithBudget`; the service falls back to `memorylimit.ProcessBudget()` unless a test injects an isolated budget. This is code commit #1 since run 48117569582 and carries `[skip ci]`; it is not yet CI-verified. Do not claim staticcheck is green until a later run includes this head.
-
-### Budget-change inventory for the owner
-
-| Change | What it protects against | Current scope / limitation |
-|---|---|---|
-| `memorylimit.Budget` + `debug.SetMemoryLimit` | Shared process-level admission for TDrive-managed work; applies a 70% transient reservation ceiling of the validated effective memory setting while setting Go's soft heap target. | Go soft limit is not an OS hard cap. WebView, mpv, native decoders and allocations that bypass admission remain outside it. |
-| Per-Service 64 MiB aggregate media range LRU | Stops 64 MiB per-session caches multiplying across many playback/image/raw-drive sessions; evictions release resident-entry reservations. | The fetch path still allocates its range buffer in `fetchSpan` before `blockCache.put` attempts the reservation. In-flight range buffers are therefore not currently pre-admitted. |
-| Direct image viewer / external image surface reservation | Estimates decoded surface as width × height × 4 before direct display. The ordinary image viewer falls back to the bounded 1600 px JPEG preview when direct admission fails; session close releases the reservation. | External image sessions fail closed on admission failure rather than using the image-viewer fallback. Native WebView decoder memory remains an estimate, not a hard cap. |
-| Thumbnail decode reservations | Reserves source pixel surfaces before portable or native decode, and reserves compressed-source copies before `ReadAll`/JNI copies in `GenerateLocal`. | Native decoder internals are estimated from metadata; OS/native memory remains outside the Go hard-control boundary. |
-| fMP4 segment size + budget reservations | Rejects invalid/oversized source ranges and caps encoded HLS segment output at 64 MiB; retains reservations through HTTP response writing. | Source and output are both live during muxing, but `mediaSegmentBudgeted` currently reserves only the difference when estimated output exceeds `sourceBytes`, rather than charging source + output. This undercounts the simultaneous working set and needs correction if this work remains. |
-| Telegram download block/stream buffer reservations | Reserves each 1 MiB download buffer before allocating it; concurrent workers contend on the same budget and release after streaming. | Upload-side Telegram part buffers are not yet explicitly reserved. |
-| Optional photo upload snapshot | Reserves a known-size immutable photo copy (up to 30 MiB) before `io.ReadAll`; skips the optional snapshot if it can never fit, retaining streaming upload behavior. | It only guards this optional derivative snapshot, not all upload multipart/network buffers. |
-| PreviewFile overlapping working-set reservation | Admits an estimate for ciphertext, plaintext, base64 and buffer-growth overlap before downloading; optional preview fails with the existing size feedback if the reservation cannot fit. | It is deliberately non-blocking; conservative estimate can reject some otherwise valid previews. |
-
-### Additional R2 bug-hunt findings (not patched yet)
-
-1. **Media range fetch admission occurs after allocation.** `RangeReader.fetchSpan` creates `buf := make([]byte, limit)`; only later does `run` call `cache.put`, where the cache reservation is attempted. Each session owns a RangeReader and its own bounded flight slots, so in-flight buffers can still multiply across sessions before their bytes enter the aggregate LRU. A complete pre-allocation guard would reserve at flight start and transfer/retain the reservation through the read/copy lifetime; a refusal should stop the remote fetch before `make`.
-2. **fMP4 source/output peak is under-accounted.** `Stream.SegmentBudgeted` reserves the source range before `File.Samples`; the returned frame payloads stay live while `limitedSegmentBuffer.Grow(estimatedBytes)` allocates the encoded output. `mediaSegmentBudgeted` currently reserves `max(sourceBytes, estimatedBytes)` in total, not their sum. Correct accounting must include both simultaneously-live working sets and release both after the HLS write.
-
-Other checked edges: `segmentRangeBytes` rejects negative, empty, reversed and over-cap source ranges; cache eviction remains LRU across session-keyed blocks; cache clear rejects late writes; image fallback and session release have tests; photo-snapshot and download reservations have isolated tests. `internal/app` and the specified file-service synctest paths were inspected in the preceding audit. No memory-limit budget is passed into those bubbles except the explicitly injected `NewBudget` inside the JPEG import test. Windows/Linux paths and unmounted-drive handling were not changed by these memory-only call sites; the Windows and Linux CI jobs passed.
-
-### Scope decision requested from the owner
-
-The requested R1-CI-3 gate is green on Linux and Windows (and the internal/app race job passes), while staticcheck is red only on the tested parent and its one-line dead-wrapper correction is now in the branch. Before adding more RAM-guard code, the owner should decide which of the listed protections should remain in this custom-cache-location PR versus move to a dedicated memory-budget PR. If the budget work stays here, the two additional source/output accounting findings above should be fixed and tested before calling R2 complete.
-
-## R1-CI-3 Linux/Windows closeout and budget scope inventory — 2026-12-08 17:34 UTC
-
-### Run 48117569582 (tested head `267fbdfc7881be2948e453be853e6e6387c19d4f`)
-
-| Job | Result | Notes |
-|---|---|---|
-| Tests and frontend build | **success** | Go suite, frontend checks/build and vet all completed. |
-| Targeted race detector | **success** | Full configured race package set, including verbose `internal/app`, passed. This is the first green race run after the synctest fatal. |
-| Wails Linux | **success** | Native tests, CLI, Wails app and AppImage smoke/package completed. |
-| Wails Windows | **success** | Native tests, CLI and installer/package steps completed. |
-| Android build | **success** | - |
-| Browser frontend contracts | **success** | Production browser contracts and WebKit gallery tests completed. |
-| Generated bindings | **success** | - |
-| Static and vulnerability analysis | **failure** | Staticcheck only: `backend/services/file/upload_single.go:166:6: func reservePhotoSnapshot is unused (U1000)`. |
-| Wails macOS, iOS, standalone WebKit media contracts | **queued** | No result claimed; runner availability still pending. |
-
-### Staticcheck correction already present on current branch
-
-Current PR head is `b22ab22739da264521a31727773c7faa3af94886`, parent `92403f8e42329c80a8a28d637977b7cb620d1dd3`. Commit `b22ab227` (`fix: remove unused photo snapshot reservation wrapper [skip ci]`) removes the exact unused wrapper. Verified current `backend/services/file/upload_single.go` no longer defines `reservePhotoSnapshot`; production retains `reservePhotoSnapshotWithBudget` and `photoSnapshotBudgetForUploads` with the ProcessBudget fallback. Thus the sole staticcheck failure in run 481175 is on an older head and the current branch has the exact fix. No new CI has yet tested that change, owing to the four-code-commit cadence; it remains the first code commit after run 481175.
-
-### Synctest result and audit
-
-- The original process-global notifier fatal is no longer reproduced by the run's tests/frontend, race, Linux or Windows results.
-- The only upload synctest path with photo files injects a `NewBudget` created inside the bubble into the Service's `photoSnapshotBudget` test seam.
-- The test-only `TestBudgetWaiterWakesInsideSynctestBubble` creates its own budget, waiter and release inside one synctest bubble.
-- The remaining `internal/app` synctest tests only exercise readiness and shutdown and do not call `ServiceStartup`, memory preference application, or a backend media service.
-- File-upload concurrency synctests use text sources; backup-rendition synctest uses the worker's own local rendition budget. No other synctest use of `ProcessBudget`/global `SetLimit` remains in the scanned `internal/app` and `backend/services/file` test paths.
-- Keep the truthful `sync.Cond` comment: its waiters/signallers must remain inside the same synctest bubble; do not signal a bubble-owned Budget from test cleanup/outside.
-
-### Budget/memory additions for owner decision (no new work until CI green)
-
-These additions were made during R2 and need an owner decision on whether they remain in this custom-cache-location PR or move to a dedicated memory-management PR:
-
-1. **Process-wide admission budget (70% of the configured effective limit):** provides blocking/cancellable reservations, non-blocking reservations, and idempotent release. It is intended to bound TDrive-managed transient working sets independently of the Go runtime soft heap target.
-2. **Aggregate media range cache (64 MiB LRU per media Service):** shares block residency across sessions instead of multiplying a 64 MiB cache per video/audio session; cache entries hold budget reservations and release them on LRU eviction/service close.
-3. **Direct-image / preview pixel reservation:** charges a conservative four bytes per source pixel before original decode. When a direct image cannot fit the remaining budget, the viewer may receive a bounded JPEG preview with its own decoded-surface reservation; the session releases the reservation on close.
-4. **Thumbnail source and pixel reservations:** bounds compressed source snapshots (including a potential JNI copy) and the RGBA working surface before Go, ImageIO or BitmapFactory decode/sampling. Metadata-only probes preserve native HEIC/HEIF support without allocating the pixel bitmap before admission.
-5. **fMP4 remux segment bound:** caps source cluster ingestion and encoded segment output, reserving source/output working memory and keeping the reservation alive through HTTP write so the muxer cannot grow unbounded buffers.
-6. **Photo upload snapshot reservation:** reserves the immutable photo-byte snapshot used by upload and native derivative generation; prevents source mutation between upload and derivative creation while bounding that additional in-memory copy.
-7. **Download and preview buffer reservations:** reserves bounded download/preview working sets before materialization so large file/preview transfers do not bypass the same process admission budget.
-
-The budget additions protect against per-session cache multiplication, full-resolution image/thumbnail decode spikes, large remux buffers, photo snapshot duplication, and download/preview working-set spikes. They do not control external memory owned by WebView, mpv or native codecs; the Go runtime soft memory limit is also not a hard cap on process RSS.
-
-### Current gate and scope
-
-Linux, Windows, main Go/frontend tests and race are green. Do not add another feature or expand memory-management scope. The staticcheck wrapper correction is present but still needs a CI run on current head; macOS/iOS/WebKit are queued. The owner can decide whether to retain the 7 memory-budget changes here or split them after the next current-head validation.
-
-
-### QUESTION — owner scope decision (2026-12-08T17:35:32.946Z)
-
-The R1-CI-3 gate is green for Go tests/vet, the verbose internal/app race test, Linux Wails, Windows Wails, Android, bindings and browser contracts on run 48117569582; the only completed failure is staticcheck U1000 on the tested parent. The unused wrapper is removed in code commit `b22ab22739da264521a31727773c7faa3af94886`, which has not yet been validated by CI. macOS Wails, iOS and WebKit remain queued.
-
-R2 now extends this custom-cache-location PR into a process-wide RAM-budget feature (cache, image/thumbnail decode, fMP4, download buffers, preview working sets and optional photo snapshots). The owner requested an inventory before deciding whether those changes stay here or move to a dedicated PR. Two further issues remain if R2 stays: range fetch buffers allocate before reservation, and fMP4 source/output allocations are not charged as simultaneous working sets.
-
-**Please decide:** keep the RAM-budget work in PR #2 and let me fix those two gaps, or stop R2 here and prepare a proposal to move the budget feature to its own PR. No branch surgery or PR retargeting will be performed by the agent.
-
-
-## Phase B CI closeout and R2 gap work — 2026-12-08
-
-### Prior workflow closeout
-- Run 48035496248 (head 74c636da): iOS build and standalone WebKit media contracts both completed **cancelled**; Wails macOS, Linux, Windows, race, tests/frontend, static/vulnerability, bindings, browser contracts and Android succeeded. Windows Store sideload was skipped.
-- Run 48117569582 (tested head 267fbdfc): succeeded on Tests/frontend, Targeted race, Wails Linux, Wails Windows, Generated bindings, Browser frontend contracts and Android. Static/vulnerability failed only with staticcheck U1000 for the now-removed `reservePhotoSnapshot` wrapper on that tested head. Wails macOS, iOS and WebKit media contracts completed **cancelled**; Windows Store sideload was skipped.
-- The removal of the unused wrapper is present after the tested head. This next code commit intentionally triggers CI as required by the current directive, validating that correction together with the R2 accounting fixes. No manual dispatch or rerun was issued.
-
-## Phase R2: pre-admission range memory and simultaneous fMP4 working sets
-
-- `RangeReader.fetchSpan` now reserves the complete fetch buffer before allocating it. An impossible request returns before the Telegram range call; a request blocked by transient work waits cancellably.
-- The aggregate block cache now supports read leases. A cache entry evicted while a reader is copying keeps its reservation until the final lease is released. Flight waiters are pinned when the result is published; cancelled waiters release their own pin. When an entry cannot be retained, the flight keeps the reservation through all waiter copies.
-- LRU cache entries are still evicted to admit active range buffers. A cancelled budget wait does not issue a remote fetch or leak a reservation.
-- fMP4 remux now reserves the entire estimated encoded output separately from the source cluster reservation. Both charges remain live through segment creation and the HLS HTTP write; the existing `handleHLS` defers `EncodedSegment.Release` until after `writeHLS` returns.
-- Regression tests added for impossible pre-allocation admission, LRU handoff, cancellable budget waiting, cache-entry lease lifetime, and fMP4 source-plus-output accounting. The fMP4 test rejects a budget that could fit `max(source, output)` but not their sum, then checks exact-sum success and full release.
-
-### Bug hunt R2
-| Case | Result |
-|---|---|
-| Empty, nil and cache-disabled configurations | Nil cache methods remain safe and intentionally skip ProcessBudget admission only when no budgeted cache was supplied; normal media Service construction supplies the aggregate budgeted cache. |
-| Oversized fetch / low limit | Reservation is rejected before `make` and before `ReadDocumentRange`; a regression test asserts zero remote calls and zero leaked bytes. |
-| Concurrent readers of one flight | Waiter references are counted under `RangeReader.mu`; publication pins one cache-entry read per live waiter, and each successful/cancelled waiter releases exactly one. |
-| Eviction during a read | Eviction removes the entry from LRU but defers reservation release until the active read lease releases. A regression test covers clear/evict plus idempotent release. |
-| Cancel while waiting | Context cancellation wakes the budget wait; no remote request is made and the pre-existing reservation remains unchanged. Regression test added. |
-| LRU pressure from transient work | Range-buffer admission evicts old cache entries first. Existing cache tests for transient-work eviction are preserved by retrying reservation after each LRU eviction. |
-| Fetch errors / reader shutdown | Failed network attempts release the transient reservation; uncached completed flights retain it until all live waiters release. Session cancellation propagates through the flight context. |
-| fMP4 admission failure | Source reservation is released on output-reservation refusal by the existing failure defer; output buffer allocation occurs only after the separate reservation succeeds. |
-| fMP4 write lifetime | `handleHLS` keeps `EncodedSegment` alive until `writeHLS` completes, then releases both charges. |
-| Windows/Unix and RTL/long paths | No platform-specific path or localization code changed in this item. |
-
-### Verification limits
-- Local Go/Vitest execution remains BLOCKED: this runtime has Go 1.23.2 while the repository requires Go 1.26.11; a GitHub remote lookup also failed because DNS resolution is unavailable. I have not claimed these new tests passed.
-- Static source review was performed for touched call sites and reservation ownership. CI on the pushed code commit is the required compile/test gate.
-
-
-## CI closeout — run 48127747911 (HEAD f46e67662d89e85fb41e156693624a6a10ddec34)
-
-- Tests and frontend build: **success** (Go tests, frontend checks/build, and Go vet).
-- Targeted race detector: **success**. The workflow explicitly ran `go test -race -v -count=1 ./internal/app`; this reviewer-requested diagnostic passed.
-- Static/vulnerability analysis, generated bindings, browser frontend contracts, Android, Linux Wails/AppImage smoke test, and Windows Wails: **success**.
-- Wails macOS/arm64, iOS simulator/device, and WebKit media contracts: **cancelled — not run to completion**. Windows Store sideload: **skipped**. No executed validation job failed; overall workflow conclusion is failure because the platform jobs were cancelled. No rerun or manual dispatch was issued.
-
-## R2 follow-up — correct range-reader regression test (validation pending)
-
-- The prior `TestRangeReaderCancellationWhileWaitingForBudgetDoesNotFetch` cancelled the caller context before calling `ReadStoredAt`, so it only tested immediate pre-cancellation and did **not** prove cancellation of a shared fetch blocked on budget admission.
-- The corrected test holds the entire aggregate budget with an external reservation, starts a reader-owned fetch with a live caller context, waits for `PeakInFlight`, proves the operation remains blocked and issues no remote range calls while capacity is unavailable, then cancels the reader context and checks that the waiter returns `context.Canceled` without a fetch or reservation leak.
-- The test that observes a foreground waiter joining a background flight now retains the returned `blockLease` until after comparing its bytes. The bytes-returning `block()` helper (which released the lease before the caller finished observing the data) is removed.
-- This patch is not marked DONE yet: the repository requires Go 1.26.11 while the local runtime is Go 1.23.2; this correction awaits the next scheduled CI batch under the four-code-commit cadence.
-
-
-## CI closeout — run 48134016311 (HEAD 2ac18abac725c61e18b6cb1064c63bad46985b2e)
-
-- Tests and frontend build: **success** (frontend typecheck, lint, coverage tests/build, Go tests and Go vet).
-- Targeted race detector: **success**, including the explicit verbose `./internal/app` race test.
-- Static/vulnerability analysis, generated bindings, browser frontend contracts, WebKit media contracts, iOS simulator/device build, Android, Wails Linux and Wails Windows: **success**.
-- Wails macOS/arm64: **cancelled — not run to completion**. Windows Store sideload package: **skipped**. No executed job failed; overall workflow conclusion is failure solely because the macOS job was cancelled. No rerun or manual dispatch was issued.
-- The corrected R2 range-reader cancellation and lease-lifetime regression tests in `2ac18aba` passed the Go test suite and targeted race job.
-- Cadence correction: `2ac18aba` did not contain the required `[skip ci]` marker for the first code commit after run 305, so GitHub started run 307 earlier than intended. This deviation is recorded; future code commits follow the four-code-commit cadence.
-
-## Phase A F4 — pin mounted-write staging to the selected cache volume (in progress)
-
-- The active writer already resolves its staging path under `datadir.CacheDir()`, but `mountscratch.NewStore` previously retained only the absolute pathname. Active `CreateExclusive`, `Open`, `Lstat`, and `Remove` calls then used path-based OS operations. If a removable cache volume was unmounted after writer construction, the same mount-point path could resolve to the underlying filesystem.
-- The in-progress fix adds `datadir.OpenCacheDir()`: it validates the selected volume, opens the cache directory as an `os.Root`, and rechecks that the path still identifies the opened directory. The writer borrows this parent root during adapter construction; `mountscratch.Store` opens and owns the `mount-staging/<driveID>` child root using root-relative operations.
-- Active staging creation, open, stat and removal now go through the pinned child root. The returned staged path remains an absolute display/recovery path; it is not used for active I/O. Legacy staging roots retain their existing guarded compatibility path.
-- `Coordinator.Close` now drains admitted writes before closing a closeable staging store. This keeps the root handle valid through staged-file operations and releases it after orderly unmount.
-- Regression tests added for cache-root replacement, staging-root replacement, symlinked staging components, and coordinator close releasing its pinned staging descriptor. These tests are authored but not yet run: the local toolchain is Go 1.23.2 while the repository requires Go 1.26.11.
-- This is a cache-volume path/lifecycle correction for F4, not a new RAM-budget feature. The reviewer’s RAM-budget HOLD remains in force; no budget code or call sites were added. The present commit is code commit 1 after run 307 and therefore carries `[skip ci]`.
-
-
-### F4 root-path identity check follow-up (in progress)
-
-- A second boundary exists during writer construction: the cache parent descriptor can still refer to the selected volume while the absolute staging display path has already been replaced. The pinned store now compares the newly opened child-root identity with the path used for journal/recovery metadata and refuses construction if they differ.
-- Added `TestNewStoreRejectsDisplayPathReplacedDuringConstruction`; this covers the interval between opening the cache parent and opening the child staging root. The F4 tests remain pending the next scheduled CI batch.
-- This is code commit 2 after run 307 and carries `[skip ci]`.
-
-### Bug hunt F4 — pinned mounted staging root (source review; CI pending)
-
-| Edge / interaction | Result |
-|---|---|
-| Empty root / invalid config | Existing TestNewStoreValidatesConfiguration covers empty config, missing root and nonpositive quota; pinned config additionally rejects missing RootRelative and a relative path escape. |
-| Missing or unmounted custom volume | OpenCacheDir runs CacheDir and ValidateCacheVolume, then opens and identity-checks the cache directory. The pinned child store fails closed if its descriptor is closed; it does not fall back to the old absolute path. |
-| Path replaced after cache root is opened | TestOpenCacheDirKeepsSelectedVolumeDescriptorAfterPathReplacement plus TestDiskStagingStoreKeepsWritesOnOpenedRootAfterPathReplacement; active Stage/Open/Remove remain on the original opened volume. |
-| Staging path replaced during child-root construction | TestNewStoreRejectsDisplayPathReplacedDuringConstruction compares the opened child root with the visible path and rejects a mismatch. |
-| Symlinked staging component | TestNewStoreRejectsSymlinkedRootComponent rejects a symlink in the relative child path before creating anything under its target. |
-| Unicode / long path | TestPinnedStoreSupportsUnicodeLongPathsAndConcurrentOperations exercises a Unicode multi-component root, long repeated components, and Unicode child names. |
-| Concurrent calls | The same test starts 24 independent creates against one pinned root; Root descriptor operations are protected by the Store RW lock while file handles remain independently owned by each caller. |
-| Close / unmount lifecycle | TestCoordinatorCloseReleasesPinnedStagingRoot asserts the coordinator drains and closes the staging descriptor, and later store operations return mountscratch.ErrClosed. Controller Stop drains writes before detach/close; logout holds the lifecycle gate and calls the close path before cache cleanup. |
-| Windows vs Unix | Root-relative operations are platform-neutral. Rename-based path-replacement tests skip Windows because rename semantics differ with open directory handles; Windows compilation and actual removable-volume behavior remain for the CI/device matrix. |
-| Legacy recovery | Existing TestDiskStagingStoreRecoversAndRemovesLegacyStagedFiles and TestDiskStagingStoreRejectsSymlinkedLegacyStageFile still cover read/remove-only prior roots. Active new writes use the pinned root. |
-| Other mountscratch caller | Repository-wide grep finds only backend/mountwrite/staging.go and backend/mountdav/resume.go as production constructors. The latter remains path-only under a private os.MkdirTemp root and is cleaned by Server.Stop; new optional pinning is not forced onto it. |
-| Cache switch / logout interaction | Settings changes only persist the preference for next restart; they do not delete the old root while services are live. Full logout goes through runWithClosedMountForLogout, which closes/drains the mount before auth.ClearUserData; that function best-effort cleans current cache locations and pending previous roots after the persistent mount-write journal is removed. |
-
-- TestPinnedStoreSupportsUnicodeLongPathsAndConcurrentOperations was added in the third code commit after run 307. It is authored but not locally executed: local Go is 1.23.2 while the repository requires 1.26.11.
-- Source grep of all mountscratch.NewStore, scratch.CreateExclusive/Open/Lstat/Remove, OpenCacheDir, and runWithClosedMountForLogout callers found no additional production consumers that need the new close lifecycle.
-- F4 test assertions are designed to fail against the old path-only implementation: after renaming the selected root, path-based create/open/remove would resolve against the replacement path rather than the original descriptor. The constructor mismatch test also fails if the visible recovery path no longer names the opened root.
-- No changes to RAM-budget code, reservations, call sites or UI were made. Reviewer RAM-budget HOLD remains in force.
-
-## F4 implementation progress — 2026-12-08
-
-- Code commit 1: ee03d361a28b86fa405d6c3a2a8a859e4901bd10 — pin the cache directory and per-drive staging child, route active staging I/O through the child root, and close it after coordinator drain.
-- Code commit 2: eeb4f5a20083a260d58dfc63eefd715f7600ca86 — reject a replaced absolute child path during staging-store construction.
-- Code commit 3 is the Unicode/long-path/concurrent-call test and its log entry. All three commits in this batch use [skip ci]; the fourth code commit after run 307 must run CI.
-- CI on F4 is still pending. No Go tests or platform tests are being claimed as passed.
-
-
-### F4 lifecycle regression — close only after admitted writes drain
-
-- Added TestCoordinatorCloseWaitsForActiveOperationBeforeClosingPinnedStagingRoot. It blocks an admitted Move at the remote commit, starts Coordinator.Close, proves the coordinator has stopped accepting new work while Active remains 1, and verifies the pinned staging root is still usable during that active operation.
-- After the remote commit is released, the test waits for both Move and Close, then asserts further staging creates fail with mountscratch.ErrClosed. This would fail if Coordinator.Close closed the staging descriptor before Drain completed, or if the closeable staging root were never released.
-- This is code commit 4 after run 307. Its commit message intentionally does not include [skip ci], so it triggers the next scheduled validation run. No workflow was manually dispatched.
-
-
-## CI closeout — run 48142270317 (head eb6d3d9260caed52b71a2c49c0a614205b373792)
-
-- **Success:** Tests and frontend build (Go tests, frontend tests/build, Go vet); Browser frontend contracts; Wails Windows/amd64; Generated bindings; Android arm64; Static and vulnerability analysis; Targeted race detector; Wails Linux/amd64.
-- **Cancelled:** iOS simulator/device archive, WebKit media contracts, and Wails darwin/arm64. **Skipped:** Windows Store sideload package.
-- The run's overall conclusion is `failure` because the three platform jobs were cancelled; no executed validation job failed. Treat the cancelled/skipped platform work as unvalidated, not as a pass. No manual dispatch or rerun was issued.
-- F4 descriptor-backed staging code and the drain-before-close regression were included in this head and passed the executed Go and targeted-race suites. macOS/iOS/WebKit remain platform-coverage gaps; the current reviewer directive says these cancelled legs are not blockers.
-
-## Owner decision — RAM-budget scope stays in PR #2 (2026-12-08 20:05 UTC)
-
-- The reviewer recorded the owner's decision in `.review/REVIEW.md`: the seven process-wide RAM-budget changes and the two R2 gap fixes stay in this PR. The earlier RAM-budget HOLD is lifted.
-- Continue finishing any remaining memory-budget call sites from the existing inventory, with a regression test for each. Do not split or revert the accepted budget work. Keep the inventory current for the final PR description.
-
-## T3 cache-location validation — implementation batch after run 311 (2026-12-08 20:10 UTC)
-
-- **Defect found:** `validateCacheBaseOnOpenDirectory` rejected persistent-data overlap, but did not reject a selected folder nested inside the OS-default TDrive cache tree or the active TDrive mount itself. The previous test suite did not cover these T3 cases.
-- Added `datadir.DefaultCachePath()`, a non-creating canonical path helper. Cache selection now rejects the selected base when it is equal to or beneath that default cache directory. `cachePathIsWithin` uses `filepath.Rel`/component boundaries rather than string-prefix comparison, with tests for same path, child, parent and sibling-prefix cases.
-- Cache selection now reads the active mount controller's internal status and rejects a selected base/cache child that is equal to or beneath the active mount path. Windows contributes its drive root; macOS contributes the connector's mounted directory; Linux now resolves the active DAV mount to its local GVFS FUSE path when one is exposed.
-- Linux GVFS discovery matches exact `host` and `port` GMountSpec fields under `$XDG_RUNTIME_DIR/gvfs`, with `~/.gvfs` as the legacy fallback. Ambiguous or symlinked matches are ignored. When a local GVFS path is available, it remains internal to the controller; `mountView` maps it back to the pre-existing friendly mount label so it is not exposed to the webview.
-- Regression tests added: `TestValidateCacheBaseRejectsDirectoryInsideDefaultCacheDirectory`, `TestValidateCacheBaseRejectsActiveTDriveMountRootAndDescendants`, `TestCachePathIsWithinUsesPathComponents`, Linux exact host/port and GVFS root/fallback/ambiguity/symlink tests, and `TestMountViewKeepsLinuxGVFSPathInternal`.
-- **Validation state:** tests are authored but not locally executed. The local Go toolchain is 1.23.2 while the repository requires Go 1.26.11. The current batch's next CI is deliberately suppressed under the four-code-commit cadence; no test pass is claimed for this patch. T3 still requires the prescribed real-device checks on Windows, Linux and macOS where available.
-- Linux limitation: a filesystem path is reported only when GVFS exposes the active DAV mount through its FUSE directory. In a session without a local GVFS mount path there is no ordinary POSIX directory for the native folder picker to select; the existing safe display label is retained in that case.
-- This is **code commit 1 after run 311** and carries `[skip ci]`. The next three code commits in this cadence are also CI-suppressed; the fourth must run CI. The RAM-budget work remains in scope per the owner's decision above.
-
-
-## Telegram multipart upload buffer admission — 2026-12-08 20:19 UTC
-
-- Added an up-front reservation in `Gotd.sendFileWithThumbnail` before constructing/starting gotd's uploader. The reservation remains held through the document upload and any optional thumbnail upload, and is released on every return path.
-- The estimate is based on the pinned `github.com/gotd/td v0.145.1` source: `Uploader.bigLoop` holds at most `2*UploadThreads+1` part buffers (workers, queue and producer); `bin.Buffer.ResetN` temporarily allocates another part-sized scratch slice; each concurrent Telegram RPC serializes the same part into its own request buffer. With `UploadThreads=8` and `MaximumPartSize=512 KiB`, the conservative big/unknown-size estimate is `(3*8+2)*512 KiB = 13 MiB` per upload. Small uploads use `3*512 KiB = 1.5 MiB`. A thumbnail above the small-file threshold selects the larger estimate because the same uploader sends it after the source file.
-- The reservation is per active send operation, so concurrent upload operations add their admitted working sets to the same process budget. The existing global `uploadPartSlots` semaphore remains the independent cap on simultaneous Telegram part RPCs; it does not replace memory admission for gotd's queued and producer-side part buffers.
-- Added isolated-budget tests: `TestUploadPartWorkingSetBytesAccountsForGotdBuffers`, `TestSendFileRejectsBeforeUploaderWhenPartWorkingSetCannotFit`, `TestSendFileWaitsForPartWorkingSetAndCancelsWithoutLeak`, and `TestReserveUploadPartWorkingSetReleasesAfterUse`. The refusal test proves admission occurs before the uploader/network path; cancellation and repeated release prove reservation cleanup.
-- The `Gotd.uploadPartBudget` field is a package-level test seam; production defaults to `memorylimit.ProcessBudget()`. No call to the process singleton is made by these tests.
-- **Validation:** tests are authored but not locally executed. The local Go toolchain is 1.23.2; this repository requires Go 1.26.11. No test pass or gofmt pass is claimed. CI is intentionally suppressed under the four-code-commit cadence.
-- This is **code commit 2 after run 311** and carries `[skip ci]`. One more CI-suppressed code commit is available in the current batch; code commit 4 after run 311 must run CI. The owner-approved RAM-budget scope remains in PR #2.
-
-### Updated budget inventory — additional upload-side protection
-
-| Working set | Protection added | Remaining boundary |
-|---|---|---|
-| gotd Telegram multipart upload | A per-send reservation covers the big/small uploader's part buffers, `ResetN` scratch allocation and per-RPC serialized payloads before the first part buffer is allocated. Concurrent sends contend on the shared process budget. | The estimate covers TDrive/gotd-owned upload buffers; Telegram transport internals, kernel socket buffers and other native/runtime allocations are not an OS-level RSS cap. The existing part semaphore continues to limit simultaneous part RPCs separately. |
-
-
-## Run 311 closeout and macOS ImageIO preview correction
-
-- Run [48142270317](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48142270317), tested head `eb6d3d9260caed52b71a2c49c0a614205b373792`, completed with overall conclusion `failure`.
-- Successful jobs: Tests and frontend build; Targeted race detector; Static and vulnerability analysis; Generated bindings; Browser frontend contracts; Android arm64; Wails Linux/amd64; Wails Windows/amd64; iOS simulator/device.
-- Wails darwin/arm64 failed; WebKit media contracts were cancelled; Windows Store sideload was skipped. No other executed job failed.
-- Darwin failure: `backend/media` `TestOpenImageSamples50MegapixelJPEG` failed because the 6144x8192 grayscale JPEG reached `thumbnail.GenerateLocal` and was refused with `ErrMemoryBudgetExceeded`; `OpenImage` consequently returned no preview. The native ImageIO path samples JPEG/HEIC/HEIF during decode, but the Go side had reserved the full 50 MP RGBA source surface (201,326,592 bytes).
-
-### ImageIO sampled-surface admission correction (validation pending)
-
-- The Apple metadata probe now reports whether the source type is one of ImageIO's decode-time sampled formats (JPEG, HEIC, HEIF). The flag is passed through the common `GenerateLocal` path; Android and portable builds conservatively report no sampled source.
-- Sampled sources reserve three bounded RGBA thumbnail surfaces plus 16 MiB for the capped native JPEG encoder output and the Go/native copy. For the failing 6144x8192 JPEG at edge 1600, the estimate is `3 * 1200 * 1600 * 4 + 16 MiB = 39,817,216 bytes`, which fits the 64 MiB regression-test budget. Other codecs continue to reserve their full source raster.
-- Added `TestSampledNativePixelReservationUsesBoundedImageIOSurfaces` to assert the exact bounded estimate, full-raster refusal and release; added the Apple-only `TestNativeImageDimensionsReportsJPEGDecodeSampling` to verify ImageIO identifies JPEG as sampled.
-- The existing `TestOpenImageSamples50MegapixelJPEG` is unchanged.
-- **Validation:** the tests have not been executed locally. The available local Go toolchain is 1.23.2; this repository requires Go 1.26.11. No local test or gofmt pass is claimed. This commit intentionally runs CI (no `[skip ci]`) to validate the macOS-only path and the full matrix.
-
-
-## CI regression fix: upload error redeclaration — 2026-12-08T20:54:21.561Z
-
-- CI run [48157775420](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48157775420) exposed a compile failure in `backend/tgclient/gotd.go:333`: `err` was redeclared in `sendFileWithThumbnail` after the earlier reservation call at line 303 had already introduced it.
-- Removed only the redundant `var err error`; the existing function-scoped `err` is reused for the upload and optional thumbnail upload. No behavior or reservation lifetime changed.
-- Fix commit: `0a9574837946841f8b8dd71fc92855b70558aef4`. The CI log on run 48157775420 confirmed the compiler failure on Windows, Android and the targeted-race build; that run is not verification of this fix because it tested the parent head.
-- Local Go tests were not run in this GitHub-API-only execution environment. Verification is pending a subsequent CI run or a local checkout with Go 1.26.11 and platform dependencies.
-- The CI trigger cadence in the current user instruction is one run per four PR commits containing code changes; Markdown-only review communication commits do not count. This is one code-change commit in the new cadence. No workflow was manually dispatched or rerun.
-
-
-
-## Linux GVFS mount-path display regression: DONE 2026-12-08T21:09:46.145Z 56d6749b2703721e33d418634eb1580f23c165b9
-
-- Reviewer defect from run 48159078979 was reproduced in both the Linux Go test job and targeted race job: `TestAppMountDrivePinsResolvedActiveDrive` received the display label instead of the ordinary absolute mount path `/safe/mount`. The prior `mountView` condition replaced every absolute Linux path with `status.Label`.
-- Fixed by narrowing display redaction to actual GVFS FUSE roots only: canonical `/run/user/<uid>/gvfs` paths and the legacy `$HOME/.gvfs` tree. Ordinary absolute mount paths remain unchanged. Cache-location validation in `internal/app/cache_location.go` still reads the raw `controller.Status().Location`; this display-only adjustment does not change its mount-overlap protection.
-- Existing tests `TestAppMountDrivePinsResolvedActiveDrive` and `TestMountViewKeepsLinuxGVFSPathInternal` were left unchanged. Added `TestIsLinuxGVFSMountPathMatchesOnlyGVFSRoots`, with runtime/legacy roots, nested long Unicode path, empty and ordinary paths, non-numeric UID, sibling directories, paths outside GVFS, relative paths, and cleaned traversal cases.
-- Code commits for this item: `18ea66c31bd146049c89e2959a6e39ae98207e8f` (narrow redaction), `6d47ea18d7396986fcfbf41c11c8628d27f492f7` (test import correction), `dd163ae49f4d85396f997739695693ec7d485cf2` (formatting cleanup), and `56d6749b2703721e33d418634eb1580f23c165b9` (boundary coverage). The first three carried `[skip ci]`; the fourth did not and created run 318.
-- **Bug hunt:** (1) empty/relative values are rejected by `filepath.IsAbs`; (2) normal `/safe/mount` and non-GVFS paths under `/run/user` are not redacted; (3) runtime paths require exactly the `run/user/<numeric uid>/gvfs` components; (4) `gvfs-other` and `.gvfs-other` siblings are rejected by component boundaries; (5) legacy `.gvfs` descendants, including long Unicode names, are recognized by `filepath.Rel`; (6) cleaned `.. ` traversal out of GVFS is rejected; (7) Windows/macOS behavior is unchanged because the display check is gated on `runtime.GOOS == "linux"`; (8) the helper has no mutable shared state, and unmounted-volume behavior is unchanged because cache validation only includes mounted controller status. Grep confirmed the cache validator still consumes the unredacted controller location. No additional finding in this focused sweep.
-- Formatting: normalized the added declarations to gofmt layout; a local Go 1.23.2 `gofmt` check of the helper shape produced no diff. Full-repository tests/gofmt were not claimed: local Go is 1.23.2 while the repository requires Go 1.26.11.
-- Run 316 outcome (run 48159078979, head `0a957483`): Android build, browser frontend contracts, Windows Wails build, generated bindings, static/vulnerability analysis, and Linux Wails build succeeded. Tests/frontend failed on the mount-path regression; targeted race failed on the same regression. Darwin Wails, iOS, WebKit media, and Windows Store sideload jobs were cancelled before running when the branch advanced. Overall run conclusion: cancelled; it is not a green verification.
-- Run 318 (run 48161838268, head `56d6749b2703721e33d418634eb1580f23c165b9`) was automatically created by the fourth code-change commit after run 316. At this log timestamp its Linux test/frontend, race, static, Linux Wails, browser contracts, bindings, Windows, and Android jobs were in progress; iOS, Darwin, and WebKit jobs were queued. Results are pending and will be logged after the run reports them. No manual dispatch or rerun was used.
-- CI cadence: four PR commits containing code changes since run 316; run 318 is the single workflow for that batch. Markdown-only commits are excluded. The current next-run count starts at zero after run 318.
-
-
-### Run 318 final outcome — 2026-12-08T21:19:50.153Z
-
-- Run `48161838268` on code head `56d6749b2703721e33d418634eb1580f23c165b9` ended **cancelled** after the branch advanced to Markdown-only log commit `ade2ae9059c35b194b7f07da7982a02e4c7fb0da`.
-- `Generated bindings`: **success**. Tests/frontend, static/vulnerability analysis, Linux Wails, browser contracts, Windows Wails, targeted race, Android, Darwin Wails, iOS, WebKit and Windows Store: **cancelled/not run**. The run provides no test verification of the Linux GVFS display-path fix. No manual rerun or dispatch was issued.
-- The earlier run-268 queue item is already recorded above: iOS and WebKit media contracts were cancelled; every other executed job succeeded, and Windows Store sideload was skipped. Queue item 0 is therefore accounted for.
-- Phase B localization is already recorded as DONE above (including AppRoot/Open Settings, cache-notice interpolation, all 24 desktop catalogs and locale-switch reactivity). Do not repeat it.
+| Missing preference file | ReadPreference returns Auto; app fallback now resolves the same path as production via datadir.Dir(). |
+| Malformed / trailing / non-object JSON | strict reader rejects; app API falls back to Auto and surfaces invalid-preference reason. The fixture now writes under the actual TDrive data subdirectory. |
+| Symlink preference | reader uses Lstat, requires a regular file and checks os.SameFile after open; test symlink now targets the correct preference path. Windows symlink privilege behavior remains platform-dependent. |
+| 0600 and replace failure | save chmods temporary file before writing and replacement failure preserves prior file; test now stats the actual datadir.Dir() location. Windows permission bits are skipped in the Unix-only assertion. |
+| Concurrent save | process-local write mutex serializes atomic replacements. The app's existing global data-dir test seam should not be mutated in parallel. |
+| High RAM / arithmetic | percentage calculation splits before multiplication; extreme uint64 RAM clamps at platform Max; mobile Max remains 512 MiB. |
+| Low RAM / unknown RAM | floor is reduced only when Max cannot reach it; unknown RAM uses fixed fallback and Custom is disabled. |
+| Current GUI / daemon ownership | both startup paths apply the preference; tests were added to each helper. Cross-platform test execution pending the next CI run. |
+| Language / long copy | new line wraps within Storage row copy; all 24 desktop catalogs parse after insertion. English fallbacks are explicitly listed above. |
+| Native memory | help text states Go limit does not cover all WebView/mpv/native decoder allocation; no system-wide guarantee is made. |
+
+### Workflow budget after run 272
+- Code commits after run 272: 3a1f4697 (generated bindings only) and bf8100b4 (test/startup/UI/catalog correction) = 2 of 4.
+- Next code commit #3 must carry [skip ci]; code commit #4 triggers the next workflow. Documentation-only commits do not count.
+- Run 272 is historical and tests the pre-bf8100b4 head. The next workflow must validate the current branch, including the corrected app paths, GUI/daemon startup helper tests and generated files.
+- Current branch head at this entry: bf8100b4090b8ddc9c09f9e24bb6cdf0d606e56d.
+
+### Next queue
+1. Continue R2: shared memory budget and aggregate media range-cache cap/LRU across sessions; preserve the R0 reservation semantics and 70% transient reserve. Keep work bounded and separately tested.
+2. R2 direct image decode pixel reservation/fallback to 1600 px preview with visible note.
+3. R2 fMP4 segment cap/charge or streaming.
+4. R2 thumbnail surface reservation.
+5. R3 integration/stress tests and Phase A interaction sweep, then Phase C checklist.
+
+## Mandatory next-session handover 2026-12-08T13:04:48.047Z
+
+This entry is deliberately durable for the next worker/session. The owner explicitly asked that the special project instructions not be lost between sessions.
+
+### Read before doing anything
+1. Re-read `.review/DIRECTIVE.md`, the latest section of `.review/REVIEW.md`, and the tail of `.review/AGENT-LOG.md` at the live PR head. The reviewer overwrites DIRECTIVE; never rely on a prior chat's copy.
+2. Re-read repository `AGENTS.md`, `CONTRIBUTING.md`, and `TESTING.md` before code changes.
+3. Work on PR #2 only while it remains the selected task. Check the live PR head and branch immediately before every commit.
+
+### Non-negotiable workflow and communication rules
+- Owner (Deepesh) alone decides whether to merge. Never merge, squash, rebase-merge, close, approve, mark ready, or retarget a PR.
+- The external reviewer is authoritative while DIRECTIVE is GO. Respond to the reviewer only by adding/updating a Markdown file in a PR commit; never use GitHub PR comments or review replies.
+- Use the custom GitHub MCP and official GitHub connector as distinct tools. Before every push, re-read the current directive and branch head; build on the latest exact SHA and use a non-force compare-and-swap ref update.
+- CI budget: one workflow run per four code commits. The first three code commits after a run must include `[skip ci]`; the fourth must omit it and triggers CI. Count from the most recent workflow run, not from a phase. Reviewer-triggered runs are not agent dispatches. Never dispatch or rerun Actions yourself. Inspect every commit message before pushing.
+- Never hand-edit `frontend/bindings`. For new Wails methods, wait for the pinned Generated bindings CI job, then copy its generated diff byte-for-byte in a bindings-only commit with the run URL in the commit body and AGENT-LOG.
+- Heartbeat while GO: make a durable progress/log entry at least every 10 minutes. If blocked, append a timestamped QUESTION and continue with independent work rather than waiting silently.
+- Every code item follows: develop -> re-read/verify imports, types and call sites -> add failing regression test -> run available tests -> bug hunt edge cases and callers -> fix -> repeat the hunt -> append a timestamped DONE entry with the actual commit SHA. Report local test limitations honestly.
+- AGENT-LOG and REVIEW are append-only. Use real UTC timestamps and commit SHAs from GitHub's commit response. No U+FFFD in frontend source; gofmt touched Go files.
+
+### Current R1 checkpoint and CI gate
+- Current known R1 app/binding work: generated binding-only commit `3a1f4697c39daa8cf3cea7dab1eb0a13f58afa20`; persistence-test path and GUI/daemon startup coverage correction `bf8100b4090b8ddc9c09f9e24bb6cdf0d606e56d`; reviewer/logging commits followed through head `d0108fae8da6dc267d56f4ff69f886c767d678e6`.
+- Run 48062138466 on pre-correction head `6e4210c0` failed three app tests because fixtures used the raw datadir base instead of `datadir.Dir()`. The three fixtures were corrected in `bf8100b4`. Generated binding output was committed separately in `3a1f4697`.
+- Corrected-head run 48065158223 targets `d0108fae8da6dc267d56f4ff69f886c767d678e6`: Generated bindings PASS, static/vulnerability analysis PASS, Android PASS. Windows Wails failed in unrelated `backend/mountfs/TestSnapshotCacheTimeoutAndAdmissionCancellationCleanUp` at `cache_test.go:548` (waiter received nil instead of its own context deadline). Tests/frontend, targeted race, Linux Wails were still in progress at this handover. Fetch their final statuses/logs before deciding R1 is verified. Do not claim the corrected app tests passed until the logs actually show that.
+- A review entry labels R1-CI-1 blocking and requests the app correction plus generated binding diff. Both changes are already present by `bf8100b4` and `3a1f4697`; if corrected-head CI still shows an app failure, fix it before Phase B/R2. The Windows mountfs timing failure is outside the memory-limit diff; investigate only if it repeats or the reviewer directs it.
+- Once the R1 CI evidence is resolved, follow the live DIRECTIVE queue in order: Phase B translations first; then R2 memory budgeting/guards; then Phase A sweep and Phase C. Do not skip to R2 just because an older AGENT-LOG section says R2 next; the live DIRECTIVE takes precedence.
+
+### Remaining Phase B / R2 scope
+- Phase B: F6b AppRoot "Open Settings" localization; F2a startup cache notice localization; every key listed under `## Strings to localize` inserted UTF-8-safely into every catalog. Keep identical source keys/placeholders, ensure catalog JSON parses, check RTL/long-string layout, no U+FFFD, list English fallbacks under `untranslated`.
+- R2: shared memory budget used by uploads, downloads, previews, staging; 70% transient-work reserve; reserve before allocation, wait/lower parallelism/skip preview with visible note. Aggregate media range-cache cap with cross-session LRU; pixel-surface reservations before direct image and thumbnail decode (fallback to 1600px preview with visible note); bounded/charged or streamed fMP4 segment building; large files stream rather than whole-file reads. Each fix needs a focused regression test.
+- R3: reservation/release/no-leak on error/cancel; Auto low/high RAM; Custom floor/Max boundaries; stress test asserting peak reservation <= budget; frontend Vitest. Bug hunt must include limit changes during active transfers, 1-2 GiB RAM, mobile/32-bit, unknown RAM, exact floor/ceiling.
+- OS-level hard caps remain out of scope. UI wording must say the limit applies to TDrive's own working memory and that WebView/mpv/native decoders use additional memory; do not claim a system-wide cap or OOM guarantee.
+
+### Current-session heartbeat marker
+- This checkpoint is documentation-only and does not consume a code-commit slot. Current branch base when this entry was prepared: `d0108fae8da6dc267d56f4ff69f886c767d678e6`.

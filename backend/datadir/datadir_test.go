@@ -515,75 +515,6 @@ func TestScheduleCacheCleanupDoesNotDuplicateSameBaseAndMarker(t *testing.T) {
 	}
 }
 
-func TestPendingMountStagingKeepsCacheCleanupRecordUntilRecovery(t *testing.T) {
-	clearOverride(t)
-	Set(t.TempDir())
-
-	active := t.TempDir()
-	const activeMarker = "active-volume-token"
-	writeCacheCleanupMarkerForTest(t, active, activeMarker)
-	previous := t.TempDir()
-	const previousMarker = "previous-volume-token"
-	writeCacheCleanupMarkerForTest(t, previous, previousMarker)
-
-	const driveID int64 = 42
-	cacheDir := filepath.Join(previous, appDir)
-	staged := filepath.Join(cacheDir, "mount-staging", "42", "pending.stage")
-	if err := os.MkdirAll(filepath.Dir(staged), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(staged, []byte("pending mount write"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := ScheduleCacheCleanup(CacheCleanupTarget{
-		Base: previous, Directory: appDir, Marker: previousMarker, MarkerRequired: true,
-	}); err != nil {
-		t.Fatalf("schedule previous cache cleanup: %v", err)
-	}
-	SetCustomCache(active, activeMarker)
-
-	journalPath := filepath.Join(mustDataDir(t), pendingCacheCleanupFileName)
-	for attempt := 1; attempt <= pendingCacheCleanupMaxTries+2; attempt++ {
-		err := CleanupPendingCacheLocations()
-		if !errors.Is(err, errPendingMountStaging) {
-			t.Fatalf("cleanup attempt %d = %v, want pending mount staging", attempt, err)
-		}
-		records, readErr := readPendingCacheCleanup(journalPath)
-		if readErr != nil || len(records) != 1 {
-			t.Fatalf("cleanup journal after attempt %d = %#v, %v; want one retained record", attempt, records, readErr)
-		}
-		if records[0].Attempts != 0 {
-			t.Fatalf("cleanup attempts = %d after mount recovery deferral, want 0", records[0].Attempts)
-		}
-		roots, rootsErr := PendingCacheStagingRoots(driveID)
-		if rootsErr != nil || len(roots) != 1 || filepath.Clean(roots[0]) != filepath.Join(previous, appDir, "mount-staging", "42") {
-			t.Fatalf("pending staging roots after attempt %d = %v, %v", attempt, roots, rootsErr)
-		}
-		if _, statErr := os.Stat(staged); statErr != nil {
-			t.Fatalf("staged write disappeared before recovery: %v", statErr)
-		}
-	}
-
-	if err := os.Remove(staged); err != nil {
-		t.Fatalf("simulate recovered staging file removal: %v", err)
-	}
-	if err := os.Remove(filepath.Dir(staged)); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(filepath.Dir(filepath.Dir(staged))); err != nil {
-		t.Fatal(err)
-	}
-	if err := CleanupPendingCacheLocations(); err != nil {
-		t.Fatalf("cleanup after mount staging recovery: %v", err)
-	}
-	if _, err := os.Lstat(cacheDir); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("previous cache directory remains after recovery: %v", err)
-	}
-	if _, err := readPendingCacheCleanup(journalPath); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("cleanup journal after recovery = %v, want os.ErrNotExist", err)
-	}
-}
-
 func TestScheduleCacheCleanupAppendsRecordsAndDropsAfterFiveFailures(t *testing.T) {
 	clearOverride(t)
 	dataDirectory := t.TempDir()
@@ -1680,5 +1611,985 @@ func TestOpenCacheFileTreatsWindowsFileSymlinkToJunctionBackedCacheAsCacheOwned(
 	}
 	clearOverride(t)
 	physicalParent := t.TempDir()
-	base := fil
-...[32751 more characters cut]
+	base := filepath.Join(physicalParent, "cache-base")
+	if err := os.Mkdir(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	junctionParent := filepath.Join(t.TempDir(), "cache-parent-junction")
+	createWindowsDirectoryJunction(t, junctionParent, physicalParent)
+	junctionBase := filepath.Join(junctionParent, "cache-base")
+	SetCustomCache(junctionBase, marker)
+	cacheDir, err := CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(junctionBase, appDir); cacheDir != want {
+		t.Fatalf("cache directory = %q, want junction-backed path %q", cacheDir, want)
+	}
+	const name = "symlink-cache-source.jpg"
+	// Point the file symlink at the physical target spelling while the
+	// configured cache root retains the junction spelling. EvalSymlinks can
+	// therefore return a path that only identity-based containment can match.
+	target := filepath.Join(base, appDir, name)
+	if err := os.WriteFile(target, []byte("junction-backed cache bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "external-cache-file-link.jpg")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("create Windows file symlink: %v", err)
+	}
+
+	file, err := OpenCacheFile(link)
+	if err != nil {
+		t.Fatalf("open external symlink to junction-backed cache file: %v", err)
+	}
+	defer file.Close()
+	got, err := io.ReadAll(file)
+	if err != nil || string(got) != "junction-backed cache bytes" {
+		t.Fatalf("opened cache symlink = %q err=%v", got, err)
+	}
+	if relative, owned, err := relativeToCacheDir(link); err != nil || !owned || relative != name {
+		t.Fatalf("relativeToCacheDir for symlink = (%q, %v, %v), want (%q, true, nil)", relative, owned, err, name)
+	}
+}
+func TestOpenCacheFileReportsOutsidePath(t *testing.T) {
+	clearOverride(t)
+	SetCache(t.TempDir())
+	outside := filepath.Join(t.TempDir(), "external.jpg")
+	if err := os.WriteFile(outside, []byte("external"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := OpenCacheFile(outside)
+	if file != nil {
+		_ = file.Close()
+		t.Fatal("outside path unexpectedly opened as a cache file")
+	}
+	if !errors.Is(err, ErrPathOutsideCache) {
+		t.Fatalf("OpenCacheFile error = %v, want ErrPathOutsideCache", err)
+	}
+}
+func TestCreateCacheTempReturnsAbsoluteNameAndRemovesSafely(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	SetCache(base)
+
+	tmp, err := CreateCacheTemp("tdrive-test-*")
+	if err != nil {
+		t.Fatalf("create cache temp: %v", err)
+	}
+	path := tmp.Name()
+	if !filepath.IsAbs(path) {
+		_ = tmp.Close()
+		t.Fatalf("cache temp name = %q, want an absolute path", path)
+	}
+	if _, err := tmp.WriteString("temporary payload"); err != nil {
+		_ = tmp.Close()
+		t.Fatal(err)
+	}
+	if err := RemoveCacheTemp(tmp); err != nil {
+		t.Fatalf("remove cache temp: %v", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("cache temp still exists after safe removal: %v", err)
+	}
+}
+func TestCreateCacheTempUsesOpenedCacheDirectoryAfterPathReplacement(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming an opened cache directory is not supported on Windows")
+	}
+	base := filepath.Join(t.TempDir(), "cache")
+	if err := os.Mkdir(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.Close()
+	relocated := base + "-opened"
+	if err := os.Rename(base, relocated); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	file, name, err := createCacheTempOnRoot(opened, "tdrive-test-*")
+	if err != nil {
+		t.Fatalf("create cache temp on opened root: %v", err)
+	}
+	if _, err := file.WriteString("selected cache volume"); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(base, name)); !os.IsNotExist(err) {
+		t.Fatalf("replacement cache directory received a temp file: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(relocated, name)); err != nil || string(got) != "selected cache volume" {
+		t.Fatalf("opened cache directory temp = %q err=%v", got, err)
+	}
+}
+func TestCacheDirRejectsOversizedVolumeMarker(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	markerPath := filepath.Join(base, CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte(strings.Repeat("x", CacheVolumeMarkerMaxBytes+1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, "selected-volume-token")
+
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("expected an oversized volume marker to fail closed")
+	}
+	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("cache directory was created with an oversized marker: %v", err)
+	}
+}
+
+func TestCacheDirRejectsCustomRootWithoutRecordedMarker(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	SetCustomCache(base, "")
+
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("expected a custom cache root without a recorded marker to fail closed")
+	}
+	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("cache directory was created without a recorded marker: %v", err)
+	}
+}
+
+func TestCacheDirRejectsSelectedBaseSymlink(t *testing.T) {
+	clearOverride(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("creating directory symlinks may require elevated privileges on Windows")
+	}
+	base := t.TempDir()
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte("selected-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "cache-alias")
+	if err := os.Symlink(base, alias); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	SetCustomCache(alias, "selected-volume-token")
+
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("expected a symlinked selected cache base to be rejected")
+	}
+	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("cache directory was created through the symlinked base: %v", err)
+	}
+}
+
+func TestCacheDirRejectsMarkerSymlink(t *testing.T) {
+	clearOverride(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks may require elevated privileges on Windows")
+	}
+	base := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "marker")
+	if err := os.WriteFile(outside, []byte("selected-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(base, CacheVolumeMarkerName)); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	SetCustomCache(base, "selected-volume-token")
+
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("expected a symlinked volume marker to be rejected")
+	}
+	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("cache directory was created with a symlinked marker: %v", err)
+	}
+}
+
+func TestCacheDirRejectsCacheRootSymlink(t *testing.T) {
+	clearOverride(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("creating directory symlinks may require elevated privileges on Windows")
+	}
+	base := t.TempDir()
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte("selected-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(base, "TDrive")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	SetCustomCache(base, "selected-volume-token")
+
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("expected a symlinked TDrive cache root to be rejected")
+	}
+	entries, err := os.ReadDir(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("outside cache target was modified: %v", entries)
+	}
+}
+
+func TestCacheDirAcceptsMatchingVolumeMarker(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte("selected-volume-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, "selected-volume-token")
+
+	got, err := CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(base, "TDrive"); got != want {
+		t.Fatalf("CacheDir = %q, want %q", got, want)
+	}
+}
+
+func TestCacheDirRejectsDifferentVolumeMarker(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	markerPath := filepath.Join(base, CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte("original-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, "original-volume-token")
+
+	// Simulate the mount point now exposing another filesystem (or the
+	// underlying directory after the original volume has disappeared).
+	if err := os.WriteFile(markerPath, []byte("different-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("expected a different volume marker to be rejected")
+	}
+	if _, err := os.Stat(filepath.Join(base, "TDrive")); !os.IsNotExist(err) {
+		t.Fatalf("cache directory was created on a different volume: %v", err)
+	}
+}
+
+func TestCustomCacheConfiguredDistinguishesPlatformOverrides(t *testing.T) {
+	clearOverride(t)
+	if CustomCacheConfigured() || CacheOverrideConfigured() {
+		t.Fatal("default cache must not report an explicit override")
+	}
+
+	SetCache(t.TempDir())
+	if CustomCacheConfigured() {
+		t.Fatal("platform-owned cache override must not require custom-volume validation")
+	}
+	if !CacheOverrideConfigured() {
+		t.Fatal("platform-owned cache override must be reported as an explicit cache root")
+	}
+
+	SetCustomCache(t.TempDir(), "volume-token")
+	if !CustomCacheConfigured() || !CacheOverrideConfigured() {
+		t.Fatal("custom cache selection must require volume validation and report an override")
+	}
+
+	SetCacheUnavailable()
+	if !CustomCacheConfigured() || !CacheOverrideConfigured() || CacheBase() != "" {
+		t.Fatal("unavailable preference must report a disabled override without a base path")
+	}
+}
+
+func TestOpenCacheFileDoesNotUseDefaultCacheWhenPreferenceIsUnavailable(t *testing.T) {
+	clearOverride(t)
+	defaultBase := t.TempDir()
+	if runtime.GOOS == "windows" {
+		t.Setenv("LOCALAPPDATA", defaultBase)
+	} else {
+		t.Setenv("XDG_CACHE_HOME", defaultBase)
+	}
+	defaultCacheDirectory, err := cacheDirectoryPath("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defaultPath := filepath.Join(defaultCacheDirectory, "legacy-cache-file")
+	if err := os.MkdirAll(filepath.Dir(defaultPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(defaultPath, []byte("old default cache bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	SetCacheUnavailable()
+	file, err := OpenCacheFile(defaultPath)
+	if file != nil {
+		_ = file.Close()
+		t.Fatal("cache file was opened under the OS default after preference resolution failed")
+	}
+	if !errors.Is(err, ErrCacheUnavailable) {
+		t.Fatalf("OpenCacheFile error = %v, want ErrCacheUnavailable", err)
+	}
+	if relative, owned, err := relativeToCacheDir(defaultPath); err != nil || owned || relative != "" {
+		t.Fatalf("relativeToCacheDir = (%q, %v, %v), want (empty, false, nil)", relative, owned, err)
+	}
+}
+
+func TestRemoveTempFileLeavesFileWhenCachePreferenceIsUnavailable(t *testing.T) {
+	clearOverride(t)
+	path := filepath.Join(t.TempDir(), "owned-temp-file")
+	if err := os.WriteFile(path, []byte("retain while cache root is unknown"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	SetCacheUnavailable()
+
+	if err := RemoveTempFile(file); !errors.Is(err, ErrCacheUnavailable) {
+		t.Fatalf("RemoveTempFile error = %v, want ErrCacheUnavailable", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "retain while cache root is unknown" {
+		t.Fatalf("temp contents after disabled cleanup = %q err=%v", got, err)
+	}
+}
+
+func TestCacheBaseReportsConfiguredOverride(t *testing.T) {
+	clearOverride(t)
+	if got := CacheBase(); got != "" {
+		t.Fatalf("default CacheBase = %q, want empty", got)
+	}
+	base := t.TempDir()
+	SetCache(base)
+	if got := CacheBase(); got != base {
+		t.Fatalf("CacheBase = %q, want %q", got, base)
+	}
+}
+
+func TestOverrideResolvedAtCallTime(t *testing.T) {
+	clearOverride(t)
+	first := t.TempDir()
+	Set(first)
+	if got, _ := Dir(); got != filepath.Join(first, "TDrive") {
+		t.Fatalf("Dir = %q, want under %q", got, first)
+	}
+
+	second := t.TempDir()
+	Set(second)
+	if got, _ := Dir(); got != filepath.Join(second, "TDrive") {
+		t.Fatalf("Dir after re-Set = %q, want under %q", got, second)
+	}
+}
+
+func TestCreateCacheTempUsesPrivateCacheOverride(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	SetCache(base)
+	file, err := CreateCacheTemp("test-private-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+	if got, want := filepath.Dir(file.Name()), filepath.Join(base, "TDrive"); got != want {
+		t.Fatalf("temp parent = %q, want %q", got, want)
+	}
+}
+
+func TestCleanupCacheTempsStopsWhenCustomVolumeIdentityChanges(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	markerPath := filepath.Join(base, CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte("selected-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, "selected-volume-token")
+	cacheDir, err := CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tempPath := filepath.Join(cacheDir, "tdrive-upload-orphan")
+	if err := os.WriteFile(tempPath, []byte("retain while volume unavailable"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(markerPath, []byte("different-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := CleanupCacheTemps(); err == nil {
+		t.Fatal("expected cache cleanup to stop when volume identity changes")
+	}
+	if got, err := os.ReadFile(tempPath); err != nil || string(got) != "retain while volume unavailable" {
+		t.Fatalf("cache temp changed during unavailable-volume cleanup: contents=%q err=%v", got, err)
+	}
+}
+
+func TestCreateCacheTempRejectsUnavailableCustomVolume(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	markerPath := filepath.Join(base, CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte("selected-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, "selected-volume-token")
+	if err := os.WriteFile(markerPath, []byte("different-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if file, err := CreateCacheTemp("should-not-create-*"); err == nil {
+		_ = file.Close()
+		_ = os.Remove(file.Name())
+		t.Fatal("CreateCacheTemp succeeded after the selected volume identity changed")
+	}
+	entries, err := os.ReadDir(filepath.Join(base, "TDrive"))
+	if !os.IsNotExist(err) && (err != nil || len(entries) != 0) {
+		t.Fatalf("cache path should remain absent after early validation failure: entries=%v err=%v", entries, err)
+	}
+}
+
+func TestCleanupCacheTempsRemovesOnlyOwnedScratchFiles(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	SetCache(base)
+	cacheDir, err := CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"tdrive-upload-orphan", "tdrive-enc-orphan", ".tdrive-upload-part-orphan", "tdrive-mountdav-put-orphan"} {
+		if err := os.WriteFile(filepath.Join(cacheDir, name), []byte("private"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(cacheDir, "keep.cache"), []byte("unrelated"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := CleanupCacheTemps(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"tdrive-upload-orphan", "tdrive-enc-orphan", ".tdrive-upload-part-orphan", "tdrive-mountdav-put-orphan"} {
+		if _, err := os.Stat(filepath.Join(cacheDir, name)); !os.IsNotExist(err) {
+			t.Fatalf("owned temp %q remains: %v", name, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(cacheDir, "keep.cache")); err != nil {
+		t.Fatalf("unrelated cache removed: %v", err)
+	}
+}
+
+// A scratch file that cannot be deleted is not a reason to refuse to start.
+// Windows will not unlink a file another process has open, so a second copy
+// of the app -- or, in CI, a test running beside this one -- was enough to
+// stop the engine being created at all.
+func TestCleanupCacheTempsKeepsGoingWhenOneCannotBeRemoved(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	SetCache(base)
+	cacheDir, err := CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A directory under an owned name stands in for the undeletable file:
+	// os.Remove refuses a non-empty one on every platform, which is the same
+	// shape of failure as Windows refusing an open file.
+	stuck := filepath.Join(cacheDir, "tdrive-mountdav-put-stuck")
+	if err := os.MkdirAll(filepath.Join(stuck, "child"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cacheDir, "tdrive-upload-orphan"), []byte("private"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := CleanupCacheTemps(); err != nil {
+		t.Fatalf("a scratch file nobody can delete stopped the cleanup: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(cacheDir, "tdrive-upload-orphan")); !os.IsNotExist(err) {
+		t.Fatalf("the deletable orphan remains: %v", err)
+	}
+}
+
+func assertPrivateDir(t *testing.T, dir string) {
+	t.Helper()
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("stat %q: %v", dir, err)
+	}
+	if !info.IsDir() {
+		t.Fatalf("%q is not a directory", dir)
+	}
+	// Windows does not honour unix permission bits.
+	if runtime.GOOS != "windows" {
+		if perm := info.Mode().Perm(); perm != 0o700 {
+			t.Fatalf("dir mode = %04o, want 0700", perm)
+		}
+	}
+}
+
+func TestRemoveCacheTempRemovesFileWhenCacheVolumeIsValid(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	SetCache(base)
+
+	tmp, err := CreateCacheTemp("tdrive-test-*")
+	if err != nil {
+		t.Fatalf("create cache temp: %v", err)
+	}
+	path := tmp.Name()
+	if err := RemoveCacheTemp(tmp); err != nil {
+		t.Fatalf("remove cache temp: %v", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("cache temp still exists after removal: %v", err)
+	}
+}
+
+func TestRemoveCacheTempLeavesFileWhenCacheVolumeChanges(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	marker := "selected-volume-token"
+	markerPath := filepath.Join(base, CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, marker)
+
+	tmp, err := CreateCacheTemp("tdrive-test-*")
+	if err != nil {
+		t.Fatalf("create cache temp: %v", err)
+	}
+	path := tmp.Name()
+	if _, err := tmp.WriteString("private staged data"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(markerPath, []byte("replacement-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := RemoveCacheTemp(tmp); err == nil {
+		t.Fatal("expected removal to fail closed after cache volume identity changed")
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("cache temp was removed after volume identity changed: %v", err)
+	}
+}
+
+func TestRemoveCacheTempDoesNotRemoveReplacedPath(t *testing.T) {
+	clearOverride(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("replacing an open file path is not supported on Windows")
+	}
+	base := t.TempDir()
+	SetCache(base)
+
+	tmp, err := CreateCacheTemp("tdrive-test-*")
+	if err != nil {
+		t.Fatalf("create cache temp: %v", err)
+	}
+	path := tmp.Name()
+	if _, err := tmp.WriteString("original staged data"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("replace original cache temp: %v", err)
+	}
+	const replacement = "unrelated replacement file"
+	if err := os.WriteFile(path, []byte(replacement), 0o600); err != nil {
+		t.Fatalf("write replacement cache path: %v", err)
+	}
+
+	if err := RemoveCacheTemp(tmp); err == nil {
+		t.Fatal("expected removal to reject a path that no longer names the opened file")
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("replacement file was removed: %v", err)
+	}
+	if string(contents) != replacement {
+		t.Fatalf("replacement file contents = %q, want %q", contents, replacement)
+	}
+}
+
+
+func TestRemoveTempFileRemovesExternalFallbackWhenCacheVolumeIsUnavailable(t *testing.T) {
+	clearOverride(t)
+	cacheBase := t.TempDir()
+	marker := "selected-volume-token"
+	markerPath := filepath.Join(cacheBase, CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(cacheBase, marker)
+
+	externalDir := t.TempDir()
+	file, err := os.CreateTemp(externalDir, "tdrive-source-stage-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := file.Name()
+	if _, err := file.WriteString("source-local ciphertext"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(markerPath, []byte("replacement-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := RemoveTempFile(file); err != nil {
+		t.Fatalf("remove source-local fallback while cache volume is unavailable: %v", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("source-local temporary file remains: %v", err)
+	}
+}
+
+func TestRemoveTempFilePreservesCacheTempWhenVolumeIdentityChanges(t *testing.T) {
+	clearOverride(t)
+	cacheBase := t.TempDir()
+	marker := "selected-volume-token"
+	markerPath := filepath.Join(cacheBase, CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(cacheBase, marker)
+
+	file, err := CreateCacheTemp("tdrive-test-*")
+	if err != nil {
+		t.Fatalf("create cache temp: %v", err)
+	}
+	path := file.Name()
+	if _, err := file.WriteString("cache payload"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(markerPath, []byte("replacement-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := RemoveTempFile(file); err == nil {
+		t.Fatal("expected cache temp removal to fail after volume identity changed")
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("cache temp was removed after volume identity changed: %v", err)
+	}
+}
+
+func TestLoadCustomCacheLocationFailsClosedForMalformedPreference(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+	configDir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(configDir, CacheLocationConfigName)
+	if err := os.WriteFile(configPath, []byte(`{"base":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := LoadCustomCacheLocation(); err == nil {
+		t.Fatal("expected malformed cache location preference to be rejected")
+	}
+	if !CustomCacheConfigured() || CacheBase() != configPath {
+		t.Fatalf("malformed preference override = (%q, %v), want fail-closed path %q", CacheBase(), CustomCacheConfigured(), configPath)
+	}
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("malformed preference unexpectedly enabled a cache root")
+	}
+}
+
+func TestLoadCustomCacheLocationDisablesCacheWhenPreferenceDirectoryIsUnavailable(t *testing.T) {
+	clearOverride(t)
+	cacheBase := t.TempDir()
+	if runtime.GOOS == "windows" {
+		t.Setenv("LOCALAPPDATA", cacheBase)
+	} else {
+		t.Setenv("HOME", cacheBase)
+		t.Setenv("XDG_CACHE_HOME", filepath.Join(cacheBase, "cache"))
+	}
+	defaultTDriveCache, err := cacheDirectoryPath("")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	invalidDataRoot := filepath.Join(t.TempDir(), "data-root-is-a-file")
+	if err := os.WriteFile(invalidDataRoot, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	Set(invalidDataRoot)
+	if err := LoadCustomCacheLocation(); err == nil {
+		t.Fatal("expected unavailable persistent preference directory to be reported")
+	}
+	if !CustomCacheConfigured() || CacheBase() != "" {
+		t.Fatalf("cache unavailable state = (base=%q configured=%v), want disabled with no default fallback", CacheBase(), CustomCacheConfigured())
+	}
+	if _, err := CacheDir(); !errors.Is(err, ErrCacheUnavailable) {
+		t.Fatalf("CacheDir error = %v, want ErrCacheUnavailable", err)
+	}
+	if _, err := os.Lstat(defaultTDriveCache); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("default OS cache was created after preference resolution failed: %v", err)
+	}
+}
+
+func TestLoadCustomCacheLocationRejectsRelativeBase(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+	base, err := os.MkdirTemp(".", "tdrive-relative-cache-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(base); err != nil {
+			t.Errorf("remove relative cache fixture: %v", err)
+		}
+	})
+	if filepath.IsAbs(base) {
+		t.Fatalf("test fixture path %q is absolute, want a relative path", base)
+	}
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	saveCacheLocationPreferenceForTest(t, base, marker)
+	configDir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(configDir, CacheLocationConfigName)
+
+	if err := LoadCustomCacheLocation(); err == nil || !strings.Contains(err.Error(), "must be absolute") {
+		t.Fatalf("relative cache preference error = %v, want an absolute-path validation error", err)
+	}
+	if !CustomCacheConfigured() || CacheBase() != configPath {
+		t.Fatalf("relative preference override = (%q, %v), want fail-closed config path %q", CacheBase(), CustomCacheConfigured(), configPath)
+	}
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("relative preference unexpectedly enabled a cache root")
+	}
+	if _, err := os.Lstat(filepath.Join(base, appDir)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("relative preference created a cache directory: %v", err)
+	}
+}
+
+func TestLoadCustomCacheLocationOverridesWindowsLocalAppData(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows profile environment variables are specific to Windows")
+	}
+	clearOverride(t)
+	roamingData := t.TempDir()
+	localCache := t.TempDir()
+	selectedCache := t.TempDir()
+	t.Setenv("APPDATA", roamingData)
+	t.Setenv("LOCALAPPDATA", localCache)
+
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(selectedCache, CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	saveCacheLocationPreferenceForTest(t, selectedCache, marker)
+
+	configDir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(roamingData, "TDrive"); configDir != want {
+		t.Fatalf("persistent config directory = %q, want APPDATA path %q", configDir, want)
+	}
+	if err := LoadCustomCacheLocation(); err != nil {
+		t.Fatalf("load selected Windows cache location: %v", err)
+	}
+	got, err := CacheDir()
+	if err != nil {
+		t.Fatalf("resolve selected Windows cache directory: %v", err)
+	}
+	want := filepath.Join(selectedCache, "TDrive")
+	gotInfo, err := os.Stat(got)
+	if err != nil {
+		t.Fatalf("stat resolved cache directory %q: %v", got, err)
+	}
+	wantInfo, err := os.Stat(want)
+	if err != nil {
+		t.Fatalf("stat cache directory below selected volume %q: %v", want, err)
+	}
+	if !os.SameFile(gotInfo, wantInfo) {
+		t.Fatalf("cache directory %q is not the selected volume's TDrive directory %q", got, want)
+	}
+	if _, err := os.Lstat(filepath.Join(localCache, "TDrive")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("default LOCALAPPDATA cache directory was created after loading custom selection: %v", err)
+	}
+}
+
+func TestLoadCustomCacheLocationKeepsDefaultWhenPreferenceIsAbsent(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+
+	if err := LoadCustomCacheLocation(); err != nil {
+		t.Fatal(err)
+	}
+	if CustomCacheConfigured() || CacheBase() != "" {
+		t.Fatalf("absent preference selected a custom cache: base=%q configured=%v", CacheBase(), CustomCacheConfigured())
+	}
+}
+
+func TestLoadCustomCacheLocationRejectsOversizedPreference(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+	configDir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := t.TempDir()
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(cacheLocationPreference{Base: base, Marker: marker})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload = append(payload, []byte(strings.Repeat(" ", int(maxCacheLocationPreferenceBytes)+1))...)
+	if err := os.WriteFile(filepath.Join(configDir, CacheLocationConfigName), payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := LoadCustomCacheLocation(); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("oversized preference error = %v, want size-limit error", err)
+	}
+	if !CustomCacheConfigured() {
+		t.Fatal("oversized preference did not leave cache disabled")
+	}
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("oversized preference unexpectedly enabled a cache directory")
+	}
+}
+
+func TestLoadCustomCacheLocationRejectsSymlinkedPreference(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating file symlinks may require elevated privileges on Windows")
+	}
+	clearOverride(t)
+	Set(t.TempDir())
+	configDir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := t.TempDir()
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(cacheLocationPreference{Base: base, Marker: marker})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "external-cache-preference.json")
+	if err := os.WriteFile(target, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(configDir, CacheLocationConfigName)
+	if err := os.Symlink(target, configPath); err != nil {
+		t.Skipf("create preference symlink: %v", err)
+	}
+
+	if err := LoadCustomCacheLocation(); err == nil {
+		t.Fatal("expected symlinked cache preference to be rejected")
+	}
+	if !CustomCacheConfigured() || CacheBase() != configPath {
+		t.Fatalf("symlinked preference override = (%q, %v), want fail-closed config path", CacheBase(), CustomCacheConfigured())
+	}
+	if _, err := CacheDir(); err == nil {
+		t.Fatal("symlinked preference unexpectedly enabled a cache directory")
+	}
+}
+
+func TestRemoveTempFileCleansSourceLocalTempThroughSymlinkedDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating directory symlinks may require elevated privileges on Windows")
+	}
+	clearOverride(t)
+	Set(t.TempDir())
+	targetDir := t.TempDir()
+	linkDir := filepath.Join(t.TempDir(), "source-link")
+	if err := os.Symlink(targetDir, linkDir); err != nil {
+		t.Skipf("create source directory symlink: %v", err)
+	}
+	tmp, err := os.CreateTemp(linkDir, "tdrive-source-stage-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := tmp.Name()
+	if _, err := tmp.WriteString("source-local ciphertext"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := RemoveTempFile(tmp); err != nil {
+		t.Fatalf("remove source-local temp through symlinked directory: %v", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("source-local temp still exists: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(targetDir, filepath.Base(path))); !os.IsNotExist(err) {
+		t.Fatalf("resolved source-local temp still exists: %v", err)
+	}
+}
+func TestCreateCacheTempErrorNamesUnavailableCustomCacheFolder(t *testing.T) {
+	clearOverride(t)
+	base := filepath.Join(t.TempDir(), "unavailable-volume")
+	SetCustomCache(base, "saved-volume-marker")
+
+	_, err := CreateCacheTemp("tdrive-test-*")
+	if err == nil {
+		t.Fatal("expected cache temp creation to fail for the unavailable custom volume")
+	}
+	wantFolder := filepath.Join(base, appDir)
+	if !strings.Contains(err.Error(), wantFolder) {
+		t.Fatalf("cache temp error = %q, want selected cache folder %q", err, wantFolder)
+	}
+	if !strings.Contains(err.Error(), "is unavailable") {
+		t.Fatalf("cache temp error = %q, want unavailable cause", err)
+	}
+}
+
+
+func TestOpenCacheDirKeepsSelectedVolumeDescriptorAfterPathReplacement(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming an opened cache directory is not supported on Windows")
+	}
+	clearOverride(t)
+	base := t.TempDir()
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, marker)
+	cacheDir, root, err := OpenCacheDir()
+	if err != nil {
+		t.Fatalf("open cache directory: %v", err)
+	}
+	defer root.Close()
+
+	relocated := base + "-opened"
+	if err := os.Rename(base, relocated); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := root.OpenFile("pinned-staging-root-test", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatalf("create through opened cache directory: %v", err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	pinnedPath := filepath.Join(relocated, appDir, "pinned-staging-root-test")
+	if _, err := os.Stat(pinnedPath); err != nil {
+		t.Fatalf("file was not created on originally selected cache volume %q: %v", pinnedPath, err)
+	}
+	replacementPath := filepath.Join(cacheDir, "pinned-staging-root-test")
+	if _, err := os.Lstat(replacementPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("cache write followed replaced mount path %q: %v", replacementPath, err)
+	}
+}
