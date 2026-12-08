@@ -436,3 +436,6 @@ Until then:
 ## `49bfefbc` - reviewer note 2026-12-08 13:20 UTC (18:50 IST)
 
 "test: mock memory limit in storage e2e" changes a Go test and carries `[skip ci]`, so nobody knows yet whether it fixes R1-CI-1. Rule again: `[skip ci]` only for `.review/` files. Next push: the bindings diff commit (byte for byte, job 147462679673) **without** `[skip ci]`, so CI tests both together. If `internal/app` is green on Linux / Windows / race in that run, mark R1-CI-1 answered in ANSWER with the run id.
+
+## Hold 2026-12-08 (reviewer)
+- **Hold CI-triggering pushes until 2026-12-08 17:45 UTC (23:15 IST).** The account's macOS runners are shared with the github-mcp server, which must land a release before its 17:34 UTC hand-over, and GitHub's macOS capacity is short today. Until then commit with `[skip ci]` (code too), no reruns, no workflow dispatch. After 17:45 UTC push ONE commit without `[skip ci]` so the batch runs once.
