@@ -39,10 +39,6 @@ func (a *App) GetCacheLocation() (CacheLocation, error) {
 	return CacheLocation{Directory: directory, Base: datadir.CacheBase()}, nil
 }
 
-// SelectCacheLocation opens the native directory picker and persists a custom
-// cache base. The active cache objects capture their path at startup, so the
-// new location is applied after restarting TDrive. Existing cache contents are
-// left at their old location and are regenerated on demand.
 // UseDefaultCacheLocation removes the custom cache preference. The
 // operating-system cache location takes effect after TDrive restarts.
 func (a *App) UseDefaultCacheLocation() error {
@@ -72,6 +68,10 @@ func (a *App) UseDefaultCacheLocation() error {
 	return nil
 }
 
+// SelectCacheLocation opens the native directory picker and persists a custom
+// cache base. The active cache objects capture their path at startup, so the
+// new location is applied after restarting TDrive. Existing cache contents are
+// left at their old location and are regenerated on demand.
 func (a *App) SelectCacheLocation() (CacheLocation, error) {
 	if application.System.IsMobile() {
 		return CacheLocation{}, fmt.Errorf("custom cache locations are only supported on desktop")

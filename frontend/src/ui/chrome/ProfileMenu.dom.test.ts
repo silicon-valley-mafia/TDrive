@@ -88,6 +88,7 @@ describe('ProfileMenu appearance navigation', () => {
             setup();
             click('#profile-trigger');
             expect(host?.querySelector('#profile-menu-cache-location')).toBeNull();
+            expect(host?.querySelector('#profile-menu-cache-location-default')).toBeNull();
         } finally {
             window.history.replaceState(null, '', `${pathname}${search}`);
         }

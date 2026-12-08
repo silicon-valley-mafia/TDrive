@@ -251,7 +251,6 @@
             <FolderIcon size={16} strokeWidth={2} aria-hidden="true" />
             <span>{workspaceText('cacheLocation', $locale)}</span>
         </button>
-    {/if}
     <button
         id="profile-menu-cache-location-default"
         class="profile-menu-item"
@@ -263,6 +262,7 @@
         <RotateCcwIcon size={16} strokeWidth={2} aria-hidden="true" />
         <span>{desktopText('Use default location')}</span>
     </button>
+    {/if}
     <div class="profile-menu-divider" role="separator"></div>
     <button
         id="profile-menu-logout"
