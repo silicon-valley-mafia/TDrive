@@ -523,3 +523,11 @@ From Deepesh (owner), for every agent working on this PR:
 - **Prevention:** before every commit run `git diff --stat` and reject any commit where a file loses far more lines than intended, and `git grep -n "characters cut]"` must return nothing.
 - Good news in the same run: **WebKit media contracts passed** (the first time it got a Mac on this PR). Android, bindings and browser contracts passed. iOS and darwin are still queued for a Mac.
 
+
+## 2026-12-08 22:14 UTC - OWNER RULE: do not wait idle on CI
+
+From Deepesh (owner): **while a CI run is going, do not sit and wait for it.** Push, then keep working in parallel on the next item (next fix, tests, docs, AGENT-LOG notes, reading the next review note) and check the run when it is done. Together with the 22:00 UTC cadence rule this means:
+
+- push one batched code commit -> immediately continue on other work locally -> commit that work at least every 10 minutes (`[skip ci]` only for notes) -> next CI code push no sooner than 10 minutes later, including any fix for what the previous run reported.
+- If the run fails, fold the fix into your next batched code commit instead of a rush push. Right now that means: restore `datadir_test.go` (22:10 UTC note) in your next code commit.
+
