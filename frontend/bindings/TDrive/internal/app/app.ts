@@ -38,6 +38,13 @@ export function AddPhotoBackupFolder(): $CancellablePromise<$models.PhotoBackupS
 }
 
 /**
+ * BeginURLImportBatch creates a backend-owned 8 GiB cumulative acquisition budget.
+ */
+export function BeginURLImportBatch(): $CancellablePromise<string> {
+    return $Call.ByID(3982248209);
+}
+
+/**
  * CancelDownload cancels the active download.
  */
 export function CancelDownload(): $CancellablePromise<void> {
@@ -154,6 +161,13 @@ export function DownloadFolder(channelID: number, folderID: string, requestID: s
  */
 export function EmptyTrash(): $CancellablePromise<$models.OperationResult> {
     return $Call.ByID(132778333);
+}
+
+/**
+ * EndURLImportBatch releases the backend-owned acquisition budget.
+ */
+export function EndURLImportBatch(batchID: string): $CancellablePromise<void> {
+    return $Call.ByID(933438785, batchID);
 }
 
 export function EnqueuePhotoBackupAssets(sourceID: string, values: $models.PhotoBackupAsset[] | null): $CancellablePromise<number> {
@@ -275,9 +289,10 @@ export function ImportPathsWithRetryForDrive(paths: string[] | null, parentID: s
  * ImportURLToDriveFS acquires one direct HTTP(S) resource and sends it through
  * the same upload service as a locally selected file. The upload cancellation
  * slot covers acquisition and Telegram transfer so CancelUpload stops either.
+ * batchID is an opaque token returned by BeginURLImportBatch.
  */
-export function ImportURLToDriveFS(rawURL: string, parentID: string, encrypt: boolean, expectedChannelID: number): $CancellablePromise<$models.UploadResult> {
-    return $Call.ByID(1051156902, rawURL, parentID, encrypt, expectedChannelID);
+export function ImportURLToDriveFS(rawURL: string, parentID: string, encrypt: boolean, expectedChannelID: number, batchID: string): $CancellablePromise<$models.UploadResult> {
+    return $Call.ByID(1051156902, rawURL, parentID, encrypt, expectedChannelID, batchID);
 }
 
 export function ListMediaFolderPage(folderID: string, cursor: string, limit: number): $CancellablePromise<$models.GalleryPage> {
