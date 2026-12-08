@@ -483,6 +483,35 @@ func TestIsLinuxGVFSMountPathFallsBackToLegacyHomeWithoutAbsoluteRuntimeDir(t *t
 	}
 }
 
+func TestMountViewRedactsConfiguredGVFSMountPath(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux GVFS filesystem paths are only exposed by the Linux connector")
+	}
+	runtimeDir := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
+	customGVFSPath := filepath.Join(runtimeDir, "gvfs", "dav:host=127.0.0.1,port=49123")
+	view := mountView(mountcontroller.Status{
+		Phase:    mountcontroller.PhaseMounted,
+		Mounted:  true,
+		Location: customGVFSPath,
+		Label:    "TDrive",
+	})
+	if view.Location != "TDrive" {
+		t.Fatalf("MountView.Location = %q, want user-facing label TDrive", view.Location)
+	}
+
+	ordinaryPath := filepath.Join(runtimeDir, "gvfs-other", "mount")
+	view = mountView(mountcontroller.Status{
+		Phase:    mountcontroller.PhaseMounted,
+		Mounted:  true,
+		Location: ordinaryPath,
+		Label:    "TDrive",
+	})
+	if view.Location != ordinaryPath {
+		t.Fatalf("MountView.Location = %q, want ordinary absolute path %q", view.Location, ordinaryPath)
+	}
+}
+
 func TestMountViewKeepsLinuxGVFSPathInternal(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux GVFS filesystem paths are only exposed by the Linux connector")
