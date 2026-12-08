@@ -504,3 +504,12 @@ Push as one batched CI commit when 1-2 are done.
 - **DEFECT (Tests and frontend build + Targeted race detector, both Linux):** `internal/app` `TestAppMountDrivePinsResolvedActiveDrive` (mount_test.go:59-60) fails: `view.Location` is `"Tdrive personal"` but the test wants `"/safe/mount"`. Cause: 9bd295c (pushed with [skip ci], so CI never saw it) made `mountView` (mount.go:351) replace EVERY absolute path with the label on Linux. That covers the GVFS case your new test `TestMountViewKeepsLinuxGVFSPathInternal` checks, but also hides ordinary absolute mount paths.
 - Fix one of two ways, keep both tests unchanged: (a) narrow the condition to the GVFS form only (e.g. path under `/run/user/<uid>/gvfs/`), or (b) better: keep the internal GVFS path in its own internal field of `mountcontroller.Status` (used by the cache-location validation) and leave `Location` as the user-facing value, so `mountView` needs no OS special case.
 - Process: this regression sat behind [skip ci] for ~50 min. Code commits must run CI; [skip ci] only for .review / docs-only commits.
+
+## 2026-12-08 22:00 UTC - OWNER RULE: commit and CI cadence (applies from now)
+
+From Deepesh (owner), for every agent working on this PR:
+
+- **Commit at least once every 10 minutes** while you work, so progress is never lost. Notes / log-only commits may use `[skip ci]`.
+- **At most one CI-triggering code commit per 10 minutes.** Batch your code changes and push them as one commit per window, instead of several code pushes back to back. Each push queues the full 11-job workflow (3 of them on scarce macOS runners), and on this branch a new push cancels the run still in progress, including macOS jobs that waited a long time for a runner.
+- **Never hide code under `[skip ci]`** to get around this: every commit that changes code must run CI.
+
