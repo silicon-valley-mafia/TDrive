@@ -80,6 +80,20 @@
     let memoryLimitError = $state('');
     let memoryLimitStatus = $state('');
     let memoryLimitStatusText = $derived($locale && memoryLimitStatus ? desktopText(memoryLimitStatus) : '');
+
+    const memoryPresetEnabled = $derived.by(() => {
+        const currentLimit = memoryLimit;
+        if (!currentLimit) return { low: false, balanced: false, high: false };
+        const targets = currentLimit.mobile
+            ? { low: 96, balanced: 192, high: 384 }
+            : { low: 256, balanced: 512, high: 1024 };
+        return {
+            low: targets.low <= currentLimit.maxMiB,
+            balanced: targets.balanced <= currentLimit.maxMiB,
+            high: targets.high <= currentLimit.maxMiB,
+        };
+    });
+
     let storageWasVisible = false;
 
     // The update section asks for a fresh check each time it is shown, as the
@@ -455,9 +469,9 @@
                                 <label class="settings-row-title" for="settings-memory-limit-mode">{desktopText('Memory profile')}</label>
                                 <select id="settings-memory-limit-mode" class="secondary-btn" value={memoryLimitMode} disabled={memoryLimitBusy} onchange={(event) => (memoryLimitMode = (event.currentTarget as HTMLSelectElement).value as MemoryLimitMode)}>
                                     <option value="auto">{desktopText('Auto')}</option>
-                                    <option value="low">{desktopText('Low')}</option>
-                                    <option value="balanced">{desktopText('Balanced')}</option>
-                                    <option value="high">{desktopText('High')}</option>
+                                    <option value="low" disabled={!memoryPresetEnabled.low}>{desktopText('Low')}</option>
+                                    <option value="balanced" disabled={!memoryPresetEnabled.balanced}>{desktopText('Balanced')}</option>
+                                    <option value="high" disabled={!memoryPresetEnabled.high}>{desktopText('High')}</option>
                                     <option value="custom" disabled={!memoryLimit?.minimumCustomMiB}>{desktopText('Custom')}</option>
                                 </select>
                             </div>

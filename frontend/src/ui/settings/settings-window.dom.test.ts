@@ -384,6 +384,51 @@ describe('SettingsWindow', () => {
         await vi.waitFor(() => expect(host?.querySelector('#settings-memory-limit-status')?.textContent).toContain('Memory limit saved and applied to this process.'));
     });
 
+    it('disables desktop presets whose targets exceed the device Max', async () => {
+        cacheLocationApi.isMobilePlatform.mockReturnValue(false);
+        cacheLocationApi.getMemoryLimit.mockResolvedValue({
+            preference: { mode: 'auto', customMiB: 0 },
+            physicalMiB: 1024,
+            effectiveMiB: 128,
+            maxMiB: 153,
+            minimumCustomMiB: 128,
+            mobile: false,
+            ramKnown: true,
+            reason: 'Auto: 128 MiB of 1024 MiB physical RAM',
+        });
+        setup();
+        openSettings('storage');
+        await settle();
+
+        const select = host?.querySelector<HTMLSelectElement>('#settings-memory-limit-mode');
+        expect(select).not.toBeNull();
+        expect(select?.querySelector<HTMLOptionElement>('option[value="low"]')?.disabled).toBe(true);
+        expect(select?.querySelector<HTMLOptionElement>('option[value="balanced"]')?.disabled).toBe(true);
+        expect(select?.querySelector<HTMLOptionElement>('option[value="high"]')?.disabled).toBe(true);
+        expect(select?.querySelector<HTMLOptionElement>('option[value="custom"]')?.disabled).toBe(false);
+    });
+
+    it('uses mobile preset targets when checking Max', async () => {
+        cacheLocationApi.isMobilePlatform.mockReturnValue(true);
+        cacheLocationApi.getMemoryLimit.mockResolvedValue({
+            preference: { mode: 'auto', customMiB: 0 },
+            physicalMiB: 8192,
+            effectiveMiB: 409,
+            maxMiB: 512,
+            minimumCustomMiB: 64,
+            mobile: true,
+            ramKnown: true,
+            reason: 'Auto: 409 MiB of 8192 MiB physical RAM',
+        });
+        setup();
+        openSettings('storage');
+        await settle();
+
+        const select = host?.querySelector<HTMLSelectElement>('#settings-memory-limit-mode');
+        expect(select?.querySelector<HTMLOptionElement>('option[value="low"]')?.disabled).toBe(false);
+        expect(select?.querySelector<HTMLOptionElement>('option[value="balanced"]')?.disabled).toBe(false);
+        expect(select?.querySelector<HTMLOptionElement>('option[value="high"]')?.disabled).toBe(false);
+    });
     it('shows the memory setting on mobile while keeping desktop cache controls hidden', async () => {
         cacheLocationApi.isMobilePlatform.mockReturnValue(true);
         cacheLocationApi.getCacheLocation.mockClear();
@@ -398,8 +443,6 @@ describe('SettingsWindow', () => {
         expect(cacheLocationApi.getCacheLocation).not.toHaveBeenCalled();
         expect(cacheLocationApi.getCacheLocationStartupIssue).not.toHaveBeenCalled();
     });
-});
-
 
     it('disables Custom when physical RAM detection is unavailable and explains the native-memory boundary', async () => {
         cacheLocationApi.isMobilePlatform.mockReturnValue(false);
@@ -421,3 +464,4 @@ describe('SettingsWindow', () => {
         expect(host?.querySelector('#settings-memory-limit-effective')?.textContent).toContain('128 MiB');
         expect(host?.querySelector('#settings-memory-limit-section')?.textContent).toContain('WebView, mpv, and native decoders');
     });
+});
