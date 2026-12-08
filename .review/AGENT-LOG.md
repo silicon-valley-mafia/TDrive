@@ -1286,3 +1286,12 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Run 48171508574 / job 147850416061 fails in `Tests and frontend build` at `npm run lint`, before frontend tests or Go test/vet stages execute. TypeScript typecheck and Svelte diagnostics passed (0 errors, 0 warnings). The only reported lint error is `frontend/src/modules/drop-overlay.ts:72:13`: `timer` is assigned once and ESLint `prefer-const` requires a `const` declaration. Exact correction: declare `const timer = setTimeout(...)` and keep `browserFileDropTimers.add(timer)` after it. No test failure has yet been observed because lint stops the job first.
 - Other run 48171508574 jobs remain active: Browser frontend contracts, Generated bindings, Targeted race detector, Static/vulnerability analysis, Android, Linux Wails, and Windows Wails. macOS Wails, iOS, and standalone WebKit remain queued at this timestamp. This is an interim snapshot, not the final matrix.
 - Owner's 22:00 reviewer rule in `.review/REVIEW.md` requires at most one code-triggered PR run per 10 minutes and prohibits `[skip ci]` on code commits. The lint correction is queued for the next allowed code push after 22:10 UTC; no code is hidden from CI.
+
+
+### U3 native-drop stale marker finding 2026-12-08 22:06:06 UTC
+
+- A second pass through `activateFileDropEvents` found that `noteNativeFileDrop(x, y)` ran before `document.elementFromPoint(x, y)` confirmed the native OS drop landed on `#file-list`. A native drop on the sidebar or other non-import region could leave a correlation marker and suppress a later browser File fallback at nearby coordinates. This is distinct from the previously fixed multiple-timer race.
+- Prepared correction moves native marker registration after the file-list hit test. Regression coverage asserts that an outside-surface native drop leaves no consumable marker; the transfer test suite now resets the native correlator before/after each test so prior events cannot contaminate the assertion.
+- Prepared ESLint correction replaces the single-assignment `let timer; timer = setTimeout(...)` with `const timer = setTimeout(...)`. Both changes will be included in the next code commit with CI enabled, subject to the owner 10-minute CI cadence.
+- No branch code was changed by this preparation; CI run 48171508574 remains tied to `ae1dd339`.
+
