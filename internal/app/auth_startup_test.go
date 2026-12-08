@@ -217,7 +217,7 @@ func TestBackendConstructionFailureReleasesReadinessAndLock(t *testing.T) {
 	if err == nil || errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("readiness = %v, want backend construction failure", err)
 	}
-	if appliedLimit := debug.SetMemoryLimit(-1); appliedLimit != -1 {
+	if appliedLimit := debug.SetMemoryLimit(-1); appliedLimit != int64(^uint64(0)>>1) {
 		t.Fatalf("failed backend construction changed the Go memory limit to %d", appliedLimit)
 	}
 	if _, err := app.drives.PreparePersonalDrive(ctx); !errors.Is(err, app.backendStartupErr) {

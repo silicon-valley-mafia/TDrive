@@ -135,9 +135,11 @@ describe('persistent application root', () => {
             expect(host.textContent).toContain(noticeLabels[2]);
             expect(host.textContent).toContain(noticeLabels[3]);
             expect(host.textContent).toContain(noticeLabels[4]);
-            const dismiss = host.querySelector('button[aria-label]');
+            const notice = host.querySelector('.cache-location-notice');
+            expect(notice).not.toBeNull();
+            const dismiss = notice?.querySelector('.cache-location-notice-dismiss');
             expect(dismiss?.getAttribute('aria-label')).toBe(noticeLabels[1]);
-            const openSettingsAction = [...host.querySelectorAll('button')].find((button) =>
+            const openSettingsAction = [...(notice?.querySelectorAll('button') ?? [])].find((button) =>
                 button.textContent?.trim() === noticeLabels[5],
             );
             expect(openSettingsAction).toBeDefined();
