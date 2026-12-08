@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ func TestBrowserFileImportStoreStagesOrderedChunksAndCleans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer store.abort(token)
 	stage, ok := store.lookup(token)
 	if !ok {
 		t.Fatal("stage was not registered")
@@ -30,7 +32,9 @@ func TestBrowserFileImportStoreStagesOrderedChunksAndCleans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o700 {
+	// Windows uses inherited per-user ACLs; os.FileMode does not expose
+	// POSIX directory permission bits there. Match datadir's platform contract.
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
 		t.Fatalf("staging directory mode = %o, want 700", info.Mode().Perm())
 	}
 	var charged int64
