@@ -722,8 +722,8 @@ func TestCacheLocationOpenCommandPassesSelectedPathAsSingleArgument(t *testing.T
 	for _, test := range cases {
 		t.Run(test.goos, func(t *testing.T) {
 			command := cacheLocationOpenCommand(test.goos, selected)
-			if command.Path != test.name {
-				t.Fatalf("command path = %q, want %q", command.Path, test.name)
+			if len(command.Args) == 0 || filepath.Base(command.Args[0]) != test.name {
+				t.Fatalf("command executable = %#v, want basename %q", command.Args, test.name)
 			}
 			if len(command.Args) != 2 || command.Args[1] != selected {
 				t.Fatalf("command args = %#v, want selected directory as one argument", command.Args)

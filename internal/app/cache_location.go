@@ -55,15 +55,15 @@ func (a *App) OpenCacheLocation() error {
 		return fmt.Errorf("inspect cache directory to open: %w", err)
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("cache location %q is not a directory", location.Directory)
+		return fmt.Errorf("cache location %s is not a directory", location.Directory)
 	}
 	command := cacheLocationOpenCommand(runtime.GOOS, location.Directory)
 	if err := command.Start(); err != nil {
 		return fmt.Errorf("open cache directory in file manager: %w", err)
 	}
-	if err := command.Process.Release(); err != nil {
-		return fmt.Errorf("release file manager process: %w", err)
-	}
+	go func() {
+		_ = command.Wait()
+	}()
 	return nil
 }
 
@@ -99,7 +99,7 @@ func cacheLocationUnavailableError(base string, err error) error {
 	if base != "" {
 		folder = filepath.Join(base, "TDrive")
 	}
-	return fmt.Errorf("Cache folder %q is unavailable: %w", folder, err)
+	return fmt.Errorf("Cache folder %s is unavailable: %w", folder, err)
 }
 
 // UseDefaultCacheLocation removes the custom cache preference. The
@@ -121,7 +121,7 @@ func (a *App) UseDefaultCacheLocation() error {
 		return fmt.Errorf("inspect cache location preference: %w", err)
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("cache location preference at %q is not a regular file", configPath)
+		return fmt.Errorf("cache location preference at %s is not a regular file", configPath)
 	}
 	// Unlinking a directory entry is atomic. Startup sees the complete old
 	// preference or no preference, never a partially-written preference.
@@ -406,7 +406,7 @@ func ensureCacheVolumeMarkerOnOpenDirectory(base string, root *os.File) (string,
 	markerInfo, statErr := os.Lstat(markerPath)
 	if statErr == nil {
 		if !markerInfo.Mode().IsRegular() {
-			return "", fmt.Errorf("cache volume marker at %q is not a regular file", markerPath)
+			return "", fmt.Errorf("cache volume marker at %s is not a regular file", markerPath)
 		}
 		markerFile, err := os.Open(markerPath)
 		if err != nil {

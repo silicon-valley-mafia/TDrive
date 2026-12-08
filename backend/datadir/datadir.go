@@ -898,7 +898,7 @@ func withCacheFolderError(err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("cache folder %q is unavailable: %w", cacheFolderDescription(), err)
+	return fmt.Errorf("cache folder %s is unavailable: %w", cacheFolderDescription(), err)
 }
 
 // CreateCacheTemp creates a private, app-owned temporary file. It is the

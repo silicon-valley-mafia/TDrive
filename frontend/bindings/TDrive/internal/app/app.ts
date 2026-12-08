@@ -189,7 +189,7 @@ export function GetCacheLocation(): $CancellablePromise<$models.CacheLocation> {
 
 /**
  * GetCacheLocationStartupIssue reports why the configured cache folder could
- * not be loaded during startup, or an empty string when startup accepted it.
+ * not be loaded during startup. An empty string means startup accepted it.
  */
 export function GetCacheLocationStartupIssue(): $CancellablePromise<string> {
     return $Call.ByID(4065844621);
@@ -716,8 +716,8 @@ export function UpsertPhotoBackupSource(value: $models.PhotoBackupSource): $Canc
 }
 
 /**
- * UseDefaultCacheLocation removes the custom cache preference. The platform
- * default cache location takes effect after TDrive restarts.
+ * UseDefaultCacheLocation removes the custom cache preference. The
+ * operating-system cache location takes effect after TDrive restarts.
  */
 export function UseDefaultCacheLocation(): $CancellablePromise<void> {
     return $Call.ByID(2843505049);
