@@ -607,3 +607,34 @@ The code scan across internal/app tests found no call to `Logout` or the direct 
 ### Workflow accounting
 
 The prior run 481042 is the one four-code-commit batch trigger on head `3f4be8b`; the intervening `4aa12456` and this checkpoint are Markdown-only log commits and do not count as code commits. Resume the four-code-commit budget from this run. Do not cancel the active run with a code push.
+
+## R1-CI-2 follow-up implementation checkpoint — 2026-12-08 16:34 UTC
+
+Code commits after run 481042:
+- `cb651825c2be7e480db074165cebda068231ca0c`: `preserveGoMemoryLimit(t)` now returns the prior Go runtime limit and immediately restores it after reading; successful startup asserts `0 < applied < previous`; failed startup asserts the runtime limit equals the captured previous value. Added `TestPreserveGoMemoryLimitReturnsAndRestoresPreviousValue` for an existing 256 MiB setting. This avoids a MaxInt64 assumption and respects `GOMEMLIMIT`.
+- `94a661daa5debbcd275f73194099b8395aa2d7a9`: race workflow now expands `./internal/...` excluding `TDrive/internal/app`, runs the remaining packages normally, then runs `go test -race -v -count=1 ./internal/app` once. This preserves the full package coverage while making a future silent process exit identify its final test. Local race execution is blocked because this session has GitHub API access only.
+
+Workflow count since run 481042: two code-change commits; both carry `[skip ci]`. No workflow was triggered by them. The next code commit is number 3 and must carry `[skip ci]`; code commit 4 triggers one validation run.
+
+### Run 48104272784 at this checkpoint
+
+Head `3f4be8b80689c6fee06f1c1bd0078d0eed1b2104`. Green: Tests and frontend build (Go tests, go vet, frontend typecheck/lint/coverage/build), targeted race detector (including `TDrive/internal/app` = 48.459 s), Wails Linux, Wails Windows, Android, browser contracts, static/vulnerability analysis and generated bindings. Queued/not run: WebKit media contracts, Wails macOS, iOS. These three queued jobs are still open in GitHub; no overall run conclusion is claimed. No manual dispatch/rerun.
+
+### R2 design checkpoint: aggregate media range cache
+
+Source evidence:
+- `backend/media/session.go`: `newSession` creates a new `blockCache` for every media session; video/audio use 64 MiB, images 8 MiB. Playback and the session thumbnail reader share that one per-session cache.
+- `backend/media/cache.go`: existing block cache already has a mutex-protected LRU and a byte cap, but the cap is instance-local.
+- `backend/media/service.go`: the Service owns the session server; every `Open` reaches `newSession`, while `Close` closes the whole server and every session. This is the natural single-account/process ownership boundary for an aggregate cache.
+- Plan: give the Service one shared LRU cache with a single aggregate byte limit across every session; pass it via `SessionOptions` to playback and thumbnail RangeReaders. Keep the image session's no-read-ahead behavior. Avoid clearing a shared cache from an individual `Session.Close`; the Service/server shutdown owns its lifetime. Tests must open multiple sessions, force more bytes than the aggregate limit, verify LRU eviction across sessions, and confirm playback/thumb still share the same entry. The 64 MiB cap must also be accounted for in the memory budget in the next R2 integration step; do not claim that a per-service cap alone proves a whole-process memory budget.
+
+### Bug-hunt cases prepared for the shared cache
+
+- Session A/Session B concurrent cache puts and gets: cache's own mutex serializes residency changes; verify with `-race`.
+- Session close while another session is using the shared cache: do not purge or invalidate the shared cache on individual close.
+- Service close: all Sessions are closed before the shared cache is discarded with the Service.
+- Video/audio and image sessions: one aggregate cap; image ReadAhead remains zero.
+- Encrypted and protected sessions: reuse only immutable stored blocks; encrypted reads continue using their existing decryptors, and protected session restrictions remain unchanged.
+- Long-lived/idle sessions: server idle sweep/CloseSession removes their session but does not need per-session cache deletion because aggregate LRU evicts by byte demand.
+- Cross-account scope: Service is created per core engine/account, so caches are not shared across independent Service instances.
+- Oversized single entry: retain existing `blockCache.put` rejection; a block larger than cap must not displace valid entries.
