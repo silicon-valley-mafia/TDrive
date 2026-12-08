@@ -1004,3 +1004,25 @@ Run [48132353506](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48
 - Up to 20 direct HTTP or HTTPS file links. Private-network addresses and redirects to them are blocked.
 - File size appears as each download starts.
 - The import list is limited to 20 URLs.
+
+
+### CI run 48132353506 / #306 checkpoint 2026-12-08 18:55 UTC
+
+Code head: `2442fc367d8671dae2edb80e7be7f7bdf67ce170` (the later `D:` log-only commit does not change product code).
+
+Completed jobs:
+- Tests and frontend build — **PASS** (includes Go tests/vet and frontend typecheck/lint/coverage/build).
+- Generated bindings — **PASS**.
+- Targeted race detector — **PASS**.
+- Static and vulnerability analysis — **PASS** (staticcheck and govulncheck).
+- Browser frontend contracts — **PASS**.
+- Wails build (linux/amd64) — **PASS**.
+- Wails build (windows/amd64) — **PASS**.
+- Android build (arm64-v8a) — **PASS**.
+
+Still queued, therefore unresolved and not passes:
+- Wails build (darwin/arm64).
+- iOS build (simulator bundle + device archive).
+- WebKit media contracts.
+
+No executed job failed. No manual workflow dispatch or rerun was performed. The URL-input boundary change is verified by the completed core jobs; platform jobs listed as queued remain unverified.
