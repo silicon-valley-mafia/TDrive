@@ -527,3 +527,21 @@ A possible workaround was to toggle TDrive's existing `SetFileDropEnabled(false)
 - This is a native interception issue, not a missing frontend DOM listener. A webpage drag that also advertises another target such as `text/html` may be distinguishable from a file-manager drag, but that depends on the actual browser/GTK target set and needs manual validation.
 
 **Reviewer decision needed before U3's Linux URL-only drop implementation:** authorize a narrowly scoped Wails beta.22 fork/patch that preserves `file://` path delivery while allowing HTTP(S)/HTML browser payloads through to the renderer, or keep Linux native file drops and use an explicit in-app paste/link gesture for URL-only browser content. The second option does not meet the original browser-drag requirement, so I recommend considering the focused Wails patch if the platform tests confirm the interception. Do not claim Linux webpage image/video URL-only drag works until this is resolved and tested.
+
+
+### CI run 48102973808 / #292 progress 2026-12-08 16:28 UTC
+
+Commit under test: `a7eab7ed8187833df182ce49b4576d6f1a6f8508`. Latest job API snapshot:
+- **Targeted race detector — completed (success).**
+- **Browser frontend contracts — completed (success).**
+- **Static and vulnerability analysis — completed (success).**
+- **Generated bindings — completed (success).**
+- **Wails build (windows/amd64) — completed (success).**
+- **WebKit media contracts — completed (success).**
+- **Tests and frontend build — completed (success).**
+- **Wails build (darwin/arm64) — queued.**
+- **Wails build (linux/amd64) — in_progress.**
+- **Android build (arm64-v8a) — completed (success).**
+- **iOS build (simulator bundle + device archive) — in_progress.**
+
+All seven completed jobs currently report success: race detector, browser frontend contracts, static/vulnerability analysis, generated bindings, Windows build, WebKit media contracts, tests/frontend build, and Android build. Linux Wails build and iOS build are still in progress; macOS Wails build is still queued. The overall workflow has not completed, so U1 is not marked DONE and no move to the next implementation item is recorded yet. No manual rerun or dispatch was made.
