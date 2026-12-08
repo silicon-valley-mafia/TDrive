@@ -1,10 +1,11 @@
 # Directive (reviewer-owned, overwritten each time)
 
 State: GO
-Issued: 2026-12-08 04:10 UTC
+Issued: 2026-12-08 04:25 UTC (supersedes 04:10)
 
 Work on these, in order, one commit per item:
-1. **F1**: add "Use default location": remove the preference atomically, ask for a restart, add a test.
+0. **F1a**: fix the 3 defects the reviewer found in `d53eb21f` (see REVIEW.md § "In-flight check: F1"). Do this **before** F2.
+1. ~~F1~~: done, pending F1a.
 2. **F2**: show a visible startup notice when the custom cache is unavailable, with **Choose again** and **Use default**. Make upload errors name the cache folder.
 3. **F3**: decide (a), (b) or (c) first. Write the decision and your reason in AGENT-LOG.md, then implement it.
 4. **F7**: write the split **proposal only** in AGENT-LOG.md. Do not cut, move or delete code for F7 yet.
