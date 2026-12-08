@@ -1381,6 +1381,28 @@ describe('URL import item cancellation and upload event identity', () => {
         expect(get(uploadActivities)[0].files.map((file) => file.status)).toEqual(['canceled', 'canceled']);
     });
 
+    it('continues after one URL fails and renders the partial-result counts', async () => {
+        mocks.openURLImportModal.mockResolvedValueOnce(items);
+        app.ImportURLToDriveFS
+            .mockResolvedValueOnce({
+                result: { ok: false, error: { code: 'not_found', message: 'The direct file was not found.' } },
+                files: [],
+                failures: [{ index: 0, name: 'one.mp4', message: 'The direct file was not found.', code: 'not_sent', retryable: true }],
+            })
+            .mockResolvedValueOnce({ result: { ok: true }, files: [], failures: [] });
+
+        importURLForCurrentFolder();
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(2));
+        await vi.waitFor(() => expect(get(uploadActivities)[0].status).toBe('failed'));
+
+        expect(get(uploadActivities)[0].files.map((file) => file.status)).toEqual(['failed', 'done']);
+        expect(renderedNotices()).toContainEqual(expect.objectContaining({
+            level: 'error',
+            body: '1 of 2 URLs could not be imported.',
+        }));
+    });
+
     it('maps upload progress ID zero to the current URL, not the first Activity file', async () => {
         let finishSecond = (_result: unknown) => {};
         mocks.openURLImportModal.mockResolvedValueOnce(items);

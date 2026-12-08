@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	encservice "TDrive/backend/services/encryption"
+	fileservice "TDrive/backend/services/file"
 )
 
 func TestOperationErrorCodes(t *testing.T) {
@@ -27,6 +28,7 @@ func TestOperationErrorCodes(t *testing.T) {
 		{name: "permission", err: fs.ErrPermission, code: OperationCodePermissionDenied},
 		{name: "collision", err: fs.ErrExist, code: OperationCodeAlreadyExists},
 		{name: "disk full", err: syscall.ENOSPC, code: OperationCodeInsufficientStorage},
+		{name: "URL cache headroom", err: fileservice.ErrURLDownloadInsufficientStorage, code: OperationCodeInsufficientStorage},
 		{name: "unknown", err: errors.New("localized display text"), code: OperationCodeFailed},
 	}
 

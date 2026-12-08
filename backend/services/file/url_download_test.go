@@ -383,3 +383,121 @@ func TestURLDownloaderMaxBytesDefault(t *testing.T) {
 		t.Fatalf("maximum = %d, want %d", got, URLDownloadMaxBytes)
 	}
 }
+
+
+func TestURLDownloaderRejectsKnownSizeThatWouldConsumeCacheHeadroom(t *testing.T) {
+	const body = "video bytes"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "11")
+		_, _ = io.WriteString(w, body)
+	}))
+	defer server.Close()
+
+	dir := t.TempDir()
+	d := testURLDownloader()
+	d.MaxBytes = 1024
+	d.freeSpaceOverride = func(path string) (uint64, error) {
+		if path != dir {
+			t.Fatalf("space queried for %q, want %q", path, dir)
+		}
+		return urlDownloadMinFreeBytes + uint64(len(body)) - 1, nil
+	}
+	d.dialOverride = localURLDialer(t, server.Listener)
+	_, err := d.Download(context.Background(), testServerURL(t, server, "space.test")+"/video.mp4", dir, nil)
+	if !errors.Is(err, ErrURLDownloadInsufficientStorage) {
+		t.Fatalf("error = %v, want ErrURLDownloadInsufficientStorage", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("staging directory contains entries after preflight rejection: %+v", entries)
+	}
+}
+
+func TestURLDownloaderCapsUnknownLengthToPreserveCacheHeadroom(t *testing.T) {
+	body := strings.Repeat("v", 2<<20)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush() // force an unknown Content-Length/chunked response
+		_, _ = io.WriteString(w, body)
+	}))
+	defer server.Close()
+
+	dir := t.TempDir()
+	d := testURLDownloader()
+	d.MaxBytes = 3 << 20
+	d.freeSpaceOverride = func(string) (uint64, error) {
+		return urlDownloadMinFreeBytes + (700 << 10), nil
+	}
+	d.dialOverride = localURLDialer(t, server.Listener)
+	var stagedBytes int64
+	_, err := d.Download(context.Background(), testServerURL(t, server, "space.test")+"/stream.bin", dir, func(received, total int64) {
+		stagedBytes = received
+	})
+	if stagedBytes == 0 {
+		t.Fatal("expected to stage some bounded bytes before the stream exceeded cache headroom")
+	}
+	if !errors.Is(err, ErrURLDownloadInsufficientStorage) {
+		t.Fatalf("error = %v, want ErrURLDownloadInsufficientStorage", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("partial staging data remains after headroom limit: %+v", entries)
+	}
+}
+
+func TestURLDownloaderAllowsDownloadWithCacheHeadroom(t *testing.T) {
+	const body = "small video"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "11")
+		_, _ = io.WriteString(w, body)
+	}))
+	defer server.Close()
+
+	dir := t.TempDir()
+	d := testURLDownloader()
+	d.MaxBytes = 1024
+	d.freeSpaceOverride = func(string) (uint64, error) {
+		return urlDownloadMinFreeBytes + uint64(len(body)), nil
+	}
+	d.dialOverride = localURLDialer(t, server.Listener)
+	result, err := d.Download(context.Background(), testServerURL(t, server, "space.test")+"/video.mp4", dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(filepath.Dir(result.Path))
+	if result.Size != int64(len(body)) {
+		t.Fatalf("download size = %d, want %d", result.Size, len(body))
+	}
+}
+
+func TestURLDownloaderFailsClosedWhenFreeSpaceCannotBeRead(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "small file")
+	}))
+	defer server.Close()
+
+	dir := t.TempDir()
+	d := testURLDownloader()
+	spaceErr := errors.New("statfs permission denied")
+	d.freeSpaceOverride = func(string) (uint64, error) {
+		return 0, spaceErr
+	}
+	d.dialOverride = localURLDialer(t, server.Listener)
+	_, err := d.Download(context.Background(), testServerURL(t, server, "space.test")+"/video.mp4", dir, nil)
+	if !errors.Is(err, spaceErr) {
+		t.Fatalf("error = %v, want wrapped free-space error %v", err, spaceErr)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("staging directory contains entries after free-space query failed: %+v", entries)
+	}
+}

@@ -28,6 +28,7 @@ const (
 	urlDownloadHeaderTimeout = 20 * time.Second
 	urlDownloadIdleTimeout = 45 * time.Second
 	urlDownloadMaxRedirects = 5
+	urlDownloadMinFreeBytes uint64 = 1 << 30
 )
 
 var (
@@ -37,6 +38,7 @@ var (
 	ErrURLDownloadTimeout = errors.New("download timed out")
 	ErrURLDownloadTooManyRedirects = errors.New("too many redirects")
 	ErrURLDownloadNotDirectFile = errors.New("link does not point to a directly downloadable file")
+	ErrURLDownloadInsufficientStorage = errors.New("not enough free cache space; keep at least 1 GiB available")
 )
 
 type URLDownloadResult struct {
@@ -55,6 +57,9 @@ type URLDownloader struct {
 	// dialOverride is used by package tests to route a validated public dial
 	// target to a local test listener. Production instances leave it nil.
 	dialOverride func(context.Context, string, string) (net.Conn, error)
+	// freeSpaceOverride lets package tests exercise reserve checks without
+	// depending on the runner's actual filesystem capacity.
+	freeSpaceOverride func(string) (uint64, error)
 	MaxBytes int64
 	ConnectTimeout time.Duration
 	HeaderTimeout time.Duration
@@ -174,6 +179,25 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 		return result, ErrURLDownloadNotDirectFile
 	}
 
+	available, spaceErr := d.availableFreeSpace(stagingDir)
+	if spaceErr != nil {
+		return result, fmt.Errorf("check URL import cache space: %w", spaceErr)
+	}
+	if available <= urlDownloadMinFreeBytes {
+		return result, ErrURLDownloadInsufficientStorage
+	}
+	spaceBudget := available - urlDownloadMinFreeBytes
+	effectiveMaxBytes := maxBytes
+	if spaceBudget < uint64(maxBytes) {
+		effectiveMaxBytes = int64(spaceBudget)
+	}
+	if response.ContentLength > 0 && uint64(response.ContentLength) > spaceBudget {
+		return result, ErrURLDownloadInsufficientStorage
+	}
+	if int64(prefixSize) > effectiveMaxBytes {
+		return result, ErrURLDownloadInsufficientStorage
+	}
+
 	stageDir, createErr := os.MkdirTemp(stagingDir, "tdrive-url-import-")
 	if createErr != nil { return result, fmt.Errorf("create private URL staging directory: %w", createErr) }
 	if err = os.Chmod(stageDir, 0o700); err != nil {
@@ -207,7 +231,10 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 		}
 		n, readErr := body.Read(buffer)
 		if n > 0 {
-			if int64(n) > maxBytes-written { return result, ErrURLDownloadTooLarge }
+			if int64(n) > effectiveMaxBytes-written {
+				if effectiveMaxBytes < maxBytes { return result, ErrURLDownloadInsufficientStorage }
+				return result, ErrURLDownloadTooLarge
+			}
 			wn, writeErr := staged.Write(buffer[:n])
 			written += int64(wn)
 			if writeErr != nil { return result, fmt.Errorf("write URL staging file: %w", writeErr) }
@@ -229,6 +256,13 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	result.Size = written
 	result.ContentType = response.Header.Get("Content-Type")
 	return result, nil
+}
+
+func (d *URLDownloader) availableFreeSpace(path string) (uint64, error) {
+	if d.freeSpaceOverride != nil {
+		return d.freeSpaceOverride(path)
+	}
+	return availableDiskSpace(path)
 }
 
 type idleTimeoutReader struct {

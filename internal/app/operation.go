@@ -176,6 +176,8 @@ func operationErrorCode(err error) OperationErrorCode {
 		return OperationCodePermissionDenied
 	case errors.Is(err, fs.ErrExist):
 		return OperationCodeAlreadyExists
+	case errors.Is(err, fileservice.ErrURLDownloadInsufficientStorage):
+		return OperationCodeInsufficientStorage
 	case errors.Is(err, syscall.ENOSPC):
 		return OperationCodeInsufficientStorage
 	case errors.Is(err, fileservice.ErrFileTooLarge):

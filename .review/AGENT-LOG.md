@@ -430,3 +430,26 @@ GitHub concluded the workflow as `failure` because Darwin, iOS and WebKit were c
 - The current batch continues to the next URL after a structured per-item failure, but there is no regression test for “first URL fails, second URL still uploads”. Add this alongside the partial-failure outcome test.
 - Found a concrete summary-copy defect: `uploadURLBatch` calls `desktopText('${failuresCount} of ${items.length} URLs could not be imported.')`. `desktopText` interpolates named `{key}` placeholders only when a values object is supplied; the JavaScript `${...}` text inside a single-quoted string is literal. The user sees unexpanded placeholders. Correct to named placeholders with `{failed}` and `{total}` values and add a test asserting the rendered “1 of 2” summary.
 
+
+
+### U1 cache-headroom and partial-failure fix 2026-12-08 15:20 UTC
+
+- Added a platform-aware free-space query for Unix-like systems (including Linux, Android, macOS and iOS) using `unix.Statfs`, and Windows using `GetDiskFreeSpaceEx`. The unsupported-platform fallback fails closed.
+- The downloader now preserves 1 GiB of available cache space: it rejects a known Content-Length before staging when the response would consume the reserve, and bounds unknown-length streaming to the free space above that reserve. A failed preflight leaves no staging directory; a streamed headroom failure removes partial staging through the existing deferred cleanup. The Wails operation maps this specific error to the existing `insufficient_storage` code.
+- Added Go regressions `TestURLDownloaderRejectsKnownSizeThatWouldConsumeCacheHeadroom`, `TestURLDownloaderCapsUnknownLengthToPreserveCacheHeadroom`, and `TestURLDownloaderAllowsDownloadWithCacheHeadroom`.
+- Fixed partial-failure notification interpolation to named `{failed}` / `{total}` placeholders, and added frontend coverage `continues after one URL fails and renders the partial-result counts`. It asserts the second URL still reaches the backend, the first stays failed, the second completes, and the user sees the rendered `1 of 2` count.
+- These tests are new regression checks and have not yet run in CI. Per reviewer F7, code is committed with `[skip ci]` during the runner hold; one unsuppressed CI-triggering push is required after 17:45 UTC.
+
+
+## Strings to localize (U1 cache headroom and partial-failure feedback, 2026-12-08 15:20 UTC)
+- not enough free cache space; keep at least 1 GiB available
+- Some URL imports failed
+- {failed} of {total} URLs could not be imported.
+
+
+### U1 cache-space follow-up 2026-12-08 15:24 UTC
+
+- Strengthened `TestURLDownloaderCapsUnknownLengthToPreserveCacheHeadroom` to use a 2 MiB chunked response against a 700 KiB post-reserve budget. It asserts some bytes were staged before the cap was exceeded, then verifies the downloader removes the partial staging directory.
+- Added `TestURLDownloaderFailsClosedWhenFreeSpaceCannotBeRead` to verify statfs/API errors do not bypass the reserve and leave no staged files.
+- Added the `URL cache headroom` case to `TestOperationErrorCodes` so the insufficient-storage domain error is confirmed to map to the stable `insufficient_storage` control code.
+- Local build/test limitation: this checkout requires Go `1.26.11` (`go.mod:3`), while the available local toolchain is Go `1.23.2`; the container also cannot resolve github.com to fetch the required toolchain/modules. No local Go build/test result is claimed. The current reviewer F7 hold remains in effect, so the next CI validation is still deferred until the authorized unsuppressed push after 17:45 UTC.

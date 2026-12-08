@@ -800,7 +800,7 @@ async function uploadURLBatch(items: URLImportItem[], parentID: string, encrypt:
             state.cancelingUpload = false;
             invalidateTransferCaches();
             if (failuresCount > 0) {
-                notify({ level: 'error', title: desktopText('Some URL imports failed'), body: desktopText('${failuresCount} of ${items.length} URLs could not be imported.') });
+                notify({ level: 'error', title: desktopText('Some URL imports failed'), body: desktopText('{failed} of {total} URLs could not be imported.', { failed: failuresCount, total: items.length }) });
             }
         }
     } finally {
