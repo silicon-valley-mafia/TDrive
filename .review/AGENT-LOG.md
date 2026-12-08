@@ -190,3 +190,37 @@ Safety rules:
 - Do not touch persistent app data, user-selected folders, download destinations or session-only `os.TempDir()` workspaces.
 
 This replaces the earlier idea of deleting the cache directly in the Settings callback, which would race live cache services. Tests will cover cleanup on a different volume, preserving the current root, marker mismatch, and retry after remount.
+
+
+### CI run 259 results — head 3689da562c8b307f3fb09a58a80cb6b74e124144
+Run: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48020788646
+Overall conclusion: **cancelled**. Job-level conclusions returned by GitHub:
+
+| Job | Conclusion |
+|---|---|
+| Android build (arm64-v8a) | success |
+| iOS build (simulator bundle + device archive) | cancelled |
+| Browser frontend contracts | success |
+| Wails build (darwin/arm64) | cancelled |
+| Wails build (windows/amd64) | success |
+| Wails build (linux/amd64) | cancelled |
+| Generated bindings | success |
+| Static and vulnerability analysis | success |
+| Tests and frontend build | success |
+| WebKit media contracts | success |
+| Targeted race detector | success |
+| Windows Store sideload package | cancelled |
+
+The successful Linux Wails job steps before cancellation included native cache/auth/media tests, biometric tests, daemon/mount/folder-download tests, platform vet, CLI build and offline JSON smoke, and the Linux Wails app build. AppImage packaging/smoke was cancelled. The Windows job completed its native tests, daemon/mount/download tests, CLI package/smoke, Wails app build, package identity checks and installer. No failing job was reported; platform coverage remains incomplete because jobs were cancelled.
+
+### F2a-3 classification correction
+The commit `3689da562c8b307f3fb09a58a80cb6b74e124144` fixes the Wails test mock to serialize void method success as JSON `null`. This is **F2a-3**, not review item F8. The real F8 remains deferred as directed.
+
+### CI budget exception disclosure for the next review
+After run 259, code commits were pushed without the required `[skip ci]` on non-fourth commits. GitHub created:
+- Run 260: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48021987382 — cancelled
+- Run 261: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48022045370 — cancelled
+- Run 262: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48022093680 — cancelled
+- Run 263: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48022162727 — queued at the time checked, on head `15995739cb0543086183f72b68ac6069d49bff9e`
+
+These additional runs were not manually dispatched or rerun. The latest datadir test commit `c77e640ccdb2c75c30f19be009509d3467f06fd6` used `[skip ci]`. I will respect the revised 4-code-commit batch for subsequent work and will not dispatch any workflow manually.
