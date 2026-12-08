@@ -264,3 +264,9 @@ No workflow was manually dispatched or rerun. The generated-binding issue from r
 - Run #280 (`48071231822`) confirmed the only started-job failure is ESLint's unused import of `MAX_URL_IMPORT_ITEMS` in `frontend/src/ui/modals/UrlImportModal.svelte:5`; the modal uses the parser result's `exceededLimit` state and doesn't need the constant directly.
 - Removed only that unused name from the import. This is a source-level lint correction; the test that demonstrates the prior defect is the CI lint result in run #280. It has not yet been re-run after the fix.
 - The generated Wails binding relocation remains the exact location emitted by Wails beta.22 and passed run #280's freshness check. All started jobs in #280 other than the lint gate passed; queued macOS, iOS and WebKit jobs were not started.
+
+
+### 13:56 UTC progress
+
+- CI run #281 (`48073624908`) has passed generated bindings, browser contracts, race detector, static/vulnerability analysis, Android, and the Windows Wails/installer job. Linux Wails has passed its build and is still in AppImage smoke testing. WebKit, macOS Wails, and iOS remain queued.
+- The main frontend test job passed typecheck and lint but failed Vitest coverage: 8 test files / 48 tests hit Vitest's strict mock-export check because their generated app binding mocks omit `ImportURLToDriveFS`. 2,297 tests passed. I identified the eight affected mock factories and prepared only the missing no-op export stubs; I am holding that code commit until run #281 finishes.
