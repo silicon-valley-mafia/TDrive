@@ -545,3 +545,19 @@ Commit under test: `a7eab7ed8187833df182ce49b4576d6f1a6f8508`. Latest job API sn
 - **iOS build (simulator bundle + device archive) — in_progress.**
 
 All seven completed jobs currently report success: race detector, browser frontend contracts, static/vulnerability analysis, generated bindings, Windows build, WebKit media contracts, tests/frontend build, and Android build. Linux Wails build and iOS build are still in progress; macOS Wails build is still queued. The overall workflow has not completed, so U1 is not marked DONE and no move to the next implementation item is recorded yet. No manual rerun or dispatch was made.
+
+
+### Bug hunt U2 — Activity aggregate accounting 2026-12-08 16:31 UTC
+
+Static audit of the committed URL batch runner found a progress-accounting defect:
+
+- `frontend/src/modules/transfers.ts:725-730,788-793` sends `bytes: done + allFailures.length` and `total: items.length` after items settle. These are file counts, not byte counts.
+- The same runner's per-file `url_import_progress` callback at `:737-744` reuses one aggregate transfer ID but supplies only the current file's `received/total`. It does not add previously completed files' bytes.
+- `frontend/src/modules/notif-bell.ts:174-240` treats `bytes` and `total` as byte quantities and keeps both monotonic with `Math.max`; it cannot interpret the current item count as byte progress or reset the figures for the next URL.
+- `frontend/src/ui/notifications/transfer-view.ts:226-232` renders `itemsDone/itemsTotal` as the file-count figure, and otherwise renders `bytes/total` or `bytes so far`. The URL batch runner never supplies `itemsDone/itemsTotal`, so an immediate 404 can display e.g. `1 B of 2 B`, while later downloads can make the byte figure represent the largest individual source rather than cumulative batch bytes.
+
+**Focused correction queued:** maintain a cumulative completed-byte counter plus the current item's received bytes; use the aggregate transfer's `bytes` field only for that cumulative byte total, omit `total` unless a true batch byte total is known, and supply `itemsDone/itemsTotal` on every aggregate update. Add a DOM/store regression for (a) an immediate failure before any progress event and (b) two differently sized sequential URLs, proving the row says file counts correctly and cumulative bytes never move backwards or regress to an item count.
+
+Additional U2 resource-limit gap remains: the UI/parser caps 20 URLs and the backend caps each URL at 2,000,000,000 bytes, but there is no backend-enforced aggregate per-batch acquisition quota. Serialized acquisition and per-write 1 GiB free-space reserve limit simultaneous staging pressure, but they do not equal the 8 GiB aggregate-intake budget described in the design. Resolve this as a separate bounded backend batch-budget item; do not rely on a renderer-only counter.
+
+No code changed in this audit; U1 CI run #292 is still the first queue item and must finish before the U2 correction is pushed.
