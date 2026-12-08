@@ -30,6 +30,8 @@ const app = vi.hoisted(() => ({
     DownloadFile: vi.fn(),
     ImportPathsWithRetryForDrive: vi.fn(),
     ImportURLToDriveFS: vi.fn(),
+    BeginURLImportBatch: vi.fn(),
+    EndURLImportBatch: vi.fn(),
     CancelUpload: vi.fn(),
     RetryImportedFilesForDrive: vi.fn(),
     ReleaseUploadSources: vi.fn(),
@@ -110,6 +112,8 @@ beforeEach(() => {
     // The backend answers a flush with its token once earlier events are out.
     app.FlushEvents.mockImplementation(async (token: string) => { eventListeners.get('events_flushed')?.(token); });
     app.ImportURLToDriveFS.mockResolvedValue({ result: { ok: true }, files: [], failures: [] });
+    app.BeginURLImportBatch.mockResolvedValue('test-url-batch-id');
+    app.EndURLImportBatch.mockResolvedValue(undefined);
     app.CancelUpload.mockResolvedValue(undefined);
     mocks.openURLImportModal.mockResolvedValue(null);
 
@@ -1451,7 +1455,9 @@ describe('URL import item cancellation and upload event identity', () => {
         await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(2));
         const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
         await vi.waitFor(() => expect(get(uploadActivities)[0]?.status).toBe('done'));
-        expect(app.ImportURLToDriveFS).toHaveBeenNthCalledWith(2, items[1].url, '', false, 1);
+        expect(app.BeginURLImportBatch).toHaveBeenCalledOnce();
+        expect(app.EndURLImportBatch).toHaveBeenCalledOnce();
+        expect(app.ImportURLToDriveFS).toHaveBeenNthCalledWith(2, items[1].url, '', false, 1, 'test-url-batch-id');
         expect(mocks.markTransferDone).toHaveBeenCalledWith(expect.objectContaining({ direction: 'up', status: 'canceled' }));
     });
 

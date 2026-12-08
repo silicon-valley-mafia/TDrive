@@ -89,7 +89,8 @@ type App struct {
 	fileDropMu      sync.Mutex
 	fileDropEnabled bool
 
-	transfers transferState
+	transfers            transferState
+	urlImportBatchBudget urlImportBatchBudget
 
 	// The domains lifted out of App into their own bound services. They are
 	// built once in initServices; see services.go for the graph and for
@@ -341,10 +342,21 @@ func urlFailureName(raw string) string {
 	return name
 }
 
+// BeginURLImportBatch creates a backend-owned 8 GiB cumulative acquisition budget.
+func (a *App) BeginURLImportBatch() (string, error) {
+	return a.urlImportBatchBudget.begin()
+}
+
+// EndURLImportBatch releases the backend-owned acquisition budget.
+func (a *App) EndURLImportBatch(batchID string) {
+	a.urlImportBatchBudget.end(batchID)
+}
+
 // ImportURLToDriveFS acquires one direct HTTP(S) resource and sends it through
 // the same upload service as a locally selected file. The upload cancellation
 // slot covers acquisition and Telegram transfer so CancelUpload stops either.
-func (a *App) ImportURLToDriveFS(rawURL, parentID string, encrypt bool, expectedChannelID int64) UploadResult {
+// batchID is an opaque token returned by BeginURLImportBatch.
+func (a *App) ImportURLToDriveFS(rawURL, parentID string, encrypt bool, expectedChannelID int64, batchID string) UploadResult {
 	if expectedChannelID == 0 || a.ActiveChannelID() != expectedChannelID {
 		err := errors.New("upload destination changed")
 		return UploadResult{Result: operationFailureMessage(err, "Switch back to the original drive before importing this URL"), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
@@ -353,6 +365,12 @@ func (a *App) ImportURLToDriveFS(rawURL, parentID string, encrypt bool, expected
 	if err != nil {
 		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
 	}
+	remaining, consumeBatchBytes, releaseBatch, err := a.urlImportBatchBudget.acquire(batchID)
+	if err != nil {
+		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
+	}
+	defer releaseBatch()
+
 	ctx, finish := a.transfers.begin(a.ctx, uploadTransfer)
 	defer finish()
 	if err := ctx.Err(); err != nil {
@@ -363,7 +381,12 @@ func (a *App) ImportURLToDriveFS(rawURL, parentID string, encrypt bool, expected
 		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
 	}
 	lastProgressAt := time.Time{}
-	download, err := fileservice.NewURLDownloader().Download(ctx, rawURL, cacheDir, func(received, total int64) {
+	downloader := fileservice.NewURLDownloader()
+	if remaining < fileservice.URLDownloadMaxBytes {
+		downloader.MaxBytes = remaining
+	}
+	downloader.ConsumeBytes = consumeBatchBytes
+	download, err := downloader.Download(ctx, rawURL, cacheDir, func(received, total int64) {
 		now := time.Now()
 		if !lastProgressAt.IsZero() && now.Sub(lastProgressAt) < 200*time.Millisecond && (total <= 0 || received < total) {
 			return
@@ -372,6 +395,9 @@ func (a *App) ImportURLToDriveFS(rawURL, parentID string, encrypt bool, expected
 		a.emit("url_import_progress", received, total)
 	})
 	if err != nil {
+		if remaining < fileservice.URLDownloadMaxBytes && errors.Is(err, fileservice.ErrURLDownloadTooLarge) {
+			err = errURLImportBatchLimit
+		}
 		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
 	}
 	a.emit("url_import_progress", download.Size, download.Size)

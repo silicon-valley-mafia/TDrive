@@ -6,7 +6,7 @@
 // Completed transfers stay in the bell's "Recent" panel until cleared.
 
 import { invalidateFolderIndex, state, setTransferDirectionActive, type DownloadQueueItem, type UploadTransfer } from '../state';
-import { cancelUpload, createFolderForDrive, downloadFile, downloadFolder, flushRuntimeEvents, isAndroidPlatform, isMobilePlatform, onRuntimeEvent, planImport, pauseUploads, resumeUploads, selectFiles, selectFolder, retryUploadToDriveFs, importURLToDriveFs, retryImportedFilesForDrive, importPathsForDrive, releaseUploadSources, type RuntimeEventMap, type RuntimeUnsubscribe } from '../api';
+import { cancelUpload, createFolderForDrive, downloadFile, downloadFolder, endURLImportBatch, beginURLImportBatch, flushRuntimeEvents, isAndroidPlatform, isMobilePlatform, onRuntimeEvent, planImport, pauseUploads, resumeUploads, selectFiles, selectFolder, retryUploadToDriveFs, importURLToDriveFs, retryImportedFilesForDrive, importPathsForDrive, releaseUploadSources, type RuntimeEventMap, type RuntimeUnsubscribe } from '../api';
 import { canSaveToDownloads, saveToDownloads } from './android-downloads';
 import { rememberDownloadSharePath } from '../ui/mobile/mobile-shell-store';
 import { get } from 'svelte/store';
@@ -719,6 +719,15 @@ function uploadActivity(destination: UploadDestination, paths: string[], encrypt
 
 async function uploadURLBatch(items: URLImportItem[], parentID: string, encrypt: boolean, target: UploadDestination, activityId: string): Promise<void> {
     const generation = transferSurfaceGeneration;
+    let batchID: string;
+    try {
+        batchID = await beginURLImportBatch();
+    } catch (error) {
+        if (generation === transferSurfaceGeneration) {
+            notify({ level: 'error', title: desktopText('Some URL imports failed'), body: backendErrorNotice(error) });
+        }
+        throw error;
+    }
     const { driveId } = target;
     const run: ActiveURLImportRun = {
         activityId,
@@ -780,7 +789,7 @@ async function uploadURLBatch(items: URLImportItem[], parentID: string, encrypt:
                 updateURLImportAggregateProgress(run);
             });
             try {
-                const result = await withEventsDelivered(importURLToDriveFs(item.url, parentID, encrypt, driveId));
+                const result = await withEventsDelivered(importURLToDriveFs(item.url, parentID, encrypt, driveId, batchID));
                 if (generation !== transferSurfaceGeneration) return;
 
                 const operationCanceled = !result.result.ok && result.result.error.code === 'canceled';
@@ -857,6 +866,13 @@ async function uploadURLBatch(items: URLImportItem[], parentID: string, encrypt:
                 state.uploadBatch = null;
                 state.cancelingUpload = false;
                 void sessionUploadQueue.wake();
+            }
+        }
+        try {
+            await endURLImportBatch(batchID);
+        } catch (error) {
+            if (generation === transferSurfaceGeneration) {
+                notify({ level: 'error', title: desktopText('Some URL imports failed'), body: backendErrorNotice(error) });
             }
         }
     }

@@ -690,3 +690,43 @@ func TestURLDownloaderRejectsOversizedURLInput(t *testing.T) {
 		t.Fatalf("error = %v, want ErrURLDownloadInvalid before parsing or network access", err)
 	}
 }
+
+
+func TestURLDownloaderChargesBatchBytesBeforeStagingWrites(t *testing.T) {
+	body := strings.Repeat("x", 200<<10)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Disposition", `attachment; filename="batch.bin"`)
+		_, _ = io.WriteString(w, body)
+	}))
+	defer server.Close()
+
+	budgetLimit := int64(150 << 10)
+	var consumed int64
+	budgetErr := errors.New("batch quota exhausted")
+	d := testURLDownloader()
+	d.MaxBytes = int64(len(body))
+	d.ConsumeBytes = func(count int64) error {
+		if count < 0 || count > budgetLimit-consumed {
+			return budgetErr
+		}
+		consumed += count
+		return nil
+	}
+	d.dialOverride = localURLDialer(t, server.Listener)
+	dir := t.TempDir()
+
+	_, err := d.Download(context.Background(), testServerURL(t, server, "batch.test")+"/file.bin", dir, nil)
+	if !errors.Is(err, budgetErr) {
+		t.Fatalf("download error = %v, want batch quota error", err)
+	}
+	if consumed > budgetLimit {
+		t.Fatalf("charged %d bytes, exceeded %d-byte quota", consumed, budgetLimit)
+	}
+	entries, readErr := os.ReadDir(dir)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("staging leftovers after quota rejection: %+v", entries)
+	}
+}

@@ -58,6 +58,8 @@ type URLIPResolver interface {
 
 type URLDownloader struct {
 	Resolver URLIPResolver
+	// ConsumeBytes charges a chunk to an owning batch before it is written to
+	// staging. Returning an error aborts and removes the partial stage.
 	// dialOverride is used by package tests to route a validated public dial
 	// target to a local test listener. Production instances leave it nil.
 	dialOverride func(context.Context, string, string) (net.Conn, error)
@@ -65,6 +67,7 @@ type URLDownloader struct {
 	// depending on the runner's actual filesystem capacity.
 	freeSpaceOverride func(string) (uint64, error)
 	MaxBytes int64
+	ConsumeBytes func(int64) error
 	ConnectTimeout time.Duration
 	HeaderTimeout time.Duration
 	IdleTimeout time.Duration
@@ -239,6 +242,11 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 		if n > 0 {
 			if int64(n) > maxBytes-written {
 				return result, ErrURLDownloadTooLarge
+			}
+			if d.ConsumeBytes != nil {
+				if budgetErr := d.ConsumeBytes(int64(n)); budgetErr != nil {
+					return result, budgetErr
+				}
 			}
 			// Re-check before every bounded write: another process can consume
 			// cache space while this response is streaming.

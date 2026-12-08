@@ -69,13 +69,25 @@ type URLImportBinding = (
     rawURL: string,
     parentID: string,
     encrypt: boolean,
-    expectedChannelID: number
+    expectedChannelID: number,
+    batchID: string
 ) => ReturnType<typeof rawRetryUploadToDriveFs>;
+
+type BeginURLImportBatchBinding = () => Promise<string>;
+type EndURLImportBatchBinding = (batchID: string) => Promise<void>;
 
 const rawImportURLToDriveFs = Reflect.get(
     appBindingNamespace,
     "ImportURLToDriveFS"
 ) as URLImportBinding;
+const rawBeginURLImportBatch = Reflect.get(
+    appBindingNamespace,
+    "BeginURLImportBatch"
+) as BeginURLImportBatchBinding;
+const rawEndURLImportBatch = Reflect.get(
+    appBindingNamespace,
+    "EndURLImportBatch"
+) as EndURLImportBatchBinding;
 
 export function normalizeEncryptionStatus(value: unknown): EncryptionStatusView {
     const raw = asRecord(value);
@@ -298,8 +310,18 @@ export async function retryUploadToDriveFs(paths: string[], parentIds: string[],
     return normalizeUploadResult(await invokeBackend(rawRetryUploadToDriveFs, paths, parentIds, encrypt, expectedChannelId), paths.length);
 }
 
-export async function importURLToDriveFs(rawURL: string, parentId: string, encrypt: boolean, expectedChannelId: number): Promise<UploadResult> {
-    return normalizeUploadResult(await invokeBackend(rawImportURLToDriveFs, rawURL, parentId, encrypt, expectedChannelId), 1);
+export async function beginURLImportBatch(): Promise<string> {
+    const batchID = await invokeBackend(rawBeginURLImportBatch);
+    if (typeof batchID !== "string" || !batchID) throw new Error("The backend did not create a URL import batch.");
+    return batchID;
+}
+
+export async function endURLImportBatch(batchID: string): Promise<void> {
+    await invokeBackend(rawEndURLImportBatch, batchID);
+}
+
+export async function importURLToDriveFs(rawURL: string, parentId: string, encrypt: boolean, expectedChannelId: number, batchID: string): Promise<UploadResult> {
+    return normalizeUploadResult(await invokeBackend(rawImportURLToDriveFs, rawURL, parentId, encrypt, expectedChannelId, batchID), 1);
 }
 
 export async function retryImportedFilesForDrive(files: ImportRetryFile[], encrypt: boolean, expectedChannelId: number): Promise<UploadResult> {
