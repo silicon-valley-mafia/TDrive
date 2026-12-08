@@ -685,3 +685,21 @@ A further pass over the two event paths shows that the URL batch's aggregate not
 - Consequently, after the HTTP download reports its last byte, the aggregate bell bar can remain at roughly the end of the acquisition phase while the Telegram send continues; the detailed Activity file row advances correctly, but the aggregate progress bar does not.
 
 Include both stages in the focused U2 aggregate-progress correction: keep completed bytes and `itemsDone/itemsTotal` as separate monotonic figures, and have the currently active item's upload progress advance the batch's aggregate percentage after acquisition completes. Keep the progress model monotonic across sequential items and preserve cancellation/failure settlement. Add a regression with an active second URL: emit final `url_import_progress`, then `upload_progress` at partial and 100%, and assert the aggregate transfer progress moves forward before the bridge call resolves. This supplements the earlier immediate-failure and cumulative-byte cases. No product code changed in this finding.
+
+
+### 17:24 UTC progress
+
+CI run [48112722782](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48112722782) remains active on U1 commit `75da4a2b82ded682665660d5e797974ec2bf6a1a`. Latest job snapshot:
+- Browser frontend contracts: completed (success)
+- Android build (arm64-v8a): completed (success)
+- Wails build (darwin/arm64): in_progress
+- Generated bindings: completed (success)
+- Static and vulnerability analysis: completed (success)
+- Targeted race detector: completed (success)
+- Wails build (linux/amd64): completed (success)
+- Tests and frontend build: completed (success)
+- WebKit media contracts: completed (cancelled)
+- Wails build (windows/amd64): completed (success)
+- iOS build (simulator bundle + device archive): queued
+
+All completed jobs are successful except WebKit media contracts, which ended **cancelled** (not a pass). The macOS Wails job is still building the app; its native biometric, daemon/mount/folder-download tests, platform vet, CLI build/smoke, media runtime, cache invalidation and signing-isolation steps all passed. iOS remains queued. No failures are reported. U1 is not marked DONE yet.
