@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -162,5 +163,20 @@ func TestBudgetLimitDecreaseBelowUsageBlocksUntilRelease(t *testing.T) {
 	}
 	if got := budget.Used(); got != 0 {
 		t.Fatalf("used = %d after release, want 0", got)
+	}
+}
+
+func TestProcessBudgetLimitChangeAcrossSynctestBoundary(t *testing.T) {
+	budget := ProcessBudget()
+	previousLimit := budget.Limit()
+	used := budget.Used()
+
+	synctest.Test(t, func(t *testing.T) {
+		budget.SetLimit(used + 1024)
+	})
+	// Restore outside the bubble. This must not close a channel created inside it.
+	budget.SetLimit(previousLimit)
+	if got := budget.Limit(); got != previousLimit {
+		t.Fatalf("process budget limit = %d, want restored limit %d", got, previousLimit)
 	}
 }

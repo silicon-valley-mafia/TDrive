@@ -18,10 +18,10 @@ var (
 // process-local: GUI and daemon use the same implementation, while processlock
 // ensures only one of them owns the account data directory at a time.
 type Budget struct {
-	mu      sync.Mutex
-	limit   uint64
-	used    uint64
-	changed chan struct{}
+	mu    sync.Mutex
+	cond  *sync.Cond
+	limit uint64
+	used  uint64
 }
 
 // Reservation represents bytes admitted by a Budget. Release is idempotent;
@@ -35,7 +35,9 @@ type Reservation struct {
 // NewBudget creates an isolated budget. It is useful for package-owned budgets
 // and tests; application code should normally use ProcessBudget.
 func NewBudget(limit uint64) *Budget {
-	return &Budget{limit: limit, changed: make(chan struct{})}
+	budget := &Budget{limit: limit}
+	budget.cond = sync.NewCond(&budget.mu)
+	return budget
 }
 
 var processBudget = NewBudget(desktopFallbackMiB * MiB * 70 / 100)
@@ -101,27 +103,29 @@ func (b *Budget) Reserve(ctx context.Context, bytes uint64) (*Reservation, error
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	for {
+	// Cond.Wait has no context variant. Broadcast when ctx is cancelled; a
+	// sync.Cond can be signalled safely across testing/synctest bubble boundaries.
+	stop := context.AfterFunc(ctx, func() {
 		b.mu.Lock()
+		b.notifyLocked()
+		b.mu.Unlock()
+	})
+	defer stop()
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if bytes > b.limit {
-			limit := b.limit
-			b.mu.Unlock()
-			return nil, fmt.Errorf("%w: requested %d bytes, limit %d", ErrReservationTooLarge, bytes, limit)
+			return nil, fmt.Errorf("%w: requested %d bytes, limit %d", ErrReservationTooLarge, bytes, b.limit)
 		}
 		if b.used <= b.limit && bytes <= b.limit-b.used {
 			b.used += bytes
-			reservation := &Reservation{budget: b, bytes: bytes}
-			b.mu.Unlock()
-			return reservation, nil
+			return &Reservation{budget: b, bytes: bytes}, nil
 		}
-		changed := b.changed
-		b.mu.Unlock()
-
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-changed:
-		}
+		b.condLocked().Wait()
 	}
 }
 
@@ -146,6 +150,12 @@ func (r *Reservation) Release() {
 }
 
 func (b *Budget) notifyLocked() {
-	close(b.changed)
-	b.changed = make(chan struct{})
+	b.condLocked().Broadcast()
+}
+
+func (b *Budget) condLocked() *sync.Cond {
+	if b.cond == nil {
+		b.cond = sync.NewCond(&b.mu)
+	}
+	return b.cond
 }
