@@ -794,3 +794,50 @@ Other checked edges: `segmentRangeBytes` rejects negative, empty, reversed and o
 ### Scope decision requested from the owner
 
 The requested R1-CI-3 gate is green on Linux and Windows (and the internal/app race job passes), while staticcheck is red only on the tested parent and its one-line dead-wrapper correction is now in the branch. Before adding more RAM-guard code, the owner should decide which of the listed protections should remain in this custom-cache-location PR versus move to a dedicated memory-budget PR. If the budget work stays here, the two additional source/output accounting findings above should be fixed and tested before calling R2 complete.
+
+## R1-CI-3 Linux/Windows closeout and budget scope inventory — 2026-12-08 17:34 UTC
+
+### Run 48117569582 (tested head `267fbdfc7881be2948e453be853e6e6387c19d4f`)
+
+| Job | Result | Notes |
+|---|---|---|
+| Tests and frontend build | **success** | Go suite, frontend checks/build and vet all completed. |
+| Targeted race detector | **success** | Full configured race package set, including verbose `internal/app`, passed. This is the first green race run after the synctest fatal. |
+| Wails Linux | **success** | Native tests, CLI, Wails app and AppImage smoke/package completed. |
+| Wails Windows | **success** | Native tests, CLI and installer/package steps completed. |
+| Android build | **success** | - |
+| Browser frontend contracts | **success** | Production browser contracts and WebKit gallery tests completed. |
+| Generated bindings | **success** | - |
+| Static and vulnerability analysis | **failure** | Staticcheck only: `backend/services/file/upload_single.go:166:6: func reservePhotoSnapshot is unused (U1000)`. |
+| Wails macOS, iOS, standalone WebKit media contracts | **queued** | No result claimed; runner availability still pending. |
+
+### Staticcheck correction already present on current branch
+
+Current PR head is `b22ab22739da264521a31727773c7faa3af94886`, parent `92403f8e42329c80a8a28d637977b7cb620d1dd3`. Commit `b22ab227` (`fix: remove unused photo snapshot reservation wrapper [skip ci]`) removes the exact unused wrapper. Verified current `backend/services/file/upload_single.go` no longer defines `reservePhotoSnapshot`; production retains `reservePhotoSnapshotWithBudget` and `photoSnapshotBudgetForUploads` with the ProcessBudget fallback. Thus the sole staticcheck failure in run 481175 is on an older head and the current branch has the exact fix. No new CI has yet tested that change, owing to the four-code-commit cadence; it remains the first code commit after run 481175.
+
+### Synctest result and audit
+
+- The original process-global notifier fatal is no longer reproduced by the run's tests/frontend, race, Linux or Windows results.
+- The only upload synctest path with photo files injects a `NewBudget` created inside the bubble into the Service's `photoSnapshotBudget` test seam.
+- The test-only `TestBudgetWaiterWakesInsideSynctestBubble` creates its own budget, waiter and release inside one synctest bubble.
+- The remaining `internal/app` synctest tests only exercise readiness and shutdown and do not call `ServiceStartup`, memory preference application, or a backend media service.
+- File-upload concurrency synctests use text sources; backup-rendition synctest uses the worker's own local rendition budget. No other synctest use of `ProcessBudget`/global `SetLimit` remains in the scanned `internal/app` and `backend/services/file` test paths.
+- Keep the truthful `sync.Cond` comment: its waiters/signallers must remain inside the same synctest bubble; do not signal a bubble-owned Budget from test cleanup/outside.
+
+### Budget/memory additions for owner decision (no new work until CI green)
+
+These additions were made during R2 and need an owner decision on whether they remain in this custom-cache-location PR or move to a dedicated memory-management PR:
+
+1. **Process-wide admission budget (70% of the configured effective limit):** provides blocking/cancellable reservations, non-blocking reservations, and idempotent release. It is intended to bound TDrive-managed transient working sets independently of the Go runtime soft heap target.
+2. **Aggregate media range cache (64 MiB LRU per media Service):** shares block residency across sessions instead of multiplying a 64 MiB cache per video/audio session; cache entries hold budget reservations and release them on LRU eviction/service close.
+3. **Direct-image / preview pixel reservation:** charges a conservative four bytes per source pixel before original decode. When a direct image cannot fit the remaining budget, the viewer may receive a bounded JPEG preview with its own decoded-surface reservation; the session releases the reservation on close.
+4. **Thumbnail source and pixel reservations:** bounds compressed source snapshots (including a potential JNI copy) and the RGBA working surface before Go, ImageIO or BitmapFactory decode/sampling. Metadata-only probes preserve native HEIC/HEIF support without allocating the pixel bitmap before admission.
+5. **fMP4 remux segment bound:** caps source cluster ingestion and encoded segment output, reserving source/output working memory and keeping the reservation alive through HTTP write so the muxer cannot grow unbounded buffers.
+6. **Photo upload snapshot reservation:** reserves the immutable photo-byte snapshot used by upload and native derivative generation; prevents source mutation between upload and derivative creation while bounding that additional in-memory copy.
+7. **Download and preview buffer reservations:** reserves bounded download/preview working sets before materialization so large file/preview transfers do not bypass the same process admission budget.
+
+The budget additions protect against per-session cache multiplication, full-resolution image/thumbnail decode spikes, large remux buffers, photo snapshot duplication, and download/preview working-set spikes. They do not control external memory owned by WebView, mpv or native codecs; the Go runtime soft memory limit is also not a hard cap on process RSS.
+
+### Current gate and scope
+
+Linux, Windows, main Go/frontend tests and race are green. Do not add another feature or expand memory-management scope. The staticcheck wrapper correction is present but still needs a CI run on current head; macOS/iOS/WebKit are queued. The owner can decide whether to retain the 7 memory-budget changes here or split them after the next current-head validation.
