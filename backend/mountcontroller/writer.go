@@ -4,13 +4,13 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strconv"
 
 	"TDrive/backend"
 	"TDrive/backend/core"
 	"TDrive/backend/mountadapter"
+	"TDrive/backend/datadir"
 	"TDrive/backend/mountdav"
 	"TDrive/backend/mountfs"
 	"TDrive/backend/mountwrite"
@@ -79,9 +79,9 @@ func (builder engineWriterBuilder) Build(ctx context.Context, drive Drive, files
 	if err != nil {
 		return nil, fmt.Errorf("%w: writable Telegram adapter is unavailable", ErrInvalidConfiguration)
 	}
-	cacheRoot, err := os.UserCacheDir()
+	cacheRoot, err := datadir.CacheDir()
 	if err != nil {
-		return nil, fmt.Errorf("%w: writable cache directory is unavailable", ErrInvalidConfiguration)
+		return nil, fmt.Errorf("%w: writable cache directory is unavailable: %w", ErrInvalidConfiguration, err)
 	}
 
 	canonical, err := mountadapter.New(ctx, mountadapter.Config{
