@@ -96,3 +96,10 @@ Head after this round: pending commit SHA (recorded in the commit response)
 
 Disagreements / questions:
 - None. No external PR comments or formal review submissions were present; .review/DIRECTIVE.md and .review/REVIEW.md remain the review source of truth.
+
+
+## F3 decision (c): retain marker validation; clarify RAM-disk recovery
+
+Decision: **(c)**. Keep the selected-volume marker requirement and fail-closed behavior. A missing marker cannot safely be recreated just because a directory is empty and writable: after an ordinary mount disappears, the still-existing mount-point directory on the underlying system disk can also be empty and writable. Recreating the marker there would defeat the protection against cache writes silently spilling onto the system disk. A rebooted RAM disk therefore requires the user to select it again, which creates a new marker on the actual mounted filesystem.
+
+The architecture note and the PR description must state this recovery behavior plainly. The user-facing recovery notice already offers **Choose again**, so this is a documented workflow rather than silent fallback. No marker behavior change is authorized by this decision.
