@@ -1018,3 +1018,13 @@ R2 now extends this custom-cache-location PR into a process-wide RAM-budget feat
 - Added `TestSampledNativePixelReservationUsesBoundedImageIOSurfaces` to assert the exact bounded estimate, full-raster refusal and release; added the Apple-only `TestNativeImageDimensionsReportsJPEGDecodeSampling` to verify ImageIO identifies JPEG as sampled.
 - The existing `TestOpenImageSamples50MegapixelJPEG` is unchanged.
 - **Validation:** the tests have not been executed locally. The available local Go toolchain is 1.23.2; this repository requires Go 1.26.11. No local test or gofmt pass is claimed. This commit intentionally runs CI (no `[skip ci]`) to validate the macOS-only path and the full matrix.
+
+
+## CI regression fix: upload error redeclaration — 2026-12-08T20:54:21.561Z
+
+- CI run [48157775420](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48157775420) exposed a compile failure in `backend/tgclient/gotd.go:333`: `err` was redeclared in `sendFileWithThumbnail` after the earlier reservation call at line 303 had already introduced it.
+- Removed only the redundant `var err error`; the existing function-scoped `err` is reused for the upload and optional thumbnail upload. No behavior or reservation lifetime changed.
+- Fix commit: `0a9574837946841f8b8dd71fc92855b70558aef4`. The CI log on run 48157775420 confirmed the compiler failure on Windows, Android and the targeted-race build; that run is not verification of this fix because it tested the parent head.
+- Local Go tests were not run in this GitHub-API-only execution environment. Verification is pending a subsequent CI run or a local checkout with Go 1.26.11 and platform dependencies.
+- The CI trigger cadence in the current user instruction is one run per four PR commits containing code changes; Markdown-only review communication commits do not count. This is one code-change commit in the new cadence. No workflow was manually dispatched or rerun.
+
