@@ -235,10 +235,10 @@ func (s *Stream) SegmentBudgeted(ctx context.Context, rendition string, index in
 		return nil, fmt.Errorf("remux: segment %d is outside a plan of %d", index, len(s.segments))
 	}
 	plan := s.segments[index]
-	if plan.Bytes <= 0 || uint64(plan.Bytes) > maxMediaSegmentBytes {
-		return nil, fmt.Errorf("%w: source cluster range is %d bytes", ErrSegmentTooLarge, plan.Bytes)
+	sourceBytes, err := segmentRangeBytes(plan.Bytes)
+	if err != nil {
+		return nil, err
 	}
-	sourceBytes := uint64(plan.Bytes)
 	sourceReservation, ok := memorylimit.ProcessBudget().TryReserve(sourceBytes)
 	if !ok {
 		return nil, fmt.Errorf("%w: source cluster range needs %d bytes", ErrMemoryBudgetExceeded, sourceBytes)
@@ -265,4 +265,15 @@ func (s *Stream) SegmentBudgeted(ctx context.Context, rendition string, index in
 	// Fragment sequence numbers are one-based in ISO BMFF while segment names
 	// are zero-based in the playlist, so the two differ by one on purpose.
 	return mediaSegmentBudgeted([]Track{track}, samples, uint32(index+1), base, memorylimit.ProcessBudget(), sourceReservation, sourceBytes)
+}
+
+func segmentRangeBytes(source Range) (uint64, error) {
+	if source.Start < 0 || source.End <= source.Start {
+		return 0, fmt.Errorf("%w: invalid source range [%d,%d)", ErrSegmentTooLarge, source.Start, source.End)
+	}
+	length := source.End - source.Start
+	if length > int64(maxMediaSegmentBytes) {
+		return 0, fmt.Errorf("%w: source cluster range is %d bytes", ErrSegmentTooLarge, length)
+	}
+	return uint64(length), nil
 }
