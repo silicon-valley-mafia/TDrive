@@ -15,6 +15,7 @@ import (
 	"time"
 
 	tdcrypto "TDrive/backend/crypto"
+	"TDrive/backend/memorylimit"
 	"TDrive/backend/tgclient"
 	"TDrive/backend/thumbnail"
 )
@@ -35,8 +36,9 @@ type Session struct {
 	file      LogicalFile
 	// Resized viewing bytes are session-owned, memory-only and cleared on close.
 	// previewSize is immutable after publication, including after data is cleared.
-	previewData    []byte
-	previewSize    int64
+	previewData      []byte
+	previewSize      int64
+	imageReservation *memorylimit.Reservation
 	segments       []resolvedSegment
 	reader         *RangeReader
 	thumbReader    *RangeReader
@@ -324,7 +326,12 @@ func (s *Session) Close() {
 	s.closed = true
 	clear(s.previewData)
 	s.previewData = nil
+	imageReservation := s.imageReservation
+	s.imageReservation = nil
 	s.mu.Unlock()
+	if imageReservation != nil {
+		imageReservation.Release()
+	}
 	if s.cancel != nil {
 		s.cancel()
 	}
