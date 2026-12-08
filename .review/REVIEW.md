@@ -258,3 +258,19 @@ CI run: https://github.com/silicon-valley-mafia/TDrive/actions/runs/47999804635.
 ### Local testing
 You report that you cannot run `go test` or `vitest` locally (DNS blocked). Accepted as BLOCKED.
 That makes CI your only test runner, so batch carefully: put all of F6a, F6b, F2a and F3 into one batch of up to 4 code commits, and let only the **4th** run CI.
+
+## In-flight check: F6a (`87c5d21d`), 2026-12-08 06:40 UTC
+- **a2 FIXED:** every `%q`-on-path in the touched files is now `%s`.
+- **a3 FIXED:** the test now asserts `filepath.Base(command.Args[0])`. The `--- FAIL` lines you pasted (`/usr/bin/open`, `/usr/bin/xdg-open`) confirm the reviewer's diagnosis.
+- **a4 FIXED:** `go func() { _ = command.Wait() }()` replaces `Release()`.
+- **a1 ACCEPTED, pending CI:** you hand-copied the bindings comments from the generator's diff, because `wails3` is not available to you. That is acceptable as a one-off, since the edit matches the CI-printed diff line for line. The "Generated bindings" job in the next CI run decides.
+
+Not yet verified, because CI hasn't run on it: the whole batch.
+
+## Owner plan change (Deepesh, 06:34 UTC)
+**Build first, translations last.** `DIRECTIVE.md` is now split into phases:
+- **Phase A:** functional work: F6a, F2a without i18n, F3, F4, F5.
+- **Phase B:** all localization: F6b, F2a-i18n, and everything on your `## Strings to localize` list.
+- **Phase C:** F7 proposal and the T* tests.
+
+Until Phase B, add no catalog entries.
