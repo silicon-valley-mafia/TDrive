@@ -230,11 +230,11 @@ func TestDocumentDownloadReservesBufferBeforeReadAndReleasesAfterward(t *testing
 			return copy(dst, source), nil
 		},
 	}
-	out := make([]byte, len(source))
-	if err := d.stream(context.Background(), writerAtBuf(out)); err != nil {
+	var out bytes.Buffer
+	if err := d.stream(context.Background(), &out); err != nil {
 		t.Fatalf("stream download: %v", err)
 	}
-	if !bytes.Equal(out, source) {
+	if !bytes.Equal(out.Bytes(), source) {
 		t.Fatal("download bytes differ from source")
 	}
 	if got := budget.Used(); got != previousUsed {
