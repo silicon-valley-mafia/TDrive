@@ -19,7 +19,10 @@ const (
 	pendingCacheCleanupMaxTries = 5
 )
 
-var errPendingMountStaging = errors.New("datadir: previous cache has staged mount writes awaiting recovery")
+var (
+	errPendingMountStaging = errors.New("datadir: previous cache has staged mount writes awaiting recovery")
+	errInvalidPendingCacheCleanup = errors.New("datadir: invalid pending cache cleanup journal")
+)
 
 // CacheCleanupTarget describes the cache root that should be removed after a
 // preference change. Base is the directory containing TDrive; Marker is empty
@@ -103,6 +106,11 @@ func ScheduleCacheCleanup(target CacheCleanupTarget) error {
 	records, err := readPendingCacheCleanup(path)
 	if errors.Is(err, os.ErrNotExist) {
 		records = nil
+	} else if errors.Is(err, errInvalidPendingCacheCleanup) {
+		if quarantineErr := quarantineInvalidPendingCacheCleanup(path, err); quarantineErr != nil {
+			return errors.Join(err, quarantineErr)
+		}
+		records = nil
 	} else if err != nil {
 		return err
 	}
@@ -146,10 +154,16 @@ func cleanupPendingCacheLocations(preserveMountStaging bool) error {
 	}
 	path := filepath.Join(configDir, pendingCacheCleanupFileName)
 	records, err := readPendingCacheCleanup(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if errors.Is(err, errInvalidPendingCacheCleanup) {
+		if quarantineErr := quarantineInvalidPendingCacheCleanup(path, err); quarantineErr != nil {
+			slog.Warn("datadir: could not quarantine invalid cache cleanup journal; continuing startup", "path", path, "error", quarantineErr)
 		}
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	if len(records) == 0 {
@@ -229,7 +243,7 @@ func readPendingCacheCleanup(path string) ([]pendingCacheCleanupRecord, error) {
 		return nil, fmt.Errorf("datadir: inspect pending cache cleanup journal: %w", err)
 	}
 	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > pendingCacheCleanupMaxBytes {
-		return nil, fmt.Errorf("datadir: pending cache cleanup journal is not a bounded regular file")
+		return nil, fmt.Errorf("%w: journal is not a bounded regular file", errInvalidPendingCacheCleanup)
 	}
 	file, err := os.Open(path)
 	if err != nil {
@@ -256,21 +270,24 @@ func readPendingCacheCleanup(path string) ([]pendingCacheCleanupRecord, error) {
 		return nil, fmt.Errorf("datadir: pending cache cleanup journal changed while reading")
 	}
 	if len(payload) > pendingCacheCleanupMaxBytes {
-		return nil, fmt.Errorf("datadir: pending cache cleanup journal exceeds %d bytes", pendingCacheCleanupMaxBytes)
+		return nil, fmt.Errorf("%w: journal exceeds %d bytes", errInvalidPendingCacheCleanup, pendingCacheCleanupMaxBytes)
 	}
 	var records []pendingCacheCleanupRecord
 	if err := json.Unmarshal(payload, &records); err != nil {
-		return nil, fmt.Errorf("datadir: parse pending cache cleanup journal: %w", err)
+		return nil, fmt.Errorf("%w: parse journal: %v", errInvalidPendingCacheCleanup, err)
+	}
+	if records == nil {
+		return nil, fmt.Errorf("%w: journal must contain a JSON array", errInvalidPendingCacheCleanup)
 	}
 	for i := range records {
 		target, err := normalizeCacheCleanupTarget(CacheCleanupTarget{
 			Base: records[i].Base, Directory: records[i].Directory, Marker: records[i].Marker, MarkerRequired: records[i].Marker != "",
 		})
 		if err != nil {
-			return nil, fmt.Errorf("datadir: invalid pending cache cleanup record %d: %w", i, err)
+			return nil, fmt.Errorf("%w: invalid record %d: %v", errInvalidPendingCacheCleanup, i, err)
 		}
 		if records[i].Timestamp.IsZero() || records[i].Attempts < 0 || records[i].Attempts >= pendingCacheCleanupMaxTries {
-			return nil, fmt.Errorf("datadir: pending cache cleanup record %d has invalid retry metadata", i)
+			return nil, fmt.Errorf("%w: record %d has invalid retry metadata", errInvalidPendingCacheCleanup, i)
 		}
 		records[i].Base = target.Base
 		records[i].Directory = target.Directory
@@ -316,6 +333,32 @@ func writePendingCacheCleanup(configDir string, records []pendingCacheCleanupRec
 		_ = os.Remove(tempPath)
 		return fmt.Errorf("datadir: publish pending cache cleanup journal: %w", err)
 	}
+	return nil
+}
+
+func quarantineInvalidPendingCacheCleanup(path string, cause error) error {
+	directory := filepath.Dir(path)
+	baseName := filepath.Base(path)
+	prefix := baseName + ".bad-"
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return fmt.Errorf("datadir: list prior cache cleanup quarantines: %w", err)
+	}
+	// Keep only the latest quarantined copy. os.Remove unlinks a symlink rather
+	// than following it and refuses to recursively remove a non-empty folder.
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), prefix) {
+			continue
+		}
+		if err := os.Remove(filepath.Join(directory, entry.Name())); err != nil {
+			return fmt.Errorf("datadir: remove previous cache cleanup quarantine %q: %w", entry.Name(), err)
+		}
+	}
+	quarantine := path + ".bad-" + time.Now().UTC().Format("20060102T150405.000000000Z")
+	if err := os.Rename(path, quarantine); err != nil {
+		return fmt.Errorf("datadir: quarantine invalid cache cleanup journal: %w", err)
+	}
+	slog.Warn("datadir: quarantined invalid cache cleanup journal", "path", path, "quarantine", quarantine, "error", cause)
 	return nil
 }
 

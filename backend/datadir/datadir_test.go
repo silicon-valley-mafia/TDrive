@@ -42,6 +42,44 @@ func saveCacheLocationPreferenceForTest(t *testing.T, base, marker string) {
 	}
 }
 
+func TestCleanupPendingCacheLocationsQuarantinesInvalidJournalAndContinues(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		payload []byte
+	}{
+		{name: "malformed JSON", payload: []byte("{")},
+		{name: "invalid record", payload: []byte(`[{"base":"/tmp/old-cache","timestamp":"2026-12-08T09:00:00Z","attempts":0}]`)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clearOverride(t)
+			Set(t.TempDir())
+			journalPath := filepath.Join(mustDataDir(t), pendingCacheCleanupFileName)
+			if err := os.WriteFile(journalPath, tc.payload, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			oldQuarantine := journalPath + ".bad-previous"
+			if err := os.WriteFile(oldQuarantine, []byte("older quarantine"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := CleanupPendingCacheLocations(); err != nil {
+				t.Fatalf("startup cleanup should continue after quarantining invalid journal: %v", err)
+			}
+			if _, err := os.Lstat(journalPath); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("invalid journal remained at active path: %v", err)
+			}
+			quarantines, err := filepath.Glob(journalPath + ".bad-*")
+			if err != nil || len(quarantines) != 1 {
+				t.Fatalf("quarantine files = %v, err=%v; want exactly one", quarantines, err)
+			}
+			got, err := os.ReadFile(quarantines[0])
+			if err != nil || !bytes.Equal(got, tc.payload) {
+				t.Fatalf("quarantined journal = %q, err=%v; want original bytes %q", got, err, tc.payload)
+			}
+		})
+	}
+}
+
 func TestScheduleCacheCleanupRejectsRelativeBase(t *testing.T) {
 	clearOverride(t)
 	Set(t.TempDir())
