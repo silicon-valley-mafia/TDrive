@@ -69,6 +69,10 @@
     let cacheLocationIssue = $state('');
     let cacheLocationError = $state('');
     let cacheLocationStatus = $state('');
+    let cacheLocationStatusText = $derived.by(() => {
+        const locale = $locale;
+        return locale && cacheLocationStatus ? desktopText(cacheLocationStatus) : '';
+    });
     let cacheLocationBusy = $state(false);
     let storageWasVisible = false;
 
@@ -124,7 +128,7 @@
             const selected = await selectCacheLocation();
             if (!selected.base) return;
             cacheLocation = selected;
-            cacheLocationStatus = desktopText('Restart TDrive to use the new location.');
+            cacheLocationStatus = 'Restart TDrive to use the new location.';
         } catch (cause) {
             cacheLocationError = cause instanceof Error ? cause.message : String(cause);
         } finally {
@@ -139,7 +143,7 @@
         cacheLocationStatus = '';
         try {
             await useDefaultCacheLocation();
-            cacheLocationStatus = desktopText('Restart TDrive to use the new location.');
+            cacheLocationStatus = 'Restart TDrive to use the new location.';
         } catch (cause) {
             cacheLocationError = cause instanceof Error ? cause.message : String(cause);
         } finally {
@@ -381,7 +385,7 @@
                         {#if cacheLocationStatus}
                             <div class="settings-row" role="status">
                                 <div class="settings-row-copy">
-                                    <div id="settings-cache-location-status" class="settings-row-description">{cacheLocationStatus}</div>
+                                    <div id="settings-cache-location-status" class="settings-row-description">{cacheLocationStatusText}</div>
                                 </div>
                             </div>
                         {/if}

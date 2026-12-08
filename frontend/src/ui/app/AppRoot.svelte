@@ -26,7 +26,16 @@
     // lands before the auth or dashboard view shows, so this reads true by then.
     // The cache latch is a plain memo, so desktop resolves synchronously with no
     // flash and mobile stays mobile for the session.
-    let cacheLocationNotice = $state<{ kind: 'unavailable'; message: string; details: string } | { kind: 'restart'; message: string } | null>(null);
+    let cacheLocationNotice = $state<{ kind: 'unavailable'; message: string; folder: string; details: string } | { kind: 'restart'; message: string } | null>(null);
+    let cacheLocationNoticeMessage = $derived.by(() => {
+        const locale = $desktopLocale;
+        const notice = cacheLocationNotice;
+        if (!locale || !notice) return '';
+        if (notice.kind === 'unavailable' && notice.folder) {
+            return desktopText(notice.message, { folder: notice.folder });
+        }
+        return desktopText(notice.message);
+    });
     let cacheLocationActionBusy = $state(false);
 
     let frozenShell: 'mobile' | 'desktop' | null = null;
@@ -56,9 +65,9 @@
                     const separatorAt = issue.startsWith(prefix) ? issue.indexOf(separator, prefix.length) : -1;
                     const folder = separatorAt > prefix.length ? issue.slice(prefix.length, separatorAt) : '';
                     const message = !folder || folder === 'the configured cache folder'
-                        ? desktopText('The configured cache folder is unavailable.')
-                        : desktopText('The cache folder {folder} is unavailable.', { folder });
-                    cacheLocationNotice = { kind: 'unavailable', message, details: issue };
+                        ? 'The configured cache folder is unavailable.'
+                        : 'The cache folder {folder} is unavailable.';
+                    cacheLocationNotice = { kind: 'unavailable', message, folder, details: issue };
                 }
             } catch (cause) {
                 if (mounted) notifyAppError(cause, { source: 'backend' });
@@ -91,7 +100,7 @@
             if (!selected.base) return;
             cacheLocationNotice = {
                 kind: 'restart',
-                message: desktopText('Restart TDrive to use the selected cache location.'),
+                message: 'Restart TDrive to use the selected cache location.',
             };
         } catch (cause) {
             notifyAppError(cause, { source: 'backend' });
@@ -107,7 +116,7 @@
             await useDefaultCacheLocation();
             cacheLocationNotice = {
                 kind: 'restart',
-                message: desktopText('The default cache location will be used after TDrive restarts.'),
+                message: 'The default cache location will be used after TDrive restarts.',
             };
         } catch (cause) {
             notifyAppError(cause, { source: 'backend' });
@@ -182,7 +191,7 @@
                 <XIcon size={16} aria-hidden="true" />
             </button>
         </div>
-        <p>{cacheLocationNotice.message}</p>
+        <p>{cacheLocationNoticeMessage}</p>
         {#if cacheLocationNotice.kind === 'unavailable'}
             <details class="cache-location-notice-details">
                 <summary>{desktopText('Details')}</summary>

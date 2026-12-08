@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import AppRoot from './AppRoot.svelte';
 import { showStartupView, type AppLifecycle } from './app-store';
+import { desktopCopyFor } from '../i18n/desktop-copy';
+import { setLocalePreference } from '../i18n/locale-store';
 
 const cacheLocationMocks = vi.hoisted(() => ({
     isMobilePlatform: vi.fn(() => false),
@@ -32,6 +34,7 @@ beforeEach(() => {
     cacheLocationMocks.useDefaultCacheLocation.mockReset();
     cacheLocationMocks.isMobilePlatform.mockReturnValue(false);
     showStartupView();
+    setLocalePreference('en');
     host = document.createElement('div');
     document.body.appendChild(host);
 });
@@ -41,6 +44,7 @@ afterEach(async () => {
     app = null;
     host.remove();
     showStartupView();
+    setLocalePreference('system');
     vi.restoreAllMocks();
 });
 
@@ -106,6 +110,19 @@ describe('persistent application root', () => {
         expect(host.textContent).not.toContain('/mnt/archive/TDrive');
     });
 
+    it('updates the unavailable cache notice when the desktop language changes', async () => {
+        cacheLocationMocks.getCacheLocationStartupIssue.mockResolvedValue(
+            'Cache folder /mnt/archive/TDrive is unavailable: device is missing',
+        );
+        const lifecycle: AppLifecycle = { start: vi.fn(async () => undefined), stop: vi.fn() };
+
+        mountRoot(lifecycle);
+        await vi.waitFor(() => expect(host.textContent).toContain('The cache folder /mnt/archive/TDrive is unavailable.'));
+
+        setLocalePreference('hi');
+        const translated = desktopCopyFor('hi')('The cache folder {folder} is unavailable.', { folder: '/mnt/archive/TDrive' });
+        await vi.waitFor(() => expect(host.textContent).toContain(translated));
+    });
     it('offers the default-cache recovery action and confirms restart is required', async () => {
         cacheLocationMocks.getCacheLocationStartupIssue.mockResolvedValue(
             'Cache folder /mnt/archive/TDrive is unavailable: device is missing',
