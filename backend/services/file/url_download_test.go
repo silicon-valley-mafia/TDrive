@@ -416,6 +416,32 @@ func TestSafeURLDownloadFilenamePrefixesWindowsSuperscriptDeviceNames(t *testing
 	}
 }
 
+func TestSafeURLDownloadFilenamePrefixesWindowsConsoleAliases(t *testing.T) {
+	source, _ := url.Parse("https://example.test/video.mp4")
+	for _, name := range []string{
+		"CONIN$", "CONOUT$", "CONIN$.mp4", "CONOUT$.txt",
+	} {
+		t.Run(name, func(t *testing.T) {
+			disposition := fmt.Sprintf("attachment; filename=\\"%s\\"", name)
+			got, want := safeURLDownloadFilename(disposition, source), "_"+name
+			if got != want {
+				t.Fatalf("safeURLDownloadFilename(%q) = %q, want %q", name, got, want)
+			}
+
+			// This also exercises the result as an actual staged basename. On
+			// Windows the underscore must keep the console aliases out of the
+			// DOS device namespace.
+			staged, err := os.OpenFile(filepath.Join(t.TempDir(), got), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+			if err != nil {
+				t.Fatalf("create staged file %q: %v", got, err)
+			}
+			if err := staged.Close(); err != nil {
+				t.Fatalf("close staged file %q: %v", got, err)
+			}
+		})
+	}
+}
+
 func TestPublicInternetIPPolicy(t *testing.T) {
 	for _, raw := range []string{
 		"0.0.0.0", "127.0.0.1", "10.0.0.1", "100.64.0.1", "169.254.1.1",

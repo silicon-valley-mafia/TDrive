@@ -714,3 +714,29 @@ A final filename-sanitizer pass found two lower-level Win32 DOS device aliases n
 - The general [Win32 file naming guidance](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file) lists the ordinary reserved set, but not these two console aliases. Treat this as a Windows-specific hardening candidate and validate on a Windows runner rather than assuming the lower-level name resolver's behavior for every CreateFile path variant.
 
 **Proposed fix/test:** include `CONIN$` and `CONOUT$` in the reserved stem switch (the existing extension stripping will also catch `CONIN$.mp4` / `CONOUT$.txt`), and extend `TestSafeURLDownloadFilenamePrefixesWindowsSuperscriptDeviceNames` or its adjacent test with both bare and extension variants. On a Windows runner, verify the sanitized result can be created inside the private staging directory. This is a U1 bug-hunt follow-up; no product code changed while CI #298's macOS Wails build is still running.
+
+
+### CI run 48112722782 / #298 final result 2026-12-08 17:32 UTC
+
+Commit under test: `75da4a2b82ded682665660d5e797974ec2bf6a1a`. Run conclusion: `failure` because two jobs were cancelled, not because of a reported product-code failure. Complete job accounting:
+- Browser frontend contracts — **PASS**
+- Android build (arm64-v8a) — **PASS**
+- Wails build (darwin/arm64) — **PASS**
+- Generated bindings — **PASS**
+- Static and vulnerability analysis — **PASS**
+- Targeted race detector — **PASS**
+- Wails build (linux/amd64) — **PASS**
+- Tests and frontend build — **PASS** (Go tests, Go vet, frontend typecheck, lint, coverage and build)
+- Wails build (windows/amd64) — **PASS**
+- WebKit media contracts — **CANCELLED / not run to completion**
+- iOS build (simulator bundle + device archive) — **CANCELLED / not run to completion**
+- Windows Store sideload package — **SKIPPED** by the draft-PR workflow condition
+
+The macOS job did complete the Wails app build and the macOS media-bundle contract validation successfully. The run therefore closes the macOS retry concern for this head. iOS and WebKit remain explicitly unresolved; neither cancellation is counted as a pass. No failed job was reported.
+
+### U1 Windows console filename aliases 2026-12-08 17:32 UTC
+
+- Microsoft documents `CONIN$` and `CONOUT$` as DOS device names in `RtlIsDosDeviceName_U` ([Microsoft Learn](https://learn.microsoft.com/en-us/windows/win32/devnotes/rtlisdosdevicename_u)). The existing `safeURLDownloadFilename` device-name switch did not reserve these names.
+- Updated `backend/services/file/url_download.go` to prefix both stems with `_`, using the same sanitization path as `CON`, `NUL`, `COMn` and `LPTn`.
+- Added `TestSafeURLDownloadFilenamePrefixesWindowsConsoleAliases` for bare `CONIN$` / `CONOUT$` and extension forms `CONIN$.mp4` / `CONOUT$.txt`. Each case asserts the sanitized name and creates the resulting staged basename with exclusive creation.
+- The test fails on the prior code because the helper returned the unprefixed alias. The file-creation assertion will also run on the Windows CI runner. No local Go test pass is claimed; the next unsuppressed U1 code commit triggers CI for the Windows-specific regression and retries the cancelled iOS/WebKit jobs.
