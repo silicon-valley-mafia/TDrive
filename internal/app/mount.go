@@ -5,8 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 
 	"TDrive/backend/core"
 	"TDrive/backend/mountcontroller"
@@ -348,7 +351,7 @@ func mountView(status mountcontroller.Status) MountView {
 	// Linux keeps the GVFS FUSE path internally so cache validation can
 	// reject choosing the mounted TDrive itself. Preserve the established
 	// user-facing label rather than exposing GVFS's implementation path.
-	if runtime.GOOS == "linux" && filepath.IsAbs(location) {
+	if runtime.GOOS == "linux" && isLinuxGVFSMountPath(location) {
 		location = status.Label
 	}
 	if mountsafe.ContainsSensitive(location) {
@@ -371,6 +374,36 @@ func mountView(status mountcontroller.Status) MountView {
 		},
 		WindowsDrive: status.WindowsDrive,
 	}
+}
+
+
+// isLinuxGVFSMountPath recognizes only the POSIX directories exported by
+// gvfsd-fuse. Other absolute mount locations remain useful to callers and must
+// not be replaced with the display label.
+func isLinuxGVFSMountPath(location string) bool {
+	if !filepath.IsAbs(location) {
+		return false
+	}
+	location = filepath.Clean(location)
+	components := strings.Split(strings.TrimPrefix(location, string(filepath.Separator)), string(filepath.Separator))
+	if len(components) >= 4 && components[0] == "run" && components[1] == "user" && components[3] == "gvfs" {
+		if _, err := strconv.ParseUint(components[2], 10, 32); err == nil {
+			return true
+		}
+	}
+
+	// Older GVFS versions expose mounts below ~/.gvfs instead of
+	// $XDG_RUNTIME_DIR/gvfs. Keep the same strict path-component check.
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return false
+	}
+	legacyRoot := filepath.Join(home, ".gvfs")
+	relative, err := filepath.Rel(legacyRoot, location)
+	if err != nil || filepath.IsAbs(relative) {
+		return false
+	}
+	return relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)))
 }
 
 func mountViewPhase(phase mountcontroller.Phase) string {

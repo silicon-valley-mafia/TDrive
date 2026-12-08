@@ -418,6 +418,36 @@ func (fake *fakeAppMountController) Close(context.Context) error {
 }
 
 
+
+func TestIsLinuxGVFSMountPathMatchesOnlyGVFSRoots(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux GVFS filesystem paths are only exposed by the Linux connector")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	cases := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{name: "runtime GVFS", path: "/run/user/1000/gvfs/dav:host=127.0.0.1,port=49123", want: true},
+		{name: "runtime GVFS root", path: "/run/user/1000/gvfs", want: true},
+		{name: "legacy GVFS", path: filepath.Join(home, ".gvfs", "dav:host=127.0.0.1,port=49123"), want: true},
+		{name: "ordinary absolute path", path: "/safe/mount", want: false},
+		{name: "non-numeric runtime user", path: "/run/user/alice/gvfs/mount", want: false},
+		{name: "similar runtime directory", path: "/run/user/1000/gvfs-other/mount", want: false},
+		{name: "legacy sibling directory", path: filepath.Join(home, ".gvfs-other", "mount"), want: false},
+		{name: "relative path", path: "gvfs/mount", want: false},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isLinuxGVFSMountPath(tt.path); got != tt.want {
+				t.Fatalf("isLinuxGVFSMountPath(%q) = %v, want %v", tt.path, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestMountViewKeepsLinuxGVFSPathInternal(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux GVFS filesystem paths are only exposed by the Linux connector")
