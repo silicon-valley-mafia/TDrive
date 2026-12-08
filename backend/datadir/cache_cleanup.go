@@ -319,6 +319,14 @@ func cleanupPendingCacheLocations(preserveMountStaging bool) error {
 		if cleanupErr == nil {
 			continue
 		}
+		if preserveMountStaging && errors.Is(cleanupErr, errPendingMountStaging) {
+			// Mount-write recovery needs this journal record to rediscover the
+			// old staging root. This is an ordering dependency, not a failed
+			// cleanup attempt, so keep the record until recovery consumes it.
+			cleanupErrors = append(cleanupErrors, fmt.Errorf("datadir: defer previous cache cleanup for %s until mount-write recovery: %w", target.Base, cleanupErr))
+			remaining = append(remaining, record)
+			continue
+		}
 		record.Attempts++
 		cleanupErrors = append(cleanupErrors, fmt.Errorf("datadir: defer previous cache cleanup for %s (attempt %d/%d): %w",
 			target.Base, record.Attempts, pendingCacheCleanupMaxTries, cleanupErr))
