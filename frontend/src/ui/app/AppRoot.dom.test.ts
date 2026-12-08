@@ -122,12 +122,25 @@ describe('persistent application root', () => {
         setLocalePreference('hi');
         const translated = desktopCopyFor('hi')('The cache folder {folder} is unavailable.', { folder: '/mnt/archive/TDrive' });
         await vi.waitFor(() => expect(host.textContent).toContain(translated));
-        const openSettingsLabel = desktopCopyFor('hi')('Open Settings');
+        const noticeLabels = [
+            desktopCopyFor('hi')('Cache folder unavailable'),
+            desktopCopyFor('hi')('Dismiss cache location notice'),
+            desktopCopyFor('hi')('Details'),
+            desktopCopyFor('hi')('Choose again'),
+            desktopCopyFor('hi')('Use default location'),
+            desktopCopyFor('hi')('Open Settings'),
+        ];
         await vi.waitFor(() => {
-            const action = [...host.querySelectorAll('button')].find((button) =>
-                button.textContent?.trim() === openSettingsLabel,
+            expect(host.textContent).toContain(noticeLabels[0]);
+            expect(host.textContent).toContain(noticeLabels[2]);
+            expect(host.textContent).toContain(noticeLabels[3]);
+            expect(host.textContent).toContain(noticeLabels[4]);
+            const dismiss = host.querySelector('button[aria-label]');
+            expect(dismiss?.getAttribute('aria-label')).toBe(noticeLabels[1]);
+            const openSettingsAction = [...host.querySelectorAll('button')].find((button) =>
+                button.textContent?.trim() === noticeLabels[5],
             );
-            expect(action).toBeDefined();
+            expect(openSettingsAction).toBeDefined();
         });
     });
     it('offers the default-cache recovery action and confirms restart is required', async () => {

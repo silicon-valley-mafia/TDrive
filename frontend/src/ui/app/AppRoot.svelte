@@ -34,6 +34,18 @@
                 ? desktopText(cacheLocationNotice.message, { folder: cacheLocationNotice.folder })
                 : desktopText(cacheLocationNotice.message),
     );
+    let cacheLocationNoticeLabels = $derived.by(() => {
+        const locale = $desktopLocale;
+        return {
+            locale,
+            title: desktopText('Cache folder unavailable'),
+            dismiss: desktopText('Dismiss cache location notice'),
+            details: desktopText('Details'),
+            chooseAgain: desktopText('Choose again'),
+            useDefault: desktopText('Use default location'),
+            openSettings: desktopText('Open Settings'),
+        };
+    });
     let cacheLocationActionBusy = $state(false);
 
     let frozenShell: 'mobile' | 'desktop' | null = null;
@@ -175,15 +187,16 @@
         role={cacheLocationNotice.kind === 'unavailable' ? 'alert' : 'status'}
         aria-live={cacheLocationNotice.kind === 'unavailable' ? 'assertive' : 'polite'}
         aria-labelledby={cacheLocationNotice.kind === 'unavailable' ? 'cache-location-notice-title' : undefined}
+        lang={cacheLocationNoticeLabels.locale}
     >
         <div class="cache-location-notice-header">
             {#if cacheLocationNotice.kind === 'unavailable'}
-                <strong id="cache-location-notice-title">{desktopText('Cache folder unavailable')}</strong>
+                <strong id="cache-location-notice-title">{cacheLocationNoticeLabels.title}</strong>
             {/if}
             <button
                 class="cache-location-notice-dismiss"
                 type="button"
-                aria-label={desktopText('Dismiss cache location notice')}
+                aria-label={cacheLocationNoticeLabels.dismiss}
                 onclick={() => cacheLocationNotice = null}
             >
                 <XIcon size={16} aria-hidden="true" />
@@ -192,18 +205,18 @@
         <p>{cacheLocationNoticeMessage}</p>
         {#if cacheLocationNotice.kind === 'unavailable'}
             <details class="cache-location-notice-details">
-                <summary>{desktopText('Details')}</summary>
+                <summary>{cacheLocationNoticeLabels.details}</summary>
                 <code>{cacheLocationNotice.details}</code>
             </details>
             <div class="cache-location-notice-actions">
                 <button type="button" disabled={cacheLocationActionBusy} onclick={() => void chooseCacheAgain()}>
-                    {desktopText('Choose again')}
+                    {cacheLocationNoticeLabels.chooseAgain}
                 </button>
                 <button type="button" disabled={cacheLocationActionBusy} onclick={() => void useDefaultCache()}>
-                    {desktopText('Use default location')}
+                    {cacheLocationNoticeLabels.useDefault}
                 </button>
                 <button type="button" onclick={() => openSettings('storage')}>
-                    {desktopText('Open Settings')}
+                    {cacheLocationNoticeLabels.openSettings}
                 </button>
             </div>
         {/if}
