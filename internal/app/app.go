@@ -867,9 +867,6 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 	}
 	a.backendLock = lock
 	applog.Init()
-	if err := applyMemoryLimitPreference(application.System.IsMobile()); err != nil {
-		fmt.Printf("Warning: failed to apply memory limit preference: %v\n", err)
-	}
 	if err := loadCacheLocation(); err != nil {
 		a.backendStartupMu.Lock()
 		a.cacheLocationStartupIssue = err.Error()
@@ -906,6 +903,12 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 	}
 	a.engine = engine
 	a.Client = engine.RawClient()
+	// Apply the saved Go heap target only after core initialization has
+	// completed. Database and service construction need their normal bootstrap
+	// headroom; the preference governs the running backend after readiness.
+	if err := applyMemoryLimitPreference(application.System.IsMobile()); err != nil {
+		fmt.Printf("Warning: failed to apply memory limit preference: %v\n", err)
+	}
 	if application.System.IsMobile() {
 		a.sweepUnreferencedUploadSources()
 	}

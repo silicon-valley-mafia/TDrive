@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -16,6 +17,12 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
+
+func preserveGoMemoryLimit(t *testing.T) {
+	t.Helper()
+	previous := debug.SetMemoryLimit(-1)
+	t.Cleanup(func() { debug.SetMemoryLimit(previous) })
+}
 
 func TestBackendReadinessWaitsForStartupPublication(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -94,6 +101,7 @@ func TestBackendShutdownUnblocksReadiness(t *testing.T) {
 }
 
 func TestBackendStartupLockFailureReleasesReadiness(t *testing.T) {
+	preserveGoMemoryLimit(t)
 	datadir.Set(t.TempDir())
 	t.Cleanup(func() { datadir.Set("") })
 	lock, err := processlock.Acquire("test")
@@ -117,6 +125,7 @@ func TestBackendStartupLockFailureReleasesReadiness(t *testing.T) {
 }
 
 func TestUnavailableCustomCacheDoesNotBlockBackendStartup(t *testing.T) {
+	preserveGoMemoryLimit(t)
 	datadir.Set(t.TempDir())
 	t.Cleanup(func() { datadir.Set("") })
 	cacheBase := filepath.Join(t.TempDir(), "cache-blocker")
@@ -131,6 +140,11 @@ func TestUnavailableCustomCacheDoesNotBlockBackendStartup(t *testing.T) {
 	app := NewApp("test")
 	if err := app.ServiceStartup(t.Context(), application.ServiceOptions{}); err != nil {
 		t.Fatalf("startup: %v", err)
+	}
+	appliedLimit := debug.SetMemoryLimit(-1)
+	debug.SetMemoryLimit(appliedLimit)
+	if appliedLimit <= 0 {
+		t.Fatalf("successful backend startup did not apply a Go memory limit: %d", appliedLimit)
 	}
 	stopped := false
 	t.Cleanup(func() {
@@ -180,6 +194,7 @@ func TestUnavailableCustomCacheDoesNotBlockBackendStartup(t *testing.T) {
 }
 
 func TestBackendConstructionFailureReleasesReadinessAndLock(t *testing.T) {
+	preserveGoMemoryLimit(t)
 	dataRoot := t.TempDir()
 	datadir.Set(dataRoot)
 	t.Cleanup(func() { datadir.Set("") })
@@ -201,6 +216,9 @@ func TestBackendConstructionFailureReleasesReadinessAndLock(t *testing.T) {
 	err := app.WaitForBackendReady(ctx)
 	if err == nil || errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("readiness = %v, want backend construction failure", err)
+	}
+	if appliedLimit := debug.SetMemoryLimit(-1); appliedLimit != -1 {
+		t.Fatalf("failed backend construction changed the Go memory limit to %d", appliedLimit)
 	}
 	if _, err := app.drives.PreparePersonalDrive(ctx); !errors.Is(err, app.backendStartupErr) {
 		t.Fatalf("saved-drive error = %v, want startup cause", err)

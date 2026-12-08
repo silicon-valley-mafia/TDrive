@@ -64,8 +64,9 @@ describe('desktop copy', () => {
 
         for (const { id } of localeOptions) {
             if (id === 'en') continue;
+            const messages: Readonly<Record<string, string>> = catalogs[id];
             for (const source of sources) {
-                const translated = catalogs[id][source];
+                const translated = messages[source];
                 expect(translated?.trim(), `${id}: ${source}`).toBeTruthy();
                 expect(translated, `${id}: English fallback for ${source}`).not.toBe(source);
                 expect(placeholders(translated), `${id}: ${source}`).toEqual(placeholders(source));

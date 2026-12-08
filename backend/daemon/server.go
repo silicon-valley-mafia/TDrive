@@ -145,15 +145,6 @@ func Run(ctx context.Context, cfg ServerConfig) error {
 	applog.Init()
 	defer applog.Close()
 
-	// The GUI and CLI daemon are mutually exclusive owners of this data
-	// directory. The active backend therefore applies the full saved setting.
-	if dataDir, err := datadir.Dir(); err != nil {
-		s.warnf("daemon: resolve memory preference directory: %v\n", err)
-	} else if effective, err := applyMemoryLimitPreference(dataDir); err != nil {
-		s.warnf("daemon: failed to apply memory limit (%s): %v\n", effective.Reason, err)
-	} else {
-		s.warnf("daemon: memory limit applied: %s\n", effective.Reason)
-	}
 	if err := datadir.LoadCustomCacheLocation(); err != nil {
 		s.warnf("daemon: configured cache location could not be loaded: %v\n", err)
 	}
@@ -165,6 +156,16 @@ func Run(ctx context.Context, cfg ServerConfig) error {
 	}
 	s.engine = engine
 	defer s.engine.Close()
+
+	// Database and core service construction must complete before applying the
+	// process-wide heap target. It governs subsequent daemon work.
+	if dataDir, err := datadir.Dir(); err != nil {
+		s.warnf("daemon: resolve memory preference directory: %v\n", err)
+	} else if effective, err := applyMemoryLimitPreference(dataDir); err != nil {
+		s.warnf("daemon: failed to apply memory limit (%s): %v\n", effective.Reason, err)
+	} else {
+		s.warnf("daemon: memory limit applied: %s\n", effective.Reason)
+	}
 	defer s.wg.Wait()
 	defer func() {
 		stopCtx, stopCancel := context.WithTimeout(context.Background(), daemonMountShutdownTimeout)
