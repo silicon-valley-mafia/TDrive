@@ -95,11 +95,6 @@ func saveMemoryLimitPreference(preference memorylimit.Preference) error {
 	if err != nil {
 		return fmt.Errorf("resolve memory preference directory: %w", err)
 	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return fmt.Errorf("open memory preference directory: %w", err)
-	}
-	defer root.Close()
 	payload, err := json.MarshalIndent(preference, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode memory preference: %w", err)
@@ -107,15 +102,14 @@ func saveMemoryLimitPreference(preference memorylimit.Preference) error {
 	if len(payload) == 0 || len(payload) > 4<<10 {
 		return fmt.Errorf("memory preference exceeds 4 KiB")
 	}
-	file, err := root.OpenFile(".memory-limit-"+randomMemoryPreferenceSuffix()+".tmp", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	file, err := os.CreateTemp(dir, ".memory-limit-*.tmp")
 	if err != nil {
 		return fmt.Errorf("create memory preference: %w", err)
 	}
-	name := file.Name()
-	path := filepath.Join(dir, name)
+	path := file.Name()
 	cleanup := func() {
 		_ = file.Close()
-		_ = root.Remove(name)
+		_ = os.Remove(path)
 	}
 	if err := file.Chmod(0o600); err != nil {
 		cleanup()
@@ -135,7 +129,7 @@ func saveMemoryLimitPreference(preference memorylimit.Preference) error {
 	}
 	destination := filepath.Join(dir, memoryLimitPreferenceFilename)
 	if err := replaceMemoryLimitPreferenceFile(path, destination); err != nil {
-		_ = root.Remove(name)
+		_ = os.Remove(path)
 		return fmt.Errorf("replace memory preference: %w", err)
 	}
 	return nil
