@@ -137,6 +137,15 @@ describe('drop overlay', () => {
         expect(mocks.importDataURLForCurrentFolder).toHaveBeenCalledWith(videoURI);
     });
 
+    it('shows the overlay for actionable plain-text data URIs over the file list', async () => {
+        const list = document.getElementById('file-list')!;
+        list.dispatchEvent(fileDrag('dragover', ['text/plain'], {
+            'text/plain': 'data:image/png;base64,AAAA',
+        }));
+        await vi.advanceTimersByTimeAsync(20);
+        expect(overlay().hidden).toBe(false);
+    });
+
     it('shows an actionable message for blob-only browser drops', () => {
         const drop = fileDrag('drop', ['text/uri-list'], {
             'text/uri-list': 'blob:https://example.test/opaque-resource',

@@ -14,7 +14,7 @@ func TestURLDownloaderStagesDataImageWithGeneratedNameAndBatchAccounting(t *test
 	content := []byte(strings.Repeat("image-data-", 30_000))
 	raw := "data:image/png;base64," + base64.StdEncoding.EncodeToString(content)
 	d := testURLDownloader()
-	d.freeSpaceOverride = func(string) (uint64, error) { return urlDownloadMinFreeBytes + 2<<20, nil }
+	d.freeSpaceOverride = func(string) (uint64, error) { return urlDownloadMinFreeBytes + (2 << 20), nil }
 	var charged int64
 	d.ConsumeBytes = func(size int64) error {
 		charged += size
@@ -46,7 +46,7 @@ func TestURLDownloaderStagesDataImageWithGeneratedNameAndBatchAccounting(t *test
 
 func TestURLDownloaderDecodesPercentEncodedVideoDataURL(t *testing.T) {
 	d := testURLDownloader()
-	d.freeSpaceOverride = func(string) (uint64, error) { return urlDownloadMinFreeBytes + 1<<20, nil }
+	d.freeSpaceOverride = func(string) (uint64, error) { return urlDownloadMinFreeBytes + (1 << 20), nil }
 	dir := t.TempDir()
 	result, err := d.DownloadDataURI(context.Background(), "data:video/mp4,abc+def%20ghi%2Cend", dir, nil)
 	if err != nil {
@@ -96,7 +96,7 @@ func TestURLDownloaderRemovesPartialDataURIWhenBatchBudgetRejectsChunk(t *testin
 	content := []byte(strings.Repeat("x", 256<<10))
 	raw := "data:image/png;base64," + base64.StdEncoding.EncodeToString(content)
 	d := testURLDownloader()
-	d.freeSpaceOverride = func(string) (uint64, error) { return urlDownloadMinFreeBytes + 1<<20, nil }
+	d.freeSpaceOverride = func(string) (uint64, error) { return urlDownloadMinFreeBytes + (1 << 20), nil }
 	calls := 0
 	batchErr := errors.New("batch quota exhausted")
 	d.ConsumeBytes = func(int64) error {

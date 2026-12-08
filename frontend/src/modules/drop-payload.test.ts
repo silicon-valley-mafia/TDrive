@@ -13,7 +13,7 @@ describe('browser drop payload classifier', () => {
         const file = new File(['image bytes'], 'photo.png', { type: 'image/png' });
         expect(readDropPayload(transfer({
             'text/uri-list': 'https://example.test/photo.png',
-        }, [file])).toEqual({ kind: 'files', files: [file] });
+        }, [file]))).toEqual({ kind: 'files', files: [file] });
     });
 
     it('reads multiple HTTP(S) entries from URI lists and ignores comments', () => {
@@ -68,12 +68,12 @@ describe('browser drop payload classifier', () => {
     it('reports blob-only drops explicitly', () => {
         expect(readDropPayload(transfer({
             'text/uri-list': 'blob:https://example.test/123',
-        })).toEqual({ kind: 'unsupported', reason: 'blob' });
+        }))).toEqual({ kind: 'unsupported', reason: 'blob' });
     });
 
     it('reports empty or unusable payloads explicitly', () => {
         expect(readDropPayload(transfer({
             'text/plain': 'hello from the browser',
-        })).toEqual({ kind: 'unsupported', reason: 'empty' });
+        }))).toEqual({ kind: 'unsupported', reason: 'empty' });
     });
 });

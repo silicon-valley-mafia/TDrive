@@ -8,9 +8,7 @@ import (
 	"io"
 	"mime"
 	"os"
-	"path/filepath"
 	"strings"
-	"time"
 )
 
 const URLDataURIMaxBytes int64 = 32 << 20
@@ -79,6 +77,9 @@ func (r *percentDataURIReader) Read(buffer []byte) (int, error) {
 }
 
 func dataURIReader(raw string) (string, io.Reader, error) {
+	if int64(len(raw)) > URLDataURIMaxBytes*3+512 {
+		return "", nil, ErrURLDataURITooLarge
+	}
 	if !strings.HasPrefix(strings.ToLower(raw), "data:") {
 		return "", nil, ErrURLDataURIInvalid
 	}

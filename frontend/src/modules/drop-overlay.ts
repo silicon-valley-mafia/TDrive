@@ -36,9 +36,16 @@ let sentTitle = '';
 let sentBox: DropOverlayBox | null = null;
 
 function isSupportedDrag(event: DragEvent) {
-    const types = event.dataTransfer?.types;
+    const transfer = event.dataTransfer;
+    const types = transfer?.types;
     if (!types) return false;
-    return Array.from(types).some((type) => ['Files', 'text/uri-list', 'text/x-moz-url', 'text/html', 'text/plain'].includes(type));
+    const offered = Array.from(types);
+    if (offered.some((type) => ['Files', 'text/uri-list', 'text/x-moz-url', 'text/html'].includes(type))) {
+        return true;
+    }
+    return offered.includes('text/plain')
+        && isFileListTarget(event.target)
+        && readDropPayload(transfer).kind !== 'unsupported';
 }
 
 function isFileListTarget(target: EventTarget | null): boolean {
