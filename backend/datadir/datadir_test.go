@@ -42,6 +42,124 @@ func saveCacheLocationPreferenceForTest(t *testing.T, base, marker string) {
 	}
 }
 
+func TestCleanupPendingCacheLocationsRemovesPreviousCustomRoot(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+
+	previous := t.TempDir()
+	active := t.TempDir()
+	writeCacheCleanupMarkerForTest(t, previous, "previous-volume-token")
+	writeCacheCleanupMarkerForTest(t, active, "active-volume-token")
+	previousCache := filepath.Join(previous, appDir)
+	if err := os.MkdirAll(filepath.Join(previousCache, "thumbnails"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(previousCache, "thumbnails", "old.bin"), []byte("old cache"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	activeCache := filepath.Join(active, appDir)
+	if err := os.MkdirAll(activeCache, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(activeCache, "keep.bin"), []byte("active cache"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := ScheduleCacheCleanup(CacheCleanupTarget{
+		Base:           previous,
+		Directory:      previousCache,
+		Marker:         "previous-volume-token",
+		MarkerRequired: true,
+	}); err != nil {
+		t.Fatalf("schedule previous cache cleanup: %v", err)
+	}
+	SetCustomCache(active, "active-volume-token")
+	if err := CleanupPendingCacheLocations(); err != nil {
+		t.Fatalf("cleanup previous cache location: %v", err)
+	}
+	if _, err := os.Lstat(previousCache); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("previous cache tree remains: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(activeCache, "keep.bin")); err != nil {
+		t.Fatalf("active cache was modified: %v", err)
+	}
+}
+
+func TestCleanupPendingCacheLocationsRetainsJournalUntilPreviousVolumeReturns(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+
+	previous := t.TempDir()
+	active := t.TempDir()
+	writeCacheCleanupMarkerForTest(t, previous, "previous-volume-token")
+	writeCacheCleanupMarkerForTest(t, active, "active-volume-token")
+	previousCache := filepath.Join(previous, appDir)
+	if err := os.MkdirAll(previousCache, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(previousCache, "old.bin"), []byte("old cache"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ScheduleCacheCleanup(CacheCleanupTarget{
+		Base:           previous,
+		Directory:      previousCache,
+		Marker:         "previous-volume-token",
+		MarkerRequired: true,
+	}); err != nil {
+		t.Fatalf("schedule previous cache cleanup: %v", err)
+	}
+	SetCustomCache(active, "active-volume-token")
+
+	writeCacheCleanupMarkerForTest(t, previous, "replacement-volume-token")
+	if err := CleanupPendingCacheLocations(); err == nil {
+		t.Fatal("expected cleanup to defer while the old volume marker does not match")
+	}
+	if _, err := os.Stat(filepath.Join(previousCache, "old.bin")); err != nil {
+		t.Fatalf("cache data on a replacement volume was removed: %v", err)
+	}
+
+	writeCacheCleanupMarkerForTest(t, previous, "previous-volume-token")
+	if err := CleanupPendingCacheLocations(); err != nil {
+		t.Fatalf("cleanup after the original volume returns: %v", err)
+	}
+	if _, err := os.Lstat(previousCache); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("previous cache tree remains after remount: %v", err)
+	}
+}
+
+func TestCleanupPendingCacheLocationsNeverRemovesActiveRoot(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+
+	active := t.TempDir()
+	writeCacheCleanupMarkerForTest(t, active, "active-volume-token")
+	activeCache := filepath.Join(active, appDir)
+	if err := os.MkdirAll(activeCache, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	keep := filepath.Join(activeCache, "keep.bin")
+	if err := os.WriteFile(keep, []byte("active cache"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(active, "active-volume-token")
+	if err := ScheduleCurrentCacheCleanup(); err != nil {
+		t.Fatalf("schedule active cache cleanup: %v", err)
+	}
+	if err := CleanupPendingCacheLocations(); err != nil {
+		t.Fatalf("consume active-root cleanup journal: %v", err)
+	}
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatalf("active cache was removed: %v", err)
+	}
+}
+
+func writeCacheCleanupMarkerForTest(t *testing.T, base, marker string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker+"\\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDefaultCacheDirRejectsMissingChildBelowSymlinkIntoPersistentData(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("creating directory symlinks may require elevated privileges on Windows")
