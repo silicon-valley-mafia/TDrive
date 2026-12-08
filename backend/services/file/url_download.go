@@ -40,6 +40,8 @@ var (
 	ErrURLDownloadNotDirectFile = errors.New("link does not point to a directly downloadable file")
 	ErrURLDownloadNotFound = errors.New("direct file was not found")
 	ErrURLDownloadInsufficientStorage = errors.New("not enough free cache space; keep at least 1 GiB available")
+	urlDownloadNAT64WellKnownPrefix = netip.MustParsePrefix("64:ff9b::/96")
+	urlDownloadIPv6GlobalUnicastPrefix = netip.MustParsePrefix("2000::/3")
 )
 
 type URLDownloadResult struct {
@@ -307,12 +309,64 @@ func validDirectURL(u *url.URL) bool {
 }
 
 func publicInternetIP(ip netip.Addr) bool {
-	if !ip.IsValid() { return false }
+	if !ip.IsValid() {
+		return false
+	}
 	ip = ip.Unmap()
-	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() { return false }
+	if ip.Is4() {
+		return publicInternetIPv4(ip)
+	}
+	if !ip.Is6() {
+		return false
+	}
+
+	// The well-known NAT64 prefix is globally reachable, but its final 32 bits
+	// are an IPv4 destination. Apply the IPv4 policy to those embedded bytes so
+	// a translated route cannot reach private or cloud-platform addresses.
+	if urlDownloadNAT64WellKnownPrefix.Contains(ip) {
+		address := ip.As16()
+		var embedded [4]byte
+		copy(embedded[:], address[12:])
+		return publicInternetIPv4(netip.AddrFrom4(embedded))
+	}
+
+	if !urlDownloadIPv6GlobalUnicastPrefix.Contains(ip) ||
+		!ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() ||
+		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsMulticast() || ip.IsUnspecified() {
+		return false
+	}
+	blocked := []netip.Prefix{
+		netip.MustParsePrefix("2001:db8::/32"),
+		netip.MustParsePrefix("2001:10::/28"),
+		netip.MustParsePrefix("2001::/23"),
+		// 6to4 embeds an IPv4 destination, so it must not bypass IPv4 checks.
+		netip.MustParsePrefix("2002::/16"),
+		// IANA reserves these blocks within the otherwise global-unicast space.
+		netip.MustParsePrefix("2d00::/8"),
+		netip.MustParsePrefix("2e00::/7"),
+		netip.MustParsePrefix("3000::/4"),
+	}
+	for _, prefix := range blocked {
+		if prefix.Contains(ip) {
+			return false
+		}
+	}
+	return true
+}
+
+func publicInternetIPv4(ip netip.Addr) bool {
+	if !ip.IsValid() || !ip.Is4() ||
+		!ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() ||
+		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsMulticast() || ip.IsUnspecified() {
+		return false
+	}
 	blocked := []netip.Prefix{
 		netip.MustParsePrefix("0.0.0.0/8"),
 		netip.MustParsePrefix("100.64.0.0/10"),
+		// Azure WireServer is a platform endpoint, not a public download host.
+		netip.MustParsePrefix("168.63.129.16/32"),
 		netip.MustParsePrefix("192.0.0.0/24"),
 		netip.MustParsePrefix("192.0.2.0/24"),
 		netip.MustParsePrefix("192.88.99.0/24"),
@@ -321,11 +375,12 @@ func publicInternetIP(ip netip.Addr) bool {
 		netip.MustParsePrefix("203.0.113.0/24"),
 		netip.MustParsePrefix("224.0.0.0/4"),
 		netip.MustParsePrefix("240.0.0.0/4"),
-		netip.MustParsePrefix("2001:db8::/32"),
-		netip.MustParsePrefix("2001:10::/28"),
-		netip.MustParsePrefix("2001::/23"),
 	}
-	for _, prefix := range blocked { if prefix.Contains(ip) { return false } }
+	for _, prefix := range blocked {
+		if prefix.Contains(ip) {
+			return false
+		}
+	}
 	return true
 }
 

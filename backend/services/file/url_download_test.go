@@ -170,18 +170,29 @@ func TestURLDownloaderRejectsUnsafeDNSAnswersAtDial(t *testing.T) {
 
 	for _, rawIP := range []string{
 		"127.0.0.1", "10.0.0.1", "169.254.169.254", "100.64.0.1",
-		"::1", "fc00::1", "fe80::1", "::ffff:127.0.0.1",
+		"168.63.129.16", "::1", "fc00::1", "fe80::1", "::ffff:127.0.0.1",
+		"100::1", "3ffe::1", "3fff::1", "5f00::1",
+		"2002:a9fe:a9fe::1", "64:ff9b::a9fe:a9fe", "64:ff9b:1::1",
+		"2d00::1", "2e00::1", "3000::1",
 	} {
 		t.Run(rawIP, func(t *testing.T) {
 			d := NewURLDownloader()
 			d.Resolver = urlTestResolver{ips: []netip.Addr{netip.MustParseAddr(rawIP)}}
-			d.dialOverride = localURLDialer(t, server.Listener)
+			localDial := localURLDialer(t, server.Listener)
+			dialAttempts := 0
+			d.dialOverride = func(ctx context.Context, network, address string) (net.Conn, error) {
+				dialAttempts++
+				return localDial(ctx, network, address)
+			}
 			_, err := d.Download(context.Background(), testServerURL(t, server, "private.test")+"?token=secret", t.TempDir(), nil)
 			if strings.Contains(fmt.Sprint(err), "secret") {
 				t.Fatalf("error leaked URL query: %v", err)
 			}
 			if !errors.Is(err, ErrURLDownloadBlocked) {
 				t.Fatalf("error = %v, want ErrURLDownloadBlocked", err)
+			}
+			if dialAttempts != 0 {
+				t.Fatalf("dial attempts = %d, want address rejected before dialing", dialAttempts)
 			}
 		})
 	}
@@ -408,17 +419,44 @@ func TestSafeURLDownloadFilenamePrefixesWindowsSuperscriptDeviceNames(t *testing
 func TestPublicInternetIPPolicy(t *testing.T) {
 	for _, raw := range []string{
 		"0.0.0.0", "127.0.0.1", "10.0.0.1", "100.64.0.1", "169.254.1.1",
-		"192.0.2.1", "198.18.0.1", "224.0.0.1", "240.0.0.1", "::1", "fc00::1",
-		"fe80::1", "2001:db8::1", "::ffff:127.0.0.1",
+		"168.63.129.16", "192.0.2.1", "198.18.0.1", "224.0.0.1", "240.0.0.1",
+		"::1", "fc00::1", "fe80::1", "2001:db8::1", "::ffff:127.0.0.1",
+		"100::1", "3ffe::1", "3fff::1", "5f00::1",
+		"2002:a9fe:a9fe::1", "64:ff9b::a9fe:a9fe", "64:ff9b:1::1",
+		"2d00::1", "2e00::1", "3000::1",
 	} {
 		if publicInternetIP(netip.MustParseAddr(raw)) {
 			t.Errorf("accepted reserved IP %s", raw)
 		}
 	}
-	for _, raw := range []string{"8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"} {
+	for _, raw := range []string{
+		"8.8.8.8", "1.1.1.1", "2606:4700:4700::1111",
+		"64:ff9b::808:808", // Well-known NAT64 with public IPv4 8.8.8.8.
+	} {
 		if !publicInternetIP(netip.MustParseAddr(raw)) {
 			t.Errorf("rejected public IP %s", raw)
 		}
+	}
+}
+
+func TestURLDownloaderAllowsPublicWellKnownNAT64Destination(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Disposition", `attachment; filename="public.mp4"`)
+		_, _ = io.WriteString(w, "video")
+	}))
+	defer server.Close()
+
+	d := testURLDownloader()
+	d.Resolver = urlTestResolver{ips: []netip.Addr{netip.MustParseAddr("64:ff9b::808:808")}}
+	d.dialOverride = localURLDialer(t, server.Listener)
+	dir := t.TempDir()
+	result, err := d.Download(context.Background(), testServerURL(t, server, "nat64.test")+"/public.mp4", dir, nil)
+	if err != nil {
+		t.Fatalf("public well-known NAT64 download failed: %v", err)
+	}
+	defer os.RemoveAll(filepath.Dir(result.Path))
+	if result.Size != int64(len("video")) || result.Name != "public.mp4" {
+		t.Fatalf("result = %+v, want public.mp4 with 5 bytes", result)
 	}
 }
 
