@@ -159,3 +159,56 @@ Then prove it in AGENT-LOG.md:
 Before **every** push that touches non-ASCII files, run the `\uFFFD` grep above. A non-empty result means don't push.
 
 F1 status: **REOPENED until F1b is done.**
+
+## In-flight check: F1b (`3f4dd9f9`) and F2 (`9e66bf71`), 2026-12-08 05:35 UTC
+
+### F1b: VERIFIED
+- A U+FFFD search over the whole tree at `9e66bf71` finds exactly 1 hit, `backend/mountfs/names.go:175`. That hit is **pre-existing**: it is present at `c999a554` and is intentional Go source. `frontend/src` has 0 hits.
+- In the GitHub compare `d53eb21f...3f4dd9f9`, the i18n catalogs show **0 removed lines**.
+
+F1, F1a and F1b are all **VERIFIED**.
+
+### F2: FIXED, with 3 small follow-ups (F2a)
+Checked, and correct:
+- `GetCacheLocationStartupIssue` exists in `internal/app/cache_location.go:44`. Its binding ID `4065844621` matches the FNV-1a hash.
+- `loadCacheLocation()` errors are captured under `backendStartupMu` (`app.go:870-873`).
+- `CreateCacheTemp` errors now name the folder, and there is a test for it.
+- The notice is skipped on mobile, and there is a test for that.
+- Both recovery buttons are tested.
+
+**F2a**, to do after F6 (some of it moves anyway):
+| # | Sev | Issue |
+|---|---|---|
+| a1 | minor | The notice can never be dismissed, including the "restart" state. Add a close button. |
+| a2 | minor | The notice body is the raw, untranslated Go error chain (`datadir: configured cache volume marker is unavailable: open \u2026`). Show a translated sentence that names only the folder, and put the raw error behind a "Details" disclosure, or in the log only. |
+| a3 | nit | `var(--fg, CanvasText)`: there is no `--fg` token anywhere in the repo. Use the real tokens (`--color-text`, `--color-border-soft`, `--color-surface-1`) as `SettingsWindow.svelte` does. |
+
+## Owner decision (Deepesh, 2026-12-08 05:24 UTC): move cache location into Settings
+F6 is now a **blocker** and is the next code work. Upstream TDrive has a Settings window (`frontend/src/ui/settings/SettingsWindow.svelte`, sections in `SECTIONS`, type in `settings-store.ts`).
+The cache-location UI must live there, **not** in the profile menu.
+
+**M, done first: merge current master.** This PR's base is `ae981571`. Fork `master` is now `d1f8b257`, the same as upstream: #208 AppImage WebKit fix, #209 usage analytics, #210 v2.4.0, plus the mpv packaging fix.
+#209 already changed `SettingsWindow.svelte` (an "Usage privacy" row in Account). Bring master in with a **merge commit** (`git merge origin/master`); don't rebase and don't force-push. Resolve conflicts and record them in AGENT-LOG.md.
+
+**F6 spec:**
+1. Add a section `storage` (`SettingsSection` union + `SECTIONS` entry; use a lucide icon not already in the list, e.g. `folder-cog` or `database`).
+   Desktop only: filter it out on mobile the same way `mount` and `updates` are filtered.
+   Add its label key to the Settings message catalogs for every locale the Settings window supports.
+2. Content: one `settings-group`, reusing the existing `settings-row` / `settings-row-copy` / `secondary-btn` markup. No new CSS system.
+   - Row **Cache location**: the description shows the current folder from `getCacheLocation().directory`, with a "(default)" suffix when `base` is empty. The row has one button, **Change\u2026** (`selectCacheLocation`).
+   - Row **Use default location**, button **Use default**. Show it only when a custom location is set (`base !== ''`).
+   - After either action, show an inline row status: "Restart TDrive to use the new location." No toast is needed. Don't reuse `Saved to {path}` or `Restart needed`.
+   - If a startup issue exists (`getCacheLocationStartupIssue`), show it in this section as a warning row as well.
+3. **Remove** both cache items from `ProfileMenu.svelte`: `#profile-menu-cache-location` and `#profile-menu-cache-location-default`. Also remove their handlers, their imports, the `cacheBusy` state, and the ProfileMenu DOM tests and e2e assertions (`frontend/e2e/settings.spec.ts:~99`) that reference them.
+   The profile menu must end up **byte-identical to master's `ProfileMenu.svelte`**. Confirm with `git diff origin/master -- frontend/src/ui/chrome/ProfileMenu.svelte` (it must be empty).
+4. The F2 startup notice keeps **Choose again** and **Use default**, and gains **Open Settings** (`openSettings('storage')`).
+5. Tests:
+   - a settings-window DOM test: the section is present on desktop and absent on mobile
+   - the path renders
+   - the Use default row is hidden when `base` is empty
+   - Change\u2026 and Use default call their APIs and show the restart status
+   - the e2e settings spec opens Storage
+6. The PR description image `docs/screenshots/cache-location-menu-preview.svg` shows the profile menu, so it is now wrong. Delete it. Don't hand-draw a new SVG mock.
+   In AGENT-LOG.md, write the new PR-body paragraph you propose; the owner edits the PR body.
+
+New strings go into the right catalogs with a UTF-8-safe insert. The U+FFFD gate still applies.
