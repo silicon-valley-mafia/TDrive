@@ -734,7 +734,7 @@ export function importURLForCurrentFolder(): void {
         if (!isCurrentDestination(destination)) return;
         const choice = await openURLImportModal({ destination: destination.destination, personal: destination.personal });
         if (!choice?.length || !isCurrentDestination(destination)) return;
-        const encrypt = destination.personal ? get(encryptUploads) : false;
+        const encrypt = destination.personal ? (get(encryptUploads) ?? false) : false;
         const activity = uploadActivity(destination, choice.map((item) => item.displayName), encrypt, choice.length,
             choice.map((item, index) => ({ index, name: item.displayName, status: 'queued' })));
         const activityId = activity.id;

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -66,6 +67,13 @@ func localURLDialer(t *testing.T, listeners ...net.Listener) func(context.Contex
 	}
 }
 
+type timeoutURLResolver struct{}
+
+func (timeoutURLResolver) LookupNetIP(ctx context.Context, _, _ string) ([]netip.Addr, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
 func testURLDownloader() *URLDownloader {
 	d := NewURLDownloader()
 	d.Resolver = urlTestResolver{ips: []netip.Addr{netip.MustParseAddr("8.8.8.8")}}
@@ -99,14 +107,14 @@ func TestURLDownloaderStreamsAndSanitizesFilename(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o700 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
 		t.Fatalf("staging directory permissions = %o, want 700", info.Mode().Perm())
 	}
 	info, err = os.Stat(result.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("staged file permissions = %o, want 600", info.Mode().Perm())
 	}
 }
@@ -139,7 +147,7 @@ func TestURLDownloaderRejectsOversizeByHeaderAndStream(t *testing.T) {
 			d.MaxBytes = 8
 			d.dialOverride = localURLDialer(t, server.Listener)
 			dir := t.TempDir()
-			_, err := d.Download(context.Background(), testServerURL(t, server, "size.test"), dir, nil)
+			_, err := d.Download(context.Background(), testServerURL(t, server, "size.test") + "/large.bin", dir, nil)
 			if !errors.Is(err, ErrURLDownloadTooLarge) {
 				t.Fatalf("error = %v, want ErrURLDownloadTooLarge", err)
 			}
@@ -278,7 +286,7 @@ func TestURLDownloaderTimeoutAndCancellation(t *testing.T) {
 	d := testURLDownloader()
 	d.OverallTimeout = 80 * time.Millisecond
 	d.dialOverride = localURLDialer(t, server.Listener)
-	_, err := d.Download(context.Background(), testServerURL(t, server, "timeout.test"), t.TempDir(), nil)
+	_, err := d.Download(context.Background(), testServerURL(t, server, "timeout.test") + "/slow.bin", t.TempDir(), nil)
 	if !errors.Is(err, ErrURLDownloadTimeout) {
 		t.Fatalf("overall timeout error = %v", err)
 	}
@@ -310,6 +318,16 @@ func TestURLDownloaderRejectsHTMLLandingPage(t *testing.T) {
 	_, err := d.Download(context.Background(), testServerURL(t, server, "page.test")+"/watch", t.TempDir(), nil)
 	if !errors.Is(err, ErrURLDownloadNotDirectFile) {
 		t.Fatalf("error = %v, want ErrURLDownloadNotDirectFile", err)
+	}
+}
+
+func TestURLDownloaderTimeoutsDNSResolution(t *testing.T) {
+	d := NewURLDownloader()
+	d.Resolver = timeoutURLResolver{}
+	d.ConnectTimeout = 10 * time.Millisecond
+	_, err := d.Download(context.Background(), "https://slow-dns.test/file.bin", t.TempDir(), nil)
+	if !errors.Is(err, ErrURLDownloadTimeout) {
+		t.Fatalf("DNS timeout error = %v, want ErrURLDownloadTimeout", err)
 	}
 }
 

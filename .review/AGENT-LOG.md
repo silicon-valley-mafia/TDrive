@@ -159,3 +159,13 @@ Common U1/U2 fixes prepared for the next small batch:
 - The prepared test set also covers the synthetic-host/fake-resolver path, allowed/blocked redirect chains, header redaction, HTML landing pages, and cleanup.
 
 The iOS job was still queued, with no runner assigned. No jobs were manually rerun or dispatched. Do not label this run successful: all completed jobs above are failures, the iOS job is pending, and generated bindings were not produced.
+
+
+### U1 follow-up fixes prepared 2026-12-08 13:15 UTC
+
+- CI run #275 still reports the iOS build job as QUEUED with no step results or runner assigned. I am not treating it as a pass or failure; its pending state was recorded in the preceding run matrix. All jobs that did execute have now supplied actionable failures, so the next fix batch proceeds against those results.
+- Frontend binding bootstrap: changed `frontend/src/api/files.ts` to resolve `ImportURLToDriveFS` from the Wails module namespace via `Reflect.get`, rather than a static named import. CI deliberately builds the frontend before running `wails3 generate bindings`; the static import prevented the generator from ever running. The namespace lookup keeps the initial frontend build/typecheck viable, after which the generator should create the actual export. This does not edit generated files; the emitted Wails diff remains authoritative and will be applied byte-for-byte in a separate job-ID commit.
+- U2 TypeScript: default the optional personal-drive encryption preference to `false` with `get(encryptUploads) ?? false` before constructing the Activity and queue callback.
+- Go test portability: permission-mode assertions are skipped on Windows, where chmod/stat does not report Unix 0700/0600 bits. The streamed-size and timeout test URLs now include `/large.bin` and `/slow.bin`, ensuring the intended body/timeout path is reached after filename validation.
+- DNS timeout: bound resolver lookup by the configured connect timeout and map resolver/dial deadline errors to `ErrURLDownloadTimeout`. Added `TestURLDownloaderTimeoutsDNSResolution` for this behavior.
+- Tests are not yet re-run after these prepared changes. The next U1 code commit will trigger CI; do not infer that the prepared tests pass until job results confirm it.

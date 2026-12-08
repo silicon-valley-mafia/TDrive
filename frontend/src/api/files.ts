@@ -30,8 +30,8 @@ import {
     ShareFile as rawShareFile,
     UploadToDriveFS as rawUploadToDriveFs,
     RetryUploadToDriveFS as rawRetryUploadToDriveFs,
-    ImportURLToDriveFS as rawImportURLToDriveFs,
 } from "../../bindings/TDrive/internal/app/app";
+import * as appBindingNamespace from "../../bindings/TDrive/internal/app/app";
 import {
     ChangeEncryptionPassword as rawChangeEncryptionPassword,
     CreateEncryptionPassword as rawCreateEncryptionPassword,
@@ -61,6 +61,21 @@ import type {
 import { normalizeOperationResult } from "./operation";
 import { asRecord, nonNegativeNumber } from "./shared";
 import { invokeBackend } from "./gateway";
+
+// This job builds frontend/dist before running Wails binding generation.
+// Resolve the new export through the module namespace so that first generation
+// pass can build; the committed generated binding supplies the property.
+type URLImportBinding = (
+    rawURL: string,
+    parentID: string,
+    encrypt: boolean,
+    expectedChannelID: number
+) => ReturnType<typeof rawRetryUploadToDriveFs>;
+
+const rawImportURLToDriveFs = Reflect.get(
+    appBindingNamespace,
+    "ImportURLToDriveFS"
+) as URLImportBinding;
 
 export function normalizeEncryptionStatus(value: unknown): EncryptionStatusView {
     const raw = asRecord(value);

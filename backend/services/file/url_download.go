@@ -105,7 +105,9 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 			n, portErr := strconv.Atoi(port)
 			if portErr != nil || n < 1 || n > 65535 { return nil, ErrURLDownloadBlocked }
 			host = strings.TrimSuffix(strings.Trim(host, "[]"), ".")
-			ips, resolveErr := resolver.LookupNetIP(dialCtx, "ip", host)
+			resolveCtx, resolveCancel := context.WithTimeout(dialCtx, connectTimeout)
+			defer resolveCancel()
+			ips, resolveErr := resolver.LookupNetIP(resolveCtx, "ip", host)
 			if resolveErr != nil { return nil, resolveErr }
 			if len(ips) == 0 { return nil, ErrURLDownloadBlocked }
 			for _, ip := range ips {
@@ -142,7 +144,7 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	request.Header.Set("Accept", "*/*")
 	response, err := client.Do(request)
 	if err != nil {
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, errURLDownloadIdle) { return result, ErrURLDownloadTimeout }
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errURLDownloadIdle) { return result, ErrURLDownloadTimeout }
 		if errors.Is(err, ErrURLDownloadBlocked) { return result, ErrURLDownloadBlocked }
 		if errors.Is(err, ErrURLDownloadTooManyRedirects) { return result, ErrURLDownloadTooManyRedirects }
 		if ctx.Err() != nil { return result, ctx.Err() }
