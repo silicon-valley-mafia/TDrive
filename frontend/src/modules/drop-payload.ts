@@ -68,12 +68,39 @@ function fromCandidates(values: string[], source: DropURLSource): DropPayload | 
     return null;
 }
 
+const MAX_HTML_DROP_BYTES = 64 * 1024;
+const MAX_HTML_MEDIA_SOURCES = 20;
+
+// Browsers normally provide DOMParser. The fallback keeps classification
+// available in non-DOM runtimes and extracts only bounded media src values.
 function htmlMediaSources(html: string): string[] {
-    if (!html || typeof DOMParser === 'undefined') return [];
-    const document = new DOMParser().parseFromString(html, 'text/html');
-    return Array.from(document.querySelectorAll('img[src], video[src], video source[src]'))
-        .map((element) => element.getAttribute('src') ?? '')
-        .filter(Boolean);
+    if (!html || html.length > MAX_HTML_DROP_BYTES) return [];
+    if (typeof DOMParser !== 'undefined') {
+        const document = new DOMParser().parseFromString(html, 'text/html');
+        return Array.from(document.querySelectorAll('img[src], video[src], video source[src]'))
+            .slice(0, MAX_HTML_MEDIA_SOURCES)
+            .map((element) => element.getAttribute('src') ?? '')
+            .filter((value) => value.length > 0 && value.length <= 8192);
+    }
+
+    const sources: string[] = [];
+    const tags = /<(img|video|source)\\b([^>]*)>|<\\/video\\s*>/gi;
+    let insideVideo = false;
+    let match: RegExpExecArray | null;
+    while (sources.length < MAX_HTML_MEDIA_SOURCES && (match = tags.exec(html)) !== null) {
+        if (match[0].startsWith('</')) {
+            insideVideo = false;
+            continue;
+        }
+        const tag = (match[1] ?? '').toLowerCase();
+        if (tag === 'video') insideVideo = true;
+        if (tag === 'source' && !insideVideo) continue;
+        const attributes = match[2] ?? '';
+        const src = /\\bsrc\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>\x60]+))/i.exec(attributes);
+        const value = src?.[1] ?? src?.[2] ?? src?.[3] ?? '';
+        if (value && value.length <= 8192) sources.push(value);
+    }
+    return sources;
 }
 
 /**

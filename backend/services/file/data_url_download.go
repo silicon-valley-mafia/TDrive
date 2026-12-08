@@ -255,6 +255,9 @@ func (d *URLDownloader) DownloadDataURI(ctx context.Context, rawDataURI, staging
 				break
 			}
 			_ = file.Close()
+			if !errors.Is(readErr, ErrURLDataURIInvalid) {
+				readErr = fmt.Errorf("%w: %v", ErrURLDataURIInvalid, readErr)
+			}
 			return result, fmt.Errorf("decode data URL: %w", readErr)
 		}
 	}

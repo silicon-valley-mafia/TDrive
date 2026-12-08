@@ -46,6 +46,22 @@ describe('browser drop payload classifier', () => {
         });
     });
 
+    it('extracts bounded quoted and unquoted media src attributes without DOMParser', () => {
+        expect(readDropPayload(transfer({
+            'text/html': "<img src='https://cdn.test/quoted.png'><video src=https://cdn.test/direct.mp4></video><source src='https://cdn.test/audio.mp3'>",
+        }))).toEqual({
+            kind: 'urls',
+            urls: ['https://cdn.test/quoted.png', 'https://cdn.test/direct.mp4'],
+            source: 'text/html',
+        });
+    });
+
+    it('ignores HTML drag markup above the bounded parsing limit', () => {
+        expect(readDropPayload(transfer({
+            'text/html': '<img src="https://cdn.test/photo.png">' + ' '.repeat(64 * 1024),
+        }))).toEqual({ kind: 'unsupported', reason: 'empty' });
+    });
+
     it('accepts image and video data URLs but rejects other data media types', () => {
         expect(readDropPayload(transfer({
             'text/plain': 'data:image/png;base64,AAAA',

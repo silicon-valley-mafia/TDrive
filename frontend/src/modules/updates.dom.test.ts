@@ -5,6 +5,10 @@ import { get } from 'svelte/store';
 // hoisted so both static and dynamic (per-test) imports see them.
 const bindings = vi.hoisted(() => ({
     ImportURLToDriveFS: vi.fn(),
+    AbortBrowserFileImport: vi.fn(),
+    BeginBrowserFileImport: vi.fn(),
+    ImportBrowserFileToDriveFS: vi.fn(),
+    WriteBrowserFileImportChunk: vi.fn(),
     BeginURLImportBatch: vi.fn(),
     EndURLImportBatch: vi.fn(),
     AppVersion: vi.fn(async () => ({ version: '1.6.0', os: 'darwin', arch: 'arm64', dev_build: false, store_managed: false })),

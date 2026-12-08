@@ -22,6 +22,13 @@ import * as file$0 from "../../backend/services/file/models.js";
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
+/**
+ * AbortBrowserFileImport discards an incomplete stage. It is safe after upload.
+ */
+export function AbortBrowserFileImport(token: string): $CancellablePromise<void> {
+    return $Call.ByID(1987763953, token);
+}
+
 export function ActiveChannelID(): $CancellablePromise<number> {
     return $Call.ByID(3365339820);
 }
@@ -40,6 +47,14 @@ export function AddPhotoBackupFolder(): $CancellablePromise<$models.PhotoBackupS
 /**
  * BeginURLImportBatch creates a backend-owned 8 GiB cumulative acquisition budget.
  */
+/**
+ * BeginBrowserFileImport opens backend-owned private staging for one browser
+ * File. Its size, item count, cache headroom and drive are checked in Go.
+ */
+export function BeginBrowserFileImport(name: string, size: number, expectedChannelID: number, batchID: string, dataURI: boolean): $CancellablePromise<string> {
+    return $Call.ByID(4100068756, name, size, expectedChannelID, batchID, dataURI);
+}
+
 export function BeginURLImportBatch(): $CancellablePromise<string> {
     return $Call.ByID(3982248209);
 }
@@ -265,6 +280,14 @@ export function GetStorageUsed(): $CancellablePromise<number> {
  * is set, otherwise uploaded as-is. Progress flows through aggregate import_*
  * events.
  */
+/**
+ * ImportBrowserFileToDriveFS uploads a complete browser-file stage with the
+ * normal uploader, preserving the original safe display name and destination.
+ */
+export function ImportBrowserFileToDriveFS(token: string, parentID: string, encrypt: boolean, expectedChannelID: number, batchID: string): $CancellablePromise<$models.UploadResult> {
+    return $Call.ByID(743951975, token, parentID, encrypt, expectedChannelID, batchID);
+}
+
 export function ImportPaths(paths: string[] | null, parentID: string, encrypt: boolean, extractArchives: boolean): $CancellablePromise<$models.OperationResult> {
     return $Call.ByID(3650510347, paths, parentID, encrypt, extractArchives);
 }
@@ -713,4 +736,12 @@ export function UpsertPhotoBackupSource(value: $models.PhotoBackupSource): $Canc
  */
 export function WaitForBackendReady(): $CancellablePromise<void> {
     return $Call.ByID(3991527335);
+}
+
+/**
+ * WriteBrowserFileImportChunk appends one strict base64 chunk at an exact byte
+ * offset. The decoded size is capped at 128 KiB and charged before disk write.
+ */
+export function WriteBrowserFileImportChunk(token: string, offset: number, chunkBase64: string): $CancellablePromise<number> {
+    return $Call.ByID(1479333715, token, offset, chunkBase64);
 }
