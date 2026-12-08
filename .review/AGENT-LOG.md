@@ -674,3 +674,14 @@ U1 IPv4/IPv6 destination-policy hardening commit `75da4a2b82ded682665660d5e79797
 - **iOS build (simulator bundle + device archive): queued.**
 
 Tests and frontend build (including Go tests and Go vet), generated bindings, static/vulnerability analysis, Android, and targeted race detector have passed. Linux packaging, Windows build and browser contracts remain active; macOS, WebKit media contracts and iOS remain queued. No failures are reported in the current snapshot. U1 remains open until the platform matrix, particularly macOS, is complete.
+
+
+### Bug hunt U2 — aggregate progress during Telegram upload 2026-12-08 17:13 UTC
+
+A further pass over the two event paths shows that the URL batch's aggregate notification progress stops reflecting the active file once the backend advances from HTTP acquisition to Telegram upload:
+
+- `frontend/src/modules/transfers.ts:735-744` subscribes to `url_import_progress` inside `uploadURLBatch` and is the only URL-specific producer that calls `updateTransferProgress` for the aggregate row.
+- `frontend/src/modules/transfers.ts:1089-1092` handles `upload_progress` while `activeURLImportRun` is set by updating the current Activity file and returning. It intentionally does not update the aggregate transfer's percentage.
+- Consequently, after the HTTP download reports its last byte, the aggregate bell bar can remain at roughly the end of the acquisition phase while the Telegram send continues; the detailed Activity file row advances correctly, but the aggregate progress bar does not.
+
+Include both stages in the focused U2 aggregate-progress correction: keep completed bytes and `itemsDone/itemsTotal` as separate monotonic figures, and have the currently active item's upload progress advance the batch's aggregate percentage after acquisition completes. Keep the progress model monotonic across sequential items and preserve cancellation/failure settlement. Add a regression with an active second URL: emit final `url_import_progress`, then `upload_progress` at partial and 100%, and assert the aggregate transfer progress moves forward before the bridge call resolves. This supplements the earlier immediate-failure and cumulative-byte cases. No product code changed in this finding.
