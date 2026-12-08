@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"TDrive/backend/memorylimit"
 	"TDrive/backend/tgclient"
 
 	"golang.org/x/sync/singleflight"
@@ -216,6 +217,14 @@ type flight struct {
 	data   []byte
 	err    error
 
+	// waiters is protected by RangeReader.mu. A successful publication either
+	// pins this many cache-entry readers or keeps the reservation on the flight
+	// until every waiter releases its block lease.
+	waiters     int
+	entry       *cacheEntry
+	reservation *memorylimit.Reservation
+	completed   bool
+
 	doc         string
 	start       int64
 	background  bool
@@ -357,7 +366,7 @@ func (r *RangeReader) ReadStoredAt(ctx context.Context, ref tgclient.DocumentRef
 		}
 		absolute := off + int64(done)
 		blockStart := blockStartFor(absolute)
-		block, blockOffset, err := r.span(ctx, ref, absolute, blockStart)
+		lease, blockOffset, err := r.span(ctx, ref, absolute, blockStart)
 		if err != nil {
 			if done > 0 {
 				return done, err
@@ -365,13 +374,15 @@ func (r *RangeReader) ReadStoredAt(ctx context.Context, ref tgclient.DocumentRef
 			return 0, err
 		}
 		inside := int(absolute - blockOffset)
-		if inside >= len(block) {
+		if inside >= len(lease.data) {
+			lease.Release()
 			if done > 0 {
 				return done, io.EOF
 			}
 			return 0, io.EOF
 		}
-		n := copy(p[done:want], block[inside:])
+		n := copy(p[done:want], lease.data[inside:])
+		lease.Release()
 		done += n
 	}
 	r.readAheadAfter(ref, off+int64(done))
@@ -466,7 +477,7 @@ func (r *RangeReader) prefetch(ref tgclient.DocumentRef, blockStart int64, specu
 	if _, ok := r.cache.get(key); ok {
 		return
 	}
-	f, created := r.flightFor(key, ref, blockStart, true, speculative)
+	f, created := r.flightFor(key, ref, blockStart, true, speculative, false)
 	if created {
 		go r.run(f, ref, key, blockLimit(ref.Size, blockStart))
 	}
@@ -474,21 +485,21 @@ func (r *RangeReader) prefetch(ref tgclient.DocumentRef, blockStart int64, specu
 
 // span returns bytes covering absolute together with the offset they start at.
 // Everything but the opening of a file is served a block at a time.
-func (r *RangeReader) span(ctx context.Context, ref tgclient.DocumentRef, absolute, blockStart int64) ([]byte, int64, error) {
+func (r *RangeReader) span(ctx context.Context, ref tgclient.DocumentRef, absolute, blockStart int64) (*blockLease, int64, error) {
 	if r.wantsOpeningPrefix(ref, absolute, blockStart) {
-		data, err := r.fetch(ctx, ref, openingKey(ref), 0, int(openingChunkBytes))
+		lease, err := r.fetch(ctx, ref, openingKey(ref), 0, int(openingChunkBytes))
 		if err == nil {
 			// The full block follows behind so the next read is warm. It
 			// re-transfers the prefix, which is a deliberate trade: 256 KB of
 			// duplicate background traffic against roughly a four-fold cut in
 			// how long a video takes to start.
 			r.prefetch(ref, 0, false)
-			return data, 0, nil
+			return lease, 0, nil
 		}
 		// Any failure falls through to the ordinary block read below.
 	}
-	data, err := r.block(ctx, ref, blockStart)
-	return data, blockStart, err
+	lease, err := r.fetch(ctx, ref, blockKey(ref, blockStart), blockStart, blockLimit(ref.Size, blockStart))
+	return lease, blockStart, err
 }
 
 // wantsOpeningPrefix reports whether this read is the latency-critical first
@@ -507,14 +518,19 @@ func (r *RangeReader) wantsOpeningPrefix(ref tgclient.DocumentRef, absolute, blo
 
 // block returns one whole block for a reader that needs it now.
 func (r *RangeReader) block(ctx context.Context, ref tgclient.DocumentRef, blockStart int64) ([]byte, error) {
-	return r.fetch(ctx, ref, blockKey(ref, blockStart), blockStart, blockLimit(ref.Size, blockStart))
+	lease, err := r.fetch(ctx, ref, blockKey(ref, blockStart), blockStart, blockLimit(ref.Size, blockStart))
+	if err != nil {
+		return nil, err
+	}
+	defer lease.Release()
+	return lease.data, nil
 }
 
 // fetch returns the bytes behind key, joining the flight already fetching them
 // or starting one. The caller waits under its own ctx; the fetch itself runs
 // on the reader's context, so an aborted HTTP request never fails a second
 // waiter for the same block.
-func (r *RangeReader) fetch(ctx context.Context, ref tgclient.DocumentRef, key string, start int64, limit int) ([]byte, error) {
+func (r *RangeReader) fetch(ctx context.Context, ref tgclient.DocumentRef, key string, start int64, limit int) (*blockLease, error) {
 	if limit <= 0 {
 		return nil, io.EOF
 	}
@@ -522,45 +538,117 @@ func (r *RangeReader) fetch(ctx context.Context, ref tgclient.DocumentRef, key s
 	// reader claims it. The reader then starts its own, unconditional flight,
 	// so one retry is all it ever takes.
 	for attempt := 0; attempt < 2; attempt++ {
-		if data, ok := r.cache.get(key); ok {
+		if lease, ok := r.cache.acquire(key); ok {
 			r.stats.hit()
-			return data, nil
+			return lease, nil
 		}
 		if err := r.ctx.Err(); err != nil {
 			return nil, err
 		}
-		f, created := r.flightFor(key, ref, start, r.background, false)
+		f, created := r.flightFor(key, ref, start, r.background, false, true)
+		if f == nil {
+			continue
+		}
 		if created {
 			go r.run(f, ref, key, limit)
 		}
 		select {
 		case <-f.done:
 			if f.err == nil {
-				return f.data, nil
+				return r.leaseFromFlight(f), nil
 			}
+			r.dropFlightWaiter(f)
 			if !errors.Is(f.err, context.Canceled) || ctx.Err() != nil {
 				return nil, f.err
 			}
 		case <-ctx.Done():
+			r.dropFlightWaiter(f)
 			return nil, ctx.Err()
 		}
 	}
 	return nil, context.Canceled
 }
 
+// leaseFromFlight claims the reference pre-counted when this reader joined the
+// flight. The flight is removed before done closes, so its result cannot change.
+func (r *RangeReader) leaseFromFlight(f *flight) *blockLease {
+	r.mu.Lock()
+	entry := f.entry
+	data := f.data
+	r.mu.Unlock()
+	if entry != nil {
+		return &blockLease{data: data, release: func() { r.cache.releaseEntry(entry) }}
+	}
+	return &blockLease{data: data, release: func() { r.releaseFlightData(f) }}
+}
+
+// dropFlightWaiter releases a waiter that cancelled or received an error.
+func (r *RangeReader) dropFlightWaiter(f *flight) {
+	r.mu.Lock()
+	var entry *cacheEntry
+	var reservation *memorylimit.Reservation
+	if f.completed && f.entry != nil {
+		entry = f.entry
+	} else if f.waiters > 0 {
+		f.waiters--
+		if f.completed && f.waiters == 0 {
+			reservation = f.reservation
+			f.reservation = nil
+			f.data = nil
+		}
+	}
+	r.mu.Unlock()
+	if entry != nil {
+		r.cache.releaseEntry(entry)
+	}
+	if reservation != nil {
+		reservation.Release()
+	}
+}
+
+// releaseFlightData keeps uncached flight bytes and their reservation alive
+// until the last waiter has copied the block.
+func (r *RangeReader) releaseFlightData(f *flight) {
+	r.mu.Lock()
+	if f.waiters > 0 {
+		f.waiters--
+	}
+	var reservation *memorylimit.Reservation
+	if f.waiters == 0 {
+		reservation = f.reservation
+		f.reservation = nil
+		f.data = nil
+	}
+	r.mu.Unlock()
+	if reservation != nil {
+		reservation.Release()
+	}
+}
+
 // flightFor returns the flight for key, creating it when none is running. A
 // reader joining an existing flight claims it, and a foreground reader also
 // promotes it. created reports whether the caller must run the flight.
-func (r *RangeReader) flightFor(key string, ref tgclient.DocumentRef, start int64, background, speculative bool) (*flight, bool) {
+func (r *RangeReader) flightFor(key string, ref tgclient.DocumentRef, start int64, background, speculative, waiter bool) (*flight, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// Close the cache-miss/flight-removal race: run publishes the entry and
+	// removes its flight while holding the same lock.
+	if _, ok := r.cache.get(key); ok {
+		return nil, false
+	}
 	if f, ok := r.flights[key]; ok {
 		if !speculative {
 			f.claim(!background)
 		}
+		if waiter {
+			f.waiters++
+		}
 		return f, false
 	}
 	f := newFlight(r.ctx, docKey(ref), start, background, speculative)
+	if waiter {
+		f.waiters = 1
+	}
 	r.flights[key] = f
 	return f, true
 }
@@ -570,22 +658,39 @@ func (r *RangeReader) flightFor(key string, ref tgclient.DocumentRef, start int6
 // or the other and never starts a duplicate fetch.
 func (r *RangeReader) run(f *flight, ref tgclient.DocumentRef, key string, limit int) {
 	r.stats.begin()
-	data, err := r.fetchSpan(f, ref, limit)
+	data, reservation, err := r.fetchSpan(f, ref, limit)
 	r.stats.end(err)
-	if err == nil {
-		r.cache.put(key, data)
-	}
+
 	r.mu.Lock()
+	if err == nil {
+		entry, stored := r.cache.putReservedRefs(key, data, reservation, f.waiters)
+		if stored {
+			f.entry = entry
+			reservation = nil
+		}
+	}
+	f.data = data
+	f.reservation = reservation
+	f.err = err
+	f.completed = true
+	releaseUnused := f.entry == nil && f.waiters == 0
+	if releaseUnused {
+		f.data = nil
+		f.reservation = nil
+	}
 	if r.flights[key] == f {
 		delete(r.flights, key)
 	}
-	r.mu.Unlock()
-	f.data, f.err = data, err
 	close(f.done)
+	r.mu.Unlock()
+
+	if releaseUnused && reservation != nil {
+		reservation.Release()
+	}
 	f.cancel()
 }
 
-func (r *RangeReader) fetchSpan(f *flight, ref tgclient.DocumentRef, limit int) ([]byte, error) {
+func (r *RangeReader) fetchSpan(f *flight, ref tgclient.DocumentRef, limit int) ([]byte, *memorylimit.Reservation, error) {
 	// Foreground latency is what a viewer actually waits on when a stream opens
 	// or seeks, so it is worth being able to see it in the log.
 	started := time.Now()
@@ -595,8 +700,18 @@ func (r *RangeReader) fetchSpan(f *flight, ref tgclient.DocumentRef, limit int) 
 		}
 	}()
 
+	reservation, err := r.cache.reserveTransient(f.ctx, uint64(limit))
+	if err != nil {
+		return nil, nil, fmt.Errorf("media: reserve range block buffer (%d bytes): %w", limit, err)
+	}
+	if err := f.ctx.Err(); err != nil {
+		if reservation != nil {
+			reservation.Release()
+		}
+		return nil, nil, err
+	}
 	buf := make([]byte, limit)
-	err := r.retry.Do(f.ctx, func() error {
+	err = r.retry.Do(f.ctx, func() error {
 		n, err := r.fetchBlockOnce(f, ref, buf)
 		if n > 0 && r.meter != nil {
 			r.meter.Add(n)
@@ -618,9 +733,12 @@ func (r *RangeReader) fetchSpan(f *flight, ref tgclient.DocumentRef, limit int) 
 		return err
 	})
 	if err != nil {
-		return nil, err
+		if reservation != nil {
+			reservation.Release()
+		}
+		return nil, nil, err
 	}
-	return buf, nil
+	return buf, reservation, nil
 }
 
 // fetchBlockOnce is one attempt at a flight's block. Slots are held only for

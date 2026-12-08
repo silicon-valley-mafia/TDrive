@@ -850,3 +850,37 @@ The R1-CI-3 gate is green for Go tests/vet, the verbose internal/app race test, 
 R2 now extends this custom-cache-location PR into a process-wide RAM-budget feature (cache, image/thumbnail decode, fMP4, download buffers, preview working sets and optional photo snapshots). The owner requested an inventory before deciding whether those changes stay here or move to a dedicated PR. Two further issues remain if R2 stays: range fetch buffers allocate before reservation, and fMP4 source/output allocations are not charged as simultaneous working sets.
 
 **Please decide:** keep the RAM-budget work in PR #2 and let me fix those two gaps, or stop R2 here and prepare a proposal to move the budget feature to its own PR. No branch surgery or PR retargeting will be performed by the agent.
+
+
+## Phase B CI closeout and R2 gap work — 2026-12-08
+
+### Prior workflow closeout
+- Run 48035496248 (head 74c636da): iOS build and standalone WebKit media contracts both completed **cancelled**; Wails macOS, Linux, Windows, race, tests/frontend, static/vulnerability, bindings, browser contracts and Android succeeded. Windows Store sideload was skipped.
+- Run 48117569582 (tested head 267fbdfc): succeeded on Tests/frontend, Targeted race, Wails Linux, Wails Windows, Generated bindings, Browser frontend contracts and Android. Static/vulnerability failed only with staticcheck U1000 for the now-removed `reservePhotoSnapshot` wrapper on that tested head. Wails macOS, iOS and WebKit media contracts completed **cancelled**; Windows Store sideload was skipped.
+- The removal of the unused wrapper is present after the tested head. This next code commit intentionally triggers CI as required by the current directive, validating that correction together with the R2 accounting fixes. No manual dispatch or rerun was issued.
+
+## Phase R2: pre-admission range memory and simultaneous fMP4 working sets
+
+- `RangeReader.fetchSpan` now reserves the complete fetch buffer before allocating it. An impossible request returns before the Telegram range call; a request blocked by transient work waits cancellably.
+- The aggregate block cache now supports read leases. A cache entry evicted while a reader is copying keeps its reservation until the final lease is released. Flight waiters are pinned when the result is published; cancelled waiters release their own pin. When an entry cannot be retained, the flight keeps the reservation through all waiter copies.
+- LRU cache entries are still evicted to admit active range buffers. A cancelled budget wait does not issue a remote fetch or leak a reservation.
+- fMP4 remux now reserves the entire estimated encoded output separately from the source cluster reservation. Both charges remain live through segment creation and the HLS HTTP write; the existing `handleHLS` defers `EncodedSegment.Release` until after `writeHLS` returns.
+- Regression tests added for impossible pre-allocation admission, LRU handoff, cancellable budget waiting, cache-entry lease lifetime, and fMP4 source-plus-output accounting. The fMP4 test rejects a budget that could fit `max(source, output)` but not their sum, then checks exact-sum success and full release.
+
+### Bug hunt R2
+| Case | Result |
+|---|---|
+| Empty, nil and cache-disabled configurations | Nil cache methods remain safe and intentionally skip ProcessBudget admission only when no budgeted cache was supplied; normal media Service construction supplies the aggregate budgeted cache. |
+| Oversized fetch / low limit | Reservation is rejected before `make` and before `ReadDocumentRange`; a regression test asserts zero remote calls and zero leaked bytes. |
+| Concurrent readers of one flight | Waiter references are counted under `RangeReader.mu`; publication pins one cache-entry read per live waiter, and each successful/cancelled waiter releases exactly one. |
+| Eviction during a read | Eviction removes the entry from LRU but defers reservation release until the active read lease releases. A regression test covers clear/evict plus idempotent release. |
+| Cancel while waiting | Context cancellation wakes the budget wait; no remote request is made and the pre-existing reservation remains unchanged. Regression test added. |
+| LRU pressure from transient work | Range-buffer admission evicts old cache entries first. Existing cache tests for transient-work eviction are preserved by retrying reservation after each LRU eviction. |
+| Fetch errors / reader shutdown | Failed network attempts release the transient reservation; uncached completed flights retain it until all live waiters release. Session cancellation propagates through the flight context. |
+| fMP4 admission failure | Source reservation is released on output-reservation refusal by the existing failure defer; output buffer allocation occurs only after the separate reservation succeeds. |
+| fMP4 write lifetime | `handleHLS` keeps `EncodedSegment` alive until `writeHLS` completes, then releases both charges. |
+| Windows/Unix and RTL/long paths | No platform-specific path or localization code changed in this item. |
+
+### Verification limits
+- Local Go/Vitest execution remains BLOCKED: this runtime has Go 1.23.2 while the repository requires Go 1.26.11; a GitHub remote lookup also failed because DNS resolution is unavailable. I have not claimed these new tests passed.
+- Static source review was performed for touched call sites and reservation ownership. CI on the pushed code commit is the required compile/test gate.

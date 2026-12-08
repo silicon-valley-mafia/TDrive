@@ -92,3 +92,28 @@ func TestBudgetedBlockCacheEvictsWhenTransientWorkUsesBudget(t *testing.T) {
 		t.Fatalf("budget leaked %d bytes after cache clear", got)
 	}
 }
+
+
+func TestBudgetedBlockCacheKeepsReservationUntilReaderReleasesEvictedEntry(t *testing.T) {
+	budget := memorylimit.NewBudget(8)
+	cache := newBudgetedBlockCache(8, budget)
+	reservation, ok := budget.TryReserve(4)
+	if !ok {
+		t.Fatal("initial reservation did not fit")
+	}
+	cache.putReserved("leased", []byte("data"), reservation)
+	lease, ok := cache.acquire("leased")
+	if !ok {
+		t.Fatal("cached block could not be leased")
+	}
+
+	cache.clear()
+	if got := budget.Used(); got != 4 {
+		t.Fatalf("budget use after eviction with an active reader = %d, want 4", got)
+	}
+	lease.Release()
+	lease.Release()
+	if got := budget.Used(); got != 0 {
+		t.Fatalf("budget use after reader release = %d, want 0", got)
+	}
+}

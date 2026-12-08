@@ -144,8 +144,8 @@ func MediaSegmentBudgeted(tracks []Track, samples map[uint64][]Sample, sequence 
 }
 
 // mediaSegmentBudgeted accepts an optional reservation already covering the
-// source cluster bytes. It reserves any additional encoded-output overhead
-// before allocating the bounded output buffer.
+// source cluster bytes. The source samples remain live while the encoder builds
+// its output, so it reserves the full output estimate separately.
 func mediaSegmentBudgeted(
 	tracks []Track,
 	samples map[uint64][]Sample,
@@ -190,22 +190,17 @@ func mediaSegmentBudgeted(
 	if err != nil {
 		return nil, err
 	}
-	reservedBytes := sourceBytes
-	if sourceReservation == nil {
-		reservedBytes = 0
+	outputReservation, ok := budget.TryReserve(estimatedBytes)
+	if !ok {
+		return nil, fmt.Errorf(
+			"%w: segment %d needs %d output bytes while %d source bytes remain live",
+			ErrMemoryBudgetExceeded,
+			sequence,
+			estimatedBytes,
+			sourceBytes,
+		)
 	}
-	if estimatedBytes > reservedBytes {
-		additional := estimatedBytes - reservedBytes
-		reservation, ok := budget.TryReserve(additional)
-		if !ok {
-			return nil, fmt.Errorf("%w: segment %d needs %d additional bytes", ErrMemoryBudgetExceeded, sequence, additional)
-		}
-		reservations = append(reservations, reservation)
-	} else if sourceReservation == nil {
-		// The empty segment case is rejected above; this branch is retained as
-		// a defensive guard should the estimate ever become zero.
-		return nil, ErrMemoryBudgetExceeded
-	}
+	reservations = append(reservations, outputReservation)
 
 	frag, err := mp4.CreateMultiTrackFragment(sequence, ids)
 	if err != nil {

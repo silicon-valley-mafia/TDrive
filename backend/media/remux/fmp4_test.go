@@ -256,6 +256,64 @@ func TestFmp4SegmentAddressing(t *testing.T) {
 	}
 }
 
+
+func TestMediaSegmentBudgetedCountsSourceAndOutputWorkingSetsTogether(t *testing.T) {
+	track := Track{
+		Number:     1,
+		Kind:       TrackAudio,
+		Audio:      AudioAAC,
+		Timescale:  48000,
+		Channels:   2,
+		SampleRate: 48000,
+	}
+	samples := map[uint64][]Sample{
+		1: {{Data: []byte{1, 2, 3, 4}, PTS: 0, DTS: 0, Duration: 1024}},
+	}
+	base := map[uint64]uint64{1: 0}
+	sourceBytes := uint64(512)
+	outputBytes, err := estimateMediaSegmentBytes([]Track{track}, samples, maxMediaSegmentBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("rejects when only max(source, output) would fit", func(t *testing.T) {
+		budget := memorylimit.NewBudget(sourceBytes + outputBytes - 1)
+		source, ok := budget.TryReserve(sourceBytes)
+		if !ok {
+			t.Fatal("source reservation did not fit")
+		}
+		segment, err := mediaSegmentBudgeted([]Track{track}, samples, 1, base, budget, source, sourceBytes)
+		if !errors.Is(err, ErrMemoryBudgetExceeded) {
+			if segment != nil {
+				segment.Release()
+			}
+			t.Fatalf("mediaSegmentBudgeted error = %v, want ErrMemoryBudgetExceeded", err)
+		}
+		if got := budget.Used(); got != 0 {
+			t.Fatalf("budget use after rejected output reservation = %d, want 0", got)
+		}
+	})
+
+	t.Run("holds both reservations through output release", func(t *testing.T) {
+		budget := memorylimit.NewBudget(sourceBytes + outputBytes)
+		source, ok := budget.TryReserve(sourceBytes)
+		if !ok {
+			t.Fatal("source reservation did not fit")
+		}
+		segment, err := mediaSegmentBudgeted([]Track{track}, samples, 1, base, budget, source, sourceBytes)
+		if err != nil {
+			t.Fatalf("mediaSegmentBudgeted: %v", err)
+		}
+		if got := budget.Used(); got != sourceBytes+outputBytes {
+			t.Fatalf("budget use while segment retained = %d, want %d", got, sourceBytes+outputBytes)
+		}
+		segment.Release()
+		if got := budget.Used(); got != 0 {
+			t.Fatalf("budget use after release = %d, want 0", got)
+		}
+	})
+}
+
 func TestFmp4DecodeTimesFilledIn(t *testing.T) {
 	// Presentation order only, as Matroska stores it.
 	samples := []Sample{{PTS: 0, Sync: true}, {PTS: 3000}, {PTS: 1000}, {PTS: 2000}}
