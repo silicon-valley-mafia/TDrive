@@ -30,6 +30,7 @@ import { loadEncryptionStatus } from './encryption';
 import { openUploadOptionsModal, cancelUploadOptions } from './modals/upload-options';
 import { openURLImportModal } from './modals/url-import';
 import type { URLImportItem } from './url-import-model';
+import { normalizeURLImportFailures } from './url-import-outcomes';
 import { encryptUploads, setEncryptUploads } from './upload-preferences';
 import { activateFileSelectionProgress } from './file-selection';
 import { openImportOptionsModal, cancelImportOptions } from './modals/import-options';
@@ -680,9 +681,10 @@ async function uploadURLBatch(items: URLImportItem[], parentID: string, encrypt:
         try {
             const result = await withEventsDelivered(importURLToDriveFs(item.url, parentID, encrypt, driveId));
             if (generation !== transferSurfaceGeneration) return;
-            const failures = result.failures ?? [];
             if (!result.result.ok) {
-                if (result.result.error.code === 'canceled') canceled = true;
+                const operationCanceled = result.result.error.code === 'canceled';
+                if (operationCanceled) canceled = true;
+                const failures = normalizeURLImportFailures(result.failures ?? [], operationCanceled);
                 allFailures.push(...failures.map((failure) => ({ ...failure, index, name: item.displayName })));
                 if (!failures.length) allFailures.push({ index, name: item.displayName, message: humanizeBackendError(result.result.error), code: canceled ? 'canceled' : 'not_sent', retryable: !canceled });
             } else {

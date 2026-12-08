@@ -301,3 +301,10 @@ Commit under test: `e74c613fe13cca1ea650956ca5a8b2d1df2073fd`.
 - **Windows Store sideload package — skipped** by its draft-PR condition.
 
 GitHub reported the overall workflow conclusion as `failure` because the Darwin and iOS jobs were cancelled. No manual job rerun or workflow dispatch was made. The nine completed executed jobs listed above passed; the two cancelled platform jobs remain unverified.
+
+
+### Bug hunt U1: cancellation outcome mapping 2026-12-08 14:34 UTC
+
+- Found that cancelling during URL acquisition returns an operation error with code `canceled`, while the backend's pre-send failure list labels the same item `not_sent` and retryable. The activity store gives any non-`canceled` failure a failed file status, so the canceled item was retained as failed and counted in the batch failure notification.
+- Added a narrow frontend normalization: only `not_sent` becomes `canceled`/non-retryable when the enclosing URL-import operation itself reports cancellation. `outcome_unknown` and all other upload-stage outcomes remain unchanged to preserve Telegram send uncertainty.
+- Added unit coverage for canceled acquisition, unresolved upload outcomes, and ordinary retryable pre-send failures. This commit is the CI-triggering verification point; no local Go/Wails execution or manual workflow dispatch was used.
