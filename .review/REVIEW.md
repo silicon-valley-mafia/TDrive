@@ -489,3 +489,11 @@ Push as one batched CI commit when 1-2 are done.
 - Finish the budget work here: any remaining call sites from your AGENT-LOG inventory, each with a test; keep the inventory current so the final PR description can list it.
 - New since last note: ee03d361 / eeb4f5a2 / f5649414 / eb6d3d92 (staging pinned to the selected cache volume, replaced staging root rejected, tests). CI run 48142270317 on eb6d3d92 is queued; report its result in AGENT-LOG.
 - Same rules as before: DEFECT and CI-red fixes first; macOS / iOS cancelled legs are not blockers.
+
+## 2026-12-08 20:40 UTC - first real macOS results: darwin DEFECT (macOS-only test)
+
+- The Mac legs were never run before (GitHub gave no Mac runner, jobs auto-cancelled). The reviewer re-ran them on run 48142270317 (head eb6d3d92): **iOS build: success**. **Wails darwin/arm64: failure** (job 147775804687). WebKit media contracts: again no Mac runner (cancelled, no result).
+- **DEFECT (darwin only):** `backend/media` `TestOpenImageSamples50MegapixelJPEG` (image_preview_native_test.go:31, build tag `darwin && cgo`, ImageIO path) fails: `OpenImage` on a 6144x8192 grayscale JPEG returns err == nil but `ImagePreview:false` with an empty result, instead of a 1200x1600 JPEG preview. This test cannot run on Linux/Windows, so no earlier run could see it.
+- Likely area: the RAM-budget / pixel-limit admission added in this PR refusing the 50 MP decode on the native path (the test comment says ImageIO samples directly to the bounded viewing bitmap, so the admission estimate for that path may still be the full-size RGBA figure). Find where OpenImage sets ImagePreview=false without an error on darwin and make the native path's reservation match what ImageIO actually allocates; keep the test unchanged.
+- After the fix, push WITHOUT [skip ci] so CI runs; the reviewer re-runs any Mac job GitHub drops. Report the darwin job result in AGENT-LOG.
+- Your two newest commits (9bd295c, ee31e72) were [skip ci], so they have no CI result yet.
