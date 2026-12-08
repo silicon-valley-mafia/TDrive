@@ -190,6 +190,9 @@ func normalizeCacheCleanupTarget(target CacheCleanupTarget) (CacheCleanupTarget,
 	if strings.TrimSpace(target.Base) == "" {
 		return CacheCleanupTarget{}, fmt.Errorf("datadir: cache cleanup base is empty")
 	}
+	if !filepath.IsAbs(target.Base) {
+		return CacheCleanupTarget{}, fmt.Errorf("datadir: cache cleanup base must be absolute")
+	}
 	if target.MarkerRequired && target.Marker == "" {
 		return CacheCleanupTarget{}, fmt.Errorf("datadir: custom cache cleanup target has no volume marker")
 	}

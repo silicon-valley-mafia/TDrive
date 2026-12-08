@@ -42,6 +42,17 @@ func saveCacheLocationPreferenceForTest(t *testing.T, base, marker string) {
 	}
 }
 
+func TestScheduleCacheCleanupRejectsRelativeBase(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+	if err := ScheduleCacheCleanup(CacheCleanupTarget{Base: filepath.Join("relative", "cache")}); err == nil {
+		t.Fatal("expected relative cache cleanup base to be rejected")
+	}
+	if _, err := os.Lstat(filepath.Join(mustDataDir(t), pendingCacheCleanupFileName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("relative cleanup request wrote a journal: %v", err)
+	}
+}
+
 func TestCurrentCacheCleanupTargetUsesResolvedDefaultCacheBase(t *testing.T) {
 	clearOverride(t)
 	profile := t.TempDir()

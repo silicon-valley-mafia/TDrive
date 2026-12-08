@@ -265,3 +265,7 @@ The Go compile error repeated across Android, tests, Linux, race, static analysi
 
 ### F5-2 correction: resolve the true OS-default cache root
 The cleanup journal now derives the OS-default cleanup base from `cacheDirectoryPath("")` and uses that path's parent. It no longer assumes `os.UserCacheDir()/TDrive`, which would miss Windows' profile-specific default cache directory when APPDATA is nonstandard. Added `TestCurrentCacheCleanupTargetUsesResolvedDefaultCacheBase` with a nonstandard APPDATA/LOCALAPPDATA fixture.
+
+
+### F5-2 journal validation
+Added rejection of relative cache-cleanup bases. Journal paths must remain stable across GUI/daemon working-directory changes; resolving a relative path during cleanup could target a different directory. Added `TestScheduleCacheCleanupRejectsRelativeBase`.
