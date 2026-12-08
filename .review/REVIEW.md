@@ -463,3 +463,15 @@ Open:
 3. **`auth_startup_test.go:220` hard-codes `MaxInt64`**: it breaks on any machine or CI with `GOMEMLIMIT` set. Same fix: compare to the captured previous value.
 
 Push as one batched CI commit when 1-3 are done.
+
+### R1-CI-3 (2026-12-08 17:22 UTC) - run 48114686186 at 0d0b824c, re-read at 2f2f0f2f
+
+1. **Found a named crash:** `Tests and frontend build` -> `fatal error: close of synctest channel from outside bubble` in `memorylimit.(*Budget).notifyLocked` (budget.go:149) via `SetLimit` from `TestReservePhotoSnapshotWaitsForBudgetAndReleases` (upload_memory_budget_test.go:15); `FAIL TDrive/backend/services/file`. A Go `fatal error` ends the whole test binary with no `--- FAIL` line, which is very likely also the bare `FAIL TDrive/internal/app` of R1-CI-1/2 (internal/app tests use `synctest.Test` and touch process-wide state). Please confirm in ANSWER with `go test -race -v -count=1 ./internal/app` once the fixes below are in.
+2. **Your 2f2f0f2f comment is wrong** (budget.go ~107: "a sync.Cond can be signalled safely across testing/synctest bubble boundaries"). The Go `testing/synctest` docs, Isolation section: "sync.Cond.Wait is durably blocking. **Waking a goroutine in a bubble blocked on Cond.Wait from outside the bubble is a fatal error.**" And: "Cleanup functions ... run outside of any bubble." So switching channel -> Cond moves the crash, it does not remove it.
+   - Rule: a `Budget` used inside `synctest.Test` must be created inside that bubble (`NewBudget` in the test body) and must never be signalled from outside it (no `t.Cleanup` / other test / real goroutine calling `SetLimit` / `Release` on it).
+   - Never use `ProcessBudget()` inside a synctest bubble. 329c2cf (isolate upload tests) is the right direction; check the remaining tests: `git grep -n "ProcessBudget\|SetLimit" -- '*_test.go'` and every `synctest.Test` in `internal/app` and `backend/services/file` that reaches code calling `ProcessBudget()`.
+   - If production code must call `ProcessBudget()` from code under a synctest test, inject the budget (field / option) so the test passes its own bubble-local one.
+   - Fix the comment to say what is true.
+3. **Scope:** this PR is "custom cache location"; memory limit + memory budget (download / thumbnail / preview reservations) keep growing it while CI is red. Please stop adding features until CI is green on Linux + Windows, then list in ANSWER what each new budget change protects against, so the owner can decide whether it stays in this PR or moves to its own.
+
+Push as one batched CI commit when 1-2 are done.
