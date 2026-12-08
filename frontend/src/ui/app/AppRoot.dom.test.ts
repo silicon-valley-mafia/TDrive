@@ -176,7 +176,7 @@ describe('persistent application root', () => {
 
         const dismiss = host.querySelector<HTMLButtonElement>('.cache-location-notice-dismiss');
         dismiss?.click();
-        expect(host.querySelector('.cache-location-notice')).toBeNull();
+        await vi.waitFor(() => expect(host.querySelector('.cache-location-notice')).toBeNull());
     });
 
 
