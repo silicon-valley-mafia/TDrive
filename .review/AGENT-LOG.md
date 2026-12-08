@@ -561,3 +561,19 @@ Static audit of the committed URL batch runner found a progress-accounting defec
 Additional U2 resource-limit gap remains: the UI/parser caps 20 URLs and the backend caps each URL at 2,000,000,000 bytes, but there is no backend-enforced aggregate per-batch acquisition quota. Serialized acquisition and per-write 1 GiB free-space reserve limit simultaneous staging pressure, but they do not equal the 8 GiB aggregate-intake budget described in the design. Resolve this as a separate bounded backend batch-budget item; do not rely on a renderer-only counter.
 
 No code changed in this audit; U1 CI run #292 is still the first queue item and must finish before the U2 correction is pushed.
+
+
+### Bug hunt U2 — queue admission and backpressure 2026-12-08 16:32 UTC
+
+Two more queue-boundary defects surfaced while reviewing the existing queue contracts:
+
+- **Paused admission:** `frontend/src/modules/transfers.ts:552-554` creates the shared upload queue with a `canRun` predicate that checks flow/selection/active URL state and drive identity, but not `get(uploadsPaused)`. `setUploadsPaused(true)` only flips that store after calling backend `PauseUploads` (`:604-610`), while `uploadURLBatch` begins its HTTP acquisition as soon as the queued closure runs (`:701-743`). The Go upload service's pause gate is later, at `backend/services/file/upload.go:150-159` via `awaitUploadTurn(ctx, options.pausable)`; the direct URL importer downloads before it calls `UploadWithFailures` (`internal/app/app.go:358-390`). Thus a URL batch queued while uploads are paused can start the full HTTP download before the backend pauses its Telegram upload. Fix admission so a not-yet-started URL batch remains queued during pause and wakes when resumed; preserve the intended behavior for a URL already active when pause is pressed.
+- **Queue-full error handling:** `frontend/src/modules/upload-queue.ts:47-50` throws synchronously when ten batches are waiting. `enqueueUpload` calls `void queue.add(...)` without a try/catch (`frontend/src/modules/transfers.ts:585-599`), and `withUploadSelection` has only a `finally`, not a catch (`:567-581`). The URL modal's path calls this via `void withUploadSelection(...)` (`:812+`), so overflow escapes as an unhandled rejected promise instead of an actionable notice and leaves the user without a clear indication the batch was not queued. Add a regression that fills the queue and exercises the URL-import enqueue path, then show a bounded user-facing queue-full message without creating a ghost Activity.
+
+Suggested tests for the U2 correction:
+1. Aggregate progress: first URL fails before progress; second URL sends a different-sized file; verify file-count metadata is `itemsDone/itemsTotal`, aggregate bytes represent completed+current bytes, and no item-count-as-byte display occurs.
+2. Pause admission: queue a URL batch while paused; assert no `ImportURLToDriveFS` call until resume; also pause after the current URL begins and assert the active acquisition is not incorrectly restarted.
+3. Saturated queue: enqueue the eleventh waiting batch via the URL modal; assert no unhandled rejection, no ghost Activity, and one actionable notification.
+4. Aggregate budget: verify the backend refuses a file that would exceed the remaining 8 GiB intake budget even when that file is below the per-file cap.
+
+These findings are queued for U2 after U1 CI run #292 is complete; no product code is changed in this audit.
