@@ -84,8 +84,6 @@ func Generate(src []byte, maxEdge int) ([]byte, error) {
 	if maxEdge <= 0 {
 		maxEdge = DefaultMaxEdge
 	}
-
-	// Cheap dimension check before the expensive full decode.
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(src))
 	if err != nil {
 		return nil, ErrUnsupported
@@ -96,31 +94,53 @@ func Generate(src []byte, maxEdge int) ([]byte, error) {
 	if int64(cfg.Width) > maxSourcePixels/int64(cfg.Height) {
 		return nil, ErrTooLarge
 	}
-	pixels := uint64(cfg.Width) * uint64(cfg.Height)
-	if pixels > ^uint64(0)/4 {
-		return nil, ErrTooLarge
-	}
-	reservation, ok := memorylimit.ProcessBudget().TryReserve(pixels * 4)
-	if !ok {
-		return nil, ErrMemoryBudgetExceeded
+	reservation, err := reservePixelSurface(cfg.Width, cfg.Height)
+	if err != nil {
+		return nil, err
 	}
 	defer reservation.Release()
+	return generateDecoded(src, maxEdge)
+}
 
+// generateDecoded must only be called while the caller owns a reservation for
+// the decoded source surface.
+func generateDecoded(src []byte, maxEdge int) ([]byte, error) {
+	if maxEdge <= 0 {
+		maxEdge = DefaultMaxEdge
+	}
 	img, _, err := image.Decode(bytes.NewReader(src))
 	if err != nil {
 		return nil, ErrUnsupported
 	}
-
-	// Downscale first, then bake in any EXIF rotation. Orienting the small
-	// thumbnail (not the full-size decode) keeps the transform cheap.
 	dst := render(img, maxEdge)
 	dst = applyOrientation(dst, exifOrientation(src))
-
 	var out bytes.Buffer
 	if err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: jpegQuality}); err != nil {
 		return nil, err
 	}
 	return out.Bytes(), nil
+}
+
+const maxNativeSourcePixels = 200_000_000
+
+// reservePixelSurface accounts for a conservative four-byte-per-pixel source
+// surface before a native sampler or Go image decoder allocates pixel storage.
+func reservePixelSurface(width, height int) (*memorylimit.Reservation, error) {
+	if width <= 0 || height <= 0 {
+		return nil, ErrUnsupported
+	}
+	if int64(width) > maxNativeSourcePixels/int64(height) {
+		return nil, ErrTooLarge
+	}
+	w, h := uint64(width), uint64(height)
+	if w > ^uint64(0)/h || w*h > ^uint64(0)/4 {
+		return nil, ErrTooLarge
+	}
+	reservation, ok := memorylimit.ProcessBudget().TryReserve(w * h * 4)
+	if !ok {
+		return nil, ErrMemoryBudgetExceeded
+	}
+	return reservation, nil
 }
 
 // render returns an opaque RGBA image fitted within maxEdge. It always paints

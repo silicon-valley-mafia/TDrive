@@ -4,6 +4,7 @@
 #include <CoreGraphics/CoreGraphics.h>
 #include <ImageIO/ImageIO.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 
 #include "apple_image.h"
@@ -92,6 +93,51 @@ static CFDictionaryRef source_options(void) {
     const void *values[] = { kCFBooleanFalse };
     return CFDictionaryCreate(NULL, keys, values, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 }
+
+// Metadata-only probes used to reserve the decoded pixel surface before
+// ImageIO's thumbnail decoder allocates any bitmap storage.
+static int image_source_dimensions(CGImageSourceRef source, uint64_t *width, uint64_t *height) {
+    *width = 0;
+    *height = 0;
+    if (!source) return 1;
+    CFDictionaryRef properties = CGImageSourceCopyPropertiesAtIndex(source, 0, NULL);
+    int64_t w = 0, h = 0;
+    if (properties) {
+        CFNumberRef widthNumber = CFDictionaryGetValue(properties, kCGImagePropertyPixelWidth);
+        CFNumberRef heightNumber = CFDictionaryGetValue(properties, kCGImagePropertyPixelHeight);
+        if (widthNumber && CFGetTypeID(widthNumber) == CFNumberGetTypeID()) CFNumberGetValue(widthNumber, kCFNumberSInt64Type, &w);
+        if (heightNumber && CFGetTypeID(heightNumber) == CFNumberGetTypeID()) CFNumberGetValue(heightNumber, kCFNumberSInt64Type, &h);
+        CFRelease(properties);
+    }
+    CFRelease(source);
+    if (w <= 0 || h <= 0) return 1;
+    if (w > 200000000 / h) return 2;
+    *width = (uint64_t)w;
+    *height = (uint64_t)h;
+    return 0;
+}
+
+int tdrive_image_dimensions(const char *path, uint64_t *width, uint64_t *height) {
+    CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)path, strlen(path), false);
+    if (!url) return 1;
+    CFDictionaryRef options = source_options();
+    CGImageSourceRef source = CGImageSourceCreateWithURL(url, options);
+    CFRelease(url);
+    CFRelease(options);
+    return image_source_dimensions(source, width, height);
+}
+
+int tdrive_image_dimensions_data(const void *input, size_t count, uint64_t *width, uint64_t *height) {
+    CFDataRef data = CFDataCreateWithBytesNoCopy(NULL, input, count, kCFAllocatorNull);
+    if (!data) return 1;
+    CFDictionaryRef options = source_options();
+    CGImageSourceRef source = CGImageSourceCreateWithData(data, options);
+    CFRelease(options);
+    int result = image_source_dimensions(source, width, height);
+    CFRelease(data);
+    return result;
+}
+
 
 int tdrive_image_thumbnail(const char *path, int edge, void **bytes, size_t *length) {
     CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)path, strlen(path), false);
