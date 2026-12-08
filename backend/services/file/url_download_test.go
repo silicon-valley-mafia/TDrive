@@ -9,7 +9,6 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -176,6 +175,5 @@ func TestPublicInternetIPPolicy(t *testing.T) {
 }
 
 func TestURLDownloaderMaxBytesDefaultsToTelegramUploadCap(t *testing.T) {
-	if NewURLDownloader().MaxBytes != LargeFileMaxBytes { t.Fatalf("max bytes = %d", NewURLDownloader().MaxBytes) }
-	if strconv.FormatInt(URLDownloadMaxBytes, 10) == "" { t.Fatal("unreachable") }
+	if NewURLDownloader().MaxBytes != URLDownloadMaxBytes { t.Fatalf("max bytes = %d", NewURLDownloader().MaxBytes) }
 }

@@ -140,7 +140,7 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, errURLDownloadIdle) { return result, ErrURLDownloadTimeout }
 		if errors.Is(err, ErrURLDownloadBlocked) { return result, ErrURLDownloadBlocked }
 		if ctx.Err() != nil { return result, ctx.Err() }
-		return result, fmt.Errorf("download from %s failed: %w", source.Hostname(), err)
+		return result, fmt.Errorf("download from %s failed", source.Hostname())
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
@@ -194,7 +194,7 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 		if readErr != nil {
 			if errors.Is(readErr, io.EOF) { break }
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(readErr, errURLDownloadIdle) { return result, ErrURLDownloadTimeout }
-			return result, fmt.Errorf("read URL response: %w", readErr)
+			return result, errors.New("download response could not be read")
 		}
 	}
 	if written == 0 { return result, errors.New("downloaded file is empty") }

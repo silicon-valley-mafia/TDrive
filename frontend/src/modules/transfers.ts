@@ -654,7 +654,7 @@ function safeURLDisplayName(rawURL: string): string {
         const parsed = new URL(rawURL);
         const segment = parsed.pathname.split('/').filter(Boolean).pop();
         const decoded = segment ? decodeURIComponent(segment) : '';
-        const clean = decoded.replace(/[\\/\\u0000-\\u001f\\u007f]/g, '').trim();
+        const clean = decoded.replace(/[\\/\u0000-\u001f\u007f]/g, '').trim();
         return clean.slice(0, 160) || parsed.hostname;
     } catch {
         return 'URL import';
