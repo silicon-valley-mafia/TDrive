@@ -1143,3 +1143,19 @@ Rechecked the dependency pinned by TDrive: `go.mod:10` pins Wails `v3.0.0-beta.2
 - **Scope question — Linux browser URI-list:** U3's acceptance requires browser link/image/video drops to use the existing URL importer. The current Wails GTK3 hook claims the relevant `text/uri-list` before the frontend sees it. Is a narrowly scoped patch/fork of the pinned beta.22 GTK3 native DnD hook in scope to preserve and forward non-file URI-list payloads, while retaining local-file path drops, or should Linux URL-only browser drops be explicitly blocked pending an upstream Wails fix? Do not create a Wails fork or claim cross-platform URL drop support without reviewer/owner direction.
 - **Manual OS verification before U3 is called complete:** (1) Windows: Chrome and Firefox, local files plus webpage image/video and link, logging actual DOM `DataTransfer.types/files`; (2) macOS: Safari and Chrome, same payloads plus Finder local files, inspecting pasteboard and WKWebView DOM event; (3) Linux GTK3/WebKitGTK (the CI configuration): Chrome and Firefox local files, file:// URI lists, HTTPS-only URI lists, and HTML-only image/video drags; verify whether GTK consumes URI-list before WebKit and whether the frontend gets any usable payload. Retest GTK4 only if TDrive chooses to support its non-CI build path.
 
+
+
+### U2 generated staging-name correction and CI #310 2026-12-08 19:53 UTC
+
+- Closed the previously documented staging-name deviation in code commit `9ec5fb9830e6f9d3da392e1a2fa3c9950662dd28`. URL downloads now create a generated `payload-*` file inside the private random directory; the sanitized remote name remains a distinct value and is passed separately through `UploadWithFailuresNamed` and `uploadSingleWithObserverNamed`. The display name is retained for Telegram metadata, projection, thumbnails, failure records and user-facing activity. Regression coverage checks generated path vs display name and both successful and failed named uploads.
+- CI run #310 (`48146528652`) targets the exact code head `9ec5fb9`. At this checkpoint it is still running:
+  - Generated bindings — **PASS**.
+  - Linux, Windows, Android Go-library build — **FAILED** for the same compiler error: `backend/services/file/upload_failures.go:60:11: undefined: fmt`. No other compile error was present in those job logs.
+  - Tests and frontend build — **IN PROGRESS** at `Test frontend with coverage`; typecheck, lint, Linux media dependency tests, macOS media packaging contract tests and Android release-helper validation passed.
+  - Targeted race detector — **IN PROGRESS** at targeted race tests.
+  - Static/vulnerability analysis — **IN PROGRESS** at staticcheck.
+  - Browser frontend contracts — **IN PROGRESS** at production-build browser contracts.
+  - macOS, iOS and standalone WebKit media contracts — **QUEUED**, not run and not passes.
+- Corrected the compile defect in follow-up code commit `6a7aeba83f65b408bdd9c06776089b9a4f9a2845` by importing `fmt` in `upload_failures.go`. It is the first code commit after #310 and carries `[skip ci]` under the one-run-per-four-code-commits budget. It cannot affect #310's immutable checked-out SHA; the code fix needs the next scheduled CI batch before being marked verified.
+- Run #310 has not yet reached a final conclusion at the time of this entry. No pass is claimed for the named-upload Go tests or for U2 end-to-end on any platform.
+
