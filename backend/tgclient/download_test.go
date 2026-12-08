@@ -209,3 +209,65 @@ func (b writerAtBuf) WriteAt(p []byte, off int64) (int, error) {
 	}
 	return copy(b[off:], p), nil
 }
+
+func TestDocumentDownloadReservesBufferBeforeReadAndReleasesAfterward(t *testing.T) {
+	budget := memorylimit.ProcessBudget()
+	previousLimit := budget.Limit()
+	previousUsed := budget.Used()
+	budget.SetLimit(previousUsed + uint64(downloadBlockBytes))
+	t.Cleanup(func() { budget.SetLimit(previousLimit) })
+
+	source := bytes.Repeat([]byte{0x5a}, int(downloadBlockBytes))
+	ref := DocumentRef{Size: int64(len(source))}
+	d := &documentDownload{
+		ref: ref,
+		retry: FloodWaitRetryPolicy{},
+		resolve: func(context.Context) (DocumentRef, error) { return ref, nil },
+		read: func(_ context.Context, _ DocumentRef, _ int64, dst []byte) (int, error) {
+			if got := budget.Used(); got < previousUsed+uint64(downloadBlockBytes) {
+				t.Fatalf("download read started without a buffer reservation: used=%d baseline=%d", got, previousUsed)
+			}
+			return copy(dst, source), nil
+		},
+	}
+	out := make([]byte, len(source))
+	if err := d.stream(context.Background(), writerAtBuf(out)); err != nil {
+		t.Fatalf("stream download: %v", err)
+	}
+	if !bytes.Equal(out, source) {
+		t.Fatal("download bytes differ from source")
+	}
+	if got := budget.Used(); got != previousUsed {
+		t.Fatalf("budget use after streaming = %d, want baseline %d", got, previousUsed)
+	}
+}
+
+func TestDocumentDownloadDoesNotAllocateWhenBufferCannotFit(t *testing.T) {
+	budget := memorylimit.ProcessBudget()
+	previousLimit := budget.Limit()
+	previousUsed := budget.Used()
+	budget.SetLimit(previousUsed + uint64(downloadBlockBytes) - 1)
+	t.Cleanup(func() { budget.SetLimit(previousLimit) })
+
+	ref := DocumentRef{Size: downloadBlockBytes}
+	readCalled := false
+	d := &documentDownload{
+		ref: ref,
+		retry: FloodWaitRetryPolicy{},
+		resolve: func(context.Context) (DocumentRef, error) { return ref, nil },
+		read: func(context.Context, DocumentRef, int64, []byte) (int, error) {
+			readCalled = true
+			return 0, nil
+		},
+	}
+	err := d.stream(context.Background(), io.Discard)
+	if !errors.Is(err, memorylimit.ErrReservationTooLarge) {
+		t.Fatalf("stream error = %v, want ErrReservationTooLarge", err)
+	}
+	if readCalled {
+		t.Fatal("download proceeded without memory admission")
+	}
+	if got := budget.Used(); got != previousUsed {
+		t.Fatalf("budget use after refusal = %d, want baseline %d", got, previousUsed)
+	}
+}

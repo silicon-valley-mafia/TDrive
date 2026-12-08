@@ -11,7 +11,8 @@ import (
 func TestReservePhotoSnapshotWaitsForBudgetAndReleases(t *testing.T) {
 	budget := memorylimit.ProcessBudget()
 	previousLimit := budget.Limit()
-	budget.SetLimit(1024)
+	previousUsed := budget.Used()
+	budget.SetLimit(previousUsed + 1024)
 	t.Cleanup(func() { budget.SetLimit(previousLimit) })
 
 	held, ok := budget.TryReserve(768)
@@ -44,15 +45,16 @@ func TestReservePhotoSnapshotWaitsForBudgetAndReleases(t *testing.T) {
 		t.Fatalf("reservation result = %+v, want admitted snapshot", got)
 	}
 	got.reservation.Release()
-	if used := budget.Used(); used != 0 {
-		t.Fatalf("memory budget leaked %d bytes", used)
+	if used := budget.Used(); used != previousUsed {
+		t.Fatalf("memory budget use after snapshot release = %d, want baseline %d", used, previousUsed)
 	}
 }
 
 func TestReservePhotoSnapshotSkipsWhenItCanNeverFit(t *testing.T) {
 	budget := memorylimit.ProcessBudget()
 	previousLimit := budget.Limit()
-	budget.SetLimit(256)
+	previousUsed := budget.Used()
+	budget.SetLimit(previousUsed + 256)
 	t.Cleanup(func() { budget.SetLimit(previousLimit) })
 
 	reservation, admitted, err := reservePhotoSnapshot(context.Background(), 512)
