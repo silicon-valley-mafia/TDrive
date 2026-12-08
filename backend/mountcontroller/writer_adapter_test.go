@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"path/filepath"
 	"testing"
 
 	"TDrive/backend/mountdav"
@@ -83,3 +84,22 @@ func (session *fakeCanonicalWriteSession) Close(context.Context) error {
 }
 
 var _ canonicalWriteSession = (*fakeCanonicalWriteSession)(nil)
+
+
+func TestWriterStagingRootUsesCacheDirectoryWithoutExtraTDrive(t *testing.T) {
+	cacheDirectory := filepath.Join(t.TempDir(), "TDrive-profile-test")
+	const driveID int64 = 42
+	want := filepath.Join(cacheDirectory, "mount-staging", "42")
+	if got := writerStagingRoot(cacheDirectory, driveID); got != want {
+		t.Fatalf("writer staging root = %q, want %q", got, want)
+	}
+}
+
+func TestWriterLegacyStagingRootPreservesPreviousDefaultLocation(t *testing.T) {
+	userCacheDirectory := filepath.Join(t.TempDir(), "UserCache")
+	const driveID int64 = 42
+	want := filepath.Join(userCacheDirectory, "TDrive", "mount-staging", "42")
+	if got := writerLegacyStagingRoot(userCacheDirectory, driveID); got != want {
+		t.Fatalf("legacy staging root = %q, want %q", got, want)
+	}
+}

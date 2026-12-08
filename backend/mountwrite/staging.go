@@ -12,7 +12,9 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 
 	tdcrypto "TDrive/backend/crypto"
 	"TDrive/backend/mountscratch"
@@ -22,15 +24,22 @@ const stagingBufferSize = 256 * 1024
 
 type DiskStagingConfig struct {
 	Root              string
+	LegacyRoots       []string
 	MaxObjectBytes    int64
 	MaxAggregateBytes int64
 	MaxConcurrent     int
 }
 
 type DiskStagingStore struct {
-	maxObjectBytes int64
-	slots          chan struct{}
-	scratch        *mountscratch.Store
+	maxObjectBytes    int64
+	maxAggregateBytes int64
+	slots             chan struct{}
+	scratch           *mountscratch.Store
+
+	legacyMu    sync.Mutex
+	legacyRoots []string
+	legacyFiles map[string]int64
+	legacyBytes int64
 }
 
 // NewDiskStagingStore creates a private, quota-bounded staging store and
@@ -47,10 +56,15 @@ func NewDiskStagingStore(config DiskStagingConfig) (*DiskStagingStore, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create staging scratch store: %w", err)
 	}
+	legacyRoots, legacyFiles, legacyBytes := inspectLegacyStagingRoots(scratch.Root(), config.LegacyRoots)
 	return &DiskStagingStore{
-		maxObjectBytes: config.MaxObjectBytes,
-		slots:          make(chan struct{}, config.MaxConcurrent),
-		scratch:        scratch,
+		maxObjectBytes:    config.MaxObjectBytes,
+		maxAggregateBytes: config.MaxAggregateBytes,
+		slots:             make(chan struct{}, config.MaxConcurrent),
+		scratch:           scratch,
+		legacyRoots:       legacyRoots,
+		legacyFiles:       legacyFiles,
+		legacyBytes:       legacyBytes,
 	}, nil
 }
 
@@ -59,7 +73,9 @@ func (s *DiskStagingStore) Root() string {
 }
 
 func (s *DiskStagingStore) UsedBytes() int64 {
-	return s.scratch.UsedBytes()
+	s.legacyMu.Lock()
+	defer s.legacyMu.Unlock()
+	return s.scratch.UsedBytes() + s.legacyBytes
 }
 
 func (s *DiskStagingStore) Stage(ctx context.Context, request StageRequest, source io.Reader) (StagedObject, error) {
@@ -275,52 +291,68 @@ func (s *DiskStagingStore) Open(staged StagedObject) (ReadSeekCloser, error) {
 	if err := validateStagedObject(staged); err != nil {
 		return nil, err
 	}
-	path, err := s.pathForKey(staged.Key)
+	activePath, err := s.pathForKey(staged.Key)
 	if err != nil {
 		return nil, err
 	}
+	var file *os.File
 	if staged.Path != "" {
 		candidate, err := filepath.Abs(staged.Path)
-		if err != nil || candidate != path {
+		if err != nil {
 			return nil, ErrInvalidRequest
 		}
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, ErrNotFound
+		if !sameStagingPath(candidate, activePath) {
+			legacyRoot := s.legacyRootForPath(candidate, staged.Key)
+			if legacyRoot == "" {
+				return nil, ErrInvalidRequest
+			}
+			file, err = openLegacyStagedFile(legacyRoot, staged.Key)
+			if err != nil {
+				return nil, err
+			}
 		}
-		return nil, fmt.Errorf("open staged file: %w", err)
 	}
+	if file == nil {
+		file, err = os.Open(activePath)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil, ErrNotFound
+			}
+			return nil, fmt.Errorf("open staged file: %w", err)
+		}
+	}
+	if err := verifyOpenedStagedFile(file, staged); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return file, nil
+}
+
+func verifyOpenedStagedFile(file *os.File, staged StagedObject) error {
 	info, err := file.Stat()
 	if err != nil {
-		_ = file.Close()
-		return nil, fmt.Errorf("inspect staged file: %w", err)
+		return fmt.Errorf("inspect staged file: %w", err)
 	}
 	if !info.Mode().IsRegular() || info.Size() != staged.StoredSize {
 		slog.Warn("mountwrite: staged file size mismatch on open", "key", staged.Key, "expected_size", staged.StoredSize, "actual_size", info.Size())
-		_ = file.Close()
-		return nil, ErrInvalidRequest
+		return ErrInvalidRequest
 	}
 	if staged.StoredSHA256 != ([sha256.Size]byte{}) {
 		hasher := sha256.New()
 		if _, err := io.CopyBuffer(hasher, file, make([]byte, stagingBufferSize)); err != nil {
-			_ = file.Close()
-			return nil, fmt.Errorf("verify staged file: %w", err)
+			return fmt.Errorf("verify staged file: %w", err)
 		}
 		digest := [sha256.Size]byte{}
 		copy(digest[:], hasher.Sum(nil))
 		if digest != staged.StoredSHA256 {
 			slog.Error("mountwrite: staged file hash mismatch on open, refusing to serve", "key", staged.Key)
-			_ = file.Close()
-			return nil, ErrInvalidRequest
+			return ErrInvalidRequest
 		}
 		if _, err := file.Seek(0, io.SeekStart); err != nil {
-			_ = file.Close()
-			return nil, fmt.Errorf("rewind staged file: %w", err)
+			return fmt.Errorf("rewind staged file: %w", err)
 		}
 	}
-	return file, nil
+	return nil
 }
 
 func (s *DiskStagingStore) Remove(ctx context.Context, staged StagedObject) error {
@@ -330,6 +362,19 @@ func (s *DiskStagingStore) Remove(ctx context.Context, staged StagedObject) erro
 	path, err := s.pathForKey(staged.Key)
 	if err != nil {
 		return err
+	}
+	if staged.Path != "" {
+		candidate, err := filepath.Abs(staged.Path)
+		if err != nil {
+			return ErrInvalidRequest
+		}
+		if !sameStagingPath(candidate, path) {
+			legacyRoot := s.legacyRootForPath(candidate, staged.Key)
+			if legacyRoot == "" {
+				return ErrInvalidRequest
+			}
+			return s.removeLegacyStagedFile(legacyRoot, staged.Key)
+		}
 	}
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -356,11 +401,123 @@ func (s *DiskStagingStore) RemoveOperation(ctx context.Context, operationID stri
 		return ErrInvalidRequest
 	}
 	key := stagingKey(operationID)
-	path, err := s.pathForKey(key)
+	activePath, err := s.pathForKey(key)
 	if err != nil {
 		return err
 	}
-	return s.Remove(ctx, StagedObject{Key: key, Path: path})
+	if _, err := os.Lstat(activePath); err == nil {
+		return s.Remove(ctx, StagedObject{Key: key, Path: activePath})
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("inspect staged file: %w", err)
+	}
+	for _, root := range s.legacyRoots {
+		legacyPath := filepath.Join(root, key)
+		if _, err := os.Lstat(legacyPath); err == nil {
+			return s.Remove(ctx, StagedObject{Key: key, Path: legacyPath})
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("inspect legacy staged file: %w", err)
+		}
+	}
+	return nil
+}
+
+func (s *DiskStagingStore) legacyRootForPath(candidate, key string) string {
+	for _, root := range s.legacyRoots {
+		if sameStagingPath(candidate, filepath.Join(root, key)) {
+			return root
+		}
+	}
+	return ""
+}
+
+func (s *DiskStagingStore) removeLegacyStagedFile(rootPath, key string) error {
+	root, err := os.OpenRoot(rootPath)
+	if err != nil {
+		return fmt.Errorf("open legacy staging root: %w", err)
+	}
+	defer root.Close()
+	rootInfo, err := root.Stat(".")
+	if err != nil {
+		return fmt.Errorf("inspect legacy staging root: %w", err)
+	}
+	pathInfo, err := os.Lstat(rootPath)
+	if err != nil || !pathInfo.IsDir() || !os.SameFile(rootInfo, pathInfo) {
+		if err == nil {
+			err = fmt.Errorf("legacy staging root changed")
+		}
+		return fmt.Errorf("legacy staging root changed: %w", err)
+	}
+	info, err := root.Lstat(key)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect legacy staged file: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return ErrInvalidRequest
+	}
+	if err := root.Remove(key); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove legacy staged file: %w", err)
+	}
+	s.legacyMu.Lock()
+	legacyPath := filepath.Join(rootPath, key)
+	if size, ok := s.legacyFiles[legacyPath]; ok {
+		s.legacyBytes -= size
+		delete(s.legacyFiles, legacyPath)
+	} else {
+		s.legacyBytes -= info.Size()
+	}
+	if s.legacyBytes < 0 {
+		s.legacyBytes = 0
+	}
+	s.legacyMu.Unlock()
+	return nil
+}
+
+func openLegacyStagedFile(rootPath, key string) (*os.File, error) {
+	root, err := os.OpenRoot(rootPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("open legacy staging root: %w", err)
+	}
+	defer root.Close()
+	rootInfo, err := root.Stat(".")
+	if err != nil {
+		return nil, fmt.Errorf("inspect legacy staging root: %w", err)
+	}
+	pathInfo, err := os.Lstat(rootPath)
+	if err != nil || !pathInfo.IsDir() || !os.SameFile(rootInfo, pathInfo) {
+		if err == nil {
+			err = fmt.Errorf("legacy staging root changed")
+		}
+		return nil, fmt.Errorf("legacy staging root changed: %w", err)
+	}
+	entryInfo, err := root.Lstat(key)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("inspect legacy staged file: %w", err)
+	}
+	if !entryInfo.Mode().IsRegular() {
+		return nil, ErrInvalidRequest
+	}
+	file, err := root.Open(key)
+	if err != nil {
+		return nil, fmt.Errorf("open legacy staged file: %w", err)
+	}
+	fileInfo, err := file.Stat()
+	if err != nil || !fileInfo.Mode().IsRegular() || !os.SameFile(entryInfo, fileInfo) {
+		_ = file.Close()
+		if err == nil {
+			err = fmt.Errorf("legacy staged file changed while opening")
+		}
+		return nil, fmt.Errorf("legacy staged file changed: %w", err)
+	}
+	return file, nil
 }
 
 func (s *DiskStagingStore) acquireSlot(ctx context.Context) error {
@@ -377,6 +534,12 @@ func (s *DiskStagingStore) releaseSlot() {
 }
 
 func (s *DiskStagingStore) reserveBytes(size int64) error {
+	s.legacyMu.Lock()
+	defer s.legacyMu.Unlock()
+	used := s.scratch.UsedBytes() + s.legacyBytes
+	if size < 0 || size > s.maxAggregateBytes || used > s.maxAggregateBytes-size {
+		return ErrQuotaExceeded
+	}
 	if err := s.scratch.Reserve(size); err != nil {
 		if !errors.Is(err, mountscratch.ErrQuotaExceeded) && !errors.Is(err, mountscratch.ErrInvalidSize) {
 			return fmt.Errorf("reserve staging bytes: %w", err)
@@ -396,6 +559,87 @@ func (s *DiskStagingStore) trackFile(key string, size int64) {
 
 func (s *DiskStagingStore) releaseFile(key string, fallbackSize int64) {
 	s.scratch.ReleaseTracked(key, fallbackSize)
+}
+
+func inspectLegacyStagingRoots(activeRoot string, roots []string) ([]string, map[string]int64, int64) {
+	activeRoot = filepath.Clean(activeRoot)
+	seen := make(map[string]struct{})
+	files := make(map[string]int64)
+	var accepted []string
+	var total int64
+	for _, candidate := range roots {
+		if candidate == "" {
+			continue
+		}
+		absolute, err := filepath.Abs(candidate)
+		if err != nil {
+			slog.Warn("mountwrite: skip invalid legacy staging root", "root", candidate, "error", err)
+			continue
+		}
+		absolute = filepath.Clean(absolute)
+		if sameStagingPath(absolute, activeRoot) {
+			continue
+		}
+		key := absolute
+		if runtime.GOOS == "windows" {
+			key = strings.ToLower(key)
+		}
+		if _, duplicate := seen[key]; duplicate {
+			continue
+		}
+		seen[key] = struct{}{}
+		pathInfo, err := os.Lstat(absolute)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil || !pathInfo.IsDir() {
+			slog.Warn("mountwrite: skip unavailable or unsafe legacy staging root", "root", absolute, "error", err)
+			continue
+		}
+		root, err := os.OpenRoot(absolute)
+		if err != nil {
+			slog.Warn("mountwrite: skip inaccessible legacy staging root", "root", absolute, "error", err)
+			continue
+		}
+		rootInfo, statErr := root.Stat(".")
+		if statErr != nil || !os.SameFile(rootInfo, pathInfo) {
+			_ = root.Close()
+			slog.Warn("mountwrite: skip replaced legacy staging root", "root", absolute, "error", statErr)
+			continue
+		}
+		directory, openErr := root.Open(".")
+		if openErr != nil {
+			_ = root.Close()
+			slog.Warn("mountwrite: skip unreadable legacy staging root", "root", absolute, "error", openErr)
+			continue
+		}
+		entries, readErr := directory.ReadDir(-1)
+		_ = directory.Close()
+		_ = root.Close()
+		if readErr != nil {
+			slog.Warn("mountwrite: skip unreadable legacy staging root entries", "root", absolute, "error", readErr)
+			continue
+		}
+		accepted = append(accepted, absolute)
+		for _, entry := range entries {
+			info, err := entry.Info()
+			if err != nil || !info.Mode().IsRegular() {
+				continue
+			}
+			path := filepath.Join(absolute, entry.Name())
+			files[path] = info.Size()
+			total += info.Size()
+		}
+	}
+	return accepted, files, total
+}
+
+func sameStagingPath(left, right string) bool {
+	left, right = filepath.Clean(left), filepath.Clean(right)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(left, right)
+	}
+	return left == right
 }
 
 func (s *DiskStagingStore) pathForKey(key string) (string, error) {

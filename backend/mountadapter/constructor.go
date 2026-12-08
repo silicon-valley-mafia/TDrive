@@ -34,6 +34,7 @@ type Config struct {
 	Policy               DrivePolicy
 	DB                   *sql.DB
 	StagingRoot          string
+	LegacyStagingRoots   []string
 	Resolver             Resolver
 	Remote               mountwrite.Remote
 	Cache                SnapshotCache
@@ -118,6 +119,7 @@ func buildCoordinator(ctx context.Context, config Config) (*mountwrite.Coordinat
 	}
 	staging, err := mountwrite.NewDiskStagingStore(mountwrite.DiskStagingConfig{
 		Root:              config.StagingRoot,
+		LegacyRoots:       config.LegacyStagingRoots,
 		MaxObjectBytes:    positiveInt64(config.MaxObjectBytes, defaultMaxObjectBytes),
 		MaxAggregateBytes: positiveInt64(config.MaxAggregateBytes, defaultMaxObjectBytes),
 		MaxConcurrent:     positiveInt(config.MaxConcurrentStaging, 1),

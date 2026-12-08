@@ -4,8 +4,11 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strconv"
+	"strings"
 
 	"TDrive/backend"
 	"TDrive/backend/core"
@@ -95,6 +98,7 @@ func (builder engineWriterBuilder) Build(ctx context.Context, drive Drive, files
 		MasterKeys:           masterKeys,
 		DB:                   backend.DB,
 		StagingRoot:          writerStagingRoot(cacheRoot, drive.ID),
+		LegacyStagingRoots:   writerLegacyStagingRoots(cacheRoot, drive.ID),
 		Resolver:             resolver,
 		Remote:               remote,
 		Cache:                filesystem,
@@ -117,8 +121,43 @@ func (builder engineWriterBuilder) Build(ctx context.Context, drive Drive, files
 	return session, nil
 }
 
+// writerStagingRoot receives datadir.CacheDir(), which already resolves to
+// TDrive's cache directory. Keep new mount staging directly beneath that root.
 func writerStagingRoot(cacheRoot string, driveID int64) string {
-	return filepath.Join(cacheRoot, "TDrive", "mount-staging", strconv.FormatInt(driveID, 10))
+	return filepath.Join(cacheRoot, "mount-staging", strconv.FormatInt(driveID, 10))
+}
+
+// writerLegacyStagingRoot is the location used before custom cache support.
+// Pending mount-write journal records store absolute paths, so recovery must
+// still be able to open and remove those files after an upgrade.
+func writerLegacyStagingRoot(userCacheRoot string, driveID int64) string {
+	return filepath.Join(userCacheRoot, "TDrive", "mount-staging", strconv.FormatInt(driveID, 10))
+}
+
+// writerLegacyStagingRoots supplies read/remove-only compatibility roots.
+// New writes always use writerStagingRoot above.
+func writerLegacyStagingRoots(cacheRoot string, driveID int64) []string {
+	if goruntime.GOOS == "android" || goruntime.GOOS == "ios" {
+		return nil
+	}
+	userCacheRoot, err := os.UserCacheDir()
+	if err != nil {
+		slog.Warn("mountcontroller: legacy mount staging root unavailable", "error", err)
+		return nil
+	}
+	legacyRoot := writerLegacyStagingRoot(userCacheRoot, driveID)
+	if sameMountStagingPath(legacyRoot, writerStagingRoot(cacheRoot, driveID)) {
+		return nil
+	}
+	return []string{legacyRoot}
+}
+
+func sameMountStagingPath(left, right string) bool {
+	left, right = filepath.Clean(left), filepath.Clean(right)
+	if goruntime.GOOS == "windows" {
+		return strings.EqualFold(left, right)
+	}
+	return left == right
 }
 
 // canonicalWriteSession is implemented by mountadapter.Session. Keeping this
