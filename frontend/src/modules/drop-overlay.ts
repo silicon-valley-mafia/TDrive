@@ -23,6 +23,7 @@ const FADE_MS = 180;
 let listEl: HTMLElement | null = null;
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
 const browserFileDropTimers = new Set<ReturnType<typeof setTimeout>>();
+const MAX_PENDING_BROWSER_FILE_DROP_TIMERS = 10;
 let fadeTimer: ReturnType<typeof setTimeout> | null = null;
 let layoutFrame: number | null = null;
 let visible = false;
@@ -61,21 +62,28 @@ function handleDropPayload(event: DragEvent | ClipboardEvent, transfer: DataTran
     if (payload.kind === 'files') {
         event.preventDefault();
         event.stopPropagation();
-        const importFiles = captureBrowserFileImport(payload.files);
         if (typeof DragEvent !== 'undefined' && event instanceof DragEvent && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
             // Wails' native path event wins for ordinary OS file drops. Delay
             // the browser-byte fallback briefly so the native event can arrive.
             if (consumeNativeFileDropMatch(event.clientX, event.clientY)) return;
+            if (browserFileDropTimers.size >= MAX_PENDING_BROWSER_FILE_DROP_TIMERS) {
+                notify({
+                    level: 'warning',
+                    title: desktopText('Browser item cannot be imported'),
+                    body: desktopText('Too many browser drops are waiting. Try again in a moment.'),
+                });
+                return;
+            }
+            const importFiles = captureBrowserFileImport(payload.files);
             const x = event.clientX;
             const y = event.clientY;
-            let timer: ReturnType<typeof setTimeout>;
-            timer = setTimeout(() => {
+            const timer = setTimeout(() => {
                 browserFileDropTimers.delete(timer);
                 if (!consumeNativeFileDropMatch(x, y)) importFiles();
             }, 250);
             browserFileDropTimers.add(timer);
         } else {
-            importFiles();
+            captureBrowserFileImport(payload.files)();
         }
         return;
     }

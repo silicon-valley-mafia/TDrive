@@ -180,6 +180,27 @@ describe('drop overlay', () => {
         expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenNthCalledWith(2, [second]);
     });
 
+    it('bounds pending browser-byte fallback timers and reports overflow', () => {
+        const list = document.getElementById('file-list')!;
+        const files = Array.from({ length: 11 }, (_, index) =>
+            new File([String(index)], `drop-${index}.png`, { type: 'image/png' }),
+        );
+
+        for (const file of files) {
+            list.dispatchEvent(fileDrag('drop', ['Files'], {}, [file]));
+        }
+
+        expect(mocks.captureBrowserFileImport).toHaveBeenCalledTimes(10);
+        expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
+            level: 'warning',
+            title: 'Browser item cannot be imported',
+            body: 'Too many browser drops are waiting. Try again in a moment.',
+        }));
+
+        vi.advanceTimersByTime(250);
+        expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenCalledTimes(10);
+    });
+
     it('accepts a browser File drag over the file list so the DOM drop event can arrive', () => {
         const file = new File(['image bytes'], 'photo.png', { type: 'image/png' });
         const drag = fileDrag('dragover', ['Files'], {}, [file]);

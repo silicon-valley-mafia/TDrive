@@ -2399,9 +2399,11 @@ function activateFileDropEvents(): void {
         const x = Number(event.x);
         const y = Number(event.y);
         if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-        noteNativeFileDrop(x, y);
         const target = document.elementFromPoint(x, y);
         if (!target || !(target as HTMLElement).closest('#file-list')) return;
+        // Only drops accepted by the import surface can suppress the delayed
+        // browser-byte fallback at the same coordinates.
+        noteNativeFileDrop(x, y);
         const parentID = state.currentFolderId;
         const destination = captureUploadDestination(parentID);
         if (destination) void withUploadSelection(() => importSelection(parentID, paths, destination));

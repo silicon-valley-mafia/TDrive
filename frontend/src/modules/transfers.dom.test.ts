@@ -106,6 +106,7 @@ import {
 import { activateResumableUploads, resumeUpload } from './resumable-uploads';
 import { englishCopy } from '../ui/i18n/desktop-copy';
 import { renderNoticeText, type NoticeText } from '../ui/notifications/notice-copy';
+import { consumeNativeFileDropMatch, resetNativeFileDropState } from './native-file-drop-state';
 
 interface TestNotice {
     level?: string;
@@ -130,6 +131,7 @@ let deactivateTransfers = () => {};
 beforeEach(() => {
     vi.clearAllMocks();
     handlers.clear();
+    resetNativeFileDropState();
     state.activeChannel = { id: 1, title: 'Test drive', kind: 'shared' };
     state.currentFolderId = '';
     state.virtualView = null;
@@ -185,6 +187,7 @@ beforeEach(() => {
 
 afterEach(() => {
     state.activeChannel = null;
+    resetNativeFileDropState();
     state.transferActivity = idleTransferActivity;
     state.cancelingUpload = false;
     state.importBatch = null;
@@ -606,6 +609,20 @@ describe('native file drop', () => {
 
         Reflect.deleteProperty(document, 'elementFromPoint');
         state.currentFolderId = '';
+    });
+
+    it('does not leave a native-drop marker for a drop outside the import surface', () => {
+        state.dragState = null;
+        document.body.innerHTML = '<div id="file-list"></div><div id="sidebar"></div>';
+        Object.defineProperty(document, 'elementFromPoint', {
+            configurable: true,
+            value: () => document.getElementById('sidebar'),
+        });
+
+        handlers.get('files_dropped')?.({ x: 40, y: 80, paths: ['/tmp/outside.txt'] });
+
+        expect(consumeNativeFileDropMatch(40, 80)).toBe(false);
+        Reflect.deleteProperty(document, 'elementFromPoint');
     });
 
     it('ignores native drops while internal drag, virtual views or malformed payloads are active', async () => {
