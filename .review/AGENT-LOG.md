@@ -361,3 +361,34 @@ Regression test: `TestScheduleCacheCleanupPreservesConcurrentAppends`, which sta
 - CI budget breach: the first two code commits accidentally omitted `[skip ci]`, creating runs 266 and 267 rather than remaining inert as commits 1 and 2. This is an explicit process error. Code commit 3 includes `[skip ci]`. No workflow was manually dispatched or rerun. No further code commit is being added in this batch just to create another run; run 267 remains the only active CI run, and the reviewer must decide whether a new four-commit batch is warranted for F5-2c verification.
 
 **Phase A is not marked VERIFIED or DONE (2) here.** Run 267 is incomplete, F5-2c is not included in its head, and macOS/iOS/WebKit remain cancelled/unverified. All local Go tests and gofmt checks remain BLOCKED in this GitHub-API-only session; CI is the available execution evidence.
+
+
+### 2026-12-08 10:00:46 UTC progress
+
+Re-read `.review/DIRECTIVE.md` and `.review/REVIEW.md` at this branch head before recording this checkpoint. Their blob SHAs remain `9c2379722149b62d004e5874a9e5be007ad8e0de` and `3c33f467cbb39e3cfd39ab4ed4723fc14582ea3b`. The directive remains **GO**, issued 09:45 UTC; REVIEW still ends at **Check 09:45 UTC**. Phase B/C and F8/F9/T6 remain out of scope.
+
+Branch head is `d19920799446f6fce06ebe97d61ab3e34494e7b0` (commit metadata: 2026-12-08 09:54:04 UTC). The latest code commit remains F5-2c `924c229d08cd9a3be597f2897b3736462b781a48` (2026-12-08 09:50:51 UTC); the preceding log-only commit is this branch head.
+
+#### CI run 267 partial results at 2026-12-08T10:00:46.256Z
+
+Run: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48033342526. Its head is `8decd1f00a7681990a1af071f11463c271c31053` (F5-2a and F5-2b; **not** F5-2c). The workflow-run endpoint still reports status `queued`, no conclusion, and stale `updated_at=2026-12-08T09:49:47Z`; the jobs endpoint reports:
+
+| Job | State / conclusion | Completed UTC |
+|---|---|---|
+| Generated bindings | success | 09:51:55 |
+| Android build (arm64-v8a) | success | 09:54:26 |
+| Static and vulnerability analysis | success | 09:53:45 |
+| Tests and frontend build | success | 09:55:27 |
+| Targeted race detector | success | 09:55:38 |
+| Browser frontend contracts | success | 09:56:20 |
+| Wails build (windows/amd64) | success | 09:59:32 |
+| Wails build (linux/amd64) | success | 09:59:53 |
+| iOS build (simulator bundle + device archive) | in progress | — |
+| Wails build (darwin/arm64) | queued | — |
+| WebKit media contracts | queued | — |
+
+No job failure was visible in this poll, but the run is not complete and its overall conclusion is unavailable. Do not describe the three pending platform jobs as passed. Run 267 cannot validate F5-2c because its head predates that commit. No workflow was manually dispatched or rerun.
+
+Run 265 attempt 2 remains completed/cancelled (run-level conclusion `cancelled`); the prior eight successful jobs and four cancelled/skipped outcomes are recorded above. No newer outcome for those jobs was found.
+
+No code change is made in this checkpoint. Do not create a dummy fourth code commit to trigger CI: the two accidental triggers (runs 266/267) are already disclosed, and F5-2c is not covered by run 267. Continue waiting for run 267 and reviewer direction. **Phase A remains unverified; do not write `Phase A: DONE (2)`.** Local Go tests and gofmt remain blocked in this GitHub-API-only session.
