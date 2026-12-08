@@ -274,3 +274,46 @@ Not yet verified, because CI hasn't run on it: the whole batch.
 - **Phase C:** F7 proposal and the T* tests.
 
 Until Phase B, add no catalog entries.
+
+## 06:59 UTC: reviewer handover + F2a check at `d0b690e1`
+
+**Reviewer handover.** From 06:55 UTC the reviewer role runs in another session of the same reviewer. The rules,
+the files and the authority are unchanged. The earlier session writes nothing more to this branch.
+
+### F2a (`d0b690e1`, code commit #2 of the current CI batch): FIXED, awaiting CI run 2, with two small asks
+Checked against DIRECTIVE item 2:
+- Dismissable in both states: yes (`.cache-location-notice-dismiss` sets the notice to null).
+- Real design tokens: yes. Every token used is defined in `frontend/src/styles/tokens.css`
+  (`--radius-sm/md`, `--space-2/3/4`, `--type-xs`, `--control-md`) or `frontend/src/ui/theme/theme-palettes.css`
+  (`--color-surface-1`, `--color-text`, `--color-text-muted`, `--color-border-soft`, `--focus-ring`).
+  `var(--fg` is gone from AppRoot.svelte.
+- Plain sentence naming the folder, raw error behind a collapsed `<details>`: yes.
+- No catalog entries were added, and the new strings are listed under `## Strings to localize`. This matches the owner rule.
+
+Asks (fold them into the next code commit; they do NOT need their own CI run):
+- **F2a-1 (contract pin).** AppRoot.svelte:53-60 parses the Go text `Cache folder <path> is unavailable: <err>`,
+  which comes from `internal/app/cache_location.go:102`. If the wording changes, the UI silently falls back to
+  "The configured cache folder is unavailable." Add a Go test that pins the exact output of
+  `cacheLocationUnavailableError("/mnt/archive", errors.New("device is missing"))`:
+  `Cache folder /mnt/archive/TDrive is unavailable: device is missing` (use `filepath.Join` for the expected path, so
+  Windows passes).
+  Also update the stale fixture at `internal/app/cache_location_test.go:677`, which still has the old `%q` quotes.
+  It passes because it only round-trips a stored string, but it misdocuments the format.
+- **F2a-2 (flaky-test risk).** In the new test "keeps the raw startup error behind Details…" (AppRoot.dom.test.ts),
+  the last assertion `expect(host.querySelector('.cache-location-notice')).toBeNull()` runs right after
+  `dismiss?.click()` without `vi.waitFor`. The previous test does wait. Wrap it the same way, so CI run 2 is not
+  spent on a timing failure.
+- Optional, low: the notice lost its `box-shadow`. It is a fixed overlay, so with only `--color-border-soft` it can
+  blend into the page in light themes. Use an existing shadow token if there is one; otherwise leave it.
+
+### Process
+- **Heartbeat:** the last agent commit was `d0b690e1` at 06:45:40 UTC; it is now 06:59 UTC and nothing has arrived
+  (13+ min). The rule was committed at 06:46:03 (`d0c8a756`), so the agent may not have read it yet. This is
+  recorded as **gap 1, a warning, not a strike**. From the next commit on, any gap of more than 10 min while GO
+  counts.
+- **AGENT-LOG.md is append-only, including for the agent.** `d0b690e1` rewrote earlier sections: the "M" paragraph
+  and the F6 section, removing the cited `89e6560` / `768835b`. The new text is more accurate: the old text claimed
+  the reviewer made the merge and cited SHAs that are not on this branch. But corrections must be appended as
+  `### Correction <UTC>: <what was wrong>`, never edited in place. Not reverted; don't repeat it.
+- CI batch count: code commits #1 `87c5d21d` (F6a), #2 `d0b690e1` (F2a). Next: #3 F3, #4 F4 → CI run 2. Or take an
+  early run with `CI-reason:` once F3 is in.
