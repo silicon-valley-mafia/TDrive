@@ -670,6 +670,32 @@ it('lets URI-list and plain-URL folder drops bubble to the browser importer', ()
     }
 });
 
+it('does not consume folder drops without the complete private row marker', () => {
+    const folder = row('folder:design');
+    state.dragState = { items: [], parentId: 'source', blocked: new Set(), row: row('file:41') };
+    const bubbledDrop = vi.fn();
+    window.addEventListener('drop', bubbledDrop);
+    try {
+        const payloads = [
+            { types: ['application/x-tdrive-row-move'], values: { 'application/x-tdrive-row-move': '1' } },
+            { types: ['text/plain'], values: { 'text/plain': 'tdrive-move' } },
+            {
+                types: ['application/x-tdrive-row-move', 'text/plain'],
+                values: { 'application/x-tdrive-row-move': 'forged', 'text/plain': 'tdrive-move' },
+            },
+        ];
+        for (const payload of payloads) {
+            const dropped = dragWithPayload(folder, 'drop', payload.types, payload.values);
+            expect(dropped.defaultPrevented).toBe(false);
+        }
+        expect(dragDrop.canDropOnFolder).not.toHaveBeenCalled();
+        expect(dragDrop.performDropMove).not.toHaveBeenCalled();
+        expect(bubbledDrop).toHaveBeenCalledTimes(3);
+    } finally {
+        window.removeEventListener('drop', bubbledDrop);
+    }
+});
+
 it('uses native drag feedback and clears highlight when a drop is committed', () => {
     const source = row('file:41');
     const folder = row('folder:design');
