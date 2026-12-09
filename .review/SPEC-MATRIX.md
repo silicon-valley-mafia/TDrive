@@ -68,6 +68,6 @@ Sources: `silicon-valley-mafia/public-shed-1` -> `jeetrex17/TDrive/Issues/Commun
 | RV-28 | T4 logout with volume missing | C | M | - | - |
 | RV-29 | T5 2 GB copy into mount: where staging lands | C | M | - | - |
 | RV-30 | final PR body + READY | C | M | - | - |
-| RV-31 | gofmt clean gate | gate | U | Manual gofmt-style corrections in `backend/memorylimit/limit.go`, `backend/datadir/cache_location.go`, `internal/app/cache_location.go`, `backend/datadir/cache_cleanup.go`, and `backend/services/file/service.go` | Formatting patch pushed; exact-head CI verification pending |
+| RV-31 | gofmt clean gate | gate | T | Manual gofmt-style corrections in `backend/memorylimit/limit.go`, `backend/datadir/cache_location.go`, `internal/app/cache_location.go`, `backend/datadir/cache_cleanup.go`, and `backend/services/file/service.go` | Run 367 `48301164070` on code SHA `01b2aa1`: Tests and frontend build PASS (Go tests include `TestReviewedGoFilesRemainGofmtClean`); Static and vulnerability analysis PASS; Windows daemon/mount test step PASS. |
 
 Counts at audit: 63 = T 29, U 11, P 13, M 9, C 1.

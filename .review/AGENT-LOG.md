@@ -1078,3 +1078,22 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - CI run 367 `48301164070` is indexed against this exact SHA (created 12:23:57 UTC, currently pending); the immediate check lookup had not yet exposed job results. Prior run 365 `48298038952` on `9f9bfac` passed Tests/frontend, Static/vulnerability, race, bindings, browser, Android and Linux Wails; Windows Wails failed the old 10s test; darwin, iOS and WebKit were pending at last poll.
 - Left: wait for Static/vulnerability and Tests/frontend on exact head `01b2aa1`; inspect Windows daemon/mount tests for this run and record final platform ledger.
 - Exact next step: poll run 367, wait for both mandatory compile/test gates before any further code push; no owner question and no PR status action.
+
+
+### Bug hunt D-R4-3
+
+- Five-file formatter guard: run 367 `48301164070` on exact code SHA `01b2aa1e2cd0a1ceb4ba69616a6a169bfe1ae1d0` passes Tests and frontend build (including `TestReviewedGoFilesRemainGofmtClean`) and Static/vulnerability. Static log has no formatter diagnostics. RV-31 is now T.
+- The previous failing Go 1.26.11 mismatch was isolated to a standalone `//` required between the `ensureCacheVolumeMarker` doc comment and `//lint:ignore U1000` in `internal/app/cache_location.go`; the correction was formatting-only. The other four reviewed files had already passed the guard.
+- CI red follow-up: run 365 exposed the unrelated Windows timeout in `TestCoordinatorBoundsAdmittedAndConcurrentOperations`; the same Windows daemon/mount step passed in run 352. The test's 10-second context had included file-backed setup; commit `01b2aa1` starts a 30-second hang guard after setup and retains all admission/concurrency assertions. Run 367 Windows step 9 passes.
+
+## D-R4-3: DONE 2026-12-09 12:31 UTC 01b2aa1e2cd0a1ceb4ba69616a6a169bfe1ae1d0
+
+- Run 367 `48301164070` on this code SHA: Tests and frontend build PASS; Static and vulnerability analysis PASS. The Windows daemon/mount/folder-download step also PASS; Windows job remains in its app-build steps. Browser contracts, Android and generated bindings PASS. Linux Wails and race detector remain in progress; darwin, iOS and WebKit are queued.
+- All five gofmt-guarded files pass; no production behavior or generated bindings changed by the formatter correction. RV-31 -> T.
+
+### 2026-12-09 12:31 UTC state
+
+- Head before this log/matrix-only commit: `79fa792db9f16c5302e5de637a3ed2739b15195d`; verified code head `01b2aa1e2cd0a1ceb4ba69616a6a169bfe1ae1d0`. Branch: `feature/configurable-cache-location`.
+- Done: D-R4-3 is closed on run 367 `48301164070`; RV-31 is T. Tests/frontend and Static/vulnerability PASS on exact code SHA; Windows daemon/mount test step PASS. Browser, Android and generated bindings PASS; no failures.
+- Left: D-R4-4 (lowered memory limit while a reservation waits), test-first. Run 367's Windows app build, Linux Wails, race, darwin, iOS and WebKit legs remain to be recorded.
+- Exact next step: re-read the AGENTS.md memory-budget task row and relevant architecture note; inspect `backend/memorylimit/budget.go` and its tests; add only a failing regression test for a waiter that still fits the floor-adjusted maximum, push it separately, and wait for the exact-head run before changing production code. State GO; no owner question; no PR status action.
