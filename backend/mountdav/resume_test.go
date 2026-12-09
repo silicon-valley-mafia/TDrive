@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"TDrive/backend/datadir"
 )
 
 // blockingReader signals started once Read is first called, then blocks
@@ -271,3 +273,175 @@ func TestResumeStoreRollsBackQuotaWhenExclusiveCreateFails(t *testing.T) {
 		t.Fatalf("create failure retained %d reserved bytes", got)
 	}
 }
+
+// Test-only baseline adapter: the current production path still uses OS temp.
+// The selected-cache contract tests below fail until W-B3 replaces it.
+func newResumeStoreInCache() (*resumeStore, error) {
+	return newResumeStoreInTemp()
+}
+
+func TestResumeStoreInCacheUsesSelectedCacheRootAndCleansOnClose(t *testing.T) {
+	cacheBase := t.TempDir()
+	datadir.SetCache(cacheBase)
+	datadir.Set("")
+	t.Cleanup(func() {
+		datadir.SetCache("")
+		datadir.Set("")
+	})
+
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve selected cache directory: %v", err)
+	}
+	store, err := newResumeStoreInCache()
+	if err != nil {
+		t.Fatalf("create cache-backed resume store: %v", err)
+	}
+	root := store.scratch.Root()
+	if filepath.Clean(filepath.Dir(root)) != filepath.Clean(cacheDir) {
+		t.Fatalf("resume root = %q, want direct child of selected cache %q", root, cacheDir)
+	}
+	info, err := os.Stat(root)
+	if err != nil {
+		t.Fatalf("stat resume root: %v", err)
+	}
+	if got := info.Mode().Perm(); got != 0o700 {
+		t.Fatalf("resume root mode = %04o, want 0700", got)
+	}
+	file, err := store.scratch.CreateExclusive("probe.resume", os.O_RDWR)
+	if err != nil {
+		t.Fatalf("create resume scratch file: %v", err)
+	}
+	if _, err := file.Write([]byte("resume")); err != nil {
+		t.Fatalf("write resume scratch file: %v", err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatalf("close resume scratch file: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close cache-backed resume store: %v", err)
+	}
+	if _, err := os.Lstat(root); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("resume cache workspace remains after close: %v", err)
+	}
+}
+
+func TestResumeStoreInCacheRejectsUnavailableSelectedVolume(t *testing.T) {
+	cacheBase := t.TempDir()
+	tempBase := t.TempDir()
+	t.Setenv("TMPDIR", tempBase)
+	t.Setenv("TEMP", tempBase)
+	t.Setenv("TMP", tempBase)
+
+	const markerToken = "selected-volume-token"
+	markerPath := filepath.Join(cacheBase, datadir.CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte(markerToken), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	datadir.SetCustomCache(cacheBase, markerToken)
+	datadir.Set("")
+	t.Cleanup(func() {
+		datadir.SetCache("")
+		datadir.Set("")
+	})
+	if err := os.WriteFile(markerPath, []byte("replacement-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := newResumeStoreInCache()
+	if err == nil {
+		_ = store.Close()
+		t.Fatal("resume store was created after selected cache volume identity changed")
+	}
+	entries, err := os.ReadDir(tempBase)
+	if err != nil {
+		t.Fatalf("read OS temp sentinel directory: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("resume store fell back to OS temp after cache became unavailable: %v", entries)
+	}
+}
+
+func TestResumeStoreInCacheClosePreservesReplacementDirectory(t *testing.T) {
+	cacheBase := t.TempDir()
+	datadir.SetCache(cacheBase)
+	datadir.Set("")
+	t.Cleanup(func() {
+		datadir.SetCache("")
+		datadir.Set("")
+	})
+
+	store, err := newResumeStoreInCache()
+	if err != nil {
+		t.Fatalf("create cache-backed resume store: %v", err)
+	}
+	root := store.scratch.Root()
+	detached := root + "-detached"
+	if err := os.Rename(root, detached); err != nil {
+		t.Fatalf("detach original resume workspace: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = os.RemoveAll(detached)
+		_ = os.RemoveAll(root)
+	})
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatalf("create replacement resume workspace: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "keep.txt"), []byte("replacement"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := store.scratch.CreateExclusive("pinned.resume", os.O_RDWR)
+	if err != nil {
+		t.Fatalf("create file through pinned resume root: %v", err)
+	}
+	if _, err := file.Write([]byte("pinned")); err != nil {
+		t.Fatalf("write through pinned resume root: %v", err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatalf("close file through pinned resume root: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close replaced resume workspace: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(root, "pinned.resume")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("resume write followed replacement pathname instead of pinned root: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(detached, "pinned.resume")); err != nil || string(got) != "pinned" {
+		t.Fatalf("pinned resume file missing from original workspace: content=%q err=%v", got, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "keep.txt")); err != nil || string(got) != "replacement" {
+		t.Fatalf("replacement workspace was removed or changed: content=%q err=%v", got, err)
+	}
+}
+
+func TestResumeStoreInCacheCloseLeavesWorkspaceWhenVolumeDisappears(t *testing.T) {
+	cacheBase := t.TempDir()
+	const markerToken = "selected-volume-token"
+	markerPath := filepath.Join(cacheBase, datadir.CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte(markerToken), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	datadir.SetCustomCache(cacheBase, markerToken)
+	datadir.Set("")
+	t.Cleanup(func() {
+		datadir.SetCache("")
+		datadir.Set("")
+	})
+
+	store, err := newResumeStoreInCache()
+	if err != nil {
+		t.Fatalf("create cache-backed resume store: %v", err)
+	}
+	root := store.scratch.Root()
+	if err := os.WriteFile(markerPath, []byte("replacement-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err == nil {
+		t.Fatal("closing resume store succeeded after selected cache volume identity changed")
+	}
+	if info, err := os.Lstat(root); err != nil || !info.IsDir() {
+		t.Fatalf("workspace on unavailable volume was removed: info=%v err=%v", info, err)
+	}
+}
+
+

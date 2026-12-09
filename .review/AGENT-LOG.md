@@ -1230,6 +1230,16 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - W-B2 production behavior preserves raw-archive fallback on nonfatal extraction errors, fails closed if cache volume validation fails before extraction, retains multiple archive workspaces through `tasks.flush()`, and identity-cleans them on all RunImport returns including cancellation. Docs and SPEC-MATRIX updated in commit 2/4; W-B2 remains P until exact-head CI.
 - Exact next step: inspect the workflow for run 376 on the resulting code head; verify Tests/frontend, Static/vulnerability, targeted race and native cache/media jobs, then continue to W-B3 (mountdav resume scratch) while any remaining platform jobs run. Last CI: run 375 / `48322935188` as enumerated above (9 PASS, 1 SKIPPED, 2 QUEUED; no failures).
 
+### 2026-12-09 14:48 UTC state
+
+- Head before this push: `bb3304f9e487fba21ee9213683a409d34b39a940`; worktree clean, branch already fetched/rebased. DIRECTIVE remains GO. REVIEW.md has no entry newer than N-W-B1-1 (14:10 UTC); no new DEFECTs. Re-read the W-B3 task row and TESTING.md conventions.
+- W-B2 workflow run 380 `48326956520` on exact code head `bb3304f`: Generated bindings PASS and Android build PASS. Windows Wails/native cache/media tests (including mount tests) PASS; Tests/frontend Go tests, Static/vulnerability, Browser contracts, WebKit media contracts, Linux mount tests/build and Targeted race detector still running. No job failure reported so far. This run covers W-B2.
+- W-B3 test-first: added selected-cache resume workspace tests for direct-child placement/private mode/cleanup; fail-closed creation on invalid cache volume with OS-temp sentinel; root-handle pinning when the workspace pathname is renamed/replaced; and cleanup refusing to remove a workspace after volume identity changes. A test-only baseline adapter currently calls the old OS-temp constructor, making these tests detect the pre-fix bypass. Tests were authored, not run locally.
+- This is code commit 1/4 in the W-B3 budget batch and carries `[skip ci]`. Git-only runner does not support Go commands; CI after commit 4/4 will verify.
+- Left: implement `newResumeStoreInCache` with `datadir.CreateCacheDir` + reopened/validated `datadir.OpenCacheDir` parent handle passed to `mountscratch.NewStore(ParentRoot, RootRelative)`; pin all resume scratch create/open/delete operations through that store; update close semantics to close pinned handle then identity-remove only the owned cache directory; wire writable server startup and assembled-file cleanup to this constructor/store; update tests and docs.
+- Exact next step: implement the pinned-cache constructor and owned-root-aware `resumeStore.Close`, replacing the test baseline adapter and old `newResumeStoreInTemp` call; then route intermediate and final resume-file removals through `mountscratch.Store.Remove`. Last CI: run 380 / `48326956520` (Generated bindings, Android, Windows native jobs PASS; core/static/browser/WebKit/Linux/race still running, no failures reported).
+
+
 
 
 
