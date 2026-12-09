@@ -1671,3 +1671,12 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: inspect main Go tests, targeted race and staticcheck for this new head; treat any remaining code-caused failure as top priority.
 - Open questions: C-U3-7 remains owner-only; mixed public/private DNS test is queued for X; WKWebView/WebKitGTK drop delivery remains a manual platform check. Last CI `48279827742` on parent `5198077`: main Go tests, race and staticcheck failed on the compile/dead-path issues detailed above; Generated bindings, Browser and Android passed; Linux/Windows in progress, iOS in progress, WebKit queued. New follow-up CI: pending.
 - `AGENTS.md checked: Commands and generated files + Verification`.
+
+### 2026-12-09 10:38 UTC state
+
+- Branch `feature/url-import`; head `db630359c1cb9c5c0b8f0049540215950d4d0f13`; recovered D-U3-5 after the follow-up compile correction on `db63035`.
+- Done: batch-scoped replacement API, short quota locks, cancellation of stale direct URL/browser-file transfers, stale callback rejection, and renderer-stage cleanup are implemented. D-U3-4 remains closed.
+- Latest CI `48282144290` on `db63035`: Generated bindings and Browser contracts green; Static and Android failed on the same three stale five-value error returns in `url_import_budget.go` (signature now has four results) plus one five-value test assignment in `browser_file_import_test.go`. Main Go and race jobs were still running; Windows and Linux running; Darwin/iOS/WebKit queued at this checkpoint.
+- Left: correct the four-result acquire call sites, confirm main Go/race/static and platform results on the next CI head, then finish D5 bug hunt before moving to D-U3-6. V/X/T and U1-U3 sweep remain.
+- Exact next step: push the compile-signature correction with this handover, then inspect all jobs for the new head and resolve any remaining code-caused failure.
+- Open questions: C-U3-7 remains owner-only; mixed public/private DNS test is queued for X; WKWebView/WebKitGTK URL/HTML drop path remains a manual platform check. `AGENTS.md checked: all + Commands and generated files + Verification`.

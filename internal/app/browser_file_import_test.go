@@ -221,7 +221,7 @@ func TestEndURLImportBatchAbortsOnlyItsBrowserFileStages(t *testing.T) {
 	if finishedTarget != 1 || finishedOther != 0 {
 		t.Fatalf("stage finish callbacks = target %d, other %d; want 1, 0", finishedTarget, finishedOther)
 	}
-	if _, _, _, _, err := app.urlImportBatchBudget.acquire(batchID); !errors.Is(err, errURLImportBatchUnavailable) {
+	if _, _, _, err := app.urlImportBatchBudget.acquire(batchID); !errors.Is(err, errURLImportBatchUnavailable) {
 		t.Fatalf("ended batch acquire error = %v, want unavailable", err)
 	}
 

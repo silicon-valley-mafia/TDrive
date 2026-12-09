@@ -99,23 +99,23 @@ func (b *urlImportBatchBudget) end(id string) {
 }
 
 // acquire reserves one item and returns its remaining byte budget, a callback
-// charged before every bounded staging write, a release callback and the
-// batch-scoped context. It never keeps b.mu locked during download or upload.
+// charged before every bounded staging write, and the batch-scoped context.
+// It never keeps b.mu locked during download or upload.
 func (b *urlImportBatchBudget) acquire(id string) (int64, func(int64) error, context.Context, error) {
 	b.mu.Lock()
 	batch, err := b.activeLocked(id)
 	if err != nil {
 		b.mu.Unlock()
-		return 0, nil, nil, nil, err
+		return 0, nil, nil, err
 	}
 	remaining := urlImportBatchMaxBytes - batch.used
 	if remaining <= 0 {
 		b.mu.Unlock()
-		return 0, nil, nil, nil, errURLImportBatchLimit
+		return 0, nil, nil, errURLImportBatchLimit
 	}
 	if batch.items >= urlImportBatchMaxItems {
 		b.mu.Unlock()
-		return 0, nil, nil, nil, errURLImportBatchItemsLimit
+		return 0, nil, nil, errURLImportBatchItemsLimit
 	}
 	batch.items++
 	batchCtx := batch.ctx
