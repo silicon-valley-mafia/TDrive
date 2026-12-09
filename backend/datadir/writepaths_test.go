@@ -1,0 +1,503 @@
+package datadir_test
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"TDrive/backend/datadir"
+)
+
+type writePathRoot struct {
+	name string
+	path string
+}
+
+type writePathState struct {
+	size    int64
+	mode    os.FileMode
+	modTime int64
+}
+
+type writePathDelta struct {
+	path, root, category, kind string
+	size                       int64
+}
+
+type writePathEvent struct {
+	component, category, storage string
+	bytes                         int64
+}
+
+type writePathReport struct {
+	deltas, removed []writePathDelta
+	unknown         []string
+	events          []writePathEvent
+	peakBytes       map[string]int64
+}
+
+type writePathLogBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (b *writePathLogBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.Write(p)
+}
+
+func (b *writePathLogBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.String()
+}
+
+type writePathHarness struct {
+	roots           []writePathRoot
+	customCacheBase string
+	defaultCacheDir string
+	selectedCache   string
+	dataDir         string
+	logBuffer       *writePathLogBuffer
+	mu              sync.Mutex
+	peakBytes       map[string]int64
+}
+
+func runWritePathScenario(t *testing.T, custom bool, scenario func(*writePathHarness) error) (writePathReport, error) {
+	t.Helper()
+	if datadir.CustomCacheConfigured() {
+		return writePathReport{}, fmt.Errorf("cannot replace a marker-backed cache during a write-path scenario")
+	}
+	priorDataDir, err := datadir.Dir()
+	if err != nil {
+		return writePathReport{}, fmt.Errorf("resolve prior data directory: %w", err)
+	}
+	priorCacheBase := datadir.CacheBase()
+
+	// Allocate the parent before changing TEMP/TMP so testing.T keeps its own
+	// cleanup root outside the trees being measured.
+	parent := t.TempDir()
+	envRoots := []struct{ key, name string }{
+		{"HOME", "home"},
+		{"XDG_CACHE_HOME", "xdg-cache"},
+		{"XDG_CONFIG_HOME", "xdg-config"},
+		{"TMPDIR", "tmpdir"},
+		{"LOCALAPPDATA", "local-app-data"},
+		{"APPDATA", "app-data"},
+		{"TEMP", "windows-temp"},
+		{"TMP", "windows-tmp"},
+		{"USERPROFILE", "user-profile"},
+	}
+	roots := make([]writePathRoot, 0, len(envRoots)+6)
+	for _, item := range envRoots {
+		path := filepath.Join(parent, item.name)
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			return writePathReport{}, fmt.Errorf("create %s root: %w", item.name, err)
+		}
+		t.Setenv(item.key, path)
+		roots = append(roots, writePathRoot{name: item.name, path: path})
+	}
+	t.Setenv("TDRIVE_CACHE_TRACE", "1")
+
+	datadir.Set("")
+	datadir.SetCache("")
+	t.Cleanup(func() {
+		datadir.Set(priorDataDir)
+		datadir.SetCache(priorCacheBase)
+	})
+
+	dataDir, err := datadir.Dir()
+	if err != nil {
+		return writePathReport{}, fmt.Errorf("resolve persistent data directory: %w", err)
+	}
+	defaultCache, err := datadir.CacheDir()
+	if err != nil {
+		return writePathReport{}, fmt.Errorf("resolve default cache directory: %w", err)
+	}
+	customBase := filepath.Join(parent, "custom-cache")
+	if err := os.MkdirAll(customBase, 0o700); err != nil {
+		return writePathReport{}, fmt.Errorf("create custom cache base: %w", err)
+	}
+	selectedCache := defaultCache
+	if custom {
+		datadir.SetCache(customBase)
+		selectedCache, err = datadir.CacheDir()
+		if err != nil {
+			return writePathReport{}, fmt.Errorf("resolve selected custom cache: %w", err)
+		}
+	}
+	roots = append(roots,
+		writePathRoot{name: "default-cache", path: defaultCache},
+		writePathRoot{name: "custom-cache", path: customBase},
+		writePathRoot{name: "selected-cache", path: selectedCache},
+		writePathRoot{name: "persistent-data", path: dataDir},
+		writePathRoot{name: "os-temp", path: os.TempDir()},
+	)
+	if p, err := os.UserCacheDir(); err == nil {
+		roots = append(roots, writePathRoot{name: "os-user-cache", path: p})
+	}
+	if p, err := os.UserConfigDir(); err == nil {
+		roots = append(roots, writePathRoot{name: "os-user-config", path: p})
+	}
+	before, err := snapshotWritePathTrees(roots)
+	if err != nil {
+		return writePathReport{}, fmt.Errorf("snapshot before scenario: %w", err)
+	}
+
+	buffer := &writePathLogBuffer{}
+	previousLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(buffer, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previousLogger) })
+
+	h := &writePathHarness{
+		roots: roots, customCacheBase: customBase, defaultCacheDir: defaultCache,
+		selectedCache: selectedCache, dataDir: dataDir, logBuffer: buffer,
+		peakBytes: make(map[string]int64),
+	}
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(5 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				h.samplePeakBytes()
+			case <-stop:
+				return
+			}
+		}
+	}()
+	scenarioErr := scenario(h)
+	close(stop)
+	<-done
+	h.samplePeakBytes()
+
+	after, err := snapshotWritePathTrees(roots)
+	if err != nil {
+		return writePathReport{}, errors.Join(scenarioErr, fmt.Errorf("snapshot after scenario: %w", err))
+	}
+	report := diffWritePathTrees(before, after, roots, dataDir)
+	report.events = parseWritePathEvents(buffer.String())
+	for _, event := range report.events {
+		if event.category == "unknown" {
+			report.unknown = append(report.unknown, "unclassified write component: "+event.component)
+		}
+		if event.bytes > report.peakBytes[event.category] {
+			report.peakBytes[event.category] = event.bytes
+		}
+	}
+	h.mu.Lock()
+	for category, size := range h.peakBytes {
+		if size > report.peakBytes[category] {
+			report.peakBytes[category] = size
+		}
+	}
+	h.mu.Unlock()
+	sort.Strings(report.unknown)
+	return report, scenarioErr
+}
+
+func (h *writePathHarness) samplePeakBytes() {
+	snapshot, err := snapshotWritePathTrees(h.roots)
+	if err != nil {
+		return
+	}
+	current := make(map[string]int64)
+	for path, state := range snapshot {
+		if category, ok := writePathCategoryForPath(path, h.roots, h.dataDir); ok {
+			current[category] += state.size
+		}
+	}
+	h.mu.Lock()
+	for category, size := range current {
+		if size > h.peakBytes[category] {
+			h.peakBytes[category] = size
+		}
+	}
+	h.mu.Unlock()
+}
+
+func parseWritePathEvents(output string) []writePathEvent {
+	var events []writePathEvent
+	for _, line := range strings.Split(output, "\n") {
+		if !strings.Contains(line, "datadir: staging write ") && !strings.Contains(line, "datadir: cache write ") {
+			continue
+		}
+		fields := make(map[string]string)
+		for _, field := range strings.Fields(line) {
+			key, value, ok := strings.Cut(field, "=")
+			if ok {
+				fields[key] = strings.Trim(value, "\"")
+			}
+		}
+		component := fields["component"]
+		if component == "" {
+			continue
+		}
+		size, _ := strconv.ParseInt(fields["bytes"], 10, 64)
+		events = append(events, writePathEvent{
+			component: component, category: writePathCategoryForComponent(component),
+			storage: fields["storage"], bytes: size,
+		})
+	}
+	return events
+}
+
+func snapshotWritePathTrees(roots []writePathRoot) (map[string]writePathState, error) {
+	snapshot := make(map[string]writePathState)
+	seen := make(map[string]bool)
+	for _, root := range roots {
+		absolute, err := filepath.Abs(root.path)
+		if err != nil {
+			return nil, fmt.Errorf("resolve %s: %w", root.name, err)
+		}
+		absolute = filepath.Clean(absolute)
+		if seen[absolute] {
+			continue
+		}
+		seen[absolute] = true
+		err = filepath.WalkDir(absolute, func(path string, entry fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				if errors.Is(walkErr, os.ErrNotExist) {
+					return nil
+				}
+				return walkErr
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			info, err := os.Lstat(path)
+			if err != nil {
+				return err
+			}
+			snapshot[filepath.Clean(path)] = writePathState{
+				size: info.Size(), mode: info.Mode(), modTime: info.ModTime().UnixNano(),
+			}
+			return nil
+		})
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("walk %s: %w", root.name, err)
+		}
+	}
+	return snapshot, nil
+}
+
+func diffWritePathTrees(before, after map[string]writePathState, roots []writePathRoot, dataDir string) writePathReport {
+	report := writePathReport{peakBytes: make(map[string]int64)}
+	for path, current := range after {
+		previous, existed := before[path]
+		if existed && previous == current {
+			continue
+		}
+		kind := "created"
+		if existed {
+			kind = "changed"
+		}
+		category, known := writePathCategoryForPath(path, roots, dataDir)
+		if !known {
+			report.unknown = append(report.unknown, path)
+			category = "unknown"
+		}
+		report.deltas = append(report.deltas, writePathDelta{
+			path: path, root: writePathRootName(path, roots), category: category, kind: kind, size: current.size,
+		})
+	}
+	for path, previous := range before {
+		if _, exists := after[path]; exists {
+			continue
+		}
+		category, known := writePathCategoryForPath(path, roots, dataDir)
+		if !known {
+			report.unknown = append(report.unknown, path)
+			category = "unknown"
+		}
+		report.removed = append(report.removed, writePathDelta{
+			path: path, root: writePathRootName(path, roots), category: category, kind: "removed", size: previous.size,
+		})
+	}
+	sort.Slice(report.deltas, func(i, j int) bool { return report.deltas[i].path < report.deltas[j].path })
+	sort.Slice(report.removed, func(i, j int) bool { return report.removed[i].path < report.removed[j].path })
+	sort.Strings(report.unknown)
+	return report
+}
+
+func writePathRootName(path string, roots []writePathRoot) string {
+	best, bestLength := "", -1
+	for _, root := range roots {
+		if writePathWithin(root.path, path) && len(root.path) > bestLength {
+			best, bestLength = root.name, len(root.path)
+		}
+	}
+	return best
+}
+
+func writePathWithin(root, path string) bool {
+	absoluteRoot, rootErr := filepath.Abs(root)
+	absolutePath, pathErr := filepath.Abs(path)
+	if rootErr != nil || pathErr != nil {
+		return false
+	}
+	relative, err := filepath.Rel(filepath.Clean(absoluteRoot), filepath.Clean(absolutePath))
+	if err != nil {
+		return false
+	}
+	return relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)))
+}
+
+func writePathCategoryForComponent(component string) string {
+	switch component {
+	case "upload-ciphertext":
+		return "upload-ciphertext"
+	case "upload-part":
+		return "upload-part"
+	case "encryption-ciphertext":
+		return "encryption-ciphertext"
+	case "rendition-source":
+		return "rendition-source"
+	case "webdav-put-buffer":
+		return "webdav-put-buffer"
+	case "download-final":
+		return "download-final"
+	case "download-ciphertext":
+		return "download-cipher"
+	case "download-part":
+		return "download-part"
+	case "folder-download-workspace":
+		return "folder-download staging"
+	case "video-thumbnail-workspace", "video-thumbnail-frame", "mpv-thumbnail-session",
+		"video-poster-workspace", "video-poster-frame":
+		return "video-thumbnail workspace"
+	case "archive-import-workspace", "archive-import-extraction":
+		return "archive-import workspace"
+	case "mountdav-resume":
+		return "mountdav-resume"
+	case "updater-download", "updater-install-stage":
+		return "other"
+	default:
+		return "unknown"
+	}
+}
+
+func writePathCategoryForPath(path string, roots []writePathRoot, dataDir string) (string, bool) {
+	name := strings.ToLower(filepath.Base(path))
+	normalized := strings.ToLower(filepath.ToSlash(filepath.Clean(path)))
+	switch {
+	case strings.HasPrefix(name, ".tdrive-download-cipher-"):
+		return "download-cipher", true
+	case strings.HasPrefix(name, ".tdrive-download-part-"):
+		return "download-part", true
+	case strings.HasPrefix(name, ".tdrive-download-"), strings.HasPrefix(name, ".tdrive-backup-"):
+		return "download-final", true
+	case strings.HasPrefix(name, ".tdrive-folder-download-"):
+		return "folder-download staging", true
+	case strings.HasPrefix(name, ".tdrive-upload-part-"), strings.HasPrefix(name, "tdrive-upload-part-"):
+		return "upload-part", true
+	case strings.HasPrefix(name, "tdrive-upload-"):
+		return "upload-ciphertext", true
+	case strings.HasPrefix(name, "tdrive-enc-"):
+		return "encryption-ciphertext", true
+	case strings.HasPrefix(name, "tdrive-rendition-source-"):
+		return "rendition-source", true
+	case strings.HasPrefix(name, "tdrive-mountdav-put-"):
+		return "webdav-put-buffer", true
+	case strings.HasPrefix(name, "tdrive-video-thumb-"), strings.HasPrefix(name, "tdrive-poster-"),
+		strings.HasPrefix(name, "mpv-thumbnail-"):
+		return "video-thumbnail workspace", true
+	case strings.HasPrefix(name, "tdrive-import-"):
+		return "archive-import workspace", true
+	case strings.HasPrefix(name, "tdrive-mountdav-resume-"):
+		return "mountdav-resume", true
+	case strings.HasPrefix(name, "tdrive-cat-"):
+		return "download-final", true
+	case strings.HasPrefix(name, "tdrive-mpv-"):
+		return "other", true
+	case name == "daemon.sock" && strings.Contains(normalized, "/tdrive-"):
+		return "other", true
+	case strings.Contains(normalized, "/mount-staging/"):
+		return "mount-staging", true
+	case strings.Contains(normalized, "/thumbnails/"):
+		return "thumbnails", true
+	case name == datadir.CacheLocationConfigName, name == "memory-limit.json":
+		return "preference", true
+	case strings.Contains(name, "cache-cleanup"):
+		return "cleanup journal", true
+	case strings.Contains(name, "cache-volume"), strings.Contains(name, "volume-marker"):
+		return "marker", true
+	case name == "analytics-notice-v1", strings.Contains(normalized, "/analytics/"):
+		return "analytics", true
+	case dataDir != "" && writePathWithin(dataDir, path):
+		return "other", true
+	default:
+		for _, root := range roots {
+			if root.name == "persistent-data" && writePathWithin(root.path, path) {
+				return "other", true
+			}
+		}
+		return "", false
+	}
+}
+
+func TestWritePathHarnessMeasuresDefaultAndCustomCacheTemp(t *testing.T) {
+	for _, custom := range []bool{false, true} {
+		name := "default"
+		if custom {
+			name = "custom"
+		}
+		t.Run(name, func(t *testing.T) {
+			payload := []byte("cache write measurement")
+			report, err := runWritePathScenario(t, custom, func(h *writePathHarness) (resultErr error) {
+				file, err := datadir.CreateCacheTemp("tdrive-upload-*")
+				if err != nil {
+					return err
+				}
+				defer func() { resultErr = errors.Join(resultErr, datadir.RemoveCacheTemp(file)) }()
+				if !writePathWithin(h.selectedCache, file.Name()) {
+					return fmt.Errorf("cache temp %q escaped selected cache %q", file.Name(), h.selectedCache)
+				}
+				if _, err := file.Write(payload); err != nil {
+					return err
+				}
+				datadir.LogTempFileWrite("upload-ciphertext", file, nil)
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(report.unknown) != 0 {
+				t.Fatalf("unclassified write paths: %v", report.unknown)
+			}
+			if len(report.deltas) != 0 {
+				t.Fatalf("temporary cache files remain after scenario: %+v", report.deltas)
+			}
+			if len(report.removed) != 0 {
+				t.Fatalf("scenario removed pre-existing files: %+v", report.removed)
+			}
+			if got := report.peakBytes["upload-ciphertext"]; got != int64(len(payload)) {
+				t.Fatalf("peak upload-ciphertext bytes = %d, want %d; events=%+v", got, len(payload), report.events)
+			}
+			if len(report.events) != 1 {
+				t.Fatalf("captured write events = %d, want 1: %+v", len(report.events), report.events)
+			}
+			event := report.events[0]
+			if event.component != "upload-ciphertext" || event.category != "upload-ciphertext" ||
+				event.storage != "tdrive_cache" || event.bytes != int64(len(payload)) {
+				t.Fatalf("captured event = %+v", event)
+			}
+		})
+	}
+}

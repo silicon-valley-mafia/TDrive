@@ -1141,3 +1141,12 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - D-R4-4 code batch: regression `113581c` and cancellation test `3d7994b` are commits 1/4 and 2/4; Reserve admission fix `6929342` is commit 3/4 with `[skip ci]`. No D-R4-4 CI result yet; runs 368/369 were cancelled before Go tests and Static completed.
 - Fix: `Reserve` checks `ErrReservationTooLarge` once against the limit under lock at admission; later reductions preserve existing waiters. `docs/architecture/transfers-and-mounts.md` now records this behavior.
 - Left: W-harness first commit is code 4/4 and will trigger the one allowed batch workflow; verify D-R4-4 regression tests and Static on that run. Directive is GO; no PR-level actions taken.
+
+
+### 2026-12-09 12:59 UTC state
+
+- Head before this push: `240337a508ac277a7ab88a34249018061f652176`; branch clean/rebased. START-HERE, README, DIRECTIVE, REVIEW, AGENTS.md, CONTRIBUTING and TESTING checked; AGENTS Commands/generated files and Verification reread.
+- Code batch: `113581c` D-R4-4 waiter regression (1/4), `3d7994b` cancellation regression (2/4), `6929342` Reserve admission fix (3/4). This W-harness test-only commit is 4/4 and intentionally has no `[skip ci]`.
+- Done: Phase W harness helper snapshots HOME/XDG cache+config/TMPDIR and Windows LOCALAPPDATA/APPDATA/TEMP/TMP/USERPROFILE roots plus default/custom/data roots; captures staging telemetry; samples peak bytes; classifies file deltas and fails on unknown paths; self-test covers default and custom cache temp placement and cleanup.
+- Left: run the single batch workflow on the new head; verify D-R4-4 tests and Static, then check the harness test, without any further CI-triggering push until the next 4-code batch. Runs 368/369 were cancelled before tests/Static completed.
+- Exact next step: inspect run 370 for Tests/frontend, Static, and Phase W harness result; then begin W-B1 test-first. No PR-level status action.
