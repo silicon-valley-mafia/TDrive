@@ -2,6 +2,23 @@ export const MAX_URL_IMPORT_ITEMS = 20;
 export const MAX_URL_IMPORT_URL_BYTES = 8 << 10;
 export const MAX_URL_IMPORT_TEXT_BYTES = MAX_URL_IMPORT_ITEMS * (MAX_URL_IMPORT_URL_BYTES + 1);
 
+export type URLImportPreflightState =
+    | 'valid'
+    | 'invalid'
+    | 'unsupported-scheme'
+    | 'unsafe'
+    | 'inaccessible'
+    | 'too-large'
+    | 'unknown-size';
+
+export interface URLImportPreflightResult {
+    url: string;
+    name: string;
+    content_type: string;
+    size: number;
+    state: URLImportPreflightState;
+}
+
 export interface URLImportItem {
     id: string;
     url: string;

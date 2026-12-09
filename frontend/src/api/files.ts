@@ -40,6 +40,7 @@ import {
 } from "../../bindings/TDrive/internal/app/encryptionservice";
 import type { FileMetaData, Folder, SearchResult } from "../../bindings/TDrive/backend/models";
 import type { TDriveFile } from "../../bindings/TDrive/internal/app/models";
+import type { URLImportPreflightResult, URLImportPreflightState } from "../modules/url-import-model";
 import type {
     DownloadResult,
     EncryptionStatusView,
@@ -73,6 +74,12 @@ type URLImportBinding = (
     batchID: string
 ) => ReturnType<typeof rawRetryUploadToDriveFs>;
 
+type ResolveURLImportsBinding = (
+    rawURLs: string[],
+    expectedChannelID: number,
+    batchID: string,
+) => Promise<URLImportPreflightResult[]>;
+
 type BeginURLImportBatchBinding = () => ReturnType<typeof rawSelectFolder>;
 type EndURLImportBatchBinding = (batchID: string) => ReturnType<typeof rawCancelUpload>;
 
@@ -101,6 +108,10 @@ const rawImportURLToDriveFs = Reflect.get(
     appBindingNamespace,
     "ImportURLToDriveFS"
 ) as URLImportBinding;
+const rawResolveURLImports = Reflect.get(
+    appBindingNamespace,
+    "ResolveURLImports"
+) as ResolveURLImportsBinding;
 const rawBeginURLImportBatch = Reflect.get(
     appBindingNamespace,
     "BeginURLImportBatch"
@@ -345,6 +356,44 @@ export async function uploadToDriveFs(paths: string[], parentIds: string[], encr
 
 export async function retryUploadToDriveFs(paths: string[], parentIds: string[], encrypt: boolean, expectedChannelId: number): Promise<UploadResult> {
     return normalizeUploadResult(await invokeBackend(rawRetryUploadToDriveFs, paths, parentIds, encrypt, expectedChannelId), paths.length);
+}
+
+const URL_IMPORT_PREFLIGHT_STATES = new Set<URLImportPreflightState>([
+    "valid",
+    "invalid",
+    "unsupported-scheme",
+    "unsafe",
+    "inaccessible",
+    "too-large",
+    "unknown-size",
+]);
+
+export async function resolveURLImports(
+    rawURLs: string[],
+    expectedChannelID: number,
+    batchID: string,
+): Promise<URLImportPreflightResult[]> {
+    const raw = await invokeBackend(rawResolveURLImports, rawURLs, expectedChannelID, batchID);
+    if (!Array.isArray(raw) || raw.length !== rawURLs.length) {
+        throw new Error("The backend returned an incomplete URL preflight result.");
+    }
+    return raw.map((value, index) => {
+        const result = asRecord(value);
+        const state = String(result.state ?? "") as URLImportPreflightState;
+        const size = Number(result.size);
+        if (!URL_IMPORT_PREFLIGHT_STATES.has(state)
+            || typeof result.url !== "string"
+            || (size !== -1 && (!Number.isSafeInteger(size) || size < 0))) {
+            throw new Error("The backend returned an invalid URL preflight result.");
+        }
+        return {
+            url: rawURLs[index],
+            name: String(result.name ?? ""),
+            content_type: String(result.content_type ?? ""),
+            size,
+            state,
+        };
+    });
 }
 
 export async function beginURLImportBatch(): Promise<string> {
