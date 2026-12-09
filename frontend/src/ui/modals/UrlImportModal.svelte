@@ -1,5 +1,6 @@
 <script lang="ts">
     import ModalShell from './ModalShell.svelte';
+    import { onDestroy } from 'svelte';
     import { desktopCopy, desktopLocale } from '../i18n/desktop-copy';
     import { urlImportModal } from './url-import-modal-store';
     import { MAX_URL_IMPORT_ITEMS, parseURLImportList, type URLImportReviewItem } from '../../modules/url-import-model';
@@ -10,6 +11,10 @@
     }
 
     let { onCancel, onConfirm }: Props = $props();
+    // The dashboard can unmount while a review is open (for example, a drive
+    // or app-surface transition). Settle the pending import and release staged
+    // sources through the same Cancel path as an explicit user dismissal.
+    onDestroy(onCancel);
     let value = $state('');
     let wasOpen = false;
     const view = urlImportModal.state;
