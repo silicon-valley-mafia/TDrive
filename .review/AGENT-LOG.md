@@ -1043,3 +1043,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - This handover is the next commit in the same branch push; code diff is `gofmt_test.go` only. The diagnostic exists because run 354 `48291966039` on `0722aa3` failed Tests/frontend and race solely for `internal/app/cache_location.go`; other four files passed. Static/vulnerability, bindings, browser, WebKit, Android, Linux, Windows and iOS passed; macOS Wails was still running at last check.
 - Left: inspect the exact-head Actions run, read the quoted Go 1.26 mismatch, apply only the remaining formatting correction, then require Tests/frontend and Static PASS before RV-31 becomes T. D-R4-4 stays queued.
 - Exact next step: finish this push with the append-only handover and inspect the new run ID. State GO; AGENTS.md and CONTRIBUTING.md, START-HERE, README and DIRECTIVE checked.
+
+
+### 2026-12-09 12:05:24.431 UTC state
+
+- D-R4-3 final formatting correction code commit: `b229efa1740e36a5d9026b0017d0f4ff2fb1215c`; parent `732bacbb92aa90576931195f15adfcc42dd01c42`. Run 356 `48296248578` on prior head `732bacb` exposed the exact Go 1.26.11 mismatch: in `internal/app/cache_location.go`, gofmt inserts a standalone `//` between the `ensureCacheVolumeMarker` doc comment and `//lint:ignore U1000`. The other four reviewed files passed the strict formatter subtests.
+- Correction is one blank comment line only. No runtime behavior, imports, generated bindings or other files changed. Tests/frontend and race on run 356 failed only at this formatter guard; Static/vulnerability PASS; Generated bindings PASS; Android PASS; Windows PASS; browser PASS. Linux AppImage and iOS/macOS/WebKit legs were still running/queued at last snapshot.
+- Left: verify this exact head with Tests/frontend (including all five formatter subtests) and Static/vulnerability. If they pass, mark RV-31 T with run evidence and proceed to D-R4-4 test-first. D-R4-4 remains read-only/prepared; no changes yet.
+- AGENTS.md/CONTRIBUTING.md, START-HERE/README and current DIRECTIVE checked before push; State GO. Exact next step: wait for the new run on this branch tip, inspect Tests and Static, then close D-R4-3 only if all five subtests pass.
