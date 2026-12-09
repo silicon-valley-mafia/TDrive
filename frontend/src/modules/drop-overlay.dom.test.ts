@@ -170,11 +170,13 @@ describe('drop overlay', () => {
         const filePaste = clipboardPaste({}, [clipboardFile]);
         list.dispatchEvent(filePaste);
         expect(mocks.captureBrowserFileImport).toHaveBeenCalledWith([clipboardFile]);
+        expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenNthCalledWith(1, [clipboardFile]);
 
         const itemOnlyFile = new File(['clipboard item bytes'], 'clipboard-item-photo.png', { type: 'image/png' });
         const itemPaste = clipboardPaste({}, [], [itemOnlyFile]);
         list.dispatchEvent(itemPaste);
         expect(mocks.captureBrowserFileImport).toHaveBeenNthCalledWith(2, [itemOnlyFile]);
+        expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenNthCalledWith(2, [itemOnlyFile]);
         expect(mocks.importURLsForCurrentFolder).not.toHaveBeenCalled();
         expect(mocks.importDataURLForCurrentFolder).not.toHaveBeenCalled();
     });
