@@ -5,6 +5,7 @@ import {
     writeBrowserFileImportChunk,
 } from '../api';
 import type { UploadResult } from '../types';
+import type { BrowserFileReviewStage } from './url-import-model';
 
 export const BROWSER_FILE_CHUNK_BYTES = 128 * 1024;
 export const BROWSER_DATA_URI_MAX_BYTES = 32 * 1024 * 1024;
@@ -220,3 +221,64 @@ export async function importBrowserDataURI(
         onProgress,
     );
 }
+
+export type BrowserFileReviewSource =
+    | { kind: 'file'; file: File }
+    | { kind: 'data-uri'; dataURI: string };
+
+// Review holds references, not byte copies. The existing 128 KiB bridge only
+// reads a source after the user confirms it, so cancelling does not duplicate
+// a potentially large File or data-URI payload in renderer memory.
+const browserFileReviewSources = new Map<string, BrowserFileReviewSource>();
+let browserFileReviewSequence = 0;
+
+function newBrowserFileReviewToken(): string {
+    const randomUUID = globalThis.crypto?.randomUUID;
+    if (typeof randomUUID === 'function') return randomUUID.call(globalThis.crypto);
+    browserFileReviewSequence += 1;
+    return `browser-review-${Date.now().toString(36)}-${browserFileReviewSequence.toString(36)}`;
+}
+
+function createBrowserFileReviewStage(
+    name: string,
+    size: number,
+    sourceKind: BrowserFileReviewStage['sourceKind'],
+): BrowserFileReviewStage {
+    if (browserFileReviewSources.size >= 20) throw new Error('The import list is limited to 20 URLs.');
+    const id = newBrowserFileReviewToken();
+    return { id, token: id, name, size, sourceKind };
+}
+
+export async function stageBrowserFileForReview(
+    file: File,
+    _onProgress?: BrowserImportProgress,
+): Promise<BrowserFileReviewStage> {
+    if (!(file instanceof File) || file.size <= 0 || file.size > 2_000_000_000) {
+        throw new Error('The browser file is empty or exceeds the 2 GB limit.');
+    }
+    const stage = createBrowserFileReviewStage(file.name || 'Browser file', file.size, 'file');
+    browserFileReviewSources.set(stage.token, { kind: 'file', file });
+    return stage;
+}
+
+export async function stageBrowserDataURIForReview(
+    dataURI: string,
+    _onProgress?: BrowserImportProgress,
+): Promise<BrowserFileReviewStage> {
+    const info = dataURIHeader(dataURI);
+    const stage = createBrowserFileReviewStage(info.name, info.size, 'data-uri');
+    browserFileReviewSources.set(stage.token, { kind: 'data-uri', dataURI });
+    return stage;
+}
+
+export function takeBrowserFileReviewStage(stage: BrowserFileReviewStage): BrowserFileReviewSource | null {
+    if (!stage?.token) return null;
+    const source = browserFileReviewSources.get(stage.token) ?? null;
+    browserFileReviewSources.delete(stage.token);
+    return source;
+}
+
+export function discardBrowserFileReviewStage(stage: BrowserFileReviewStage): void {
+    if (stage?.token) browserFileReviewSources.delete(stage.token);
+}
+

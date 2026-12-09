@@ -2,11 +2,11 @@
     import ModalShell from './ModalShell.svelte';
     import { desktopCopy, desktopLocale } from '../i18n/desktop-copy';
     import { urlImportModal } from './url-import-modal-store';
-    import { parseURLImportList, type URLImportItem } from '../../modules/url-import-model';
+    import { MAX_URL_IMPORT_ITEMS, parseURLImportList, type URLImportReviewItem } from '../../modules/url-import-model';
 
     interface Props {
         onCancel: () => void;
-        onConfirm: (items: URLImportItem[]) => void;
+        onConfirm: (items: URLImportReviewItem[]) => void;
     }
 
     let { onCancel, onConfirm }: Props = $props();
@@ -14,7 +14,8 @@
     let wasOpen = false;
     const view = urlImportModal.state;
     const parsed = $derived(parseURLImportList(value));
-    const ready = $derived(parsed.items.length > 0 && !parsed.exceededLimit && !parsed.inputTooLarge);
+    const reviewItems = $derived([...( $view.payload?.items ?? []), ...parsed.items]);
+    const ready = $derived(reviewItems.length > 0 && reviewItems.length <= MAX_URL_IMPORT_ITEMS && !parsed.exceededLimit && !parsed.inputTooLarge);
 
     $effect(() => {
         if ($view.open && !wasOpen) value = '';
@@ -22,13 +23,19 @@
     });
 
     function removeItem(id: string): void {
+        const payload = $view.payload;
+        const staged = payload?.items ?? [];
+        if (staged.some((item) => item.id === id)) {
+            if (payload) urlImportModal.setPayload({ ...payload, items: staged.filter((item) => item.id !== id) });
+            return;
+        }
         const remaining = parsed.items.filter((item) => item.id !== id);
         value = remaining.map((item) => item.url).join('\n');
     }
 
     function submit(event: SubmitEvent): void {
         event.preventDefault();
-        if (ready) onConfirm(parsed.items);
+        if (ready) onConfirm(reviewItems);
     }
 </script>
 
@@ -73,16 +80,16 @@
         {#if parsed.duplicates > 0}
             <p class="url-import-help">{$desktopCopy('Duplicate URLs are removed from this list.')}</p>
         {/if}
-        {#if parsed.exceededLimit}
+        {#if parsed.exceededLimit || reviewItems.length > MAX_URL_IMPORT_ITEMS}
             <p class="url-import-error" role="alert">{$desktopCopy('The import list is limited to 20 URLs.')}</p>
         {/if}
-        {#if parsed.items.length > 0}
+        {#if reviewItems.length > 0}
             <section class="url-import-review" aria-label={$desktopCopy('Review files')}>
-                <h4>{$desktopCopy('Review files')} ({parsed.items.length})</h4>
-                {#each parsed.items as item (item.id)}
+                <h4>{$desktopCopy('Review files')} ({reviewItems.length})</h4>
+                {#each reviewItems as item (item.id)}
                     <div class="url-import-row">
                         <span title={item.displayName}>{item.displayName}</span>
-                        <button type="button" class="remove-item" aria-label={$desktopCopy('Remove URL') + ' ' + item.displayName} onclick={() => removeItem(item.id)}>
+                        <button type="button" class="remove-item" aria-label={('url' in item ? $desktopCopy('Remove URL') : $desktopCopy('Remove')) + ' ' + item.displayName} onclick={() => removeItem(item.id)}>
                             {$desktopCopy('Remove')}
                         </button>
                     </div>
@@ -92,8 +99,8 @@
     </form>
     {#snippet actions()}
         <button class="secondary-btn" type="button" onclick={onCancel}>{$desktopCopy('Cancel')}</button>
-        <button class="primary-btn" type="button" disabled={!ready} onclick={() => onConfirm(parsed.items)}>
-            {$desktopCopy('Queue') } ({parsed.items.length})
+        <button class="primary-btn" type="button" disabled={!ready} onclick={() => onConfirm(reviewItems)}>
+            {$desktopCopy('Queue') } ({reviewItems.length})
         </button>
     {/snippet}
 </ModalShell>

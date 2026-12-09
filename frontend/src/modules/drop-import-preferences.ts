@@ -24,3 +24,17 @@ export function setDroppedPasteMode(mode: DroppedPasteMode): void {
         // Keep the current-session choice even when persistent storage is unavailable.
     }
 }
+
+/** Read the persisted choice at intake time, while preserving the in-memory choice if storage is unavailable. */
+export function getDroppedPasteMode(): DroppedPasteMode {
+    try {
+        const stored = globalThis.localStorage?.getItem(STORAGE_KEY);
+        if (stored === 'review' || stored === 'immediate') return stored;
+    } catch {
+        // Fall back to the current-session setting below.
+    }
+    let current: DroppedPasteMode = 'review';
+    const unsubscribe = droppedPasteMode.subscribe((value) => { current = value; });
+    unsubscribe();
+    return current;
+}

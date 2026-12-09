@@ -29,8 +29,8 @@ import { backendErrorNotice, humanizeBackendError } from './errors';
 import { appActions } from './app-actions';
 import { loadEncryptionStatus } from './encryption';
 import { openUploadOptionsModal, cancelUploadOptions } from './modals/upload-options';
-import { openURLImportModal } from './modals/url-import';
-import { parseURLImportList, type URLImportItem } from './url-import-model';
+import { openURLImportModal, appendURLImportReviewItems } from './modals/url-import';
+import { MAX_URL_IMPORT_ITEMS, parseURLImportList, type URLImportItem, type URLImportReviewItem, type BrowserFileReviewItem } from './url-import-model';
 import { normalizeURLImportFailures } from './url-import-outcomes';
 import { encryptUploads, setEncryptUploads } from './upload-preferences';
 import { activateFileSelectionProgress } from './file-selection';
@@ -39,7 +39,12 @@ import {
     importBrowserDataURI,
     importBrowserFile,
     inspectBrowserDataURI,
+    stageBrowserFileForReview,
+    stageBrowserDataURIForReview,
+    discardBrowserFileReviewStage,
+    takeBrowserFileReviewStage,
 } from './browser-file-import';
+import { getDroppedPasteMode } from './drop-import-preferences';
 import { openImportOptionsModal, cancelImportOptions } from './modals/import-options';
 import { openEncryptionSetupModal } from './modals/encryption-setup';
 import { openEncryptionPasswordModal } from './modals/encryption-password';
@@ -737,6 +742,111 @@ interface BrowserImportItem {
     ) => Promise<BrowserUploadResult>;
 }
 
+interface BrowserImportReviewSession {
+    parentID: string;
+    destination: UploadDestination;
+    items: URLImportReviewItem[];
+}
+
+let activeBrowserImportReviewSession: BrowserImportReviewSession | null = null;
+let browserDropReviewItemSequence = 0;
+
+function nextBrowserDropReviewItemId(): string {
+    browserDropReviewItemSequence += 1;
+    return `drop-url-${Date.now().toString(36)}-${browserDropReviewItemSequence.toString(36)}`;
+}
+
+function discardReviewSources(items: readonly URLImportReviewItem[]): void {
+    for (const item of items) {
+        if ('stage' in item) discardBrowserFileReviewStage(item.stage);
+    }
+}
+
+function isBrowserReviewItem(item: URLImportReviewItem): item is BrowserFileReviewItem {
+    return 'stage' in item;
+}
+
+function browserReviewItemToUpload(item: URLImportReviewItem): BrowserImportItem | null {
+    if ('url' in item) {
+        return {
+            name: item.displayName,
+            size: 0,
+            upload: (parent, encrypt, driveId, batchID, progress) => {
+                const offProgress = onRuntimeEvent('url_import_progress', (received, total) => progress(received, total));
+                return importURLToDriveFs(item.url, parent, encrypt, driveId, batchID).finally(offProgress);
+            },
+        };
+    }
+
+    const source = takeBrowserFileReviewStage(item.stage);
+    if (!source) return null;
+    if (source.kind === 'file') {
+        return {
+            name: item.displayName,
+            size: item.size,
+            upload: (parent, encrypt, driveId, batchID, progress) => importBrowserFile(source.file, parent, encrypt, driveId, batchID, progress),
+        };
+    }
+    return {
+        name: item.displayName,
+        size: item.size,
+        upload: (parent, encrypt, driveId, batchID, progress) => importBrowserDataURI(source.dataURI, parent, encrypt, driveId, batchID, progress),
+    };
+}
+
+function queueBrowserImportReview(items: URLImportReviewItem[], parentID: string, destination: UploadDestination): void {
+    const current = activeBrowserImportReviewSession;
+    if (current) {
+        const sameDestination = current.parentID === parentID
+            && current.destination.driveId === destination.driveId
+            && current.destination.personal === destination.personal
+            && current.destination.generation === destination.generation;
+        if (!sameDestination || !isCurrentDestination(destination)) {
+            discardReviewSources(items);
+            notify({ level: 'warning', title: desktopText('Browser item cannot be imported'), body: desktopText('The drop destination changed before the file could be imported. Drop it again in the intended folder.') });
+            return;
+        }
+        const available = Math.max(0, MAX_URL_IMPORT_ITEMS - current.items.length);
+        const accepted = items.slice(0, available);
+        const skipped = items.slice(available);
+        if (accepted.length) {
+            current.items.push(...accepted);
+            appendURLImportReviewItems(accepted);
+        }
+        discardReviewSources(skipped);
+        if (skipped.length) notify({ level: 'warning', title: desktopText('Some dropped items were skipped'), body: desktopText('The import list is limited to 20 URLs.') });
+        return;
+    }
+    if (selectionBusy) {
+        discardReviewSources(items);
+        notify({ level: 'info', title: desktopText('A transfer is already in progress'), body: desktopText('Finish the current file selection first.') });
+        return;
+    }
+
+    const session: BrowserImportReviewSession = { parentID, destination, items: [...items] };
+    activeBrowserImportReviewSession = session;
+    void withUploadSelection(async () => {
+        try {
+            if (!isCurrentDestination(destination)) return;
+            const payload = { destination: destination.destination, personal: destination.personal };
+            const selected = items.length ? await openURLImportModal(payload, items) : await openURLImportModal(payload);
+            if (!selected?.length || !isCurrentDestination(destination)) return;
+
+            const selectedIDs = new Set(selected.map((item) => item.id));
+            discardReviewSources(session.items.filter((item) => isBrowserReviewItem(item) && !selectedIDs.has(item.id)));
+            const uploads = selected.map(browserReviewItemToUpload).filter((item): item is BrowserImportItem => item !== null);
+            if (uploads.length) enqueueBrowserImportItems(uploads, parentID, destination);
+        } finally {
+            discardReviewSources(session.items);
+            if (activeBrowserImportReviewSession === session) activeBrowserImportReviewSession = null;
+        }
+    }).catch((error) => {
+        discardReviewSources(session.items);
+        if (activeBrowserImportReviewSession === session) activeBrowserImportReviewSession = null;
+        notify({ level: 'error', title: desktopText('Browser import failed'), body: backendErrorNotice(error) });
+    });
+}
+
 async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, encrypt: boolean, target: UploadDestination, activityId: string): Promise<void> {
     const generation = transferSurfaceGeneration;
     let batchID: string;
@@ -933,8 +1043,8 @@ function enqueueBrowserImportItems(items: BrowserImportItem[], parentID: string,
 }
 
 export function captureBrowserFileImport(files: File[]): () => void {
-    // The native Wails file-drop event is allowed a short window to win over
-    // browser bytes. Capture the target now, not when that delayed callback runs.
+    // Capture Settings at drop time, before the native Wails fallback timer can defer handling.
+    const reviewMode = getDroppedPasteMode() === 'review';
     const parentID = state.currentFolderId;
     const driveId = state.activeChannel?.id ?? null;
     const destination = state.activeChannel && state.virtualView === null
@@ -968,15 +1078,28 @@ export function captureBrowserFileImport(files: File[]): () => void {
             });
         }
         if (!selected.length) return;
+        if (reviewMode) {
+            void (async () => {
+                const stages = [];
+                try {
+                    for (const file of selected) stages.push(await stageBrowserFileForReview(file, () => {}));
+                    queueBrowserImportReview(stages.map((stage) => ({
+                        id: stage.id, sourceKind: 'file' as const, stage, displayName: stage.name, size: stage.size,
+                    })), parentID, destination);
+                } catch (error) {
+                    discardReviewSources(stages.map((stage) => ({
+                        id: stage.id, sourceKind: 'file' as const, stage, displayName: stage.name, size: stage.size,
+                    })));
+                    notify({ level: 'warning', title: desktopText('Browser item cannot be imported'), body: humanizeBackendError(error) });
+                }
+            })();
+            return;
+        }
         const items: BrowserImportItem[] = selected.map((file) => ({
             name: file.name || 'Browser file',
             size: file.size,
-            upload: (parent, encrypt, drive, batchID, progress) =>
-                importBrowserFile(file, parent, encrypt, drive, batchID, progress),
+            upload: (parent, encrypt, drive, batchID, progress) => importBrowserFile(file, parent, encrypt, drive, batchID, progress),
         }));
-        // Browser byte drops have no picker/confirmation phase. Enqueue them
-        // directly so closely spaced drops are serialized rather than rejected
-        // by the single-selection guard used by native pickers and modals.
         enqueueBrowserImportItems(items, parentID, destination);
     };
 }
@@ -1187,19 +1310,11 @@ export function importURLsForCurrentFolder(rawURLs: string[]): void {
     const parentID = state.currentFolderId;
     const destination = captureUploadDestination(parentID);
     if (!destination) return;
-    void withUploadSelection(async () => {
-        if (!isCurrentDestination(destination)) return;
-        if (parsed.exceededLimit || parsed.invalid.length) {
-            notify({
-                level: 'warning',
-                title: desktopText('Some dropped items were skipped'),
-                body: parsed.exceededLimit
-                    ? desktopText('The import list is limited to 20 URLs.')
-                    : desktopText('Only direct HTTP or HTTPS links can be imported.'),
-            });
-        }
-        enqueueURLImportItems(parsed.items, parentID, destination);
-    });
+    if (parsed.exceededLimit || parsed.invalid.length) {
+        notify({ level: 'warning', title: desktopText('Some dropped items were skipped'), body: parsed.exceededLimit ? desktopText('The import list is limited to 20 URLs.') : desktopText('Only direct HTTP or HTTPS links can be imported.') });
+    }
+    const reviewItems = parsed.items.map((item) => ({ ...item, id: nextBrowserDropReviewItemId() }));
+    queueBrowserImportReview(reviewItems, parentID, destination);
 }
 
 export function importDataURLForCurrentFolder(dataURI: string): void {
@@ -1218,11 +1333,18 @@ export function importDataURLForCurrentFolder(dataURI: string): void {
     const parentID = state.currentFolderId;
     const destination = captureUploadDestination(parentID);
     if (!destination) return;
+    if (getDroppedPasteMode() === 'review') {
+        void stageBrowserDataURIForReview(dataURI, () => {})
+            .then((stage) => queueBrowserImportReview([{
+                id: stage.id, sourceKind: 'data-uri', stage, displayName: stage.name, size: stage.size,
+            }], parentID, destination))
+            .catch((error) => notify({ level: 'warning', title: desktopText('Browser item cannot be imported'), body: humanizeBackendError(error) }));
+        return;
+    }
     const items: BrowserImportItem[] = [{
         name: info.name,
         size: info.size,
-        upload: (parent, encrypt, driveId, batchID, progress) =>
-            importBrowserDataURI(dataURI, parent, encrypt, driveId, batchID, progress),
+        upload: (parent, encrypt, driveId, batchID, progress) => importBrowserDataURI(dataURI, parent, encrypt, driveId, batchID, progress),
     }];
     void withUploadSelection(async () => {
         if (isCurrentDestination(destination)) enqueueBrowserImportItems(items, parentID, destination);
@@ -1233,12 +1355,7 @@ export function importURLForCurrentFolder(): void {
     const parentID = state.currentFolderId;
     const destination = captureUploadDestination(parentID);
     if (!destination) return;
-    void withUploadSelection(async () => {
-        if (!isCurrentDestination(destination)) return;
-        const choice = await openURLImportModal({ destination: destination.destination, personal: destination.personal });
-        if (!choice?.length || !isCurrentDestination(destination)) return;
-        enqueueURLImportItems(choice, parentID, destination);
-    });
+    queueBrowserImportReview([], parentID, destination);
 }
 
 // First few distinct per-file failure reasons, folded into the aggregate

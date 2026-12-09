@@ -8,6 +8,24 @@ export interface URLImportItem {
     displayName: string;
 }
 
+export interface BrowserFileReviewStage {
+    id: string;
+    token: string;
+    name: string;
+    size: number;
+    sourceKind: 'file' | 'data-uri';
+}
+
+export interface BrowserFileReviewItem {
+    id: string;
+    sourceKind: 'file' | 'data-uri';
+    stage: BrowserFileReviewStage;
+    displayName: string;
+    size: number;
+}
+
+export type URLImportReviewItem = URLImportItem | BrowserFileReviewItem;
+
 export interface URLImportParseResult {
     items: URLImportItem[];
     invalid: string[];

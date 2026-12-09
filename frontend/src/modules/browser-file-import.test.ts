@@ -18,6 +18,10 @@ import {
     importBrowserDataURI,
     importBrowserFile,
     inspectBrowserDataURI,
+    stageBrowserFileForReview,
+    stageBrowserDataURIForReview,
+    takeBrowserFileReviewStage,
+    discardBrowserFileReviewStage,
 } from './browser-file-import';
 
 function decodedLength(base64: string): number {
@@ -35,6 +39,23 @@ describe('browser file intake bridge', () => {
             failures: [],
         });
         mocks.abort.mockResolvedValue(undefined);
+    });
+
+    it('retains a File by reference for review and releases it exactly once on confirmation', async () => {
+        const file = new File(['photo'], 'review.png', { type: 'image/png' });
+        const stage = await stageBrowserFileForReview(file);
+        expect(stage).toMatchObject({ name: 'review.png', size: 5, sourceKind: 'file' });
+        expect(takeBrowserFileReviewStage(stage)).toEqual({ kind: 'file', file });
+        expect(takeBrowserFileReviewStage(stage)).toBeNull();
+    });
+
+    it('discards a data-URI review source without staging or decoding its bytes', async () => {
+        const dataURI = 'data:image/png;base64,SGVsbG8=';
+        const stage = await stageBrowserDataURIForReview(dataURI);
+        expect(stage).toMatchObject({ name: 'Dropped image', size: 5, sourceKind: 'data-uri' });
+        discardBrowserFileReviewStage(stage);
+        expect(takeBrowserFileReviewStage(stage)).toBeNull();
+        expect(mocks.begin).not.toHaveBeenCalled();
     });
 
     it('streams a File in bounded chunks and preserves byte offsets', async () => {
