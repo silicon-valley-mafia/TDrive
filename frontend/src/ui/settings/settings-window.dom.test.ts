@@ -243,7 +243,8 @@ describe('SettingsWindow', () => {
         setup();
         openSettings('account');
         await settle();
-        expect(host?.querySelector<HTMLSelectElement>('#dropped-paste-mode')?.value).toBe('immediate');
+        const restoredHost = document.getElementById('settings-modal');
+        expect(restoredHost?.querySelector<HTMLSelectElement>('#dropped-paste-mode')?.value).toBe('immediate');
     });
 
     it('saves the Windows drive letter from the Mount section', async () => {

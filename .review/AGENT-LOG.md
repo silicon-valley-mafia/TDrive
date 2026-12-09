@@ -1878,3 +1878,12 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: fetch the CI run created for this head; inspect Tests/frontend logs and, where applicable, Windows/Browser/Race jobs. Then implement the preference store, shared review session, staged browser-file/dataURI cleanup and Settings control.
 - Owner ruling: default review; import immediately is selectable; URL lists always reviewed in either mode; second drop must append to the open review. Strings added later must be recorded under `## Strings to localize` until T.
 - `AGENTS.md` Commands and generated files + Verification reread; directive GO. No local Vitest run claimed.
+
+### 2026-12-09 13:03 UTC state
+
+- Branch `feature/url-import`; parent `a06f04501e2dcc2f58b42f4087deee02e219d419`; C-U3-7 test-first batch, code commit 1 of the next four-code-commit batch (skip CI).
+- CI run `48307613860` on `a06f045` reached main frontend typecheck and failed only on the new Settings remount assertion: TypeScript narrowed the mutable `host` variable to `null` after the explicit unmount/reset, so the optional-chain query was inferred on `never`. Vitest did not run; no behavioral baseline red is claimed from this run.
+- Fixed the test to resolve the remounted Settings host through `document.getElementById`, which preserves the runtime assertion without relying on mutation analysis of the module-scoped variable. No product code changed.
+- Left: add an actual modal removal DOM integration assertion if useful, then complete the C-U3-7 implementation and run the next budgeted CI at code commit 4.
+- Exact next step: inspect the updated test diff and resume the review-session implementation; do not claim the baseline behavior suite has run until Vitest actually executes.
+- `AGENTS.md` Commands and generated files + Verification reread; directive GO.
