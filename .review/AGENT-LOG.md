@@ -1246,3 +1246,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 
 
 
+
+### 2026-12-09 15:25 UTC state
+
+- Head before this push: bd67560c8968d3db41d93dae21e6163e779f5299; fetched and rebased onto origin branch, clean. Recovered newest state at 14:48 UTC plus subsequent commit bd67560; DIRECTIVE remains GO; REVIEW.md has no newer entry than N-W-B1-1 (14:10 UTC), no DEFECT.
+- W-B1 remains CI-verified on af044595. W-B2 run 380 (48326956520) finished: Tests/frontend, Static/vulnerability, Generated bindings, Browser contracts, WebKit contracts, Windows/Darwin/Android, and targeted race PASS; Linux Wails failed only during AppImage smoke Docker image setup because Ubuntu security mirror returned 404 for three dbus packages; iOS cancelled; Windows Store sideload skipped. No Go/package test failure.
+- Recovered W-B3 commit 1/4 bd67560: adds selected-cache/pinned-root contract tests plus a test-only adapter that still calls the OS-temp constructor. Production resume.go, writable server startup and final assembled-file cleanup are unchanged; W-B3 implementation is NOT done and tests are expected to fail on the old constructor.
+- AGENTS.md, CONTRIBUTING.md, START-HERE.md, DIRECTIVE.md, REVIEW.md, README.md, TESTING.md, transfers-and-mounts.md and cache-storage.md checked; no nested backend/mountdav/AGENTS.md exists. Local runner allows Git only, not Go/gofmt.
+- Exact next step: inspect mountscratch Store ParentRoot/RootRelative/Close/Remove contracts, implement newResumeStoreInCache, pin all intermediate/final file removals to that store, then switch writable server startup. Last CI: run 380 (48326956520) as summarized above; Linux AppImage failure is an external apt-mirror 404.
