@@ -794,3 +794,14 @@ Run URL: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48255519885
 - Left: CI verification of external preview fallback and UI note; poll remaining run-340 Mac jobs; continue remaining R2 caller audit and Phase R bug hunt.
 - Exact next step: push this bounded R2(b) change, then inspect its automatic CI run and continue R2 audit while runners execute.
 - Last CI: run `48265819750` — Tests/frontend, race, static, bindings, browser, WebKit, Android, Linux and Windows PASS; iOS + darwin/arm64 QUEUED. Previous run `48255519885` red on pre-fix R3 deadlock and one WebKit timeout; WebKit timeout did not repeat in run 340.
+
+
+### 2026-12-09 09:16 UTC state
+
+- Head SHA: `12ae5e386a4007bfd900442668e3aa53bc193f17`; code commit `R2(b): preview oversized external images within budget`; parent `3281aeac237f81bf3e5be8b074a63c48e717ae94`.
+- Item: R2(b), external channel image decode admission and bounded preview fallback.
+- Done: `OpenExternal` now shares `admitViewerImage`; result flags substituted bytes; original metadata remains; source viewer displays a localized resized-preview indicator; 64×48 / 16-pixel-limit Go regression plus viewer DOM regression added; all 24 desktop locale JSON files have the key; commit contains 31 paths.
+- Left: CI run 342 verification; finish R2 caller sweep and R3 edge-condition bug hunt; Phase A whole-PR sweep and Phase C wrap-up remain.
+- Exact next step: inspect run `48269004944` (head `12ae5e3`) once jobs start, focusing Go test, frontend DOM/catalog validation, race and Mac builds; audit any remaining direct image callers while CI runs.
+- Last CI: run `48265819750` on `3eb1273` — Tests/frontend, race, static, bindings, browser, WebKit, Android, Linux and Windows PASS; Wails darwin/arm64 was still in progress at the last poll, iOS was cancelled by the next code push. New run `48269004944` queued at 09:16 UTC on current head.
+- Open question: verify run 342 starts both Mac build jobs after run 340's cancelled iOS leg; no local Go/Node execution was available.
