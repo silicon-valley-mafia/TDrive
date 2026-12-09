@@ -26,7 +26,7 @@ import { noteNativeFileDrop, resetNativeFileDropState } from './native-file-drop
 let disposeDropOverlay: (() => void) | undefined;
 let overlayComponent: Record<string, unknown> | null = null;
 
-function fileDrag(type: string, kinds: string[], values: Record<string, string> = {}, files: File[] = []) {
+function fileDrag(type: string, kinds: string[], values: Record<string, string> = {}, files: File[] = [], itemFiles: File[] = files) {
     const event = typeof DragEvent !== 'undefined'
         ? new DragEvent(type, { bubbles: true, cancelable: true, clientX: 240, clientY: 180 })
         : new Event(type, { bubbles: true, cancelable: true });
@@ -39,7 +39,7 @@ function fileDrag(type: string, kinds: string[], values: Record<string, string> 
     Object.defineProperty(event, 'dataTransfer', { value: {
         types: kinds,
         files,
-        items: files.map((file) => ({ kind: 'file', getAsFile: () => file })),
+        items: itemFiles.map((file) => ({ kind: 'file', getAsFile: () => file })),
         getData: (format: string) => values[format] ?? '',
     } });
     return event;
@@ -687,6 +687,26 @@ describe('drop overlay', () => {
         vi.advanceTimersByTime(250);
         expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenCalledWith([file]);
         expect(mocks.importURLsForCurrentFolder).not.toHaveBeenCalled();
+    });
+
+    it('imports item-only browser File drops when dragState is stale', () => {
+        const list = document.getElementById('file-list')!;
+        state.dragState = {
+            items: [],
+            parentId: 'source',
+            blocked: new Set(),
+            row: document.createElement('div'),
+        };
+        const file = new File(['item-only image bytes'], 'item-only-photo.png', { type: 'image/png' });
+        const dragover = fileDrag('dragover', ['Files'], {}, [], [file]);
+        list.dispatchEvent(dragover);
+        expect(dragover.defaultPrevented).toBe(true);
+
+        const dropped = fileDrag('drop', ['Files'], {}, [], [file]);
+        list.dispatchEvent(dropped);
+        expect(mocks.captureBrowserFileImport).toHaveBeenCalledOnce();
+        vi.advanceTimersByTime(250);
+        expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenCalledWith([file]);
     });
 
     it('imports Mozilla URL drops while an internal drag state is stale', () => {
