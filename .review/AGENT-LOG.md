@@ -1347,3 +1347,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Batch commit sequence: `44c0630` W-02 multipart scenario; `b09bce1` correct 13-byte fixture/part boundary; `c389c08` W-03 encrypted/plain cache-location+TDE1 byte tests; this is the 4th code commit and has no `[skip ci]`, triggering exact-head CI. No production code or generated bindings changed.
 - Run 388 `48345813216` on W-01 head `c979884`: Static PASS; Generated bindings and Android PASS; Tests/frontend, Browser, Linux, Windows and race in progress; Darwin/iOS/WebKit queued at last poll. New run must validate W-01 through W-04 plus the W-B3 Windows guard.
 
+
+### 2026-12-09 16:20 UTC state
+
+- Head before this push: `c44a359e28a26d2d9b544238877f9d7e6d8b4f99`; REVIEW/DIRECTIVE re-read: GO, no new DEFECT; AGENTS Commands/Verification and TESTING.md conventions checked.
+- W-04 review caught `runtime/debug` placed after `strings`, outside gofmt import order. Moved it before `sort`; test behavior unchanged. This starts the next four-code-commit batch (commit 1/4, `[skip ci]`).
+- Run 388 `48345813216` on `c979884`: Tests/frontend, Static, Browser, Generated bindings, Android, Windows PASS; Linux, targeted race, Darwin, WebKit, iOS and Windows Store cancelled when the next head triggered. Run 389 `48347480564` is active on `c44a359e`; its exact-head outcome is not yet known.
+- Exact next step: continue W-05 cancellation cleanup scenarios, then fill the next three `[skip ci]` commits before the next CI trigger. W-01..W-04 remain P until run 389/new exact-head tests validate them.
+
