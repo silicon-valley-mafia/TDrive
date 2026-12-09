@@ -2338,3 +2338,20 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Prior run `48359974356` terminal: frontend failed only typecheck (two now-annotated arrays); Browser, race, bindings, static/vulnerability, Android, Linux and Windows success; WebKit cancelled, Darwin/iOS queued. `.github/appimage-smoke.Dockerfile` diff vs fetched master remains empty, left unchanged for owner scope decision.
 - Latest reviewer instruction 17:47 UTC TS2345 fix-first is addressed; directive State GO; no newer DEFECT. `AGENTS.md`, `CONTRIBUTING.md`, START-HERE, DIRECTIVE, REVIEW, README and TESTING reread.
 - Exact next step: poll every job in `48370213039`; if exact-head frontend/typecheck/coverage and other core jobs pass, close R-U3-3/U3 in AGENT-LOG and move to C-U3-7 evidence/SPEC-MATRIX update. If any code-caused failure appears, fix it before moving on. Native WKWebView/WebKitGTK drop delivery remains owner-manual.
+### 2026-12-09 18:18 UTC state
+
+- Code head `0bc9eabae03248e6a08492db18426f9c9dbd295f`; new U3 correction batch after run `48370213039` is code commit 1/4 (`[skip ci]`). The frontend coverage failure was one assertion in `file-list.desktop.dom.test.ts`: the external `Files` folder-row event arrived `defaultPrevented=true` but still bubbled. The assertion was not a valid test of consumption. The corrected test records the actual MIME types received at window, asserts both payloads bubble, and keeps `canDropOnFolder` / `performDropMove` at zero.
+- Run `48370213039` on `b5f9495`: frontend Test/Build failed only that one test (2,563 pass / 1 fail); TypeScript typecheck and lint had passed. Other job status at handover:
+- Browser frontend contracts: completed/success
+- iOS build (simulator bundle + device archive): queued
+- Android build (arm64-v8a): completed/success
+- Generated bindings: completed/success
+- Targeted race detector: completed/success
+- WebKit media contracts: queued
+- Wails build (linux/amd64): in_progress
+- Wails build (darwin/arm64): queued
+- Static and vulnerability analysis: completed/success
+- Tests and frontend build: completed/failure
+- Wails build (windows/amd64): in_progress
+- Reviewer finding 17:47 UTC TS2345 is fixed on `b5f9495` (Typecheck green). Directive State GO; no newer reviewer defect. Current failing assertion fix preserves the behavioral contract instead of treating defaultPrevented as synonymous with a consumed row move.
+- Exact next step: confirm the complete `48370213039` job matrix; then begin F1 (preflight) test-first, per current DIRECTIVE order. Do not start phase F until U3/R-U3-3's exact-head regression batch is green. Apple/Darwin/WebKit and physical WebView drag delivery remain unverified if their lanes are queued/cancelled.
