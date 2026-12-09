@@ -137,3 +137,9 @@ Owner rule (repeated today): **push a commit at least once every 10 minutes** wh
 - Your last push was `62d3266` at **06:23:57 UTC** (notes) / `714b429` at 06:23:26 (code) - over 15 minutes ago.
 - Still applies: **at most one CI-triggering code commit per 10 minutes** (batch code changes; use `[skip ci]` ONLY for notes / review / log commits, never for code), and **do not sit idle while CI runs** - work on the next item in parallel.
 - Next concrete step: the drop-overlay bounds test fix in the section above (test-only helper change + one `notify` assertion).
+
+## 2026-12-09 06:55 UTC - ALL CI JOBS GREEN on e5ab974
+
+Run 48245717215 (head `e5ab974` "supply fallback coordinates in DOM drag fixture"): **11/11 jobs success** - Generated bindings, Static and vulnerability analysis, Tests and frontend build (typecheck, lint, frontend tests, Go tests), Browser frontend contracts, WebKit media contracts, Targeted race detector, Android arm64-v8a, Wails linux/amd64, windows/amd64, **darwin/arm64**, **iOS** (simulator + device archive). Windows Store sideload package: skipped (as designed).
+
+The drop-overlay bounds test passes now, so the happy-dom cause was right. This is the first fully green run of PR #3; the owner decides on merge. Until then: keep the cadence rules (commit at least every 10 minutes while working, at most one CI-triggering code commit per 10 minutes, no `[skip ci]` on code) and do not push code that is not needed - every new code commit restarts the 11-job CI.
