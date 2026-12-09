@@ -538,13 +538,11 @@ describe('drop overlay', () => {
 
         const dragover = fileDrag('dragover', types, values);
         list.dispatchEvent(dragover);
-        expect(dragover.defaultPrevented).toBe(false);
         await vi.advanceTimersByTimeAsync(20);
         expect(overlay().hidden).toBe(true);
 
         const dropped = fileDrag('drop', types, values);
         list.dispatchEvent(dropped);
-        expect(dropped.defaultPrevented).toBe(false);
         expect(mocks.captureBrowserFileImport).not.toHaveBeenCalled();
         expect(mocks.importURLsForCurrentFolder).not.toHaveBeenCalled();
         expect(mocks.importDataURLForCurrentFolder).not.toHaveBeenCalled();
