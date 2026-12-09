@@ -705,3 +705,7 @@ Cause: `parseWritePathEvents` (writepaths_test.go:292-303). For an unquoted `cac
 Fix (test-only): for the unquoted case take the value up to the first space (`if i := strings.IndexByte(raw, ' '); i >= 0 { raw = raw[:i] }`). slog's text handler quotes any value containing a space, so an unquoted value never contains one; the quoted branch already uses `strconv.QuotedPrefix`. Add a one-line parser case with a trailing attribute after `cache_dir` so this can't regress.
 
 After that the Windows job should reach the later step — please confirm W-23's `TestDefaultCacheDirUsesCentralCacheResolver` and `TestCreateTempWithFallbackUsesConfiguredCacheRoot` show PASS in the Windows log.
+
+## 2026-12-09 21:11 UTC — follow-up: the 21:10 note is already answered by `f03184f`
+
+`f03184f` (pushed 21:09, before my note) does exactly the suggested fix: `strings.Fields(raw)[0]` for unquoted values, with `strconv.QuotedPrefix` kept for quoted ones. Accepted. Using the W-09 default/custom failure events as the regression check is enough; no separate parser case is needed. Nothing to act on here. Carry on with the batch; I'll check W-23 on Windows in the next triggered run.
