@@ -608,13 +608,23 @@ describe('drop overlay', () => {
         });
 
         try {
+            // The pinned Wails runtime installs documentElement-level Files
+            // handlers that cancel dragover/drop to prevent browser navigation.
+            // These calls are expected even when TDrive rejects the private
+            // row marker; TDrive must still show no overlay or import anything.
             list.dispatchEvent(dragover);
-            expect(dragover.defaultPrevented, preventDefaultCalls.join(' | ') || 'no preventDefault call captured').toBe(false);
+            expect(dragover.defaultPrevented, preventDefaultCalls.join(' | ') || 'no preventDefault call captured').toBe(true);
+            const dragoverCalls = preventDefaultCalls.filter((call) => call.startsWith('dragover:'));
+            expect(dragoverCalls).toHaveLength(1);
+            expect(dragoverCalls[0]).toContain('@wailsio/runtime/dist/window.js');
             await vi.advanceTimersByTimeAsync(20);
             expect(overlay().hidden).toBe(true);
 
             list.dispatchEvent(dropped);
-            expect(dropped.defaultPrevented, preventDefaultCalls.join(' | ') || 'no preventDefault call captured').toBe(false);
+            expect(dropped.defaultPrevented, preventDefaultCalls.join(' | ') || 'no preventDefault call captured').toBe(true);
+            const dropCalls = preventDefaultCalls.filter((call) => call.startsWith('drop:'));
+            expect(dropCalls).toHaveLength(1);
+            expect(dropCalls[0]).toContain('@wailsio/runtime/dist/window.js');
             expect(mocks.captureBrowserFileImport).not.toHaveBeenCalled();
             expect(mocks.importURLsForCurrentFolder).not.toHaveBeenCalled();
             expect(mocks.importDataURLForCurrentFolder).not.toHaveBeenCalled();
