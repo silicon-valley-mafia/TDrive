@@ -1534,3 +1534,20 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: verify all jobs of the new CI run; then close the batch-end/begin race or document why the serialized bridge lifecycle excludes it, and test disk-full/cancel cleanup. Open QUESTIONs: non-file URL/HTML delivery on WKWebView and WebKitGTK remains unproven; retain platform manual checks.
 - Last CI: `48265440505`, core frontend/Go tests+vet, browser contracts, Android, static, generated bindings and race detector all green; Linux/Windows builds were still in progress, WebKit/iOS/macOS queued. New code CI result: pending at commit creation.
 - `AGENTS.md checked: Commands and generated files + Verification`.
+
+### CI reconciliation and R-U3-3 recovery 2026-12-09 09:16 UTC
+
+- Review commit `9798f46` adds **RISK R-U3-3**: the new `if (state.dragState) return` in `drop-overlay.ts` can permanently suppress browser drops if the source row is removed before its `dragend` bubbles to `#file-list`. The reviewer suggests payload-based suppression for the exact `text/plain === 'tdrive-move'` sentinel; add the stated regression. The D-U3-2 defect is closed.
+- Final matrix for run [48263604039](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48263604039) on `896ec65`: Browser contracts success; Android success; race success; WebKit cancelled; iOS success; Windows success; Generated bindings success; Static/vulnerability success; Tests/frontend build **failure** (stale HTML-size expectation); macOS cancelled; Linux success; Windows Store sideload cancelled.
+- Final matrix for run [48265440505](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48265440505) on `682a4c7`: Browser contracts success; WebKit cancelled; Android success; race success; iOS cancelled; macOS cancelled; Static/vulnerability success; Linux cancelled (AppImage step did not finish); Windows success; Tests/frontend build success; Generated bindings success; Windows Store sideload cancelled. Reviewer cancelled the run to free scarce Mac runners; D-U3-2 closed on its passing core test/build job.
+- Latest code-head run [48267102181](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48267102181) on `ab296ed`: Tests/frontend build success (typecheck, lint, coverage, frontend build, Go tests and vet); Generated bindings success; Static/vulnerability analysis success; Android success; targeted race success; Browser frontend contracts success. Linux Wails is in progress at AppImage packaging; Windows Wails is in progress at app build; iOS is in progress; WebKit and macOS are queued. This run is not complete.
+- Session recovery: fetched and rebased from `ab296ed` to reviewer head `9798f46`; branch worktree clean. Read the new REVIEW tail and confirmed DIRECTIVE remains GO. `AGENTS.md checked: all`.
+ 
+### 2026-12-09 09:16 UTC state
+
+- Branch `feature/url-import`; head before this notes-only push: `9798f46`. Item U3 / R-U3-3, with no code change in this push.
+- Done: recovered the latest reviewer risk and reconciled final job states for runs `48263604039` and `48265440505`; current run `48267102181` has six completed jobs green, three platform jobs in progress and two queued.
+- Left: replace the broad `state.dragState` early return with exact `tdrive-move` payload suppression and add a DOM regression showing a URI-list drop imports while stale drag state is set; then continue the U3 concurrency and disk-failure bug hunt.
+- Exact next step: inspect `drop-overlay.ts`, its DOM test helpers, and `file-list.ts` at this rebased head; trace actual row-move payload construction and reproduce R-U3-3 in a failing test before changing code.
+- Open QUESTION: URL/HTML-only drop delivery remains unproven on WKWebView and WebKitGTK; retain manual checks for Wrap-up. Last CI `48267102181`: six jobs green; Linux/Windows/iOS in progress; WebKit/macOS queued.
+- `AGENTS.md checked: all`.
