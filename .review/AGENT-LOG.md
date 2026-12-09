@@ -1619,3 +1619,19 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: inspect the new test job on this commit; require the named test to fail because begin blocks behind the held acquire lease before changing the budget implementation.
 - Open questions: C-U3-7 awaits owner choice; retain WKWebView/WebKitGTK manual drop checks. Last CI 48273259649 on `6b426e6`: eight non-Apple jobs green; macOS in progress; iOS and WebKit queued. New test-first commit CI: pending.
 - `AGENTS.md checked: Upload/retry task row, Transfers and mounted writes, package contract, TESTING.md, Commands and generated files, Verification`.
+
+### D-U3-5 renderer-reset test-first 2026-12-09 10:05 UTC
+
+- Added `TestBeginURLImportBatchReplacesAbandonedRendererBatchAndAbortsItsBrowserStages` in `internal/app/browser_file_import_test.go`. It opens a batch through the App API, creates an incomplete browser stage owned by that token, then simulates a new renderer beginning another batch. The new begin must return a distinct token, unregister/remove the old stage and invoke its finish callback exactly once.
+- Test-first basis: on parent `3262b4b180aed330cc561c9632a128814931bcd1`, `App.BeginURLImportBatch` directly delegates to strict `urlImportBatchBudget.begin()`; an active prior ID is rejected with `errURLImportBatchActive`, and the old browser stage is not reset. The new test therefore fails at the second Begin before it can reach the cleanup assertions. CI will provide the baseline; no local Go execution is claimed.
+- D-U3-5 mutex contention baseline is confirmed by run [48275889883](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48275889883): main Tests/frontend build job `148205424950` and targeted race job `148205425033` both failed specifically at `TestURLImportBatchAcquireDoesNotHoldMutexForWholeAttempt` (begin remained blocked for more than 100 ms). Frontend typecheck/lint/coverage/build passed; Static/vulnerability, Generated bindings, WebKit contracts and Android passed. Linux, Windows, macOS and Browser jobs were still running; iOS was in progress.
+- Next: obtain the reset test's expected failure on this head, then implement per-batch identity/context with short quota critical sections. App Begin must replace/cancel the stale context, abort old browser stages, and ensure late consume/charge/end callbacks cannot mutate the new batch.
+
+### 2026-12-09 10:05 UTC state
+
+- Branch `feature/url-import`; parent head `3262b4b180aed330cc561c9632a128814931bcd1`; item D-U3-5, second test-first regression only.
+- Done: confirmed the 100 ms mutex regression fails in main Go tests and targeted race; added a separate App-boundary regression for renderer restart, stale token replacement and browser-stage cleanup.
+- Left: CI failure evidence for this reset regression; then implement the budget pointer/context refactor, link both direct URL and browser-file transfer contexts to their batch, and re-run the D5 tests. D-U3-6 and all later directive phases remain.
+- Exact next step: inspect run `48275889883` for remaining platform jobs, then the new CI run's `TestBeginURLImportBatchReplacesAbandonedRendererBatchAndAbortsItsBrowserStages` failure on the unfixed App method before implementing.
+- Open questions: C-U3-7 still awaits owner direction; keep WKWebView/WebKitGTK URL/HTML drop delivery as manual checks. Last CI `48275889883` on `3262b4b`: Tests/frontend build and targeted race failed only at the intentional mutex regression; Static, bindings, WebKit and Android succeeded; Linux/Windows/macOS/Browser jobs were in progress and iOS was queued/in progress. New reset-test commit CI: pending.
+- `AGENTS.md checked: Upload/retry task row, Transfers and mounted writes, package contract, TESTING.md, Commands and generated files, Verification`.

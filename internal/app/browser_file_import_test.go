@@ -326,3 +326,45 @@ func TestTransferDrainWaitsForBrowserStageCleanup(t *testing.T) {
 		t.Fatalf("transfer state after resume = stopping %t, active %v, runs %d; want false, nil, 0", stopping, active, remaining)
 	}
 }
+
+func TestBeginURLImportBatchReplacesAbandonedRendererBatchAndAbortsItsBrowserStages(t *testing.T) {
+	app := &App{}
+	first, err := app.BeginURLImportBatch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.EndURLImportBatch(first)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	finished := 0
+	token, err := app.browserFileImports.begin(
+		t.TempDir(), "abandoned.png", 1, false, first, 12, ctx,
+		func() { finished++ },
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage, ok := app.browserFileImports.lookup(token)
+	if !ok {
+		t.Fatal("browser stage was not registered for the abandoned renderer")
+	}
+
+	second, err := app.BeginURLImportBatch()
+	if err != nil {
+		t.Fatalf("a new renderer could not begin after losing the previous batch ID: %v", err)
+	}
+	defer app.EndURLImportBatch(second)
+	if second == first {
+		t.Fatal("new renderer reused the abandoned batch token")
+	}
+	if _, ok := app.browserFileImports.lookup(token); ok {
+		t.Fatal("new renderer left the old batch's browser stage registered")
+	}
+	if _, err := os.Stat(stage.dir); !os.IsNotExist(err) {
+		t.Fatalf("old renderer's browser staging directory remains: %v", err)
+	}
+	if finished != 1 {
+		t.Fatalf("old stage finish callbacks = %d, want 1", finished)
+	}
+}
