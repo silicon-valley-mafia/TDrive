@@ -1467,3 +1467,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - W-14 batch commit 3/4 adds a daemon-package integration test that writes the persisted `cache-location.json` base/marker, calls the exact shared `datadir.LoadCustomCacheLocation()` loader used in `daemon.Run`, creates/writes/removes a real `tdrive-upload-*` cache temp, verifies exact bytes and selected path, and confirms the unselected OS-default cache remains absent.
 - Run 397 `48362189885` exact head `ebc0becb`: Tests/frontend and race failed only the two known W-08/W-12 assertion mismatches; Linux same two; Windows range-only; Static, Generated bindings and Android PASS. Corrections are in `0bf0153a`; W-13 mode portability and W-14 now in this third commit `[skip ci]`. Exact next step: inspect latest review and run 397 browser/final statuses, then build W-15 default↔custom restart transition as batch commit 4/4.
 
+
+### 2026-12-09 17:40 UTC state
+
+- Parent/head before push: `3c2fb951d5037ac3d3de189c04059b3e0d2cffa0`; DIRECTIVE/REVIEW re-read: GO, no newer DEFECT; START-HERE's four-code-commit trigger rule followed.
+- W-15 batch commit 4/4 adds a daemon restart simulation: write a pre-existing upload temp in the OS-default cache, persist a selected custom base + volume marker, clear the process-local override, reload via `LoadCustomCacheLocation`, then create a new upload temp. The test proves the new temp is in the custom root, is removed after use, and the old default-cache entry/content is unchanged.
+- Batch commits: `0bf0153a` fixes W-08 prefix+block byte expectation and W-12 order-dependent sent-file assertion; `bcd652ce` adds W-13 selected-cache photo-backup stage measurements; `3c2fb951` makes W-13 permission assertion POSIX-only and adds W-14 daemon preference-load/write test; this W-15 commit is the fourth and must trigger CI (no `[skip ci]`).
+- Run 397 `48362189885` on `ebc0becb`: Tests/frontend, race, Linux and Windows failed the two assertion mismatches fixed in `0bf0153a`; Static, Browser, Generated bindings, Android passed; Darwin/iOS/WebKit remained queued/cancelled. New exact-head run is required to validate W-08/W-12 and W-13..W-15.
+

@@ -126,3 +126,130 @@ func TestDaemonLoadsSharedCacheLocationPreferenceBeforeWritingCacheFiles(t *test
 		t.Fatalf("daemon cache writes changed the persistent preference: %v", err)
 	}
 }
+
+func TestDaemonRestartSwitchesDefaultCacheToPersistedCustomLocation(t *testing.T) {
+	parent := isolateDaemonCacheLocationEnvironment(t)
+	dataDir, err := datadir.Dir()
+	if err != nil {
+		t.Fatalf("resolve persistent data directory: %v", err)
+	}
+
+	defaultCache, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve default cache before selection: %v", err)
+	}
+	oldPayload := []byte("existing default-cache file must remain untouched")
+	oldTemp, err := datadir.CreateCacheTemp("tdrive-upload-before-restart-*")
+	if err != nil {
+		t.Fatalf("create pre-selection cache file: %v", err)
+	}
+	oldPath := oldTemp.Name()
+	written, err := oldTemp.Write(oldPayload)
+	if err != nil || written != len(oldPayload) {
+		_ = oldTemp.Close()
+		t.Fatalf("write pre-selection file = %d bytes, err=%v; want %d", written, err, len(oldPayload))
+	}
+	if err := oldTemp.Close(); err != nil {
+		t.Fatalf("close pre-selection file: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Remove(oldPath) })
+	defaultEntriesBefore, err := os.ReadDir(defaultCache)
+	if err != nil {
+		t.Fatalf("snapshot default cache before selection: %v", err)
+	}
+	if len(defaultEntriesBefore) != 1 || defaultEntriesBefore[0].Name() != filepath.Base(oldPath) {
+		t.Fatalf("default cache before selection = %v, want only pre-existing temp %q",
+			defaultEntriesBefore, filepath.Base(oldPath))
+	}
+
+	selectedBase := filepath.Join(parent, "custom-volume-after-restart")
+	if err := os.MkdirAll(selectedBase, 0o700); err != nil {
+		t.Fatalf("create new selected volume: %v", err)
+	}
+	marker := "default-to-custom-restart-volume"
+	if err := os.WriteFile(
+		filepath.Join(selectedBase, datadir.CacheVolumeMarkerName),
+		[]byte(marker+"\n"),
+		0o600,
+	); err != nil {
+		t.Fatalf("write new selected volume marker: %v", err)
+	}
+	preference, err := json.Marshal(map[string]string{"base": selectedBase, "marker": marker})
+	if err != nil {
+		t.Fatalf("encode new persisted cache preference: %v", err)
+	}
+	preferencePath := filepath.Join(dataDir, datadir.CacheLocationConfigName)
+	if err := os.WriteFile(preferencePath, preference, 0o600); err != nil {
+		t.Fatalf("persist new cache preference: %v", err)
+	}
+
+	// Clear the process-local choice as a restart would. Only the persisted
+	// preference and selected-volume marker survive this transition.
+	datadir.SetCache("")
+	if err := datadir.LoadCustomCacheLocation(); err != nil {
+		t.Fatalf("reload persisted custom location after restart: %v", err)
+	}
+	selectedCache, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve post-restart cache: %v", err)
+	}
+	if want := filepath.Join(selectedBase, "TDrive"); filepath.Clean(selectedCache) != filepath.Clean(want) {
+		t.Fatalf("post-restart selected cache = %q, want %q", selectedCache, want)
+	}
+
+	newPayload := []byte("new writes must use the post-restart custom cache")
+	newTemp, err := datadir.CreateCacheTemp("tdrive-upload-after-restart-*")
+	if err != nil {
+		t.Fatalf("create post-restart upload temp: %v", err)
+	}
+	newPath := newTemp.Name()
+	if filepath.Clean(filepath.Dir(newPath)) != filepath.Clean(selectedCache) {
+		_ = datadir.RemoveCacheTemp(newTemp)
+		t.Fatalf("post-restart temp = %q, want selected cache %q", newPath, selectedCache)
+	}
+	written, err = newTemp.Write(newPayload)
+	if err != nil || written != len(newPayload) {
+		_ = datadir.RemoveCacheTemp(newTemp)
+		t.Fatalf("write post-restart temp = %d bytes, err=%v; want %d", written, err, len(newPayload))
+	}
+	info, err := newTemp.Stat()
+	if err != nil || info.Size() != int64(len(newPayload)) {
+		_ = datadir.RemoveCacheTemp(newTemp)
+		t.Fatalf("post-restart temp size = %v, err=%v; want %d", info, err, len(newPayload))
+	}
+	if err := datadir.RemoveCacheTemp(newTemp); err != nil {
+		t.Fatalf("remove post-restart temp: %v", err)
+	}
+	if _, err := os.Lstat(newPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("post-restart temp remains after cleanup: %v", err)
+	}
+
+	defaultEntriesAfter, err := os.ReadDir(defaultCache)
+	if err != nil {
+		t.Fatalf("read default cache after custom selection: %v", err)
+	}
+	if len(defaultEntriesAfter) != len(defaultEntriesBefore) {
+		t.Fatalf("default cache entries after custom selection = %v, before = %v",
+			defaultEntriesAfter, defaultEntriesBefore)
+	}
+	for i := range defaultEntriesBefore {
+		if defaultEntriesAfter[i].Name() != defaultEntriesBefore[i].Name() {
+			t.Fatalf("default cache changed after custom selection: before=%v after=%v",
+				defaultEntriesBefore, defaultEntriesAfter)
+		}
+	}
+	if got, err := os.ReadFile(oldPath); err != nil || !bytes.Equal(got, oldPayload) {
+		t.Fatalf("pre-existing default-cache file changed after selection: bytes=%d err=%v", len(got), err)
+	}
+	customEntries, err := os.ReadDir(selectedCache)
+	if err != nil {
+		t.Fatalf("read custom cache after staged-temp cleanup: %v", err)
+	}
+	if len(customEntries) != 0 {
+		t.Fatalf("custom cache leaked post-restart staging files: %v", customEntries)
+	}
+	if _, err := os.Stat(preferencePath); err != nil {
+		t.Fatalf("persisted cache preference missing after restart simulation: %v", err)
+	}
+}
+
