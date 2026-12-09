@@ -456,8 +456,12 @@ describe('drop overlay', () => {
             blocked: new Set(),
             row: document.createElement('div'),
         };
-        const dropped = fileDrag('drop', ['text/plain'], { 'text/plain': 'tdrive-move' });
+        const dragover = fileDrag('dragover', ['text/plain'], { 'text/plain': 'tdrive-move' });
+        list.dispatchEvent(dragover);
+        expect(dragover.defaultPrevented).toBe(false);
+        expect(overlay().hidden).toBe(true);
 
+        const dropped = fileDrag('drop', ['text/plain'], { 'text/plain': 'tdrive-move' });
         list.dispatchEvent(dropped);
 
         expect(dropped.defaultPrevented).toBe(false);
