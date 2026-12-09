@@ -1060,3 +1060,12 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Done: final Go 1.26 formatter correction is code commit `b229efa1740e36a5d9026b0017d0f4ff2fb1215c`; the required formatter test and compile gates pass on run 365. D-R4-2 is previously recorded complete.
 - Left: capture the final run-365 ledger and diagnose the Windows mountwrite timeout; do not move to D-R4-4 until the red job is resolved or independently established as a flake.
 - Exact next step: inspect the Windows test's timeout boundary and recent run history; adjust only if supported by the evidence, then run the exact-head CI compile/tests gate. No open owner question.
+
+
+### 2026-12-09 12:21 UTC state
+
+- Branch: `feature/configurable-cache-location`, remote head `4f4f4abb021ae813491b71b1acb92dc1c81bc43d`; local work is limited to an uncommitted test-only edit in `backend/mountwrite/coordinator_test.go`. AGENTS task row, TESTING.md, and transfers-and-mounts architecture guide checked.
+- CI run 365 `48298038952` on `9f9bfac`: Tests/frontend, Static/vulnerability, race, bindings, browser, Android and Linux Wails PASS; Windows Wails FAIL in `TestCoordinatorBoundsAdmittedAndConcurrentOperations`; darwin, iOS and WebKit remain pending.
+- Bug hunt: the same Windows daemon/mount step passed in run `48280084965`; run 365 shows context deadline cancellation at 10.26s. The test starts its 10s context before file-backed SQLite schema and staging setup. The prepared test-only correction uses `t.Context()` for setup and a 30s bounded hang guard only for the concurrency assertions; all admission/concurrency assertions remain unchanged.
+- Left: re-read AGENTS.md Commands/Verification and current DIRECTIVE, then push this single-file test correction and inspect Static, Tests/frontend and the Windows test result on the exact new head.
+- Exact next step: run the required pre-push instruction checks, verify the patch/diff, commit and push once; no product behavior or generated bindings changed.
