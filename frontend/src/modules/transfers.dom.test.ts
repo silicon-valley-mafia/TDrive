@@ -1702,6 +1702,45 @@ describe('review before importing dropped browser files', () => {
         await vi.waitFor(() => expect(mocks.discardBrowserFileReviewStage).toHaveBeenCalledWith(stage));
     });
 
+    it('does not acquire a URL removed from the review selection before confirmation', async () => {
+        const urls = ['https://cdn.test/keep.mp4', 'https://cdn.test/remove.mp4'];
+        const selected = [{
+            id: 'url-1', url: urls[0], displayName: 'keep.mp4',
+        }];
+        mocks.openURLImportModal.mockResolvedValueOnce(selected);
+
+        importURLsForCurrentFolder(urls);
+
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledOnce());
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledWith(urls[0], '', false, 1, 'test-url-batch-id');
+        expect(app.ImportURLToDriveFS).not.toHaveBeenCalledWith(urls[1], '', false, 1, 'test-url-batch-id');
+    });
+
+    it('appends a second dropped File to the open review instead of opening another modal', async () => {
+        let finishReview: (items: unknown[]) => void = () => {};
+        mocks.openURLImportModal.mockImplementationOnce(() => new Promise((resolve) => {
+            finishReview = resolve;
+        }));
+        const file = new File(['photo'], 'second-drop.png', { type: 'image/png' });
+        const stage = { id: 'review-file-2', token: 'review-file-stage-2', name: file.name, size: file.size };
+        mocks.stageBrowserFileForReview.mockResolvedValueOnce(stage);
+
+        importURLsForCurrentFolder(['https://cdn.test/first.mp4']);
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+
+        importBrowserFilesForCurrentFolder([file]);
+
+        await vi.waitFor(() => expect(mocks.appendURLImportReviewItems).toHaveBeenCalledOnce());
+        expect(mocks.stageBrowserFileForReview).toHaveBeenCalledWith(file, expect.anything());
+        expect(mocks.openURLImportModal).toHaveBeenCalledOnce();
+        expect(app.ImportURLToDriveFS).not.toHaveBeenCalled();
+        expect(mocks.importBrowserFile).not.toHaveBeenCalled();
+
+        finishReview([]);
+    });
+
+
     it('keeps the existing immediate File import path when that Settings mode is selected', async () => {
         window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
         const file = new File(['photo'], 'immediate-photo.png', { type: 'image/png' });

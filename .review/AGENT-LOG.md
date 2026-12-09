@@ -1859,3 +1859,12 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: add mixed review selection/removal and append-to-open-review tests; then add the Settings control/persistence acceptance test.
 - C-U3-7 policy remains: both modes; default Review before importing; Import immediately selected in Settings. URL lists always remain reviewable in either mode.
 - `AGENTS.md` Commands and generated files + Verification reread; reviewer directive GO. No local Vitest execution claimed.
+
+### 2026-12-09 13:04 UTC state
+
+- Branch `feature/url-import`; parent `d9c09ebb6bd4735ca31510fae1778ed45ea42381`; C-U3-7 test-first batch, code commit 3 of 4 (skip CI).
+- Done: added selection integration coverage proving a URL removed before confirmation is never sent to `ImportURLToDriveFS`; added a mixed second-drop test requiring a new browser File to append to the already-open URL review instead of opening a second modal or starting an upload. No product code changed.
+- Left: add Settings control, default choice and persisted mode DOM tests. Then the fourth test-only code commit triggers the single CI baseline run for the six C-U3-7 acceptance cases.
+- Exact next step: add SettingsWindow DOM coverage for `Dropped and pasted files`, default `Review before importing`, choice `Import immediately`, and persistence after remount/reload.
+- Existing CI `48299674446` already showed the URL-list drop review test red on the current product path; the new File/data-URI, removal and append cases are awaiting the planned test-batch CI run.
+- `AGENTS.md` Commands and generated files + Verification reread; directive GO. No local Vitest execution claimed.
