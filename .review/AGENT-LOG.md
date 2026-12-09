@@ -2154,3 +2154,11 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Run `48334391111` on `8843b96`: eight jobs green; iOS, Darwin and WebKit still queued, no failures at last poll. No test execution is claimed locally.
 - Reviewer directive GO; no newer DEFECT. Native WKWebView/WebKitGTK non-file delivery remains owner-manual; test-first regression is in `drop-overlay.dom.test.ts`.
 - Exact next step: add a stale-`Files` + native-path-precedence regression and verify target boundaries; code commit 4/4 will trigger the next batch CI.
+### 2026-12-09 15:50 UTC state
+
+- Current code head `0a6abae2e0652dc8dac2535b4575fc418ca4f3b3`; code commits 1/4 through 3/4 since run `48334391111` are `2b3150b` (stale File regression), `6be9a8c` (external Files bypass), and `0a6abae` (native-path regression).
+- Extended the existing native-path suppression test to include a stale `dragState` and require the browser `Files` dragover to be prevented before the native Wails path event arrives.
+- This keeps the important 250 ms fallback rule under the stale-state case: native path delivery must suppress the browser-byte import rather than upload the same file twice.
+- Last CI `48334391111` on `8843b96`: eight jobs green; iOS, Darwin and WebKit queued, no failures at last poll. No local test run claimed.
+- Directive GO; no newer reviewer DEFECT. Internal row-move `text/plain` sentinel remains excluded from the external type set and checked at drop.
+- Exact next step: add file-payload boundary coverage for no active drive and virtual view; code commit 4/4 will trigger the next CI batch and validate all three stale-File tests.
