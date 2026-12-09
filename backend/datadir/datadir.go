@@ -71,12 +71,33 @@ func Set(dir string) {
 	mu.Unlock()
 }
 
+// canonicalCacheBase gives every cache selection the same stable path spelling
+// across process-local overrides and persisted preference reloads. Resolving
+// the longest existing prefix also handles a missing final component without
+// creating it. If resolution fails, retain an absolute cleaned spelling so the
+// normal cache-open and volume-validation path can report the underlying error.
+func canonicalCacheBase(base string) string {
+	if base == "" {
+		return ""
+	}
+	canonical, err := resolveExistingPath(base)
+	if err == nil {
+		return canonical
+	}
+	absolute, err := filepath.Abs(base)
+	if err == nil {
+		return filepath.Clean(absolute)
+	}
+	return filepath.Clean(base)
+}
+
 // SetCache overrides the base CacheDir builds on, replacing the
 // os.UserCacheDir default and clearing any volume-identity requirement.
 // Android needs it (no usable home dir); iOS keeps the default, which already
 // resolves to the app's Library/Caches and stays out of backups. An empty dir
-// clears the override.
+// clears the override. Non-empty paths are canonicalized before publication.
 func SetCache(dir string) {
+	dir = canonicalCacheBase(dir)
 	mu.Lock()
 	cacheOverride = dir
 	cacheMarker = ""
@@ -88,7 +109,9 @@ func SetCache(dir string) {
 // SetCustomCache selects a cache base that must contain the matching volume
 // marker. The marker lets CacheDir distinguish a mounted filesystem from an
 // empty mount-point directory left behind after a removable volume disappears.
+// Its base path uses the same canonical spelling as SetCache and preference reload.
 func SetCustomCache(dir, marker string) {
+	dir = canonicalCacheBase(dir)
 	mu.Lock()
 	cacheOverride = dir
 	cacheMarker = marker
