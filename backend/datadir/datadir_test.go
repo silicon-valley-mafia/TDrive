@@ -445,12 +445,12 @@ func TestCleanupPendingCacheLocationsRetainsUnavailableVolume(t *testing.T) {
 	if err := os.RemoveAll(previous); err != nil {
 		t.Fatal(err)
 	}
-	if err := CleanupPendingCacheLocations(); err == nil {
-		t.Fatal("expected unavailable previous volume to defer cleanup")
+	if err := CleanupPendingCacheLocations(); err != nil {
+		t.Fatalf("cleanup should retain an unavailable volume without consuming a retry: %v", err)
 	}
 	journal, err := readPendingCacheCleanup(filepath.Join(mustDataDir(t), pendingCacheCleanupFileName))
-	if err != nil || len(journal) != 1 || journal[0].Attempts != 1 {
-		t.Fatalf("pending record after volume loss = %#v, err=%v", journal, err)
+	if err != nil || len(journal) != 1 || journal[0].Attempts != 0 {
+		t.Fatalf("pending record after volume loss = %#v, err=%v; want one retained zero-attempt record", journal, err)
 	}
 }
 
@@ -562,7 +562,7 @@ func TestScheduleCacheCleanupDoesNotDuplicateSameBaseAndMarker(t *testing.T) {
 	}
 }
 
-func TestScheduleCacheCleanupAppendsRecordsAndDropsAfterFiveFailures(t *testing.T) {
+func TestScheduleCacheCleanupAppendsRecordsAndDropsAfterFivePermanentFailures(t *testing.T) {
 	clearOverride(t)
 	dataDirectory := t.TempDir()
 	Set(dataDirectory)
@@ -576,11 +576,10 @@ func TestScheduleCacheCleanupAppendsRecordsAndDropsAfterFiveFailures(t *testing.
 	if err := ScheduleCacheCleanup(CacheCleanupTarget{Base: previousB, Directory: appDir}); err != nil {
 		t.Fatalf("append second cleanup: %v", err)
 	}
-	if err := os.RemoveAll(previousA); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.RemoveAll(previousB); err != nil {
-		t.Fatal(err)
+	for _, base := range []string{previousA, previousB} {
+		if err := os.WriteFile(filepath.Join(base, appDir), []byte("not a directory"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	journalPath := filepath.Join(mustDataDir(t), pendingCacheCleanupFileName)
 	journal, err := readPendingCacheCleanup(journalPath)
@@ -591,11 +590,81 @@ func TestScheduleCacheCleanupAppendsRecordsAndDropsAfterFiveFailures(t *testing.
 	SetCustomCache(active, "active-volume-token")
 	for attempt := 1; attempt <= pendingCacheCleanupMaxTries; attempt++ {
 		if err := CleanupPendingCacheLocations(); err == nil {
-			t.Fatalf("cleanup attempt %d = nil, want unavailable-root retry error", attempt)
+			t.Fatalf("cleanup attempt %d = nil, want permanent invalid-root error", attempt)
 		}
 	}
 	if _, err := readPendingCacheCleanup(journalPath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("journal read after retry limit = %v, want os.ErrNotExist", err)
+	}
+}
+
+func TestCacheCleanupKeepsMissingVolumeUntilMountRecovery(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+
+	activeBase := t.TempDir()
+	const activeMarker = "active-volume-token"
+	writeCacheCleanupMarkerForTest(t, activeBase, activeMarker)
+	previousBase := t.TempDir()
+	const previousMarker = "previous-volume-token"
+	writeCacheCleanupMarkerForTest(t, previousBase, previousMarker)
+	staged := filepath.Join(previousBase, appDir, "mount-staging", "7", "pending.stage")
+	if err := os.MkdirAll(filepath.Dir(staged), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(staged, []byte("pending mount write"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ScheduleCacheCleanup(CacheCleanupTarget{
+		Base: previousBase, Directory: appDir, Marker: previousMarker, MarkerRequired: true,
+	}); err != nil {
+		t.Fatalf("schedule previous cache cleanup: %v", err)
+	}
+	SetCustomCache(activeBase, activeMarker)
+
+	journalPath := filepath.Join(mustDataDir(t), pendingCacheCleanupFileName)
+	offlineBase := previousBase + "-offline"
+	if err := os.Rename(previousBase, offlineBase); err != nil {
+		t.Fatalf("simulate unplugging previous volume: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = os.RemoveAll(offlineBase)
+		_ = os.RemoveAll(previousBase)
+	})
+	output := captureDatadirTrace(t)
+	for start := 1; start <= pendingCacheCleanupMaxTries+1; start++ {
+		if err := CleanupPendingCacheLocations(); err != nil {
+			t.Fatalf("cleanup while volume is offline (start %d) = %v, want retained record without error", start, err)
+		}
+		records, err := readPendingCacheCleanup(journalPath)
+		if err != nil || len(records) != 1 {
+			t.Fatalf("journal during offline start %d = %#v, err=%v; want one retained record", start, records, err)
+		}
+		if records[0].Attempts != 0 {
+			t.Fatalf("offline start %d consumed cleanup attempts: %d", start, records[0].Attempts)
+		}
+	}
+	if got := strings.Count(output.String(), "previous cache volume unavailable; retaining cleanup record"); got != pendingCacheCleanupMaxTries+1 {
+		t.Fatalf("offline volume warnings = %d, want one per start (%d)", got, pendingCacheCleanupMaxTries+1)
+	}
+
+	if err := os.Rename(offlineBase, previousBase); err != nil {
+		t.Fatalf("remount previous volume: %v", err)
+	}
+	if got, err := os.ReadFile(staged); err != nil || string(got) != "pending mount write" {
+		t.Fatalf("staged mount write after remount = %q err=%v", got, err)
+	}
+	roots, err := PendingCacheStagingRoots(7)
+	wantRoot := filepath.Join(previousBase, appDir, "mount-staging", "7")
+	if err != nil || len(roots) != 1 || filepath.Clean(roots[0]) != filepath.Clean(wantRoot) {
+		t.Fatalf("pending staging roots after remount = %v, err=%v; want %q", roots, err, wantRoot)
+	}
+	if err := CleanupPendingCacheLocations(); !errors.Is(err, errPendingMountStaging) {
+		t.Fatalf("cleanup after remount = %v, want errPendingMountStaging", err)
+	}
+	records, err := readPendingCacheCleanup(journalPath)
+	if err != nil || len(records) != 1 || records[0].Attempts != 0 {
+		t.Fatalf("journal after remount and staging discovery = %#v err=%v; want one zero-attempt record", records, err)
 	}
 }
 
