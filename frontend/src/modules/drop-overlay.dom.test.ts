@@ -628,6 +628,28 @@ describe('drop overlay', () => {
         expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalled();
     });
 
+    it('does not import browser File drops on editable controls while drag state is stale', () => {
+        const list = document.getElementById('file-list')!;
+        const editor = document.createElement('textarea');
+        list.append(editor);
+        state.dragState = {
+            items: [],
+            parentId: 'source',
+            blocked: new Set(),
+            row: document.createElement('div'),
+        };
+        const file = new File(['image bytes'], 'editor-photo.png', { type: 'image/png' });
+        const dragover = fileDrag('dragover', ['Files'], {}, [file]);
+        editor.dispatchEvent(dragover);
+        expect(dragover.defaultPrevented).toBe(false);
+
+        const dropped = fileDrag('drop', ['Files'], {}, [file]);
+        editor.dispatchEvent(dropped);
+        expect(dropped.defaultPrevented).toBe(false);
+        expect(mocks.captureBrowserFileImport).not.toHaveBeenCalled();
+        expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalled();
+    });
+
     it('imports Mozilla URL drops while an internal drag state is stale', () => {
         const list = document.getElementById('file-list')!;
         state.dragState = {
