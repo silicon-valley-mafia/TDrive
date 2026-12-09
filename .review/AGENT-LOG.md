@@ -1603,3 +1603,19 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: inspect every job for the fix commit's CI run, confirm the gzip regression passes on that exact head, and investigate any code-caused failure before beginning D-U3-5.
 - Open questions: C-U3-7 (review/confirm phase for browser drops and pastes) is not to be resolved without owner direction; WKWebView and WebKitGTK non-file drop delivery still need manual platform checks. Last CI `48271435959` on parent `64f0311`: frontend checks, browser contracts, static analysis, Android and generated bindings green; Go/core tests, Linux/Windows package tests and targeted race failed only on the new gzip regression; iOS, WebKit and macOS queued. New fix commit CI: pending.
 - `AGENTS.md checked: Commands and generated files + Verification`.
+
+### D-U3-5 lock-contention test-first 2026-12-09 09:55 UTC
+
+- Added `TestURLImportBatchAcquireDoesNotHoldMutexForWholeAttempt` in `internal/app/url_import_budget_test.go`. It acquires a URL import lease and deliberately keeps it open while another goroutine calls `begin()`; a competing begin must promptly return `errURLImportBatchActive` within 100 ms rather than block until the complete download/upload releases the lease.
+- Test-first basis: on parent `30e0c2307081a73431eb2b9c3cbf99eec3c7c8d7`, `acquire()` returns its release callback while still holding `b.mu`; `begin()` cannot reach its active-batch check until that callback runs. The regression therefore times out on the parent, releases the lease to avoid leaking the goroutine, and reports the lock lifetime violation. This test-only commit awaits CI confirmation; no local Go execution is claimed.
+- Reviewer confirms D-U3-4 closed: run [48273259649](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48273259649) on `6b426e6` passed Tests/frontend build, targeted race, Static/vulnerability, Browser contracts, Generated bindings, Linux, Windows and Android. At this handover, darwin/arm64 remained in progress and iOS + WebKit were queued. Reviewer added the X decision note: an unrequested `Content-Encoding: gzip` should be considered separately from transparent transport decompression.
+- Next fix after the failing baseline: make quota operations lock only around state checks/charges, use per-attempt batch identity for callbacks, and reset/cancel an abandoned batch when a fresh renderer begins. Ensure a reset invalidates old URL download contexts and aborts browser-file stages before admitting new items.
+ 
+### 2026-12-09 09:55 UTC state
+
+- Branch `feature/url-import`; parent head `30e0c2307081a73431eb2b9c3cbf99eec3c7c8d7`; item D-U3-5, mutex-contention regression only.
+- Done: D-U3-4 closure reconciled from reviewer note and run 48273259649; added the focused test-first lock contention regression.
+- Left: CI proof for the 100 ms failure; then implement short critical sections + renderer-start batch reset/cancellation, and test stale token rejection. D-U3-6, U3, V, X, T, Sweep and Wrap-up remain.
+- Exact next step: inspect the new test job on this commit; require the named test to fail because begin blocks behind the held acquire lease before changing the budget implementation.
+- Open questions: C-U3-7 awaits owner choice; retain WKWebView/WebKitGTK manual drop checks. Last CI 48273259649 on `6b426e6`: eight non-Apple jobs green; macOS in progress; iOS and WebKit queued. New test-first commit CI: pending.
+- `AGENTS.md checked: Upload/retry task row, Transfers and mounted writes, package contract, TESTING.md, Commands and generated files, Verification`.

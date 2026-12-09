@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"sync"
 	"testing"
 	"time"
 )
@@ -121,5 +122,44 @@ func TestURLImportBatchBudgetCountsBrowserItemsAndBytes(t *testing.T) {
 	budget.end(id)
 	if err := budget.charge(id, 1); !errors.Is(err, errURLImportBatchUnavailable) {
 		t.Fatalf("charge after end = %v, want unavailable", err)
+	}
+}
+
+func TestURLImportBatchAcquireDoesNotHoldMutexForWholeAttempt(t *testing.T) {
+	var budget urlImportBatchBudget
+	id, err := budget.begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, release, err := budget.acquire(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var releaseOnce sync.Once
+	releaseAcquire := func() { releaseOnce.Do(release) }
+	defer releaseAcquire()
+
+	beginResult := make(chan error, 1)
+	go func() {
+		_, beginErr := budget.begin()
+		beginResult <- beginErr
+	}()
+
+	select {
+	case beginErr := <-beginResult:
+		if !errors.Is(beginErr, errURLImportBatchActive) {
+			t.Fatalf("overlapping begin error = %v, want errURLImportBatchActive", beginErr)
+		}
+	case <-time.After(100 * time.Millisecond):
+		releaseAcquire()
+		select {
+		case beginErr := <-beginResult:
+			if !errors.Is(beginErr, errURLImportBatchActive) {
+				t.Fatalf("begin after releasing the attempt error = %v, want errURLImportBatchActive", beginErr)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("begin did not return even after the acquired attempt was released")
+		}
+		t.Fatal("begin blocked behind the whole-download acquire lock for more than 100 ms")
 	}
 }
