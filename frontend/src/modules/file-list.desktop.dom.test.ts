@@ -232,7 +232,7 @@ describe('dragging a row', () => {
     it('does not highlight folder rows for external dragovers when internal drag state is stale', () => {
         const folder = row('folder:design');
         state.dragState = { items: [], parentId: 'source', blocked: new Set(), row: row('file:41') };
-        const payloads = [
+        const payloads: { types: string[]; values: Record<string, string> }[] = [
             { types: ['Files'], values: {} },
             { types: ['text/uri-list'], values: { 'text/uri-list': 'https://cdn.test/lecture.mp4' } },
             { types: ['text/plain'], values: { 'text/plain': 'https://cdn.test/notes.pdf' } },
@@ -654,7 +654,7 @@ it('lets URI-list and plain-URL folder drops bubble to the browser importer', ()
     const bubbledDrop = vi.fn();
     window.addEventListener('drop', bubbledDrop);
     try {
-        const payloads = [
+        const payloads: { types: string[]; values: Record<string, string> }[] = [
             { types: ['text/uri-list'], values: { 'text/uri-list': 'https://cdn.test/lecture.mp4' } },
             { types: ['text/plain'], values: { 'text/plain': 'https://cdn.test/notes.pdf' } },
         ];
