@@ -58,6 +58,23 @@ describe('browser file intake bridge', () => {
         expect(mocks.begin).not.toHaveBeenCalled();
     });
 
+    it('bounds retained browser review sources and releases capacity after discard', async () => {
+        const stages = [];
+        try {
+            for (let index = 0; index < 20; index += 1) {
+                const file = new File([String(index)], `review-${index}.png`, { type: 'image/png' });
+                stages.push(await stageBrowserFileForReview(file));
+            }
+            await expect(stageBrowserFileForReview(new File(['extra'], 'overflow.png')))
+                .rejects.toThrow('The review is limited to 20 items.');
+        } finally {
+            stages.forEach(discardBrowserFileReviewStage);
+        }
+
+        const afterDiscard = await stageBrowserFileForReview(new File(['next'], 'after-discard.png'));
+        expect(takeBrowserFileReviewStage(afterDiscard)).toMatchObject({ kind: 'file' });
+    });
+
     it('streams a File in bounded chunks and preserves byte offsets', async () => {
         const bytes = new Uint8Array(128 * 1024 + 3);
         for (let index = 0; index < bytes.length; index += 1) bytes[index] = index % 251;
