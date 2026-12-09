@@ -1069,3 +1069,12 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Bug hunt: the same Windows daemon/mount step passed in run `48280084965`; run 365 shows context deadline cancellation at 10.26s. The test starts its 10s context before file-backed SQLite schema and staging setup. The prepared test-only correction uses `t.Context()` for setup and a 30s bounded hang guard only for the concurrency assertions; all admission/concurrency assertions remain unchanged.
 - Left: re-read AGENTS.md Commands/Verification and current DIRECTIVE, then push this single-file test correction and inspect Static, Tests/frontend and the Windows test result on the exact new head.
 - Exact next step: run the required pre-push instruction checks, verify the patch/diff, commit and push once; no product behavior or generated bindings changed.
+
+
+### 2026-12-09 12:24 UTC state
+
+- Current head: `01b2aa1e2cd0a1ceb4ba69616a6a169bfe1ae1d0` on `feature/configurable-cache-location`; tree contains only the test-only timeout adjustment in `backend/mountwrite/coordinator_test.go` above the session-start and CI-diagnosis log commits. Working tree clean after syncing the session.
+- Code commit `01b2aa1` moves the operation timeout to after file-backed SQLite and staging setup, uses `t.Context()` and a 30s hang guard. Admission and concurrency assertions were not weakened.
+- CI run 367 `48301164070` is indexed against this exact SHA (created 12:23:57 UTC, currently pending); the immediate check lookup had not yet exposed job results. Prior run 365 `48298038952` on `9f9bfac` passed Tests/frontend, Static/vulnerability, race, bindings, browser, Android and Linux Wails; Windows Wails failed the old 10s test; darwin, iOS and WebKit were pending at last poll.
+- Left: wait for Static/vulnerability and Tests/frontend on exact head `01b2aa1`; inspect Windows daemon/mount tests for this run and record final platform ledger.
+- Exact next step: poll run 367, wait for both mandatory compile/test gates before any further code push; no owner question and no PR status action.
