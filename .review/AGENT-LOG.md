@@ -903,3 +903,11 @@ Run URL: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48255519885
 - Run 348 `48275836171` completed core gates: Tests/frontend PASS, Static/vulnerability PASS, race PASS, bindings PASS, browser PASS, Linux PASS, Android PASS. Windows Wails failed `TestValidateCacheBaseRejectsOverlapWithCurrentCustomCache/same_current_cache_remains_selectable`: Windows resolved path uses a short-name spelling, so string equality missed the same active directory. macOS Wails failed `TestOpenExternalImageFallsBackToBoundedPreviewWhenOriginalExceedsPixelLimit`: test budget 8 MiB was below ImageIO sampled decoder working set. iOS cancelled; WebKit queued; Windows Store skipped.
 - Recovered D-R4-2 draft is stashed separately. Current top fix is the run-348 Windows regression plus macOS fixture; code change uses `os.SameFile(rootInfo, activeInfo)` for active-root identity and gives the image fallback test 32 MiB headroom above current use.
 - Next: push these two small corrections with this handover; require the new CI run to compile and pass Tests/frontend + Static. Then return to D-R4-2 test-first (missing volume across six starts, retained journal + recovered staging root), as directed. No local Go toolchain; CI is the verification source.
+
+
+### 2026-12-09 10:30 UTC state
+
+- Code head `471817014700a03b85076eba3b9094818234beb7`; current item D-R4-2 test-first preparation. START-HERE, README, AGENTS.md, CONTRIBUTING.md, DIRECTIVE and last 20 commits checked; AGENTS.md checked: all.
+- Run 349 `48280084965`: Tests/frontend PASS (Go tests + Go vet); Static/vulnerability PASS; targeted race PASS; bindings PASS; browser PASS; Android PASS. Windows and macOS native cache/auth/media tests PASS; Linux, Windows and macOS packaging still running; WebKit and iOS queued.
+- D-R4-2 test-only patch is local in `backend/datadir/datadir_test.go`: unavailable-volume record remains at zero attempts, six offline-start iterations preserve staged mount data for remount, and permanent invalid-root failures still hit the five-attempt bound. `git diff --check` passes; diff is one test file, 80 additions / 11 deletions; no truncation marker.
+- Next: let run 349 finish without cancelling platform checks; then push D-R4-2 test-only with its own failing CI evidence. Production cleanup fix and architecture/matrix update remain separate and unpushed.
