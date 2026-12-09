@@ -61,9 +61,18 @@ function isSupportedDrag(event: DragEvent) {
     return offered.includes('text/plain') && isFileListTarget(event.target);
 }
 
+function isEditableSurface(target: Element): boolean {
+    if (target.closest('input, textarea, select')) return true;
+    const editable = target.closest('[contenteditable]');
+    if (!editable) return false;
+    // contenteditable is enumerated: the empty value, "true" and "plaintext-only"
+    // enable editing; "false" creates a non-editable island inside an editor.
+    return (editable.getAttribute('contenteditable') ?? '').toLowerCase() !== 'false';
+}
+
 function isFileListTarget(target: EventTarget | null): boolean {
     if (!(target instanceof Element) || !target.closest('#file-list')) return false;
-    return !target.closest('input, textarea, select, [contenteditable="true"]');
+    return !isEditableSurface(target);
 }
 
 function handleDropPayload(event: DragEvent | ClipboardEvent, transfer: DataTransfer | null): void {
