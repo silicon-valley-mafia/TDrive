@@ -657,6 +657,47 @@ describe('drop overlay', () => {
         expect(mocks.notify).not.toHaveBeenCalled();
     });
 
+    it('inherits the nearest valid contenteditable state through invalid values', () => {
+        const list = document.getElementById('file-list')!;
+        state.dragState = {
+            items: [],
+            parentId: 'source',
+            blocked: new Set(),
+            row: document.createElement('div'),
+        };
+
+        const editableHost = document.createElement('div');
+        editableHost.setAttribute('contenteditable', 'true');
+        const inheritedEditor = document.createElement('div');
+        inheritedEditor.setAttribute('contenteditable', 'not-a-valid-state');
+        editableHost.append(inheritedEditor);
+        list.append(editableHost);
+
+        const rejectedFile = new File(['editor bytes'], 'inherited-editor.png', { type: 'image/png' });
+        inheritedEditor.dispatchEvent(fileDrag('dragover', ['Files'], {}, [rejectedFile]));
+        inheritedEditor.dispatchEvent(fileDrag('drop', ['Files'], {}, [rejectedFile]));
+        expect(mocks.captureBrowserFileImport).not.toHaveBeenCalled();
+        expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalled();
+
+        const nonEditableHost = document.createElement('div');
+        nonEditableHost.setAttribute('contenteditable', 'false');
+        const inheritedNonEditor = document.createElement('div');
+        inheritedNonEditor.setAttribute('contenteditable', 'not-a-valid-state');
+        nonEditableHost.append(inheritedNonEditor);
+        list.append(nonEditableHost);
+
+        const acceptedFile = new File(['non-editor bytes'], 'inherited-non-editor.png', { type: 'image/png' });
+        inheritedNonEditor.dispatchEvent(fileDrag('dragover', ['Files'], {}, [acceptedFile]));
+        inheritedNonEditor.dispatchEvent(fileDrag('drop', ['Files'], {}, [acceptedFile]));
+        expect(mocks.captureBrowserFileImport).toHaveBeenCalledOnce();
+        expect(mocks.captureBrowserFileImport).toHaveBeenCalledWith([acceptedFile]);
+
+        vi.advanceTimersByTime(250);
+        expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenCalledOnce();
+        expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenCalledWith([acceptedFile]);
+        expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalledWith([rejectedFile]);
+    });
+
     it('still imports browser URL drops when an internal drag state is stale', () => {
         const list = document.getElementById('file-list')!;
         state.dragState = {
