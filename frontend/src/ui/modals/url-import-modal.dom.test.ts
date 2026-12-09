@@ -78,6 +78,34 @@ describe('mixed URL import review modal', () => {
         expect(onConfirm).toHaveBeenCalledWith([fileItem, dataItem]);
     });
 
+    it('removes a staged File row from the modal payload before confirmation', async () => {
+        const fileItem = {
+            id: 'file-remove',
+            sourceKind: 'file' as const,
+            stage: { id: 'file-remove', token: 'file-remove-token', name: 'remove-me.png', size: 5, sourceKind: 'file' as const },
+            displayName: 'remove-me.png',
+            size: 5,
+        };
+        const urlItem = {
+            id: 'url-keep',
+            url: 'https://cdn.test/keep.mp4',
+            displayName: 'keep.mp4',
+        };
+        urlImportModal.open({ destination: 'Personal', personal: false, items: [fileItem, urlItem] });
+        await settle();
+
+        const removeFile = host.querySelector<HTMLButtonElement>('[aria-label="Remove remove-me.png"]');
+        expect(removeFile).not.toBeNull();
+        removeFile?.click();
+        await settle();
+
+        expect(host.textContent).not.toContain('remove-me.png');
+        expect(host.textContent).toContain('keep.mp4');
+        const confirm = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Queue'));
+        confirm?.click();
+        expect(onConfirm).toHaveBeenCalledWith([urlItem]);
+    });
+
     it('cancels a pending review when the dashboard unmounts', async () => {
         urlImportModal.open({ destination: 'Personal', personal: false, items: [] });
         await settle();

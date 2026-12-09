@@ -1994,4 +1994,13 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: inspect every job from the run triggered by this fourth code commit; fix any code-caused red first, then complete C-U3-7 and proceed to U3 finish/R-U3-3.
 - Open questions: no C-U3-7 policy questions. Native WKWebView/WebKitGTK non-file drop delivery remains unverified. `AGENTS.md` Commands and generated files + Verification reread; directive GO.
 
+### 2026-12-09 14:36 UTC state
+
+- Branch `feature/url-import`; current code head `4761c5cd03f5bba222a415fe31964b09d7e36024`; new four-code-commit batch is at commit 1/4 after this test-only regression.
+- Done: added mounted-modal coverage proving a staged File row can be removed from the modal payload before confirmation, leaving a URL row selected. The existing mixed modal test already covers URL removal; this covers the separate staged-source removal branch.
+- Last CI `48325124145` is still running on `4761c5c`; no job failures reported at last check. Exact job matrix remains to inspect.
+- Exact next step: inspect run `48325124145` frontend/typecheck/lint/Vitest and all other jobs; continue C-U3-7 lifecycle review, then address any code-caused red before committing more code.
+- Open questions: none on owner policy. WKWebView/WebKitGTK native non-file delivery remains unverified. `AGENTS.md` Upload/retry task row, Commands and generated files, Verification and TESTING.md checked; directive GO.
+
+
 
