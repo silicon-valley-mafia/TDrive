@@ -611,3 +611,14 @@ Owner (Deepesh, 18:11 IST): workflows must run at most once per 4 code commits. 
 - `CreateCacheDir` / `RemoveCacheDirIfSame` design is sound: random 128-bit names, 0700, root-relative create, post-create identity + volume + selection revalidation, fail-closed on volume change, identity-checked delete. Imports present (`crypto/rand`, `encoding/hex`, `errors`, `strings`) - compiles.
 - **NIT N-W-B1-1 (gofmt gate):** `backend/datadir/datadir.go` has TWO blank lines between the end of `RemoveCacheDirIfSame` and the `// removeCacheDirOnRoot` comment. gofmt collapses that to one, so the static job's gofmt check will fail on the CI-triggering 4th commit. Fold the fix into that commit (delete one blank line) - no extra commit, no extra CI run.
 - Reminder for commit 4/4: it is the CI-triggering HEAD, so it must NOT carry `[skip ci]`, and nothing else may be pushed on top of it in the same push.
+
+## 2026-12-09 18:05 UTC - reviewer: W-18 CI (`0916dc2`, run 48366084536) red on Windows only - TEST defect [skip ci]
+
+- Job "Wails build (windows/amd64)" step "Run daemon, mount, and folder-download tests": 3 FAILs in `backend/daemon/cache_location_test.go`:
+  - `TestDaemonLoadsSharedCacheLocationPreferenceBeforeWritingCacheFiles` (:97)
+  - `TestDaemonRestartSwitchesDefaultCacheToPersistedCustomLocation` (:201)
+  - `TestDaemonSwitchesCustomCacheBackToDefault` (:295)
+- Cause: got `C:\Users\runneradmin\...\TDrive`, want `C:\Users\RUNNER~1\...\TDrive`. Same folder - the runner's `TEMP` (so `t.TempDir()`) uses the 8.3 short name; the product canonicalises the base with `filepath.EvalSymlinks` (`datadir/cache_location.go:137`), which expands it to the long name. The test compares `filepath.Clean` strings, so it can only pass where there are no short names (Linux/macOS). Product behaviour is correct.
+- Fix (test only): build `want` from the canonical base, the way `datadir/datadir_test.go:932` already does - `canonical, err := filepath.EvalSymlinks(selectedBase)` (base must exist; it does after selection) and compare against `filepath.Join(canonical, "TDrive")`. Better: one helper `sameDir(t, a, b)` that EvalSymlinks both sides (or `os.SameFile` on Stat results) and use it at all 3 sites plus any other path-equality assert in this file.
+- Everything else in that run was green (tests+frontend, static, race, bindings, Android); Linux Wails still running when checked.
+- Fold into your next CI-triggering commit (4-commit budget); no separate run needed.
