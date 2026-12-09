@@ -2579,7 +2579,11 @@ func TestLoadCustomCacheLocationFailsClosedForMalformedPreference(t *testing.T) 
 		t.Fatal(err)
 	}
 	configPath := filepath.Join(configDir, CacheLocationConfigName)
-	wantConfigPath := canonicalPathWithMissingLeafForTest(t, configPath)
+	// This existing regular file is preserved verbatim by the fail-closed setter.
+	wantConfigPath, err := filepath.Abs(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(configPath, []byte(`{"base":`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -2653,7 +2657,11 @@ func TestLoadCustomCacheLocationRejectsRelativeBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	configPath := filepath.Join(configDir, CacheLocationConfigName)
-	wantConfigPath := canonicalPathWithMissingLeafForTest(t, configPath)
+	// The existing regular preference file retains its absolute caller spelling.
+	wantConfigPath, err := filepath.Abs(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if err := LoadCustomCacheLocation(); err == nil || !strings.Contains(err.Error(), "must be absolute") {
 		t.Fatalf("relative cache preference error = %v, want an absolute-path validation error", err)
