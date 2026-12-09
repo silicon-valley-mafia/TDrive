@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import { state } from '../state';
 import DropOverlay from '../ui/transfers/DropOverlay.svelte';
@@ -24,6 +24,53 @@ import { MAX_URL_IMPORT_TEXT_BYTES, MAX_URL_IMPORT_URL_BYTES } from './url-impor
 import { noteNativeFileDrop, resetNativeFileDropState } from './native-file-drop-state';
 
 let disposeDropOverlay: (() => void) | undefined;
+type TrackedDragListener = {
+    target: EventTarget;
+    type: string;
+    listener: EventListenerOrEventListenerObject;
+    capture: boolean;
+};
+const activeDragListeners: TrackedDragListener[] = [];
+const originalAddEventListener = EventTarget.prototype.addEventListener;
+const originalRemoveEventListener = EventTarget.prototype.removeEventListener;
+
+function listenerCapture(options?: boolean | AddEventListenerOptions): boolean {
+    return typeof options === 'boolean' ? options : Boolean(options?.capture);
+}
+
+beforeAll(() => {
+    vi.spyOn(EventTarget.prototype, 'addEventListener').mockImplementation(function (
+        this: EventTarget,
+        type: string,
+        listener: EventListenerOrEventListenerObject | null,
+        options?: boolean | AddEventListenerOptions,
+    ) {
+        if ((type === 'dragover' || type === 'drop') && listener) {
+            activeDragListeners.push({ target: this, type, listener, capture: listenerCapture(options) });
+        }
+        originalAddEventListener.call(this, type, listener, options);
+    });
+    vi.spyOn(EventTarget.prototype, 'removeEventListener').mockImplementation(function (
+        this: EventTarget,
+        type: string,
+        listener: EventListenerOrEventListenerObject | null,
+        options?: boolean | EventListenerOptions,
+    ) {
+        if ((type === 'dragover' || type === 'drop') && listener) {
+            const capture = listenerCapture(options);
+            const index = activeDragListeners.findIndex((entry) =>
+                entry.target === this && entry.type === type && entry.listener === listener && entry.capture === capture,
+            );
+            if (index >= 0) activeDragListeners.splice(index, 1);
+        }
+        originalRemoveEventListener.call(this, type, listener, options);
+    });
+});
+
+afterAll(() => {
+    vi.restoreAllMocks();
+});
+
 let overlayComponent: Record<string, unknown> | null = null;
 
 function fileDrag(type: string, kinds: string[], values: Record<string, string> = {}, files: File[] = [], itemFiles: File[] = files) {
@@ -105,6 +152,10 @@ describe('drop overlay', () => {
         vi.useRealTimers();
         state.activeChannel = null;
         state.folderPath = [];
+        expect(activeDragListeners.map(({ type, target }) => ({
+            type,
+            target: target === window ? 'window' : target === document ? 'document' : 'element',
+        }))).toEqual([]);
     });
 
     it('routes clipboard File bytes and item-only File pastes through the shared importer', () => {
