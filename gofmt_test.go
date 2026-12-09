@@ -5,6 +5,7 @@ import (
 	"go/format"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -43,6 +44,8 @@ func TestReviewedGoFilesRemainGofmtClean(t *testing.T) {
 					start := max(line-2, 0)
 					sourceEnd := min(line+4, len(sourceLines))
 					formattedEnd := min(line+4, len(formattedLines))
+					t.Logf("formatter toolchain: %s", runtime.Version())
+					t.Logf("%s first mismatch line %d: source=%q gofmt=%q", relativePath, line+1, sourceLines[line], formattedLines[line])
 					t.Logf("%s source lines %d-%d:\n%s", relativePath, start+1, sourceEnd, bytes.Join(sourceLines[start:sourceEnd], []byte("\n")))
 					t.Logf("%s gofmt lines %d-%d:\n%s", relativePath, start+1, formattedEnd, bytes.Join(formattedLines[start:formattedEnd], []byte("\n")))
 					break
