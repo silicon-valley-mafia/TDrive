@@ -650,6 +650,28 @@ describe('drop overlay', () => {
         expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalled();
     });
 
+    it('keeps the internal row-move sentinel authoritative when Files is also offered', () => {
+        const list = document.getElementById('file-list')!;
+        state.dragState = {
+            items: [],
+            parentId: 'source',
+            blocked: new Set(),
+            row: document.createElement('div'),
+        };
+        const file = new File(['image bytes'], 'row-move-payload.png', { type: 'image/png' });
+        const values = { 'text/plain': 'tdrive-move' };
+        const types = ['Files', 'text/plain'];
+        const dragover = fileDrag('dragover', types, values, [file]);
+        list.dispatchEvent(dragover);
+        expect(dragover.defaultPrevented).toBe(true);
+
+        const dropped = fileDrag('drop', types, values, [file]);
+        list.dispatchEvent(dropped);
+        expect(dropped.defaultPrevented).toBe(false);
+        expect(mocks.captureBrowserFileImport).not.toHaveBeenCalled();
+        expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalled();
+    });
+
     it('imports Mozilla URL drops while an internal drag state is stale', () => {
         const list = document.getElementById('file-list')!;
         state.dragState = {
