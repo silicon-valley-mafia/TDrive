@@ -273,6 +273,9 @@ export function activateDropOverlay(): () => void {
     };
     const onDrop = (event: DragEvent) => {
         hide();
+        // TDrive's own row-move gesture uses text/plain="tdrive-move". Its
+        // target list handler owns that drop; never classify it as browser data.
+        if (state.dragState) return;
         handleDropPayload(event, event.dataTransfer);
     };
     const onPaste = (event: ClipboardEvent) => handleDropPayload(event, event.clipboardData);

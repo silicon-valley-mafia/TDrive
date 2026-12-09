@@ -148,7 +148,14 @@ func TestBrowserFileImportStageCleansWhenTransferContextIsCanceled(t *testing.T)
 	if !ok {
 		t.Fatal("stage was not registered")
 	}
+	if got, err := store.write(token, 0, base64.StdEncoding.EncodeToString([]byte("part")), nil, nil); err != nil || got != 4 {
+		t.Fatalf("partial staging write = %d, %v; want 4 bytes", got, err)
+	}
 	dir := stage.dir
+	partialBytes, err := os.ReadFile(stage.path)
+	if err != nil || string(partialBytes) != "part" {
+		t.Fatalf("partial stage bytes = %q, %v; want part", partialBytes, err)
+	}
 	cancel()
 	select {
 	case <-finished:

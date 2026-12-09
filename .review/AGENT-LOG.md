@@ -1516,3 +1516,21 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: inspect all jobs for the new CI run and fix any code-caused failure first; then write `### Bug hunt U3` after cancellation/cleanup cases are checked. Open QUESTION: WKWebView and WebKitGTK non-file drop delivery remains unproven; keep their platform manual tests for Wrap-up.
 - Last CI: `48263604039`, 7 jobs green (Browser, Android, race, Windows, Generated bindings, Static/vuln, Linux); frontend test/build failed only on obsolete HTML-size expectation; iOS, macOS and WebKit jobs were in progress at time of writing. New code CI result: pending at commit creation.
 - `AGENTS.md checked: Commands and generated files + Verification`.
+
+
+### U3 internal row-move drop guard and partial-stage cancellation 2026-12-09 09:04 UTC
+
+- Bug hunt found an internal drag interaction: TDrive row moves set `text/plain` to `tdrive-move`. Valid folder drops are stopped by `file-list.ts`, but an invalid row-move drop can bubble to the window-level browser importer while `state.dragState` is still active; the importer then treats the sentinel as an unsupported browser payload and displays an unrelated warning. The drop-overlay window handler now leaves all drops to the active internal row drag; added a DOM regression proving the sentinel drop is not prevented, imported or warned on.
+- Strengthened `TestBrowserFileImportStageCleansWhenTransferContextIsCanceled` to write and read an actual partial chunk (`part`) before canceling. The test then waits for the stage finish callback and confirms both the partial stage directory and token registration are removed. This exercises cleanup mid-transfer, not just cleanup of an empty stage.
+- CI run `48265440505` on `682a4c7d827e56af7d4ae5f85cfebbbad79c75fa` at this snapshot: Tests/frontend build **success** (typecheck, lint, coverage, build, Go tests and Go vet); Generated bindings **success**; Static/vulnerability analysis **success**; Browser frontend contracts **success**; Android **success**; targeted race detector **success**; Linux Wails app **success** with AppImage packaging in progress; Windows Wails app **in progress**; WebKit media contracts **queued**; iOS **queued**; macOS **queued**. Workflow had not completed overall.
+- Existing partial-import wording change reuses `Some dropped items were skipped`, already used elsewhere; no new translation key or generated binding. The U3 path does not create object URLs (a source grep over `frontend/src` remains empty), so there is no object URL to revoke.
+- The `EndURLImportBatch` regression in the previous commit passed in the Go test step. Shutdown still drains tracked transfers before `Engine.Close`; logout drains them before clearing user data. Remaining U3 bug-hunt cases: batch-end racing an in-flight begin, cancel while browser chunks are being written, app quit/logout during staging, duplicate URL imports and disk-full writes. Do not claim platform behavior for WKWebView/WebKitGTK until manual checks.
+
+### 2026-12-09 09:04 UTC state
+
+- Branch `feature/url-import`; base head: `682a4c7d827e56af7d4ae5f85cfebbbad79c75fa`; this push adds the internal row-move drop guard and a partial-chunk cancellation regression.
+- Item: U3 bug-hunt sub-step. Done: internal `tdrive-move` drops no longer reach browser-payload classification; stage cancellation test now proves cleanup after bytes have been written. Previous U3 commit's HTML extraction, native-path precedence, batch-scoped abort and partial-warning checks passed the core CI test job.
+- Left: CI for this code head, remaining U3 concurrency and disk-failure bug hunt, then T translations, combined U1-U3 sweep and Wrap-up. U3 is not complete.
+- Exact next step: verify all jobs of the new CI run; then close the batch-end/begin race or document why the serialized bridge lifecycle excludes it, and test disk-full/cancel cleanup. Open QUESTIONs: non-file URL/HTML delivery on WKWebView and WebKitGTK remains unproven; retain platform manual checks.
+- Last CI: `48265440505`, core frontend/Go tests+vet, browser contracts, Android, static, generated bindings and race detector all green; Linux/Windows builds were still in progress, WebKit/iOS/macOS queued. New code CI result: pending at commit creation.
+- `AGENTS.md checked: Commands and generated files + Verification`.

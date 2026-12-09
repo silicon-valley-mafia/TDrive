@@ -448,6 +448,25 @@ describe('drop overlay', () => {
         stop();
     });
 
+    it('does not consume internal row-move drops as browser payloads', () => {
+        const list = document.getElementById('file-list')!;
+        state.dragState = {
+            items: [],
+            parentId: 'source',
+            blocked: new Set(),
+            row: document.createElement('div'),
+        };
+        const dropped = fileDrag('drop', ['text/plain'], { 'text/plain': 'tdrive-move' });
+
+        list.dispatchEvent(dropped);
+
+        expect(dropped.defaultPrevented).toBe(false);
+        expect(mocks.importURLsForCurrentFolder).not.toHaveBeenCalled();
+        expect(mocks.importDataURLForCurrentFolder).not.toHaveBeenCalled();
+        expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalled();
+        expect(mocks.notify).not.toHaveBeenCalled();
+    });
+
     it('ignores in-app row drags and hides immediately on drop', () => {
         window.dispatchEvent(fileDrag('dragover', ['text/plain']));
         expect(overlay().hidden).toBe(true);
