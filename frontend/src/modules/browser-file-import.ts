@@ -244,7 +244,7 @@ function createBrowserFileReviewStage(
     size: number,
     sourceKind: BrowserFileReviewStage['sourceKind'],
 ): BrowserFileReviewStage {
-    if (browserFileReviewSources.size >= 20) throw new Error('The import list is limited to 20 URLs.');
+    if (browserFileReviewSources.size >= 20) throw new Error('The review is limited to 20 items.');
     const id = newBrowserFileReviewToken();
     return { id, token: id, name, size, sourceKind };
 }

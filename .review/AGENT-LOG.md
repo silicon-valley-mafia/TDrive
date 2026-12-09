@@ -1977,3 +1977,12 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: change the browser review source-cap message to the generic wording, record it in Strings to localize, and include the state entry in that fourth code commit so CI runs on the completed batch.
 - Last CI `48321415193`: Tests/frontend failed on the known progress event `unknown` type (fixed in `953cdaf`); Generated bindings, Android, WebKit media and Static passed; race, Browser contracts, Linux, Windows, Darwin and iOS still require final result inspection.
 - Open questions: none on owner policy; manual WebKitGTK/WKWebView non-file drop delivery remains unverified. `AGENTS.md` Commands and generated files + Verification reread; State: GO.
+
+### 2026-12-09 14:23 UTC state
+
+- Code head before this push: `1b280eea24f245e3526ab443552cf5ba101ae390`; this is code commit 4/4 since CI run `48321415193`. The push updates the browser review source-cap error to `The review is limited to 20 items.` so File/data-URI limits are not mislabeled as URL limits.
+- Done: source-map bound regression, mounted mixed review modal test, and progress-event payload normalization; translation queue now includes `The review is limited to 20 items.`
+- Left: inspect the newly triggered four-commit CI batch, fix any code-caused failures first, then complete C-U3-7 review/cancel behavior and U3 drag-state sweep.
+- Exact next step: inspect every job for the CI run created by this push, especially Typecheck, Vitest coverage and Browser contracts; record the final job matrix before another code commit.
+- Last CI `48321415193`: frontend Typecheck failed only at the progress-event `unknown` conversion (fixed in `953cdaf`); Generated bindings, Android, WebKit media, Static, targeted race and Browser contracts passed; Linux and Windows still running, iOS in progress and Darwin queued at last check. State: GO.
+
