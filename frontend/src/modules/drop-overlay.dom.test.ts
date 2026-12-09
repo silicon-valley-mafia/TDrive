@@ -634,6 +634,26 @@ describe('drop overlay', () => {
         }
     });
 
+    it('does not import Files drops carrying the private marker without text/plain', async () => {
+        const list = document.getElementById('file-list')!;
+        state.dragState = null;
+        const file = new File(['internal row bytes'], 'must-not-import.png', { type: 'image/png' });
+        const types = ['Files', 'application/x-tdrive-row-move'];
+        const values = { 'application/x-tdrive-row-move': '1' };
+
+        list.dispatchEvent(fileDrag('dragover', types, values, [file]));
+        await vi.advanceTimersByTimeAsync(20);
+        expect(overlay().hidden).toBe(true);
+
+        list.dispatchEvent(fileDrag('drop', types, values, [file]));
+        expect(mocks.captureBrowserFileImport).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(300);
+        expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalled();
+        expect(mocks.importURLsForCurrentFolder).not.toHaveBeenCalled();
+        expect(mocks.importDataURLForCurrentFolder).not.toHaveBeenCalled();
+        expect(mocks.notify).not.toHaveBeenCalled();
+    });
+
     it('does not consume internal row-move drops as browser payloads', () => {
         const list = document.getElementById('file-list')!;
         state.dragState = {
