@@ -2210,3 +2210,10 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - `AGENTS.md`, `CONTRIBUTING.md`, `.review/START-HERE.md`, `.review/DIRECTIVE.md`, `.review/README.md`, `TESTING.md`, and transfers/mounts architecture checked; directive State: GO. Latest reviewer entry remains 15:45 UTC F-CI; no newer DEFECT.
 - The four failing checks asserted event cancellation, not import outcome. Corrected tests now prove outside/editor/no-drive/virtual/sentinel cases never capture browser File bytes or enqueue an import; active file-list positive cases remain.
 - Exact next step: inspect the drop-payload parser's handling of simultaneous `Files` + non-sentinel `text/plain`, add one focused stale-state regression if the parser contract supports it (code batch 2/4), then continue the four-commit batch before the next CI trigger. Apple/WebKit remain unverified.
+### 2026-12-09 16:23 UTC state
+
+- Code head `dc67479a0b091259ed0442b5f6197017f7ed9fee`; U3/R-U3-3 red-batch correction is code commit 1/4 (`6bbeea7`, cancellation-flag oracle removal) and code commit 2/4 (`dc67479`, stale File + non-sentinel `text/plain` metadata still imports actual File bytes).
+- CI run `48344887976` core lanes: Windows, Linux/AppImage, Browser contracts, race, Android, static/vulnerability and generated bindings passed; frontend coverage failed the four now-corrected negative `defaultPrevented` assertions; typecheck/lint passed. Darwin, iOS and WebKit remain queued, not passed.
+- `drop-payload.ts` inspection confirms FileList and file-kind DataTransfer.items are evaluated before string metadata. New mixed-payload regression verifies File bytes beat a `text/plain` preview and do not call URL import.
+- Reviewer latest remains 15:45 UTC F-CI; no newer DEFECT; directive State: GO. `AGENTS.md`, `CONTRIBUTING.md`, `TESTING.md` and transfers/mounts architecture were reread in this session.
+- Exact next step: add the stale-`dragState` item-only File drop regression (Files type + empty FileList + file-kind DataTransfer.items), then add one final focused boundary case before batch code commit 4/4 triggers CI.
