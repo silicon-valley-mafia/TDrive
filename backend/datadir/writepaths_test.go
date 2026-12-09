@@ -643,3 +643,73 @@ func TestWritePathHarnessMeasuresSmallUploadDefaultAndCustom(t *testing.T) {
 	}
 }
 
+func TestWritePathHarnessMeasuresMultipartUploadDefaultAndCustom(t *testing.T) {
+	sourcePath := filepath.Join(t.TempDir(), "multipart-upload.bin")
+	payload := []byte("multipart upload payload")
+	if err := os.WriteFile(sourcePath, payload, 0o600); err != nil {
+		t.Fatalf("create multipart upload source: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		custom bool
+	}{
+		{name: "default cache"},
+		{name: "custom cache", custom: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			report, err := runWritePathScenario(t, tc.custom, func(*writePathHarness) error {
+				service := newWritePathUploadService(t)
+				service.MaxUploadBytes = 4
+				uploaded, err := service.Upload(
+					context.Background(),
+					writePathUploadChannelID,
+					[]string{sourcePath},
+					[]string{""},
+					false,
+				)
+				if err != nil {
+					return fmt.Errorf("upload multipart plaintext source: %w", err)
+				}
+				if len(uploaded) != 1 || uploaded[0].Size != int64(len(payload)) {
+					return fmt.Errorf("uploaded metadata = %+v; want one %d-byte multipart file", uploaded, len(payload))
+				}
+				parts, err := projection.MultipartParts(service.DB, writePathUploadChannelID, int64(uploaded[0].MsgID))
+				if err != nil {
+					return fmt.Errorf("resolve multipart parts: %w", err)
+				}
+				wantSizes := []int64{4, 4, 4, 12}
+				if len(parts) != len(wantSizes) {
+					return fmt.Errorf("multipart parts = %d, want %d: %+v", len(parts), len(wantSizes), parts)
+				}
+				var total int64
+				for i, part := range parts {
+					if part.Size != wantSizes[i] {
+						return fmt.Errorf("part %d size = %d, want %d", i, part.Size, wantSizes[i])
+					}
+					total += part.Size
+				}
+				if total != int64(len(payload)) {
+					return fmt.Errorf("multipart stored bytes = %d, want %d", total, len(payload))
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(report.unknown) != 0 {
+				t.Fatalf("unclassified write paths: %v", report.unknown)
+			}
+			if len(report.deltas) != 0 {
+				t.Fatalf("multipart upload created or changed temporary/cache files: %+v", report.deltas)
+			}
+			if len(report.removed) != 0 {
+				t.Fatalf("multipart upload removed pre-existing files: %+v", report.removed)
+			}
+			if len(report.events) != 0 {
+				t.Fatalf("plain multipart upload emitted staging/cache write events: %+v", report.events)
+			}
+		})
+	}
+}
+

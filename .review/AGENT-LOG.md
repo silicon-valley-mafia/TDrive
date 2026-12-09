@@ -1315,3 +1315,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Last CI run 385 `48341846881` on `3c4e710`: Tests/frontend PASS, Static PASS, Browser PASS, Android PASS, Generated bindings PASS, Linux PASS, targeted race PASS; Windows FAIL only on `TestResumeStoreInCacheUsesSelectedCacheRootAndCleansOnClose` POSIX 0700 assertion (guard is in `673607e`); Darwin/iOS/WebKit remained queued at last poll. New batch CI must validate the guard and W-01/W-B4 changes.
 - Exact next step: inspect the new exact-head CI run, prioritize any red Windows failure, then continue W-02 multi-part upload and W-03 encrypted/plain staging scenarios. No generated bindings changed; no workflow run was manually triggered.
 
+
+### 2026-12-09 16:13 UTC state
+
+- Head before this push: `c979884174b3a68d5e9e4b645b430102ce0b112d`; REVIEW/DIRECTIVE re-read: GO, no new DEFECT; START-HERE CI budget and handover rules followed.
+- W-02 batch commit 1/4 adds a real plaintext multipart `Service.Upload` scenario under default and custom cache roots; a small part-size override drives four resumable parts, `projection.MultipartParts` verifies the 4/4/4/4 byte segments, and the write-path harness asserts no cache/temp file deltas or telemetry events. The source is created before the snapshots.
+- Run 388 `48345813216` is active on W-01 head `c979884`; Tests/frontend and Static were in progress at last poll, as were browser, bindings, Linux/Windows/Android and race; Darwin/iOS/WebKit queued. No run result claimed yet.
+- Exact next step: inspect W-01 on run 388's Tests/Static jobs; then add W-03 encrypted-vs-plain location/size tests. No production code or generated bindings changed; commit carries `[skip ci]`.
+
