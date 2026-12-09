@@ -135,7 +135,7 @@ func IsWindowsReservedComponent(component string) bool {
 	}
 	stem = strings.ToUpper(stem)
 	switch stem {
-	case "CON", "PRN", "AUX", "NUL", "CLOCK$":
+	case "CON", "PRN", "AUX", "NUL", "CLOCK$", "CONIN$", "CONOUT$":
 		return true
 	}
 	characters := []rune(stem)

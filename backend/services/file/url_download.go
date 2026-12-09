@@ -17,7 +17,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
+
+	"TDrive/backend/mountpath"
 )
 
 const (
@@ -465,12 +468,32 @@ func safeURLDownloadFilename(disposition string, source *url.URL) string {
 	if disposition != "" {
 		_, params, err := mime.ParseMediaType(disposition)
 		if err == nil {
+			// ParseMediaType applies RFC 2231 decoding to filename*.
 			name = params["filename*"]
-			if name == "" { name = params["filename"] }
+			if name == "" {
+				name = params["filename"]
+			}
 		}
 	}
-	if name == "" && source != nil { name = path.Base(source.Path) }
-	if decoded, err := url.PathUnescape(name); err == nil { name = decoded }
+
+	fallback := ""
+	if source != nil {
+		// url.URL.Path is already percent-decoded by url.Parse.
+		fallback = path.Base(source.Path)
+	}
+	if name == "" {
+		name = fallback
+	}
+	if safe := sanitizeURLDownloadFilename(name); safe != "" {
+		return safe
+	}
+	if fallback != "" && name != fallback {
+		return sanitizeURLDownloadFilename(fallback)
+	}
+	return ""
+}
+
+func sanitizeURLDownloadFilename(name string) string {
 	name = strings.ReplaceAll(name, "\\", "/")
 	name = path.Base(name)
 	name = strings.Map(func(r rune) rune {
@@ -478,27 +501,25 @@ func safeURLDownloadFilename(disposition string, source *url.URL) string {
 		case '<', '>', '"', '|', '?', '*':
 			return '_'
 		}
-		if r < 0x20 || r == 0x7f || r == ':' || r == '/' || r == '\\' {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == ':' || r == '/' || r == '\\' {
 			return -1
 		}
 		return r
 	}, name)
 	name = strings.TrimRight(strings.TrimSpace(name), ". ")
-	if name == "" || name == "." || name == ".." { return "" }
+	if name == "" || name == "." || name == ".." {
+		return ""
+	}
+
 	stem := name
 	if firstDot := strings.IndexByte(stem, '.'); firstDot >= 0 {
 		stem = stem[:firstDot]
 	}
-	stem = strings.ToUpper(strings.TrimRight(strings.TrimSpace(stem), ". "))
-	switch stem {
-	case "CON", "PRN", "AUX", "NUL",
-		"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-		"COM¹", "COM²", "COM³",
-		"CONIN$", "CONOUT$",
-		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-		"LPT¹", "LPT²", "LPT³":
+	stem = strings.TrimRight(strings.TrimSpace(stem), ". ")
+	if mountpath.IsWindowsReservedComponent(stem) {
 		name = "_" + name
 	}
+
 	if len(name) > 180 {
 		ext := filepath.Ext(name)
 		base := strings.TrimSuffix(name, ext)

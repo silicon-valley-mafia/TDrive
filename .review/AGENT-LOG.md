@@ -1792,3 +1792,20 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: patch `backend/services/file/url_download.go` and `backend/mountpath/path.go` with the existing test expectations; run focused Go tests per TESTING/AGENTS and inspect the full diff before commit.
 - Open questions: none for D7. C-U3-7 remains next (Settings default review; immediate mode selectable); main frontend test failure from run `48294438513` is that independent review-modal regression. 
 - `AGENTS.md checked: all; Transfers and mounted-writes architecture, file service package contract, and TESTING.md read.`
+
+### D-U3-7 sanitizer correction 2026-12-09 12:14 UTC
+
+- Test-first baseline: CI run [48294438513](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48294438513) on `b07e168`. Race, Linux and Windows Go test jobs failed the D7 expectations: bidi RLO/isolate and C1 controls remained; a name cleaned to empty did not fall back; URL device-name handling missed shared `CLOCK$`; RFC 2231 `filename*` was decoded twice; browser File and data-URI stage names retained bidi/C1 runes. The test-only commit also extends mountpath alias tests for `CONIN$`/`CONOUT$`.
+- The main Tests/frontend job failed separately in frontend coverage at `transfers.dom.test.ts:1664`: the C-U3-7 test expected `openURLImportModal` once but it was called zero times. That is the preserved test-first C-U3-7 baseline, not a D7 backend failure. Static/vulnerability, generated bindings, Browser contracts and Android passed; Darwin, iOS and WebKit were cancelled; Windows Store sideload skipped.
+- URL filename sanitation now drops runes classified by `unicode.IsControl` or `unicode.Bidi_Control`, retains underscore replacement for `<>"|?*`, and routes reserved-name checks through `mountpath.IsWindowsReservedComponent`. Added `CONIN$`/`CONOUT$` to that one shared list; the package is standalone and introduces no import cycle.
+- If a Content-Disposition name cleans to empty, the sanitizer retries the URL path basename. `mime.ParseMediaType` already decodes RFC 2231 `filename*`, and `url.URL.Path` is already decoded, so the redundant second `PathUnescape` was removed (R-U3-8).
+- `SafeURLImportDisplayName` remains the shared sanitizer for direct browser-file and data-URI staging names. The new integration-level test covers both entry paths. No local Go or gofmt execution is claimed.
+ 
+### 2026-12-09 12:14 UTC state
+
+- Branch `feature/url-import`; parent head `09c107757901749889736a524315509eac7a7ce0`; active item D-U3-7 implementation, including optional R-U3-8.
+- Done: test-first failures recorded from run `48294438513`; URL sanitizer and shared mountpath reserved-name code updated; browser/data-URI staging still routes through the exported shared name sanitizer.
+- Left: CI on this code head; any D7 code-caused red job is first. C-U3-7 remains queue item 1b after D7.
+- Exact next step: inspect every job on the implementation head; confirm the Unicode, fallback, shared device-name and single-decode regressions pass in race/Linux/Windows.
+- Open questions: the separate C-U3-7 frontend review-modal baseline from run `48294438513`; WKWebKit delivery and remaining V/X/T/sweep work remain.
+- `AGENTS.md checked: Commands and generated files + Verification; reviewer directive GO.`
