@@ -1168,3 +1168,12 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Recovered W-harness restoration commit `78483b4` (test-only datadir override restoration, `[skip ci]`), the first code commit in the next 4-code-commit batch. No CI result is claimed for this commit.
 - AGENTS.md checked: all. START-HERE, CONTRIBUTING, DIRECTIVE, README, latest AGENT-LOG and REVIEW checked. State GO; no PR-level actions taken.
 - Exact next step: re-read the task-specific architecture guides and inspect W-B1 video-thumbnail workspace callers/tests; add a test-only regression proving thumbnail workspace placement under the selected cache root before changing production code. Current next code-batch count: 1/4. Last CI run: 372 / `48308381057` (9 PASS, 2 CANCELLED, 1 SKIPPED; no failed job).
+
+### 2026-12-09 14:00 UTC state
+
+- Head before this push: `fefbeeb0f588f5beeae934d6e26a517b8321955b`; fetched/rebased immediately before the write; DIRECTIVE remains GO and REVIEW.md has no entry newer than 12:58 UTC.
+- Item W-B1, test-first step: added media regressions requiring video-thumbnail workspaces to live directly under the selected TDrive cache directory and to fail closed when the selected-volume marker changes.
+- Expected pre-fix behavior: the placement test rejects the current `os.MkdirTemp("", ...)` OS-temp workspace; the unavailable-volume test rejects the current unchecked OS-temp fallback. Tests were authored but not executed locally.
+- Left: secure cache-root directory creation/removal API, Unix mpv session workspace conversion, cache-root stale sweep, and architecture-note updates.
+- Exact next step: implement and test a pinned-root `datadir.CreateCacheDir` API; then wire both media workspace owners through it. Code batch count 2/4 (`78483b4` + this test-only commit). Last CI: run 372 / `48308381057` (9 PASS, 2 CANCELLED, 1 SKIPPED; no failed job).
+

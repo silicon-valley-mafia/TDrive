@@ -127,6 +127,47 @@ func TestVideoThumbnailerRecreatesWorkspaceRemovedByAnotherProcess(t *testing.T)
 	}
 }
 
+func TestVideoThumbnailerWorkspaceUsesSelectedCacheDirectory(t *testing.T) {
+	cacheBase := t.TempDir()
+	datadir.SetCache(cacheBase)
+	t.Cleanup(func() { datadir.SetCache("") })
+
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve selected cache directory: %v", err)
+	}
+	thumbs := newVideoThumbnailer(testVideoThumbSession(), nil, &recordingVideoThumbGenerator{available: true})
+	t.Cleanup(thumbs.Close)
+
+	workspace, err := thumbs.ensureDir()
+	if err != nil {
+		t.Fatalf("create video thumbnail workspace: %v", err)
+	}
+	if got := filepath.Dir(workspace); got != cacheDir {
+		t.Fatalf("video thumbnail workspace parent = %q, want selected cache directory %q", got, cacheDir)
+	}
+}
+
+func TestVideoThumbnailerWorkspaceFailsClosedWhenSelectedVolumeIsUnavailable(t *testing.T) {
+	cacheBase := t.TempDir()
+	markerPath := filepath.Join(cacheBase, datadir.CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte("selected-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	datadir.SetCustomCache(cacheBase, "selected-volume-token")
+	t.Cleanup(func() { datadir.SetCache("") })
+	if err := os.WriteFile(markerPath, []byte("replacement-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	thumbs := newVideoThumbnailer(testVideoThumbSession(), nil, &recordingVideoThumbGenerator{available: true})
+	t.Cleanup(thumbs.Close)
+	if workspace, err := thumbs.ensureDir(); err == nil {
+		t.Fatalf("created plaintext thumbnail workspace %q after selected volume identity changed", workspace)
+	}
+}
+
+
 func TestSweepStaleVideoThumbnailDirsIsolatedByDataProfile(t *testing.T) {
 	root := t.TempDir()
 	profileA := filepath.Join(root, "profile-a")
