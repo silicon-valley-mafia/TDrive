@@ -126,6 +126,36 @@ describe('drop overlay', () => {
         ]);
     });
 
+    it('does not import URI-list drops without an active drive or from a virtual view', () => {
+        const list = document.getElementById('file-list')!;
+        const values = { 'text/uri-list': 'https://cdn.test/not-here.mp4' };
+        state.activeChannel = null;
+        const noDrive = fileDrag('drop', ['text/uri-list'], values);
+        list.dispatchEvent(noDrive);
+        expect(noDrive.defaultPrevented).toBe(false);
+        expect(mocks.importURLsForCurrentFolder).not.toHaveBeenCalled();
+
+        state.activeChannel = { id: 1, title: 'Personal', kind: 'personal' };
+        state.virtualView = 'photos';
+        const virtual = fileDrag('drop', ['text/uri-list'], values);
+        list.dispatchEvent(virtual);
+        expect(virtual.defaultPrevented).toBe(false);
+        expect(mocks.importURLsForCurrentFolder).not.toHaveBeenCalled();
+    });
+
+    it('does not import a URI-list dropped onto an editable control in the file list', () => {
+        const input = document.createElement('textarea');
+        document.getElementById('file-list')!.append(input);
+        const dropped = fileDrag('drop', ['text/uri-list'], {
+            'text/uri-list': 'https://cdn.test/keep-editing.mp4',
+        });
+        input.dispatchEvent(dropped);
+
+        expect(dropped.defaultPrevented).toBe(false);
+        expect(mocks.importURLsForCurrentFolder).not.toHaveBeenCalled();
+        expect(mocks.importDataURLForCurrentFolder).not.toHaveBeenCalled();
+        expect(mocks.notify).not.toHaveBeenCalled();
+    });
     it('shows the URL-import overlay for URI-list drags', async () => {
         window.dispatchEvent(fileDrag('dragover', ['text/uri-list']));
         await vi.advanceTimersByTimeAsync(20);
