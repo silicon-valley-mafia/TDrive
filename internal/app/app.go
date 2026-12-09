@@ -352,7 +352,14 @@ func urlFailureName(raw string) string {
 
 // BeginURLImportBatch creates a backend-owned 8 GiB cumulative acquisition budget.
 func (a *App) BeginURLImportBatch() (string, error) {
-	return a.urlImportBatchBudget.begin()
+	batchID, previousID, err := a.urlImportBatchBudget.replace(a.appContext())
+	if err != nil {
+		return "", err
+	}
+	if previousID != "" {
+		a.browserFileImports.abortBatch(previousID)
+	}
+	return batchID, nil
 }
 
 // EndURLImportBatch releases the backend-owned acquisition budget.
@@ -374,13 +381,13 @@ func (a *App) ImportURLToDriveFS(rawURL, parentID string, encrypt bool, expected
 	if err != nil {
 		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
 	}
-	remaining, consumeBatchBytes, releaseBatch, err := a.urlImportBatchBudget.acquire(batchID)
+	remaining, consumeBatchBytes, releaseBatch, batchCtx, err := a.urlImportBatchBudget.acquire(batchID)
 	if err != nil {
 		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
 	}
 	defer releaseBatch()
 
-	ctx, finish := a.transfers.begin(a.ctx, uploadTransfer)
+	ctx, finish := a.transfers.begin(batchCtx, uploadTransfer)
 	defer finish()
 	if err := ctx.Err(); err != nil {
 		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
@@ -457,14 +464,11 @@ func (a *App) BeginBrowserFileImport(name string, size int64, expectedChannelID 
 	if err := fileservice.CheckURLImportStagingSpace(cacheDir, uint64(size)); err != nil {
 		return "", err
 	}
-	if err := a.urlImportBatchBudget.reserveItem(batchID); err != nil {
+	batchCtx, err := a.urlImportBatchBudget.reserveItem(batchID)
+	if err != nil {
 		return "", err
 	}
-	parent := a.ctx
-	if parent == nil {
-		parent = context.Background()
-	}
-	ctx, finish := a.transfers.begin(parent, uploadTransfer)
+	ctx, finish := a.transfers.begin(batchCtx, uploadTransfer)
 	if err := ctx.Err(); err != nil {
 		finish()
 		return "", err

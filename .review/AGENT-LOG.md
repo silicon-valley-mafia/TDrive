@@ -1635,3 +1635,23 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: inspect run `48275889883` for remaining platform jobs, then the new CI run's `TestBeginURLImportBatchReplacesAbandonedRendererBatchAndAbortsItsBrowserStages` failure on the unfixed App method before implementing.
 - Open questions: C-U3-7 still awaits owner direction; keep WKWebView/WebKitGTK URL/HTML drop delivery as manual checks. Last CI `48275889883` on `3262b4b`: Tests/frontend build and targeted race failed only at the intentional mutex regression; Static, bindings, WebKit and Android succeeded; Linux/Windows/macOS/Browser jobs were in progress and iOS was queued/in progress. New reset-test commit CI: pending.
 - `AGENTS.md checked: Upload/retry task row, Transfers and mounted writes, package contract, TESTING.md, Commands and generated files, Verification`.
+
+### D-U3-5 batch-scoped budget and renderer reset 2026-12-09 10:17 UTC
+
+- Test-first baseline is confirmed on both regressions:
+  - Run [48275889883](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48275889883) on `3262b4b`: `TestURLImportBatchAcquireDoesNotHoldMutexForWholeAttempt` failed in main Go job `148205424950` and targeted race job `148205425033`, with `begin blocked behind the whole-download acquire lock for more than 100 ms`. Windows Wails job `148205425012` also failed the same internal/app test. Other completed jobs: Static, Generated bindings, WebKit, Browser, Android success; Linux, Darwin and iOS were cancelled after their Go checks; Windows Store sideload cancelled.
+  - Run [48277587253](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48277587253) on `94e48e7`: main Go job `148211286792` failed both named tests. The mutex case again exceeded 100 ms; renderer reset failed because the new Begin returned `another URL import batch is already active`. Targeted race job `148211286592` also failed the mutex case. Main frontend typecheck, lint, coverage and build passed. Browser contracts, Static/vulnerability, Generated bindings and Android passed; Windows, Linux and Darwin were running, iOS was in progress and WebKit queued at this state.
+- Replaced scalar budget state with a per-batch object holding ID, context, cancellation, byte/item counters and in-flight accounting. `acquire` now releases the mutex before returning; each byte-consumption callback reacquires briefly and verifies pointer identity plus context liveness. The release callback decrements only its captured batch.
+- App `BeginURLImportBatch` now replaces an abandoned renderer batch, cancels its context and synchronously aborts its incomplete browser stages. Direct URL transfers and browser-file staging/upload now use that batch context as their parent; stale old-batch callbacks cannot charge the new batch. End only clears/cancels the batch whose ID still matches.
+- Updated budget tests for short locking and replacement; added `TestURLImportBatchBudgetReplaceCancelsOldBatchAndRejectsStaleCallbacks`. Updated browser-stage test for the new acquire return. No public Wails API signatures changed; generated bindings are not expected to change.
+- Reviewer commit `c9bb39a` adds an item-X mixed-public/private DNS regression requirement (reject `{8.8.8.8,127.0.0.1}` without dialing the private address); recorded for X, not part of this D5 change. C-U3-7 remains an owner decision.
+- `AGENTS.md checked: Upload/retry task row, Commands and generated files, Verification`; `TESTING.md` and Transfers/mounted-writes architecture were read. No local Go/Vitest run is claimed.
+
+### 2026-12-09 10:17 UTC state
+
+- Branch `feature/url-import`; parent head `c9bb39a37ae6b70956dd14449c5608b6401e47df`; item D-U3-5 implementation after both test-first failures.
+- Done: budget mutex is no longer held across I/O; per-batch contexts cancel stale direct URL and browser-file work; renderer Begin replaces the prior token and cleans its incomplete stages; stale byte callbacks are rejected.
+- Left: CI for this implementation, then any code-caused red job first; D-U3-6 Windows filename defect; U3 finish; V spec verification; X adversarial cases incl. mixed DNS; T translations; combined U1-U3 sweep and Wrap-up.
+- Exact next step: inspect every job for the new head and confirm both D5 regressions pass in main Go and targeted race tests; fix any implementation-caused failure before D-U3-6.
+- Open questions: C-U3-7 still awaits owner direction; WKWebView/WebKitGTK drop delivery remains for manual checks. Previous test-first runs: `48275889883` and `48277587253` with outcomes above. New implementation CI: pending.
+- `AGENTS.md checked: Commands and generated files + Verification`.

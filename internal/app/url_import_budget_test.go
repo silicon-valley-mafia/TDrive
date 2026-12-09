@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"testing"
@@ -17,9 +18,12 @@ func TestURLImportBatchBudgetAccountsCumulativeBytes(t *testing.T) {
 		t.Fatalf("batch token length = %d, want 32 hex characters", len(id))
 	}
 
-	remaining, consume, release, err := budget.acquire(id)
+	remaining, consume, release, batchCtx, err := budget.acquire(id)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if batchCtx == nil || batchCtx.Err() != nil {
+		t.Fatal("acquired batch context must be live")
 	}
 	if remaining != urlImportBatchMaxBytes {
 		t.Fatalf("initial remaining = %d, want %d", remaining, urlImportBatchMaxBytes)
@@ -29,7 +33,7 @@ func TestURLImportBatchBudgetAccountsCumulativeBytes(t *testing.T) {
 	}
 	release()
 
-	remaining, consume, release, err = budget.acquire(id)
+	remaining, consume, release, batchCtx, err = budget.acquire(id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,12 +46,12 @@ func TestURLImportBatchBudgetAccountsCumulativeBytes(t *testing.T) {
 	release()
 
 	budget.end(id)
-	if _, _, _, err := budget.acquire(id); !errors.Is(err, errURLImportBatchUnavailable) {
+	if _, _, _, _, err := budget.acquire(id); !errors.Is(err, errURLImportBatchUnavailable) {
 		t.Fatalf("ended batch acquire error = %v, want unavailable", err)
 	}
 }
 
-func TestURLImportBatchBudgetRejectsOverlapAndExpiresAbandonedToken(t *testing.T) {
+func TestURLImportBatchBudgetRejectsOverlappingStrictBegin(t *testing.T) {
 	var budget urlImportBatchBudget
 	first, err := budget.begin()
 	if err != nil {
@@ -56,21 +60,10 @@ func TestURLImportBatchBudgetRejectsOverlapAndExpiresAbandonedToken(t *testing.T
 	if _, err := budget.begin(); !errors.Is(err, errURLImportBatchActive) {
 		t.Fatalf("overlapping begin error = %v, want active-batch error", err)
 	}
-
-	budget.mu.Lock()
-	budget.lastUsed = time.Now().Add(-urlImportBatchIdleLimit - time.Second)
-	budget.mu.Unlock()
-	second, err := budget.begin()
-	if err != nil {
-		t.Fatal(err)
+	budget.end(first)
+	if _, _, _, _, err := budget.acquire(first); !errors.Is(err, errURLImportBatchUnavailable) {
+		t.Fatalf("ended batch acquire error = %v, want unavailable", err)
 	}
-	if second == first {
-		t.Fatal("new batch reused an expired token")
-	}
-	if _, _, _, err := budget.acquire(first); !errors.Is(err, errURLImportBatchUnavailable) {
-		t.Fatalf("expired token acquire error = %v, want unavailable", err)
-	}
-	budget.end(second)
 }
 
 func TestURLImportBatchBudgetEnforcesItemCountAndBrowserByteCharges(t *testing.T) {
@@ -80,11 +73,11 @@ func TestURLImportBatchBudgetEnforcesItemCountAndBrowserByteCharges(t *testing.T
 		t.Fatal(err)
 	}
 	for i := 0; i < urlImportBatchMaxItems; i++ {
-		if err := budget.reserveItem(id); err != nil {
+		if _, err := budget.reserveItem(id); err != nil {
 			t.Fatalf("reserve item %d: %v", i, err)
 		}
 	}
-	if err := budget.reserveItem(id); !errors.Is(err, errURLImportBatchItemsLimit) {
+	if _, err := budget.reserveItem(id); !errors.Is(err, errURLImportBatchItemsLimit) {
 		t.Fatalf("21st item error = %v, want item-limit error", err)
 	}
 	if err := budget.charge(id, 12<<20); err != nil {
@@ -125,13 +118,72 @@ func TestURLImportBatchBudgetCountsBrowserItemsAndBytes(t *testing.T) {
 	}
 }
 
+
+func TestURLImportBatchBudgetReplaceCancelsOldBatchAndRejectsStaleCallbacks(t *testing.T) {
+	var budget urlImportBatchBudget
+	first, previous, err := budget.replace(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if previous != "" {
+		t.Fatalf("initial replace previous ID = %q, want empty", previous)
+	}
+	remaining, consume, release, firstCtx, err := budget.acquire(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if remaining != urlImportBatchMaxBytes {
+		t.Fatalf("first batch remaining = %d, want %d", remaining, urlImportBatchMaxBytes)
+	}
+
+	second, previous, err := budget.replace(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if previous != first {
+		t.Fatalf("replaced batch ID = %q, want %q", previous, first)
+	}
+	if err := firstCtx.Err(); !errors.Is(err, context.Canceled) {
+		t.Fatalf("old batch context error = %v, want context.Canceled", err)
+	}
+	if err := consume(1); !errors.Is(err, errURLImportBatchUnavailable) {
+		t.Fatalf("stale consume error = %v, want unavailable", err)
+	}
+	if err := budget.charge(first, 1); !errors.Is(err, errURLImportBatchUnavailable) {
+		t.Fatalf("stale browser-byte charge error = %v, want unavailable", err)
+	}
+	if _, err := budget.reserveItem(first); !errors.Is(err, errURLImportBatchUnavailable) {
+		t.Fatalf("stale browser item reservation error = %v, want unavailable", err)
+	}
+	release()
+
+	newRemaining, newConsume, newRelease, newCtx, err := budget.acquire(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer newRelease()
+	if newRemaining != urlImportBatchMaxBytes {
+		t.Fatalf("new batch remaining = %d, want fresh %d-byte budget", newRemaining, urlImportBatchMaxBytes)
+	}
+	if err := newCtx.Err(); err != nil {
+		t.Fatalf("new batch context is already canceled: %v", err)
+	}
+	if err := newConsume(23); err != nil {
+		t.Fatalf("new batch charge after replacement: %v", err)
+	}
+	budget.end(second)
+	if err := newCtx.Err(); !errors.Is(err, context.Canceled) {
+		t.Fatalf("ended batch context error = %v, want context.Canceled", err)
+	}
+}
+
 func TestURLImportBatchAcquireDoesNotHoldMutexForWholeAttempt(t *testing.T) {
 	var budget urlImportBatchBudget
 	id, err := budget.begin()
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, release, err := budget.acquire(id)
+	_, _, release, batchCtx, err := budget.acquire(id)
 	if err != nil {
 		t.Fatal(err)
 	}
