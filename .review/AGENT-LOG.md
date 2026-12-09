@@ -1507,3 +1507,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Also fixed W-17 test's missing `strings` import. Run 398 `48364679105` on `ef1597ad` failed Tests, Static, Linux and Windows because W-15's `bytes.Equal` import was missing; fixed in `1900a07e`. Generated bindings, Android and WebKit PASS; Browser and Race were still running at last poll. This fourth code commit has no `[skip ci]` and triggers exact-head validation of W-13..W-18.
 - No local compilation claimed; all code paths/imports/call sites rechecked from current source. Next: inspect exact-head CI, fix any code-caused red job, then continue W-19 ENOSPC.
 
+
+### 2026-12-09 17:50 UTC state
+
+- Parent/head before push: `0916dc2ab99091b864c74a9d02ca878e46a278d3`; re-read DIRECTIVE/REVIEW: GO, no newer DEFECT. Run 399 `48366084536` is active on W-18 head `0916dc2a`.
+- W-19 batch commit 1/4 adds `TestWritePathHarnessCustomCacheFullStopsEncryptedUploadWithoutFallback`: uses the existing `WriteCiphertextTemp` hook to inject an ENOSPC sentinel after confirming the selected custom-cache path, then verifies the encrypted upload fails before Telegram send, source bytes remain unchanged, and no temp/cache/OS-default/OS-temp writes or completed write events occur.
+- This is a file-hook disk-full simulation, not a physically quota-limited volume. It exercises failure propagation and no-fallback cleanup at the ciphertext staging boundary. No production code changed; commit carries `[skip ci]`.
+- Exact next step: inspect run 399 for W-13..W-18 results; then implement W-20 crash/restart orphan cleanup as batch commit 2/4.
+

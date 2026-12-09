@@ -2488,3 +2488,81 @@ func TestWritePathHarnessMeasuresArchiveImportDefaultAndCustom(t *testing.T) {
 	}
 }
 
+func TestWritePathHarnessCustomCacheFullStopsEncryptedUploadWithoutFallback(t *testing.T) {
+	sourcePath := filepath.Join(t.TempDir(), "cache-full-encrypted-upload.txt")
+	payload := []byte("ciphertext cannot be staged because the selected custom volume is full")
+	if err := os.WriteFile(sourcePath, payload, 0o600); err != nil {
+		t.Fatalf("create encrypted upload source: %v", err)
+	}
+	errNoSpace := errors.New("no space left on device")
+	attempted := false
+	var attemptedCache, selectedCache string
+
+	report, err := runWritePathScenario(t, true, func(h *writePathHarness) error {
+		selectedCache = h.selectedCache
+		service := newWritePathUploadService(t)
+		service.MasterKeyForUpload = func(_ int64, wantEncrypted bool) ([]byte, error) {
+			if !wantEncrypted {
+				return nil, nil
+			}
+			return bytes.Repeat([]byte{0x6d}, 32), nil
+		}
+		service.WriteCiphertextTemp = func(_ io.Reader, _ int64, _ []byte) (*os.File, error) {
+			attempted = true
+			cacheDir, err := datadir.CacheDir()
+			if err != nil {
+				return nil, fmt.Errorf("resolve selected cache before simulated full-disk write: %w", err)
+			}
+			attemptedCache = cacheDir
+			if filepath.Clean(cacheDir) != filepath.Clean(h.selectedCache) {
+				return nil, fmt.Errorf("ciphertext temp hook selected cache = %q, want %q", cacheDir, h.selectedCache)
+			}
+			return nil, fmt.Errorf("write encrypted ciphertext temp under %q: %w", cacheDir, errNoSpace)
+		}
+
+		_, uploadErr := service.Upload(
+			context.Background(),
+			writePathUploadChannelID,
+			[]string{sourcePath},
+			[]string{""},
+			true,
+		)
+		if !errors.Is(uploadErr, errNoSpace) {
+			return fmt.Errorf("encrypted upload error = %v, want injected ENOSPC", uploadErr)
+		}
+		fake, ok := service.TG.(*tgclient.Fake)
+		if !ok {
+			return fmt.Errorf("write-path upload service uses unexpected Telegram client %T", service.TG)
+		}
+		if sent := fake.SentFiles(); len(sent) != 0 {
+			return fmt.Errorf("Telegram accepted %d files after ciphertext staging failed: %+v", len(sent), sent)
+		}
+		sourceAfter, err := os.ReadFile(sourcePath)
+		if err != nil || !bytes.Equal(sourceAfter, payload) {
+			return fmt.Errorf("ENOSPC handling changed source file: bytes=%d err=%v", len(sourceAfter), err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !attempted {
+		t.Fatal("encrypted upload did not reach the ciphertext-temp write hook")
+	}
+	if filepath.Clean(attemptedCache) != filepath.Clean(selectedCache) {
+		t.Fatalf("ciphertext temp attempted under %q, want selected custom cache %q", attemptedCache, selectedCache)
+	}
+	if len(report.unknown) != 0 {
+		t.Fatalf("unclassified write paths: %v", report.unknown)
+	}
+	if len(report.deltas) != 0 {
+		t.Fatalf("failed encrypted upload left temporary/cache files: %+v", report.deltas)
+	}
+	if len(report.removed) != 0 {
+		t.Fatalf("failed encrypted upload removed pre-existing files: %+v", report.removed)
+	}
+	if len(report.events) != 0 {
+		t.Fatalf("failed ciphertext write unexpectedly emitted completed write events: %+v", report.events)
+	}
+}
+
