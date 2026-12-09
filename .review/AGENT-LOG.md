@@ -1331,3 +1331,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - W-02 remains a real `Service.Upload` resumable multipart test under default + custom cache; it asserts four part receipts/sizes and no write-path deltas or telemetry events. This is batch code commit 2/4, `[skip ci]`.
 - Exact next step: inspect run 388's Tests/Static results for W-01 and then add W-03 encrypted-vs-plain staging-location/size scenarios. Last CI run 388 `48345813216` on `c979884` was in progress at last poll; no result claimed yet.
 
+
+### 2026-12-09 16:15 UTC state
+
+- Head before this push: `b09bce1fc58557e42bceab4523220259a52285cb`; DIRECTIVE/REVIEW re-read: GO, no new DEFECT; run 388 `48345813216` remains active on W-01 head.
+- W-03 batch commit 3/4 adds default/custom and plain/encrypted upload cases using the real file service. For encrypted single-part uploads the harness captures `upload-ciphertext` component, selected cache path, and peak byte count; assertions use the TDE1 50-byte header + one 16-byte tag for a sub-64-KiB source and match `Metadata.Size`. Plain uploads must emit no staging event; both paths must leave no files behind.
+- `writePathEvent` now preserves the logged `cache_dir` (including quoted paths with spaces) so the location is asserted, not inferred from the component label. This is test-only; no production code or bindings changed. Commit carries `[skip ci]`.
+- Exact next step: inspect run 388 Tests/Static for W-01/W-02, then add W-04 Low-memory upload no-spill scenario as code commit 4/4 without `[skip ci]` to trigger batch CI.
+

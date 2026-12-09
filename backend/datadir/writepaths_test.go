@@ -42,8 +42,8 @@ type writePathDelta struct {
 }
 
 type writePathEvent struct {
-	component, category, storage string
-	bytes                         int64
+	component, category, storage, cacheDir string
+	bytes                                   int64
 }
 
 type writePathReport struct {
@@ -255,9 +255,18 @@ func parseWritePathEvents(output string) []writePathEvent {
 			continue
 		}
 		size, _ := strconv.ParseInt(fields["bytes"], 10, 64)
+		cacheDir := fields["cache_dir"]
+		if index := strings.Index(line, " cache_dir="); index >= 0 {
+			raw := strings.TrimSpace(line[index+len(" cache_dir="):])
+			if unquoted, err := strconv.Unquote(raw); err == nil {
+				cacheDir = unquoted
+			} else {
+				cacheDir = raw
+			}
+		}
 		events = append(events, writePathEvent{
 			component: component, category: writePathCategoryForComponent(component),
-			storage: fields["storage"], bytes: size,
+			storage: fields["storage"], cacheDir: cacheDir, bytes: size,
 		})
 	}
 	return events
@@ -710,6 +719,96 @@ func TestWritePathHarnessMeasuresMultipartUploadDefaultAndCustom(t *testing.T) {
 				t.Fatalf("plain multipart upload emitted staging/cache write events: %+v", report.events)
 			}
 		})
+	}
+}
+
+func TestWritePathHarnessMeasuresEncryptedAndPlainUploadDefaultAndCustom(t *testing.T) {
+	sourcePath := filepath.Join(t.TempDir(), "encrypted-upload.txt")
+	payload := []byte("measure the encrypted ciphertext upload temp")
+	if err := os.WriteFile(sourcePath, payload, 0o600); err != nil {
+		t.Fatalf("create encrypted upload source: %v", err)
+	}
+
+	for _, cacheCase := range []struct {
+		name   string
+		custom bool
+	}{
+		{name: "default cache"},
+		{name: "custom cache", custom: true},
+	} {
+		for _, encrypted := range []bool{false, true} {
+			kind := "plain"
+			if encrypted {
+				kind = "encrypted"
+			}
+			t.Run(cacheCase.name+"/"+kind, func(t *testing.T) {
+				selectedCache := ""
+				report, err := runWritePathScenario(t, cacheCase.custom, func(h *writePathHarness) error {
+					selectedCache = h.selectedCache
+					service := newWritePathUploadService(t)
+					if encrypted {
+						service.MasterKeyForUpload = func(_ int64, wantEncrypted bool) ([]byte, error) {
+							if !wantEncrypted {
+								return nil, nil
+							}
+							return bytes.Repeat([]byte{0x4d}, 32), nil
+						}
+					}
+					uploaded, err := service.Upload(
+						context.Background(),
+						writePathUploadChannelID,
+						[]string{sourcePath},
+						[]string{""},
+						encrypted,
+					)
+					if err != nil {
+						return fmt.Errorf("upload source (encrypted=%t): %w", encrypted, err)
+					}
+					if len(uploaded) != 1 || uploaded[0].Encrypted != encrypted {
+						return fmt.Errorf("uploaded metadata = %+v; want one file encrypted=%t", uploaded, encrypted)
+					}
+					wantSize := int64(len(payload))
+					if encrypted {
+						// TDE1 has a 50-byte header and one 16-byte AEAD tag
+						// for this source (well below the 64 KiB chunk boundary).
+						wantSize += 50 + 16
+					}
+					if uploaded[0].Size != wantSize {
+						return fmt.Errorf("uploaded stored size = %d, want %d", uploaded[0].Size, wantSize)
+					}
+					return nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(report.unknown) != 0 {
+					t.Fatalf("unclassified write paths: %v", report.unknown)
+				}
+				if len(report.deltas) != 0 {
+					t.Fatalf("upload left temporary/cache files: %+v", report.deltas)
+				}
+				if len(report.removed) != 0 {
+					t.Fatalf("upload removed pre-existing files: %+v", report.removed)
+				}
+				if !encrypted {
+					if len(report.events) != 0 {
+						t.Fatalf("plain upload unexpectedly staged bytes: %+v", report.events)
+					}
+					return
+				}
+				if len(report.events) != 1 {
+					t.Fatalf("encrypted upload write events = %d, want one ciphertext temp: %+v", len(report.events), report.events)
+				}
+				event := report.events[0]
+				wantBytes := int64(50 + len(payload) + 16)
+				if event.component != "upload-ciphertext" || event.category != "upload-ciphertext" ||
+					event.storage != "tdrive_cache" || filepath.Clean(event.cacheDir) != filepath.Clean(selectedCache) ||
+					event.bytes != wantBytes || report.peakBytes["upload-ciphertext"] != wantBytes {
+					t.Fatalf("encrypted upload write event = %+v, peak bytes=%d; want cache=%q bytes=%d",
+						event, report.peakBytes["upload-ciphertext"], selectedCache, wantBytes)
+				}
+			})
+		}
 	}
 }
 

@@ -81,7 +81,7 @@ Each W row = one harness subtest asserting where every write lands (default vs c
 | W-00 | harness: env-isolated roots, before/after diff, category attribution, unknown category fails | T | `backend/datadir/writepaths_test.go`; `TestWritePathHarnessMeasuresDefaultAndCustomCacheTemp`; `TestWritePathHarnessRestoresDatadirOverrides`; run 385 Tests/frontend PASS (`backend/datadir` ok) | - |
 | W-01 | small upload (default + custom) | P | `backend/datadir/writepaths_test.go`; `TestWritePathHarnessMeasuresSmallUploadDefaultAndCustom` runs `Service.Upload` with plaintext and asserts no unclassified, leftover, removed or logged staging/cache files in default and custom scenarios | exact-head CI pending |
 | W-02 | multi-part upload | P | `backend/datadir/writepaths_test.go`; `TestWritePathHarnessMeasuresMultipartUploadDefaultAndCustom` uses `Service.Upload`, verifies four durable part sizes via `projection.MultipartParts`, and checks no cache/temp writes under default and custom roots | exact-head CI pending |
-| W-03 | encrypted vs plain upload (ciphertext temp only in cache root) | M | - | - |
+| W-03 | encrypted vs plain upload (ciphertext temp only in cache root) | P | `TestWritePathHarnessMeasuresEncryptedAndPlainUploadDefaultAndCustom`; plaintext writes no temp; encrypted single-part writes one `upload-ciphertext` temp in the selected default/custom cache, event bytes match TDE1 size and are removed after send | exact-head CI pending |
 | W-04 | upload under Low memory profile: no extra spill files | M | - | - |
 | W-05 | upload cancelled at 0/50/99% - nothing left | M | - | - |
 | W-06 | upload failing on Telegram side - nothing left | M | - | - |
