@@ -1379,3 +1379,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - W-B5 recorded D in SPEC-MATRIX and documented the same-directory atomic-rename rationale plus cleanup of failed/canceled output, ciphertext and part siblings. W-07 remains P pending encrypted/folder scenarios and exact-head CI.
 - This is code commit 4/4 of the current batch and intentionally has no [skip ci]; it triggers exact-head CI for W-05/W-06/W-07 and the prior import-order fix. Run 389 48347480564 at last poll: Tests/frontend, Static, Generated bindings, Android PASS; race/browser/Linux/Windows in progress; Darwin/iOS/WebKit queued.
 
+
+### 2026-12-09 16:46 UTC state
+
+- Head before this push: `a10c30c30f59bd551307261433308ffe3175aee3`; latest DIRECTIVE/REVIEW re-read: GO, no new DEFECT; START-HERE CI budget/handover and AGENTS Verification + TESTING.md checked.
+- Run 391 `48349600678` on `a10c30c`: Static, Tests/frontend, race, Linux and Windows failed on the same compile error, missing `io` import for W-05/W-07 wrappers; Browser, Generated bindings and Android passed; Darwin/WebKit/iOS queued.
+- Fix: add standard-library `io` import only; W-05/W-07 test bodies unchanged. Run 389 `48347480564` on `c44a359` validated W-01..W-04: Tests/frontend, Static, targeted race, Windows, Android, Generated bindings PASS; Browser/WebKit/Darwin/Linux/iOS were cancelled when the next head triggered.
+- Exact next step: inspect run 391 after import fix in the next four-commit batch; perform W-05/W-06/W-07 bug hunt and add W-08 preview/range-cache coverage. This is batch code commit 1/4, `[skip ci]`.
+
