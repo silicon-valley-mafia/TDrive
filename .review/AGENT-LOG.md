@@ -2073,3 +2073,12 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - CI `48326924551` on `a788c61`: typecheck/lint passed; Vitest failed four legacy immediate-mode tests (now fixed in `b172d2a`, not yet rerun); Browser, Static/vulnerability, Generated bindings, race, Android, Windows and Linux passed; Darwin/iOS/WebKit remain queued.
 - Exact next step: implement the visible-item pruning + regression as code commit 4/4, then inspect the new exact-head CI before closing C-U3-7.
 - Open questions: native WKWebView/WebKitGTK non-file drop delivery remains unverified. No new reviewer DEFECT; directive State: GO.
+
+
+### 2026-12-09 15:02 UTC state
+
+- Branch `feature/url-import`; current code head `e7397119a54758b7ce6c8d440a75d4f946875c21`. CI runs `48329554935` (head `ad3fb33`) and `48330400975` (head `e739711`) are both active; no further workflow should be started until four additional code commits after `e739711` accrue.
+- C-U3-7: added visible-item pruning so removing a row frees capacity for another drop. CI on `ad3fb33` has frontend typecheck/lint/Vitest/build, Go tests/vet, Android, Static, bindings green so far; Browser, race, Linux, Windows and Apple/WebKit are still running/queued. CI on `e739711` has no failures yet; all jobs are active or queued.
+- U3 / R-U3-3: extending stale-`dragState` regression to send a real `text/uri-list` `dragover` before `drop`; current guard returns before `preventDefault`, so the new assertion fails without the fix.
+- Exact next step: commit this test-only change with `[skip ci]`, then adjust `onDragOver` to accept supported external payload types while preserving internal `tdrive-move` handling.
+- Open questions: native WKWebView/WebKitGTK delivery still needs owner manual verification. Directive State: GO.
