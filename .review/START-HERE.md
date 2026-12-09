@@ -1,47 +1,58 @@
-# START HERE - every session, before any other file (PR #3, branch `feature/url-import`)
+# START HERE - every session (PR #3, branch `feature/url-import`)
 
-Written by the reviewer for the owner (Deepesh), 2026-12-09 07:25 UTC. Reviewer-owned: the reviewer updates it, the agent only reads it.
-It exists so that NO instruction is lost between sessions. If you only remember one file, remember this one.
+Reviewer-owned (written for the owner, Deepesh); the agent only reads it. Updated 2026-12-09 08:00 UTC.
+It exists so that NO instruction is lost between sessions.
 
-**Precedence (highest first):** this file's OWNER RULES -> `.review/DIRECTIVE.md` (current queue) -> `.review/README.md` (workflow + gates).
-Where README.md or an older DIRECTIVE says something different about CI or pace (e.g. "1 run per 4 code commits", `[skip ci]` on code commits 1-3), **the OWNER RULES below replace it.**
+**Your sessions end abruptly, without warning, at any moment.** There is no "end of session" step you can rely on.
+So: (a) anything not pushed is lost - commit and push small; (b) **every push carries its own handover** (rule 3);
+(c) every session starts by assuming the previous one died mid-item (START checklist).
 
-## Files in `.review/`
+**Precedence:** OWNER RULES below (process: CI, pace, merge) -> `AGENTS.md` (project rules: code, architecture,
+data safety, verification) -> `.review/DIRECTIVE.md` (current queue) -> `.review/README.md` (review workflow).
+Where README.md or an older DIRECTIVE differs on CI or pace (e.g. "1 run per 4 code commits"), the OWNER RULES win.
+
+## Files
 | File | Owner | What it is |
 |---|---|---|
-| `START-HERE.md` | reviewer | this file: standing rules + session checklists |
-| `PROMPT.md` | reviewer | the copy-paste prompt that starts each agent session |
-| `DIRECTIVE.md` | reviewer | `State: GO / STOP / WAIT` + the queue, in order (overwritten each time) |
-| `README.md` | reviewer | the develop -> verify -> test -> bug hunt -> fix workflow, communication rules, standing gates |
-| `REVIEW.md` | reviewer | findings, DEFECTs, CI results (append-only) |
-| `AGENT-LOG.md` | agent | your log: progress, bug hunts, QUESTIONs, CI job results, handovers (append-only) |
+| `AGENTS.md` (repo root) | project | TDrive's own agent guide: read-by-task table, working scope, where code belongs, architecture + data safety, conventions, commands + generated files, verification |
+| `CONTRIBUTING.md` | project | commit message, PR title and PR body format (AGENTS.md requires reading it) |
+| `.review/START-HERE.md` | reviewer | this file |
+| `.review/PROMPT.md` | reviewer | the fixed prompt that starts each of your sessions |
+| `.review/DIRECTIVE.md` | reviewer | `State: GO / STOP / WAIT` + the queue, in order |
+| `.review/README.md` | reviewer | develop -> verify -> test -> bug hunt -> fix workflow, communication rules, gates |
+| `.review/REVIEW.md` | reviewer | findings, DEFECTs, CI results (append-only) |
+| `.review/AGENT-LOG.md` | you | your log, incl. the rolling `state` entries (append-only) |
 
-## OWNER RULES (Deepesh) - current, never skip
-1. **Heartbeat:** while `State: GO`, push a commit **at least every 10 minutes** (real clock). If no code is ready, push an AGENT-LOG entry `### HH:MM UTC progress` with `[skip ci]`.
-2. **CI pace:** **every code commit runs CI** - never put `[skip ci]` on a commit that changes code. **At most ONE code push per 10 minutes.** If more code is ready sooner, keep committing locally and push the batch at the next 10-minute slot; heartbeat in between with log-only `[skip ci]` commits.
-3. **Never idle while CI runs.** Start the next independent item locally (or its tests / bug hunt / research) and log progress. When the run finishes, record every job (green / failed / skipped) in AGENT-LOG; a code-caused red job becomes your top item.
-4. **Real times and SHAs only:** every time from `date -u +"%Y-%m-%d %H:%M UTC"` at the moment of writing; every SHA pasted from `git log`. Never estimate. (AGENT-LOG has entries dated `2026-12-09 18:52 UTC`, which was in the future when written - append a correction line for them.)
-5. **A DEFECT in REVIEW.md jumps to the front of the queue**, before anything in DIRECTIVE.md.
-6. **Merge is the owner's alone.** Never merge, squash, close, approve, retarget or mark any PR ready for review.
-7. **Commit messages:** item ID first (`U3: ...`), factual, no status words (VERIFIED / DONE / READY / APPROVED). Status goes in AGENT-LOG only.
-8. `git pull --rebase` before every push; never force-push; AGENT-LOG and REVIEW are append-only.
-9. Work only on `feature/url-import`. Never push to PR #2's branch (`feature/configurable-cache-location`).
-10. No CI re-runs, `workflow_dispatch`, empty commits or extra branches. The reviewer re-runs dropped macOS jobs.
+## OWNER RULES (Deepesh) - never skip
+1. **Heartbeat:** while `State: GO`, push **at least every 10 minutes** (real clock). No code ready -> push a log-only `### <UTC> state` entry with `[skip ci]`.
+2. **CI pace:** every code commit runs CI - never `[skip ci]` on a commit that changes code. **At most ONE code push per 10 minutes**; more code ready sooner -> commit locally, push the batch at the next slot, heartbeat in between.
+3. **Rolling handover - in EVERY push** (code or log): append to AGENT-LOG a `### <UTC> state` entry of 3-6 lines: head SHA after this push, item + sub-step, what is done / what is left, the exact next step, open QUESTIONs, last CI run id + result. It goes in the same push (code commit + log commit pushed together, or the log lines inside the code commit). The next session can then start from the newest `state` entry even if this one dies a second later.
+4. **Push small:** commit every complete, compiling step (one function + its test, one fix). Never hold more than ~10 minutes of unpushed work. Half-done but compiling is fine if the state entry says what is missing; never push code that breaks the build.
+5. **Never idle while CI runs:** start the next independent step locally and keep pushing heartbeats; record every job of each finished run (green / failed / skipped) in the next state entry. A code-caused red job becomes your top item.
+6. **AGENTS.md is binding** (owner, 2026-12-09 08:00 UTC) - see "When to re-read AGENTS.md" below.
+7. **Real times and SHAs only:** time from `date -u +"%Y-%m-%d %H:%M UTC"` at the moment of writing; SHAs pasted from `git log`.
+8. **A DEFECT in REVIEW.md jumps to the front of the queue.**
+9. **Merge is the owner's alone.** Never merge, squash, close, approve, retarget or mark any PR ready for review.
+10. **Commits:** item ID first (`U3: ...`), factual, no status words (VERIFIED / DONE / READY / APPROVED); also follow CONTRIBUTING.md. Pull with rebase before every push; never force-push; AGENT-LOG and REVIEW append-only.
+11. Work only on `feature/url-import`; never push to PR #2's branch (`feature/configurable-cache-location`). No CI re-runs, `workflow_dispatch`, empty commits or extra branches (the reviewer re-runs dropped macOS jobs).
 
-## Session START checklist
-1. `git fetch origin && git checkout feature/url-import && git pull --rebase`
-2. Read this file, then `.review/DIRECTIVE.md`, then `.review/README.md`.
-3. `git log --format='%h %cI %s' -15 -- .review/REVIEW.md` and read every REVIEW.md entry newer than your last AGENT-LOG entry - DEFECTs first.
-4. Read the last ~80 lines of `.review/AGENT-LOG.md`, especially your last `next-session handover`.
-5. Open https://github.com/silicon-valley-mafia/TDrive/actions?query=branch%3Afeature%2Furl-import and record any job results not yet in AGENT-LOG.
-6. Append `### <UTC> session start` to AGENT-LOG: head SHA, open DEFECTs, the item you start now. Push it with `[skip ci]` - this is your first heartbeat; the 10-minute clock starts here.
+## When to re-read AGENTS.md (rule 6)
+- **Every session start** (START checklist step 2): the whole file + CONTRIBUTING.md.
+- **Before starting each new item** (DIRECTIVE.md queue entry): its "Read by task" row -> read the linked `docs/architecture/...` guide for that subsystem, plus "Where code belongs" and "Architecture and data safety".
+- **Before every code push:** re-check "Commands and generated files" (never hand-edit generated bindings; regenerate as it says) and "Verification" (run what it lists for the files you touched).
+- **Every 6th heartbeat (~1 hour) in a long session:** skim the whole file again.
+- Write `AGENTS.md checked: <sections>` as one line in the state entry whenever you did one of the above.
+- If AGENTS.md conflicts with DIRECTIVE.md on code or architecture, follow AGENTS.md and write a `### QUESTION <UTC>` in AGENT-LOG.
 
-## Session END checklist (also before any long pause)
-- Nothing uncommitted: commit and push it (code commits obey rule 2), or describe it precisely in the handover.
-- Append `## <UTC> next-session handover`: head SHA, last CI run + result, item in progress and exactly what is left, open QUESTIONs, the next 3 steps.
-- Push with `[skip ci]`.
+## Session START checklist (assume the last session died mid-item)
+1. Fetch, check out `feature/url-import`, pull with rebase. A fresh clone has no local leftovers: the pushed branch is the truth.
+2. Read: this file, `AGENTS.md`, `CONTRIBUTING.md`, `.review/DIRECTIVE.md`, `.review/README.md`.
+3. Look at the last ~20 commits (`git log --format='%h %cI %s' -20`) and read every REVIEW.md entry newer than your newest AGENT-LOG entry - DEFECTs first.
+4. Find your newest `### ... state` entry in AGENT-LOG (if older sessions left none, the newest entry of any kind). Code commits pushed after it are the dead session's last work: read their diffs and decide whether that step is finished.
+5. Open https://github.com/silicon-valley-mafia/TDrive/actions?query=branch%3Afeature%2Furl-import and note every finished run whose jobs are not yet in AGENT-LOG.
+6. Push `### <UTC> state` (session start): head SHA, recovered item + step, CI results from step 5, `AGENTS.md checked: all`, the next step. `[skip ci]`. The 10-minute clock starts here.
 
-## Current state (reviewer snapshot 2026-12-09 07:25 UTC - DIRECTIVE.md is authoritative)
-- Run 48247417007 on `3511ae3` had 1 frontend test RED (`drop-payload.test.ts:57`: `'\\r\\n'` was literal backslash text, not CRLF). Your `4355625` fixes it; its run 48251548361 was in progress at 07:25 UTC.
-- The last fully green run before that: `e5ab974`, run 48245717215, 11/11 incl. darwin/arm64 + iOS.
-- Queue left: record run 48251548361 -> AGENT-LOG time correction -> rest of U3 -> T (translations) -> Sweep -> Wrap-up (DIRECTIVE.md).
+## Current state (reviewer snapshot 2026-12-09 08:00 UTC - DIRECTIVE.md is authoritative)
+- Run 48251548361 on your `4355625` (URI-list test separators): **ALL GREEN**. Not yet recorded in AGENT-LOG.
+- No agent push since `c25233c` (07:24 UTC); that session ended without a state entry. Resume at DIRECTIVE.md item 1 (AGENT-LOG time correction), then U3.
+- Last fully green runs: `4355625` (48251548361) and `e5ab974` (48245717215, 11/11 incl. darwin/arm64 + iOS).
