@@ -765,3 +765,13 @@ Run URL: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48255519885
 - Left: CI verification of the new test and a repeat check of the separate WebKit timeout; no local Go test or gofmt available here.
 - Exact next step: inspect the automatic workflow for this commit, verify Tests/frontend and race, then continue the remaining Phase R audit.
 - Last CI: `48255519885` — Go test deadlock FAIL; WebKit 1/45 timeout FAIL; race/static/bindings/browser/platform jobs PASS; Windows Store SKIPPED.
+
+
+### 2026-12-09 09:00 UTC state
+- Head SHA: `3eb12731145d9c99ffa16b684447e95a071d6308`; PR #2 branch head matches; no other branch touched.
+- Item: D-R3-1 fix is committed; notification buffer now covers one send per worker and worker completion has a 10-second test timeout.
+- Done: recovery CI ledger recorded; runtime, transfers, encryption and media architecture notes reviewed; RAM calculation and production reservation entry points inspected. AGENTS.md checked: Commands and generated files; Verification.
+- Left: run 340 verification, complete R1/R2 active-limit and cancellation audit, then remaining Phase R checks.
+- Exact next step: inspect run `48265819750`'s Go and race job results and continue tracing release/cancellation paths while it runs.
+- Open question: run 336 WebKit biometric reload timeout is independent; determine whether it repeats in run 340.
+- Last CI: `48265819750` (head `3eb1273`) queued at 08:57 UTC; previous completed run `48255519885` had Go stress deadlock FAIL and one WebKit timeout FAIL; all other executed jobs PASS, Windows Store SKIPPED.
