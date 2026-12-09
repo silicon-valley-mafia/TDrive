@@ -2034,6 +2034,16 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Open questions: no C-U3-7 policy questions; staged File/dataURI sources remain references until confirm/cancel, without duplicate payload copies. Manual WKWebView/WebKitGTK non-file delivery remains unverified.
 - `AGENTS.md` Upload/retry task row, Commands and generated files, Verification, TESTING.md and transfers-and-mounts guide checked; directive GO.
 
+### 2026-12-09 14:53 UTC state
+
+- Branch `feature/url-import`; code head before this push `f426c2a90d27a4b84e34a6449eaf4a986a8da528`. This is code commit 4/4 since CI run `48326924551`; this push intentionally triggers the single next workflow for the four-commit window.
+- Done: review-row removal now releases retained browser File/data-URI source handles immediately; the File removal regression is in `url-import-modal.dom.test.ts`. This commit adds the paired data-URI removal regression.
+- CI `48326924551` on `a788c61`: frontend typecheck/lint passed; Vitest 2,532/2,536 passed, with four legacy immediate-mode tests fixed in `b172d2a`. Browser, Static, bindings, race, Android, Linux and Windows passed; Darwin, iOS and WebKit remain queued.
+- Exact next step: inspect the new CI run on this fourth code commit; frontend coverage must pass before marking C-U3-7 / P6-12 complete. Record all platform jobs, including queued Apple/WebKit jobs.
+- Open questions: none on owner policy. Source retention is reference-only before confirmation; removal/cancel releases those references. WKWebView/WebKitGTK non-file payload delivery remains unverified.
+- `AGENTS.md` Upload/retry task row, Commands and generated files, Verification, TESTING.md and transfers-and-mounts guide checked; reviewer directive GO.
+
+
 ### 2026-12-09 14:50 UTC state
 
 - Branch `feature/url-import`; current remote code head `b172d2a38c17e3b492dec18231afc31e84a2fb9f`. This is code commit 3/4 since the latest CI run on `a788c61`; this push carries `[skip ci]`.

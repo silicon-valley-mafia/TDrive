@@ -3,7 +3,7 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 import UrlImportModal from './UrlImportModal.svelte';
 import { appendURLImportReviewItems } from '../../modules/modals/url-import';
 import { urlImportModal } from './url-import-modal-store';
-import { stageBrowserFileForReview, takeBrowserFileReviewStage } from '../../modules/browser-file-import';
+import { stageBrowserDataURIForReview, stageBrowserFileForReview, takeBrowserFileReviewStage } from '../../modules/browser-file-import';
 
 let host: HTMLElement;
 let component: ReturnType<typeof mount> | null;
@@ -95,6 +95,27 @@ describe('mixed URL import review modal', () => {
         const removeFile = host.querySelector<HTMLButtonElement>('[aria-label="Remove release-me.png"]');
         expect(removeFile).not.toBeNull();
         removeFile?.click();
+        await settle();
+
+        expect(takeBrowserFileReviewStage(stage)).toBeNull();
+    });
+
+    it('releases a staged data URI as soon as its review row is removed', async () => {
+        const dataURI = 'data:image/png;base64,SGVsbG8=';
+        const stage = await stageBrowserDataURIForReview(dataURI);
+        const dataItem = {
+            id: stage.id,
+            sourceKind: 'data-uri' as const,
+            stage,
+            displayName: stage.name,
+            size: stage.size,
+        };
+        urlImportModal.open({ destination: 'Personal', personal: false, items: [dataItem] });
+        await settle();
+
+        const removeItem = host.querySelector<HTMLButtonElement>('[aria-label="Remove Dropped image"]');
+        expect(removeItem).not.toBeNull();
+        removeItem?.click();
         await settle();
 
         expect(takeBrowserFileReviewStage(stage)).toBeNull();
