@@ -1177,3 +1177,12 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Left: secure cache-root directory creation/removal API, Unix mpv session workspace conversion, cache-root stale sweep, and architecture-note updates.
 - Exact next step: implement and test a pinned-root `datadir.CreateCacheDir` API; then wire both media workspace owners through it. Code batch count 2/4 (`78483b4` + this test-only commit). Last CI: run 372 / `48308381057` (9 PASS, 2 CANCELLED, 1 SKIPPED; no failed job).
 
+### 2026-12-09 14:02 UTC state
+
+- Head before this push: `89375c262040f3ee3dcd391389e5c8f4bbcedc9b`; branch fetched/rebased; DIRECTIVE remains GO; REVIEW.md has no newer entry than 12:58 UTC.
+- Item W-B1 step 2: implemented a pinned-root `datadir.CreateCacheDir` design with random direct-child names, 0700 mode, post-create path/volume/selection validation, and identity-based `RemoveCacheDirIfSame`; added datadir unit coverage for override placement, unavailable volume, and replaced-directory preservation.
+- This is code commit 3/4 in the current CI batch. The new datadir and media tests have not been executed locally; this commit carries `[skip ci]` under the owner’s 4-code-commit budget.
+- Left: wire the thumbnail frame workspace and Unix mpv IPC workspace to the new API; replace OS-temp stale sweeping with selected-cache sweeping; update both media-streaming and cache-storage docs; add MPV workspace regression coverage.
+- Exact next step: implement the W-B1 media integration as the fourth code commit (CI-triggering HEAD), run no local commands that are unavailable, and inspect the resulting workflow jobs. Last CI: run 372 / `48308381057` (9 PASS, 2 CANCELLED, 1 SKIPPED; no failed job).
+
+

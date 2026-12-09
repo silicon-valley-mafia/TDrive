@@ -1237,6 +1237,87 @@ func TestRemoveCacheDirRemovesOnlyDirectCacheChildren(t *testing.T) {
 	}
 }
 
+func TestCreateCacheDirUsesPrivateCacheOverrideAndRemovesSafely(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	SetCache(base)
+
+	path, info, err := CreateCacheDir("tdrive-media-thumbs-*")
+	if err != nil {
+		t.Fatalf("create cache directory: %v", err)
+	}
+	if !filepath.IsAbs(path) {
+		t.Fatalf("cache workspace path = %q, want absolute path", path)
+	}
+	cacheDir, err := CacheDir()
+	if err != nil {
+		t.Fatalf("resolve cache directory: %v", err)
+	}
+	if got := filepath.Dir(path); got != cacheDir {
+		t.Fatalf("cache workspace parent = %q, want %q", got, cacheDir)
+	}
+	if info == nil || !info.IsDir() {
+		t.Fatalf("created cache workspace info = %v, want directory", info)
+	}
+	if err := RemoveCacheDirIfSame(filepath.Base(path), info); err != nil {
+		t.Fatalf("remove created cache workspace: %v", err)
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("cache workspace remains after removal: %v", err)
+	}
+}
+
+func TestCreateCacheDirRejectsUnavailableCustomVolume(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	markerPath := filepath.Join(base, CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte("selected-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetCustomCache(base, "selected-volume-token")
+	if err := os.WriteFile(markerPath, []byte("replacement-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if path, info, err := CreateCacheDir("tdrive-media-thumbs-*"); err == nil {
+		if info != nil {
+			_ = RemoveCacheDirIfSame(filepath.Base(path), info)
+		}
+		t.Fatal("CreateCacheDir succeeded after the selected volume identity changed")
+	}
+	if _, err := os.Lstat(filepath.Join(base, appDir)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("cache child was created after volume validation failed: %v", err)
+	}
+}
+
+func TestRemoveCacheDirIfSamePreservesReplacementDirectory(t *testing.T) {
+	clearOverride(t)
+	base := t.TempDir()
+	SetCache(base)
+
+	path, info, err := CreateCacheDir("tdrive-media-thumbs-*")
+	if err != nil {
+		t.Fatalf("create cache directory: %v", err)
+	}
+	detached := path + "-detached"
+	if err := os.Rename(path, detached); err != nil {
+		t.Fatalf("detach original cache workspace: %v", err)
+	}
+	if err := os.Mkdir(path, dirMode); err != nil {
+		t.Fatalf("create replacement cache workspace: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(path, "keep.txt"), []byte("replacement"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := RemoveCacheDirIfSame(filepath.Base(path), info); err != nil {
+		t.Fatalf("remove replaced cache workspace: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(path, "keep.txt")); err != nil || string(got) != "replacement" {
+		t.Fatalf("replacement cache workspace was removed or changed: contents=%q err=%v", got, err)
+	}
+}
+
 func TestRemoveCacheDirStaysBoundToOpenedVolumeDuringMountPathSwap(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("renaming an opened directory is not supported by Windows")

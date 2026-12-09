@@ -1033,6 +1033,112 @@ func CreateCacheTemp(pattern string) (created *os.File, resultErr error) {
 	return file, nil
 }
 
+// CreateCacheDir creates a private, app-owned temporary directory directly
+// below TDrive's selected cache directory. The returned FileInfo identifies
+// the created directory for safe session cleanup; callers should pass its
+// basename and this identity to RemoveCacheDirIfSame.
+func CreateCacheDir(pattern string) (createdPath string, createdInfo os.FileInfo, resultErr error) {
+	defer func() { resultErr = withCacheFolderError(resultErr) }()
+	cacheDir, root, err := OpenCacheDir()
+	if err != nil {
+		return "", nil, err
+	}
+	defer root.Close()
+
+	name, err := createCacheDirOnRoot(root, pattern)
+	if err != nil {
+		return "", nil, err
+	}
+	cleanupOnError := true
+	defer func() {
+		if cleanupOnError {
+			_ = root.RemoveAll(name)
+		}
+	}()
+
+	if err := root.Chmod(name, dirMode); err != nil {
+		return "", nil, fmt.Errorf("datadir: secure cache workspace: %w", err)
+	}
+	openedInfo, err := root.Lstat(name)
+	if err != nil {
+		return "", nil, fmt.Errorf("datadir: inspect created cache workspace: %w", err)
+	}
+	if !openedInfo.IsDir() || openedInfo.Mode()&os.ModeSymlink != 0 {
+		return "", nil, fmt.Errorf("datadir: created cache workspace is not a real directory")
+	}
+	createdPath = filepath.Join(cacheDir, name)
+	pathInfo, err := os.Lstat(createdPath)
+	if err != nil || !pathInfo.IsDir() || pathInfo.Mode()&os.ModeSymlink != 0 || !os.SameFile(openedInfo, pathInfo) {
+		if err == nil {
+			err = fmt.Errorf("cache workspace path changed while creating")
+		}
+		return "", nil, fmt.Errorf("datadir: cache workspace path changed: %w", err)
+	}
+
+	// Match CreateCacheTemp's fail-closed behavior: if the selected volume
+	// became unavailable after creation, leave the directory on the opened
+	// volume rather than resolving its former path for cleanup.
+	if err := ValidateCacheVolume(); err != nil {
+		cleanupOnError = false
+		return "", nil, err
+	}
+	currentCacheDir, err := CacheDir()
+	if err != nil {
+		return "", nil, err
+	}
+	if filepath.Clean(currentCacheDir) != filepath.Clean(cacheDir) {
+		return "", nil, fmt.Errorf("%w: cache selection changed while creating workspace", ErrCacheUnavailable)
+	}
+	openedRootInfo, err := root.Stat(".")
+	if err != nil {
+		return "", nil, fmt.Errorf("datadir: inspect opened cache workspace root: %w", err)
+	}
+	currentRootInfo, err := os.Lstat(cacheDir)
+	if err != nil || !currentRootInfo.IsDir() || currentRootInfo.Mode()&os.ModeSymlink != 0 || !os.SameFile(openedRootInfo, currentRootInfo) {
+		if err == nil {
+			err = fmt.Errorf("cache workspace root changed while creating")
+		}
+		return "", nil, fmt.Errorf("datadir: cache workspace root changed: %w", err)
+	}
+	currentInfo, err := root.Lstat(name)
+	if err != nil || !currentInfo.IsDir() || !os.SameFile(openedInfo, currentInfo) {
+		if err == nil {
+			err = fmt.Errorf("cache workspace changed while creating")
+		}
+		return "", nil, fmt.Errorf("datadir: cache workspace changed: %w", err)
+	}
+
+	cleanupOnError = false
+	return createdPath, currentInfo, nil
+}
+
+func createCacheDirOnRoot(root *os.Root, pattern string) (string, error) {
+	if root == nil {
+		return "", fmt.Errorf("datadir: cache workspace root is nil")
+	}
+	if strings.ContainsAny(pattern, "/\\") {
+		return "", fmt.Errorf("datadir: cache workspace pattern contains a path separator")
+	}
+	prefix, suffix := pattern, ""
+	if index := strings.LastIndex(pattern, "*"); index >= 0 {
+		prefix, suffix = pattern[:index], pattern[index+1:]
+	}
+	for attempt := 0; attempt < 100; attempt++ {
+		var token [16]byte
+		if _, err := rand.Read(token[:]); err != nil {
+			return "", fmt.Errorf("datadir: generate cache workspace name: %w", err)
+		}
+		name := prefix + hex.EncodeToString(token[:]) + suffix
+		if err := root.Mkdir(name, dirMode); os.IsExist(err) {
+			continue
+		} else if err != nil {
+			return "", fmt.Errorf("datadir: create cache workspace: %w", err)
+		}
+		return name, nil
+	}
+	return "", fmt.Errorf("datadir: could not allocate a unique cache workspace name: %w", os.ErrExist)
+}
+
 func createCacheTempOnRoot(root *os.Root, pattern string) (*os.File, string, error) {
 	if root == nil {
 		return nil, "", fmt.Errorf("datadir: cache temp root is nil")
@@ -1170,6 +1276,35 @@ func RemoveCacheDir(name string) error {
 	defer root.Close()
 	return removeCacheDirOnRoot(root, cacheDir, name, ValidateCacheVolume)
 }
+
+// RemoveCacheDirIfSame removes a direct cache child only when it is still the
+// directory identified by expected. A replaced or already-removed workspace
+// is left untouched; volume and root identity are revalidated before deletion.
+func RemoveCacheDirIfSame(name string, expected os.FileInfo) error {
+	if expected == nil {
+		return fmt.Errorf("datadir: expected cache directory identity is nil")
+	}
+	if name == "" || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, "/\\") {
+		return fmt.Errorf("datadir: cache directory name must be one path component")
+	}
+	cacheDir, root, err := OpenCacheDir()
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	current, err := root.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("datadir: inspect cache directory identity: %w", err)
+	}
+	if !current.IsDir() || current.Mode()&os.ModeSymlink != 0 || !os.SameFile(expected, current) {
+		return nil
+	}
+	return removeCacheDirOnRoot(root, cacheDir, name, ValidateCacheVolume)
+}
+
 
 // removeCacheDirOnRoot validates the pathname against the opened root, runs
 // the volume validator, then performs deletion relative to that still-open
