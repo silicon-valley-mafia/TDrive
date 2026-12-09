@@ -597,6 +597,32 @@ describe('drop overlay', () => {
         expect(mocks.notify).not.toHaveBeenCalled();
     });
 
+    it('shows unsupported feedback for plain-text drags while internal drag state is stale', async () => {
+        const list = document.getElementById('file-list')!;
+        state.dragState = {
+            items: [],
+            parentId: 'source',
+            blocked: new Set(),
+            row: document.createElement('div'),
+        };
+        const values = { 'text/plain': 'not a file URL' };
+        const dragover = fileDrag('dragover', ['text/plain'], values);
+        list.dispatchEvent(dragover);
+        expect(dragover.defaultPrevented).toBe(true);
+        await vi.advanceTimersByTimeAsync(20);
+        expect(overlay().hidden).toBe(false);
+
+        const dropped = fileDrag('drop', ['text/plain'], values);
+        list.dispatchEvent(dropped);
+        expect(dropped.defaultPrevented).toBe(true);
+        expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
+            level: 'warning',
+            title: 'Browser item cannot be imported',
+            body: 'Drop a direct HTTP or HTTPS file link, or an image or video, into TDrive.',
+        }));
+        expect(mocks.importURLsForCurrentFolder).not.toHaveBeenCalled();
+    });
+
     it('imports browser File drops while an internal drag state is stale', () => {
         const list = document.getElementById('file-list')!;
         state.dragState = {
