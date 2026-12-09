@@ -110,6 +110,18 @@ func applyMemoryLimitPreference(dataDir string) (memorylimit.Effective, error) {
 	return memorylimit.ApplyFromFile(filepath.Join(dataDir, memorylimit.PreferenceFileName), false)
 }
 
+// loadDaemonCacheLocation uses the same persisted cache preference as the GUI.
+// An unavailable selected volume is reported but remains an explicit override,
+// so later cache writes fail closed rather than spilling to the OS cache.
+func loadDaemonCacheLocation(warnf func(format string, args ...any)) error {
+	err := datadir.LoadCustomCacheLocation()
+	if err != nil && warnf != nil {
+		warnf("daemon: configured cache location could not be loaded: %v\n", err)
+	}
+	datadir.LogCacheConfiguration("daemon")
+	return err
+}
+
 func Run(ctx context.Context, cfg ServerConfig) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -145,10 +157,7 @@ func Run(ctx context.Context, cfg ServerConfig) error {
 	applog.Init()
 	defer applog.Close()
 
-	if err := datadir.LoadCustomCacheLocation(); err != nil {
-		s.warnf("daemon: configured cache location could not be loaded: %v\n", err)
-	}
-	datadir.LogCacheConfiguration("daemon")
+	_ = loadDaemonCacheLocation(s.warnf)
 
 	engine, err := core.New(runCtx, cfg.CoreConfig)
 	if err != nil {

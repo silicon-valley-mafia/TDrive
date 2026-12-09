@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -380,6 +381,87 @@ func TestDaemonSwitchesCustomCacheBackToDefault(t *testing.T) {
 	}
 	if _, err := os.Stat(preferencePath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("custom cache preference remains after Use default: %v", err)
+	}
+}
+
+func TestDaemonMissingCustomCacheVolumeFailsClosedAndWarnsWithoutWrites(t *testing.T) {
+	parent := isolateDaemonCacheLocationEnvironment(t)
+	dataDir, err := datadir.Dir()
+	if err != nil {
+		t.Fatalf("resolve persistent data directory: %v", err)
+	}
+	defaultCache, err := datadir.DefaultCachePath()
+	if err != nil {
+		t.Fatalf("resolve OS-default cache path: %v", err)
+	}
+
+	selectedBase := filepath.Join(parent, "missing-selected-volume")
+	if err := os.MkdirAll(selectedBase, 0o700); err != nil {
+		t.Fatalf("create selected volume before simulated unplug: %v", err)
+	}
+	marker := "daemon-missing-volume-identity"
+	if err := os.WriteFile(filepath.Join(selectedBase, datadir.CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatalf("write selected volume marker: %v", err)
+	}
+	preference, err := json.Marshal(map[string]string{"base": selectedBase, "marker": marker})
+	if err != nil {
+		t.Fatalf("encode missing-volume preference: %v", err)
+	}
+	preferencePath := filepath.Join(dataDir, datadir.CacheLocationConfigName)
+	if err := os.WriteFile(preferencePath, preference, 0o600); err != nil {
+		t.Fatalf("persist missing-volume cache preference: %v", err)
+	}
+	// The preference still points at the original mounted location, but that
+	// mount is gone. Its path now has no directory and must not fall back.
+	if err := os.RemoveAll(selectedBase); err != nil {
+		t.Fatalf("simulate selected-volume removal: %v", err)
+	}
+	dataEntriesBefore, err := os.ReadDir(dataDir)
+	if err != nil {
+		t.Fatalf("snapshot persistent data before daemon startup: %v", err)
+	}
+
+	var warning string
+	loadErr := loadDaemonCacheLocation(func(format string, args ...any) {
+		warning = fmt.Sprintf(format, args...)
+	})
+	if loadErr == nil {
+		t.Fatal("daemon cache loader accepted a missing custom volume")
+	}
+	if !strings.Contains(warning, "configured cache location could not be loaded") ||
+		!strings.Contains(warning, "configured cache location is unavailable") {
+		t.Fatalf("daemon startup warning = %q, want missing-volume notice and cause", warning)
+	}
+	if _, err := datadir.CacheDir(); err == nil {
+		t.Fatal("cache operations succeeded after configured custom volume disappeared")
+	}
+	if _, err := os.Lstat(defaultCache); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("daemon fell back to or created OS-default cache %q: %v", defaultCache, err)
+	}
+	tempRoot := filepath.Join(parent, "os-temp")
+	tempEntries, err := os.ReadDir(tempRoot)
+	if err != nil {
+		t.Fatalf("read isolated OS temp directory: %v", err)
+	}
+	if len(tempEntries) != 0 {
+		t.Fatalf("daemon wrote to OS temp after custom volume disappeared: %v", tempEntries)
+	}
+	if _, err := os.Lstat(selectedBase); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("daemon recreated unavailable selected-volume mount point %q: %v", selectedBase, err)
+	}
+	dataEntriesAfter, err := os.ReadDir(dataDir)
+	if err != nil {
+		t.Fatalf("read persistent data after fail-closed startup: %v", err)
+	}
+	if len(dataEntriesAfter) != len(dataEntriesBefore) {
+		t.Fatalf("persistent data entries changed on missing-volume startup: before=%v after=%v",
+			dataEntriesBefore, dataEntriesAfter)
+	}
+	for i := range dataEntriesBefore {
+		if dataEntriesAfter[i].Name() != dataEntriesBefore[i].Name() {
+			t.Fatalf("persistent data changed on missing-volume startup: before=%v after=%v",
+				dataEntriesBefore, dataEntriesAfter)
+		}
 	}
 }
 

@@ -1491,3 +1491,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - The test asserts the new default temp is removed and custom cache entry set is unchanged. No production code changed; commit carries `[skip ci]`.
 - Exact next step: add W-17 unavailable custom volume startup fail-closed + daemon warning assertion as commit 3/4; W-18 read-only custom-root scenario as commit 4/4 triggering CI for W-13..W-18.
 
+
+### 2026-12-09 17:45 UTC state
+
+- Parent/head before push: `b73e644c002e56767c01242698cc0a28c2b85d0f`; DIRECTIVE/REVIEW re-read: GO, no newer DEFECT.
+- W-17 batch commit 3/4 extracts `loadDaemonCacheLocation(warnf)` from daemon startup so the exact loader + warning path is testable. `Run` still proceeds after an unavailable-volume warning, but the persisted custom preference remains an explicit override and `CacheDir` fails closed.
+- Added `TestDaemonMissingCustomCacheVolumeFailsClosedAndWarnsWithoutWrites`: writes a valid selected base/marker preference, removes the selected volume, runs the daemon loader/warn helper, verifies user-facing warning text, subsequent cache failure, no default cache or OS-temp writes, no mountpoint recreation, and unchanged persistent-data entries.
+- Run 398 `48364679105` is queued on W-15 head `ef1597ad`; it should validate W-13..W-15 after W-08/W-12 test fixes and the W-13/W-15 fixture corrections. Exact next step: add W-18 read-only custom-cache regression as batch commit 4/4 and trigger CI.
+
