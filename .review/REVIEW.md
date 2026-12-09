@@ -143,3 +143,14 @@ Owner rule (repeated today): **push a commit at least once every 10 minutes** wh
 Run 48245717215 (head `e5ab974` "supply fallback coordinates in DOM drag fixture"): **11/11 jobs success** - Generated bindings, Static and vulnerability analysis, Tests and frontend build (typecheck, lint, frontend tests, Go tests), Browser frontend contracts, WebKit media contracts, Targeted race detector, Android arm64-v8a, Wails linux/amd64, windows/amd64, **darwin/arm64**, **iOS** (simulator + device archive). Windows Store sideload package: skipped (as designed).
 
 The drop-overlay bounds test passes now, so the happy-dom cause was right. This is the first fully green run of PR #3; the owner decides on merge. Until then: keep the cadence rules (commit at least every 10 minutes while working, at most one CI-triggering code commit per 10 minutes, no `[skip ci]` on code) and do not push code that is not needed - every new code commit restarts the 11-job CI.
+
+### 2026-12-09 12:47 IST - run 48247417007 on `3511ae3`: 1 frontend test RED (test bug, not product bug)
+
+- **Failing:** `frontend/src/modules/drop-payload.test.ts:57` - "retains only one overflow sentinel when a URI list contains too many unique URLs" (`Tests 1 failed | 2504 passed`).
+- **Cause:** line 56 is `urls.join('\\r\\n')`. In a single-quoted JS string, `'\\r\\n'` is the 4-character text backslash-r-backslash-n, NOT a CRLF. The parser therefore sees ONE long entry; the received `urls` is a single string containing literal `\r\n` text.
+- **Fix:** line 56 -> `urls.join('\r\n')` (real CRLF, as RFC 2483 `text/uri-list` uses). Expected result then matches `urls.slice(0, MAX_URL_IMPORT_ITEMS + 1)`.
+- **Same pattern at line 65:** `'\\n'.repeat(MAX_URL_IMPORT_TEXT_BYTES + 1)` - passes today only because that test checks byte size, but it contains no real newline, so it never exercises "rejects before splitting". Change to `'\n'.repeat(...)` so the test means what its name says.
+- My earlier "no defects" note on `3511ae3` missed this - correction recorded here.
+- Other jobs on that run: race, browser contracts, Android, WebKit, static/vuln, bindings all green; Windows/Linux/darwin/iOS builds were still running at the time of writing.
+
+**Cadence reminder (owner rule):** last code commit was 06:53 UTC; it is now ~07:17 UTC (24 min). Commit at least every 10 minutes, at most one CI-triggering code commit per 10 minutes, never `[skip ci]` on code, and keep working on something else while CI runs - no idle waiting.
