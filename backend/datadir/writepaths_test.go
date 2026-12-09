@@ -19,6 +19,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"	"path/filepath"
 	"runtime/debug"
 	"sort"
 	"strconv"
@@ -803,6 +805,212 @@ func TestWritePathHarnessMeasuresMultipartUploadDefaultAndCustom(t *testing.T) {
 			}
 			if len(report.events) != 0 {
 				t.Fatalf("plain multipart upload emitted staging/cache write events: %+v", report.events)
+			}
+		})
+	}
+}
+
+func TestWritePathHarnessEncryptedMultipartSourceLocalStagingAndCacheOverride(t *testing.T) {
+	if runtime.GOOS == "android" || runtime.GOOS == "ios" {
+		t.Skip("mobile encrypted multipart staging uses the app-private cache, not source-local storage")
+	}
+
+	const partSize int64 = 64 * 1024
+	payload := bytes.Repeat([]byte{0x53}, int(2*partSize+777))
+
+	for _, cacheCase := range []struct {
+		name   string
+		custom bool
+	}{
+		{name: "default source-local"},
+		{name: "custom cache override", custom: true},
+	} {
+		t.Run(cacheCase.name, func(t *testing.T) {
+			var selectedCache string
+			var storedSize int64
+			report, err := runWritePathScenario(t, cacheCase.custom, func(h *writePathHarness) error {
+				selectedCache = h.selectedCache
+				sourceDir := filepath.Join(h.roots[0].path, "external-source-volume")
+				if err := os.MkdirAll(sourceDir, 0o700); err != nil {
+					return fmt.Errorf("create named source directory: %w", err)
+				}
+				sourcePath := filepath.Join(sourceDir, "large-encrypted-source.bin")
+				if err := os.WriteFile(sourcePath, payload, 0o600); err != nil {
+					return fmt.Errorf("write multipart source file: %w", err)
+				}
+				defer os.Remove(sourcePath)
+
+				service := newWritePathUploadService(t)
+				service.MaxUploadBytes = partSize
+				service.MasterKeyForUpload = func(_ int64, encrypted bool) ([]byte, error) {
+					if !encrypted {
+						return nil, nil
+					}
+					return bytes.Repeat([]byte{0x5a}, 32), nil
+				}
+
+				fake := service.TG.(*tgclient.Fake)
+				entered := make(chan struct{}, 8)
+				release := make(chan struct{})
+				var releaseOnce sync.Once
+				releaseSends := func() { releaseOnce.Do(func() { close(release) }) }
+				uploadCtx, cancelUpload := context.WithTimeout(context.Background(), 15*time.Second)
+				var uploadWG sync.WaitGroup
+				defer func() {
+					releaseSends()
+					cancelUpload()
+					uploadWG.Wait()
+				}()
+				service.TG = &writePathBlockingUploadTelegram{
+					Fake: fake, entered: entered, release: release,
+				}
+
+				type uploadResult struct {
+					files []filesvc.Metadata
+					err   error
+				}
+				results := make(chan uploadResult, 1)
+				uploadWG.Add(1)
+				go func() {
+					defer uploadWG.Done()
+					files, err := service.Upload(
+						uploadCtx, writePathUploadChannelID,
+						[]string{sourcePath}, []string{""}, true,
+					)
+					results <- uploadResult{files: files, err: err}
+				}()
+
+				select {
+				case <-entered:
+				case result := <-results:
+					releaseSends()
+					return fmt.Errorf("encrypted multipart upload returned before staging its first part: files=%d err=%v",
+						len(result.files), result.err)
+				case <-time.After(5 * time.Second):
+					releaseSends()
+					return fmt.Errorf("encrypted multipart upload did not reach the first Telegram send")
+				}
+				h.samplePeakBytes()
+
+				stagingDir := sourceDir
+				wantStorage := "source_local"
+				if cacheCase.custom {
+					stagingDir = selectedCache
+					wantStorage = "tdrive_cache"
+				}
+				stagingEntries, err := os.ReadDir(stagingDir)
+				if err != nil {
+					return fmt.Errorf("read live staged-part directory %q: %w", stagingDir, err)
+				}
+				var stagedPath string
+				for _, entry := range stagingEntries {
+					if strings.HasPrefix(entry.Name(), ".tdrive-upload-part-") {
+						stagedPath = filepath.Join(stagingDir, entry.Name())
+						break
+					}
+				}
+				if stagedPath == "" {
+					return fmt.Errorf("no live .tdrive-upload-part-* file in %q while Telegram send is blocked", stagingDir)
+				}
+				stagedInfo, err := os.Stat(stagedPath)
+				if err != nil || stagedInfo.Size() != partSize {
+					return fmt.Errorf("live staged part info=%v err=%v; want exactly one %d-byte part", stagedInfo, err, partSize)
+				}
+				sourceEntries, err := os.ReadDir(sourceDir)
+				if err != nil {
+					return fmt.Errorf("read original source directory: %w", err)
+				}
+				wantSourceEntries := 2
+				if cacheCase.custom {
+					wantSourceEntries = 1
+				}
+				if len(sourceEntries) != wantSourceEntries {
+					return fmt.Errorf("source directory entries while first send is blocked = %v; want %d (source plus source-local stage only when default)", sourceEntries, wantSourceEntries)
+				}
+
+				releaseSends()
+				var uploaded uploadResult
+				select {
+				case uploaded = <-results:
+				case <-uploadCtx.Done():
+					return fmt.Errorf("encrypted multipart upload did not finish after releasing Telegram sends: %w", uploadCtx.Err())
+				}
+				if uploaded.err != nil {
+					return fmt.Errorf("encrypted multipart upload: %w", uploaded.err)
+				}
+				if len(uploaded.files) != 1 || !uploaded.files[0].Encrypted {
+					return fmt.Errorf("encrypted multipart metadata = %+v; want one encrypted logical file", uploaded.files)
+				}
+				storedSize = uploaded.files[0].Size
+				wantStoredSize := int64(len(payload)) + 50 + 16*3
+				if storedSize != wantStoredSize {
+					return fmt.Errorf("encrypted multipart stored size = %d; want TDE1 stored size %d", storedSize, wantStoredSize)
+				}
+
+				remainingSourceEntries, err := os.ReadDir(sourceDir)
+				if err != nil {
+					return fmt.Errorf("read source directory after upload cleanup: %w", err)
+				}
+				if len(remainingSourceEntries) != 1 || remainingSourceEntries[0].Name() != filepath.Base(sourcePath) {
+					return fmt.Errorf("source directory after multipart cleanup = %v; want only original source", remainingSourceEntries)
+				}
+				remainingStagingEntries, err := os.ReadDir(stagingDir)
+				if err != nil {
+					return fmt.Errorf("read staging directory after upload cleanup: %w", err)
+				}
+				for _, entry := range remainingStagingEntries {
+					if strings.HasPrefix(entry.Name(), ".tdrive-upload-part-") {
+						return fmt.Errorf("staged part %q remains after successful send", entry.Name())
+					}
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(report.unknown) != 0 {
+				t.Fatalf("unclassified source-local multipart writes: %v", report.unknown)
+			}
+			if len(report.deltas) != 0 || len(report.removed) != 0 {
+				t.Fatalf("encrypted multipart upload left or removed files: created/changed=%+v removed=%+v",
+					report.deltas, report.removed)
+			}
+			expectedStorage := "source_local"
+			if cacheCase.custom {
+				expectedStorage = "tdrive_cache"
+			}
+			var totalBytes, largestPart int64
+			for _, event := range report.events {
+				if event.component != "upload-part" || event.category != "upload-part" ||
+					event.storage != expectedStorage {
+					t.Fatalf("multipart staging event = %+v; want component/category upload-part and storage %s",
+						event, expectedStorage)
+				}
+				if cacheCase.custom {
+					if filepath.Clean(event.cacheDir) != filepath.Clean(selectedCache) {
+						t.Fatalf("custom-cache upload-part event = %+v; want cache %q", event, selectedCache)
+					}
+				} else if event.cacheDir != "" {
+					t.Fatalf("source-local upload-part event unexpectedly names cache directory: %+v", event)
+				}
+				if event.bytes <= 0 || event.bytes > partSize {
+					t.Fatalf("staged part event has invalid byte count: %+v", event)
+				}
+				totalBytes += event.bytes
+				if event.bytes > largestPart {
+					largestPart = event.bytes
+				}
+			}
+			wantParts := int((storedSize + partSize - 1) / partSize)
+			if len(report.events) != wantParts || wantParts != 3 {
+				t.Fatalf("multipart staging events = %d; want %d parts: %+v", len(report.events), wantParts, report.events)
+			}
+			if totalBytes != storedSize {
+				t.Fatalf("sum of staged-part bytes = %d; want uploaded ciphertext metadata size %d", totalBytes, storedSize)
+			}
+			if largestPart != partSize || report.peakBytes["upload-part"] != partSize {
+				t.Fatalf("largest part / sampled peak = %d/%d; want one %d-byte staging part",
+					largestPart, report.peakBytes["upload-part"], partSize)
 			}
 		})
 	}

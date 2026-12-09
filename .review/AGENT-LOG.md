@@ -1699,4 +1699,14 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Previous exact-head run `48386144220` on `f3ccbd5` passed Tests/frontend, Static/vulnerability, race, Linux, Android, Browser and Bindings; Windows failed only the two 8.3 expectation tests fixed by `3279522`; macOS/iOS/WebKit cancelled. It predates this branch batch.
 - Exact next step: continue the next incomplete Phase W scenario as code commit 3/4 `[skip ci]`; code commit 4/4 triggers validation for commits 1–4. Open QUESTIONs: none.
 
+### 2026-12-09 20:23 UTC state
+
+- Parent/head: `dcf29995050b886e380e82568c536ad5d51e8fc1`; fetched and synced clean. Re-read latest REVIEW (20:08 UTC: two W-23 expectation tests also assert `CacheBase()` retains the canonicalized `SetCache` input), DIRECTIVE (GO), AGENTS Commands/Verification, TESTING.md, and cache-storage/transfers architecture.
+- W-B4 code commit 3/4 `[skip ci]`: add `TestWritePathHarnessEncryptedMultipartSourceLocalStagingAndCacheOverride`. Desktop-only (Android/iOS skip because their documented behavior is app-private cache). It forces 64 KiB stored parts and performs a 3-part encrypted multipart upload from a named source on a tracked source directory, in both default-cache and explicit-custom-cache modes.
+- The test blocks the first Telegram send after `stageUploadPart` writes the first complete part; it samples peak bytes and inspects the live staged path. Default mode must stage beside the source with `storage=source_local` and no cache_dir; explicit override must stage beneath `CacheDir()` with `storage=tdrive_cache`. All three event byte counts must sum to the actual uploaded ciphertext metadata size, the peak must be exactly one 64 KiB part, and all staging files must be removed while the original source remains.
+- W-B4 remains P until exact-head Linux + Windows CI validates the harness test. Existing direct tests continue to cover missing-source-directory fallback, cache override, source-local cleanup and exact part bytes. No production changes or generated bindings; `cache-storage.md` already documents the source-local exception and 1,900 MiB production part cap.
+- Current code batch: 1/4 `3279522` (8.3 expectation fix), 2/4 `dcf2999` (W-07 encrypted/folder cancellation + reviewer assertions), this commit 3/4; next code commit 4/4 triggers exact-head CI for the batch and must include the W-10 harness compile repair. No local Go tests/build/gofmt available in this GitHub-only session.
+- Exact next step: re-read REVIEW/DIRECTIVE, investigate/fix the W-10 exact-head CI failure (run 394 reported a test-format argument mismatch) as code commit 4/4 without `[skip ci]`, then inspect Windows/Linux/Tests/Static/race and all relevant workflow results. Open QUESTIONs: none.
+
+
 
