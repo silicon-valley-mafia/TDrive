@@ -2120,3 +2120,13 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: fourth code commit will make the shared `BROWSER_URL_DRAG_TYPES` Set the single source for both `isSupportedDrag` and `hasBrowserURLDragPayload`. That commit must omit `[skip ci]` to start one CI run on the exact head; do not add another code commit until the result is inspected.
 - CI run `48330400975` remains the last workflow for the previous batch; frontend + Go checks, Browser, Static, bindings, Android and race passed; Windows mountwrite timeout and Linux AppImage Docker apt 404 are unrelated runner/environment failures. Run `48329554935` has corresponding checks all green, including Windows and Linux. Apple/iOS/WebKit were queued at last poll.
 - Manual native WKWebView/WebKitGTK non-file drop delivery remains unverified. Reviewer State: GO; no new DEFECT.
+
+### 2026-12-09 15:17 UTC state
+
+- Branch `feature/url-import`; code head `8843b96b8417f9a322c5e665eec5bf0d87a04b52`. Fresh four-code-commit window from `795dd6e` is complete: `8e3bafb` (1/4), `2f00a1d` (2/4), `27e4c8e` (3/4), `8843b96` (4/4). The fourth omits `[skip ci]` and triggered run `48334391111` on this exact SHA.
+- The fourth commit makes `BROWSER_URL_DRAG_TYPES` the single source of truth for both `isSupportedDrag` and `hasBrowserURLDragPayload`; `Files` remains a distinct supported type. No behavior change intended beyond preventing MIME-list drift.
+- R-U3-3 regression matrix now covers URI-list, Mozilla URL, HTML URL and HTML data-URI while stale `dragState` is set; each test sends dragover before drop and checks import dispatch. Internal `tdrive-move` remains unprevented and unconsumed. Added boundaries for no active drive, virtual Photos view and editable textarea target.
+- CI run `48334391111` exact-head SHA `8843b96`: 11 jobs created. At first poll Generated bindings, targeted race, Browser contracts, Android, Linux, Windows and Tests/frontend were in progress; Static/vulnerability, iOS, Darwin and WebKit queued. No failures at first poll.
+- Exact next step: inspect each job in `48334391111`, especially frontend typecheck/lint/Vitest/build, Browser contracts, race, and native-platform lanes. Do not make another code commit until this run is reconciled.
+- Previous baseline: run `48330400975` frontend/Go/Browser/Static/bindings/Android/race passed, with unrelated Windows mountwrite 10 s timeout and Linux AppImage Docker apt 404; run `48329554935` corresponding checks passed on Linux/Windows. Apple/iOS/WebKit for those earlier runs remained queued at last poll.
+- Remaining U3 manual limitation: native WKWebView/WebKitGTK non-file URL/file drops have not been physically verified. Reviewer directive State: GO; no new DEFECT.
