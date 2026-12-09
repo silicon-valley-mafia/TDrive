@@ -1,0 +1,73 @@
+# PR #2 spec verification matrix (reviewer-owned; agent updates Status/Evidence)
+
+Sources: `silicon-valley-mafia/public-shed-1` -> `jeetrex17/TDrive/Issues/Community-2026-11-24/04-advanced-settings.md` (cache location parts) and `18-bounded-memory-encryption.md`; plus this PR's `.review/DIRECTIVE.md` / `REVIEW.md` items (RV-). Audit: reviewer 2026-12-09 09:35 UTC, code at `3281aea`. Read the spec files yourself before closing a row.
+
+**Status:** T = implemented + tested (test fails without the code) | U = implemented, no test | P = partial | M = missing | C = contradicts | D = owner decision recorded. **Every row must be T or D before READY.** Close rows in the same commit as the code: Status + `file:line` + test name.
+
+| ID | Requirement (short) | Src | Status | Evidence | Gap / what closes it |
+|---|---|---|---|---|---|
+| CL-01 | set cache location in Settings -> Storage | 04 | T | cache_location.go:141; `TestLoadCacheLocationAppliesSavedBase` | - |
+| CL-02 | only where supported (desktop) | 04 | T | cache_location.go:142,108,46 | - |
+| CL-03 | preference persisted safely (atomic) | 04 | T | cache_location.go:553-598; `TestReplaceCacheLocationFileFailurePreservesExistingPreference` | no parent-dir fsync after rename (B8) |
+| CL-04 | sensible default + back to default | 04 | T | `TestUseDefaultCacheLocationRemovesPreference` | - |
+| CL-05 | explicit, visible fallback (fail closed + startup notice) | 18 | T | `TestThumbnailCacheDoesNotFallbackWhenConfiguredDriveIsUnavailable` | - |
+| CL-06 | RAM disk / custom path can hold upload staging | 18 | T | service.go:418; `TestCreateTempWithFallbackUsesConfiguredCacheRoot` | T2 manual still open |
+| CL-07 | never keep recovery-critical state in volatile memory | 18 | **C** | mountcontroller/writer.go:85,105,133 | mount-write staging follows the selectable cache root; no tmpfs/RAM-disk detection. Keep mount staging on persistent storage or detect + warn/refuse |
+| CL-08 | no second cache-path setting | 18 | U | `datadir.CreateCacheTemp` everywhere | one test |
+| CL-09 | cache never overlaps persistent data | PR | T | `TestValidateCacheBaseRejectsPersistentDataOverlap` | - |
+| CL-10 | reject mount + folders inside the old cache | T3 | P | cache_location.go:303-324 | only DEFAULT cache checked -> **D-R4-1** |
+| CL-11 | reject unwritable target at selection | edge | U | probe cache_location.go:376-405 | selection-time test |
+| CL-12 | reject symlinked base / child | edge | T | `TestLoadCacheLocationRejectsSymlinkedBase` | - |
+| CL-13 | volume marker; unmounted drive fails closed | PR | T | `TestLoadCacheLocationRejectsDifferentVolumeMarker` | - |
+| CL-14 | old cache cleanup via crash-safe journal with retries | PR | P | cache_cleanup.go:102-140,275-347 | offline volume dropped after 5 -> **D-R4-2**; no journal parent-dir fsync |
+| CL-15 | pending mount writes in old root kept + recovered | PR | P | `TestPendingMountStagingKeepsCacheCleanupRecordUntilRecovery` | offline-volume case -> D-R4-2 |
+| CL-16 | change location while transfers/mounts active | edge | U | applies after restart (cache_location.go:137-140) | test: live mount/upload keeps old root until restart |
+| CL-17 | target on another volume (EXDEV) | edge | U | nothing copied/renamed across volumes | write the reason as D or one test |
+| CL-18 | non-empty target folder | edge | U | only `TDrive` child + marker written | test with foreign files present (untouched after switch + cleanup) |
+| CL-19 | network drive target | edge | M | none | decide warn/refuse (OWNER QUESTION) |
+| CL-20 | Windows long + non-ASCII paths | edge | U | `TestValidateCacheBasePreservesWhitespaceInPath` only | `t.TempDir()+"/キャッシュ"` + >260 chars round-trip |
+| CL-21 | logout with custom volume missing | T4 | P | auth/logout.go:71-80 | T4 manual |
+| CL-22 | daemon uses the same preference | PR | U | daemon/server.go:148 | daemon-level test |
+| MEM-01 | measure bytes per stage; benchmark report | 18 | P | `datadir.LogTempFileWrite` | report not produced |
+| MEM-02 | avoid full-size intermediate write or document why | 18 | P | service.go:412-432 | document reason in docs + PR body, or stream |
+| MEM-03 | peak memory bounded regardless of file size | 18 | T | `TestSendFileRejectsBeforeUploaderWhenPartWorkingSetCannotFit` | - |
+| MEM-04 | bounded concurrency + buffers | 18 | T | `TestSendFileWaitsForPartWorkingSetAndCancelsWithoutLeak` | - |
+| MEM-05 | large-file upload/retry/cancel/restart tests | 18 | P | unit only | large-file test under a constrained budget |
+| MEM-06 | constrained-memory + Windows run; peak RSS + per-path writes | 18 | M | - | CI job or BLOCKED with steps |
+| MEM-07 | TDE1 format unchanged | 18 | U | random_access.go:216,304 | golden-file test |
+| MEM-08 | clear sensitive buffers (best effort, documented) | 18 | P | service.go:417 | preview plaintext buffer (download.go:241) not zeroed |
+| MEM-09 | no "zero SSD writes" / "guarantee" claims | 18 | U | none found | test or grep gate |
+| MEM-10 | no unbounded disk use on a RAM-disk target | 18 | P | - | free-space check before full-size ciphertext write |
+| RV-01 | R1 Auto/Low/Balanced/High/Custom persisted | R1 | T | `TestMemoryLimitPreferencePersistsAcrossAppInstances` | - |
+| RV-02 | Auto from RAM, desktop/mobile shares | R1 | T | `TestCalculateAutoUsesPlatformShareAndClamp` | - |
+| RV-03 | Custom floor + ceiling | R1 | P | `TestCalculateCustomFloorAndCeiling` | Vitest for Custom input |
+| RV-04 | show effective value + why | R1 | T | Vitest "saves a memory profile and reports the effective limit" | text says "MiB of N MiB" (cosmetic) |
+| RV-05 | one shared budget before allocating | R2 | T | download.go:87,115; staging.go:194,277 | small unbudgeted buffers remain (stream.go:113,226; video_thumbnails.go:301,668; gotd.go:204) - list them in docs |
+| RV-06 | over budget: wait / lower parallelism / skip with note | R2 | P | waiting only | **D-R4-4**; preview shows "too large" not a memory note (B9) |
+| RV-07 | `debug.SetMemoryLimit` from effective value | R2 | T | `TestApplySetsValidatedGoSoftMemoryLimitAndTransientBudget` | check GC thrash on small limits (B7) |
+| RV-08 | large files stream | R2 | T | `TestReservePhotoSnapshotSkipsWhenItCanNeverFit` | - |
+| RV-09 | (a) range caches aggregate + LRU | R2a | T | `TestBudgetedBlockCacheAggregatesLRUAcrossSessions` | - |
+| RV-10 | (b) image decode w*h*4 or 1600 px + note | R2b | T | `TestDirectImageBudgetPressureFallsBackToReservedPreview` | visible note untested |
+| RV-11 | (c) fMP4 segments capped + charged | R2c | T | `TestMediaSegmentRejectsWhenBudgetCannotAdmitOutput` | - |
+| RV-12 | (d) thumbnail decode reserves pixels | R2d | T | `TestGenerateRefusesDecodeWhenPixelSurfaceExceedsBudget` | - |
+| RV-13 | R3 no leak on error/cancel | R3 | T | `TestBudgetReserveWaitsAndHonorsCancellation` | - |
+| RV-14 | R3 Auto on small/large/unknown RAM | R3 | T | `TestCalculateUnknownRAMUsesSafeDefault` | - |
+| RV-15 | R3 stress: more work than budget, peak <= limit, 70% reserve | R3 | P | budget_test.go:91-170; fixed `3eb1273`, Tests job green in run 48265819750 | 70% split never asserted: `Apply(Effective{100 MiB})` -> budget 70 MiB, Go soft limit 100 MiB |
+| RV-16 | R3 Vitest selector + validation | R3 | P | memory-limit.test.ts | Custom: floor-1 / floor / Max / Max+1 cases |
+| RV-17 | new strings via Phase B catalogs | R3 | U | - | check every new string |
+| RV-18 | Bug hunt R cases | R | P | `TestBudgetLimitDecreaseBelowUsageBlocksUntilRelease` | 32-bit, D-R4-4 |
+| RV-19 | Q1 both startup paths + live GUI apply | ruling | T | `TestApplyMemoryLimitPreferenceUsesSharedPersistedAutoSetting` | - |
+| RV-20 | Q2 limitation text in help + PR body | ruling | P | Vitest "explains the native-memory boundary" | PR-body proposal |
+| RV-21 | bindings regenerated, never hand-edited | gate | T | CI Generated bindings PASS | - |
+| RV-22 | record run + R status | Q0 | T | AGENT-LOG | - |
+| RV-23 | Phase A whole-diff sweep | Q | M | - | - |
+| RV-24 | F7 split proposal | C | M | - | - |
+| RV-25 | T1 marker broken / path missing | C | M | - | - |
+| RV-26 | T2 RAM disk recreated empty | C | M | - | - |
+| RV-27 | T3 mount / default cache as target | C | P | unit tests | manual + D-R4-1 |
+| RV-28 | T4 logout with volume missing | C | M | - | - |
+| RV-29 | T5 2 GB copy into mount: where staging lands | C | M | - | - |
+| RV-30 | final PR body + READY | C | M | - | - |
+| RV-31 | gofmt clean gate | gate | **C** | - | **D-R4-3** |
+
+Counts at audit: 63 = T 26, U 10, P 16, M 9, C 2.
