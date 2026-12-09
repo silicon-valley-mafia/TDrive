@@ -694,7 +694,7 @@ Red on Linux, Windows, Tests and race alike (all in `backend/datadir/writepaths_
 
 W-23 (Windows 8.3, `3279522`): still NOT validated. The Windows job stops at "Run native cache, auth logout, and media workspace tests" (the datadir failures above), so the later step that runs `backend/updater` and `backend/services/file` never ran. Fix the harness reds and confirm both `TestDefaultCacheDirUsesCentralCacheResolver` and `TestCreateTempWithFallbackUsesConfiguredCacheRoot` show PASS in the Windows log.
 
-## 2026-12-09 21:15 UTC — CI on `71712ad` (run 48405066064): 3 of 4 harness reds fixed; the thumbnail one is a PARSER bug in the harness
+## 2026-12-09 21:10 UTC — CI on `71712ad` (run 48405066064): 3 of 4 harness reds fixed; the thumbnail one is a PARSER bug in the harness
 
 Good: encrypted-download, folder-download and WebDAV harness tests no longer fail.
 
