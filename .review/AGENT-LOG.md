@@ -2000,6 +2000,15 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Done: added mounted-modal coverage proving a staged File row can be removed from the modal payload before confirmation, leaving a URL row selected. The existing mixed modal test already covers URL removal; this covers the separate staged-source removal branch.
 - Last CI `48325124145` is still running on `4761c5c`; no job failures reported at last check. Exact job matrix remains to inspect.
 - Exact next step: inspect run `48325124145` frontend/typecheck/lint/Vitest and all other jobs; continue C-U3-7 lifecycle review, then address any code-caused red before committing more code.
+
+### 2026-12-09 14:40 UTC state
+
+- Branch `feature/url-import`; code head before this push `9b19cc600664cf5651cd80be2ed5abef9517abf2`; current four-code-commit batch is at code commit 2/4 since `4761c5c`.
+- CI run `48325124145` on `4761c5c`: frontend TypeScript and lint passed; Vitest coverage failed 3 tests (2,532 passed / 3 failed). Failures: URL-only failure summary expected “1 of 2 URLs...” but got browser-item wording; second File-drop append and URL-list review tests ran after a persisted `immediate` preference leaked from a prior test. Frontend build, Go tests and vet skipped. Browser, Generated bindings, Static and Android passed; targeted race, Linux, Windows still running; Darwin, iOS and WebKit queued at last check.
+- Fix in this push: reset the persisted dropped-file mode before each transfer DOM test; tag upload items by source kind so URL-only batches retain their URL-specific title/body while mixed/File/data-URI batches report browser items.
+- Exact next step: inspect run `48325124145` remaining job results and prepare the next CI-triggering batch (only after code commit 4/4); address any remaining frontend test or platform failures first.
+- Open questions: no policy question. Manual WKWebView/WebKitGTK non-file delivery still unverified. `AGENTS.md` Upload/retry task row, Commands and generated files, Verification and TESTING.md checked; directive GO.
+
 - Open questions: none on owner policy. WKWebView/WebKitGTK native non-file delivery remains unverified. `AGENTS.md` Upload/retry task row, Commands and generated files, Verification and TESTING.md checked; directive GO.
 
 

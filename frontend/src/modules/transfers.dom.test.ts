@@ -143,6 +143,7 @@ let deactivateTransfers = () => {};
 
 beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.removeItem('tdrive.dropped-paste-mode.v1');
     handlers.clear();
     resetNativeFileDropState();
     state.activeChannel = { id: 1, title: 'Test drive', kind: 'shared' };

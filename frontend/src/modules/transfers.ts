@@ -733,6 +733,7 @@ type BrowserUploadResult = Awaited<ReturnType<typeof importBrowserFile>>;
 interface BrowserImportItem {
     name: string;
     size: number;
+    sourceKind: 'url' | 'file' | 'data-uri';
     upload: (
         parentID: string,
         encrypt: boolean,
@@ -772,6 +773,7 @@ function browserReviewItemToUpload(item: URLImportReviewItem): BrowserImportItem
         return {
             name: item.displayName,
             size: 0,
+            sourceKind: 'url',
             subscribeProgress: (progress) => onRuntimeEvent('url_import_progress', (received, total) => {
                 progress(Math.max(0, Number(received) || 0), Math.max(0, Number(total) || 0));
             }),
@@ -785,12 +787,14 @@ function browserReviewItemToUpload(item: URLImportReviewItem): BrowserImportItem
         return {
             name: item.displayName,
             size: item.size,
+            sourceKind: 'file',
             upload: (parent, encrypt, driveId, batchID, progress) => importBrowserFile(source.file, parent, encrypt, driveId, batchID, progress),
         };
     }
     return {
         name: item.displayName,
         size: item.size,
+        sourceKind: 'data-uri',
         upload: (parent, encrypt, driveId, batchID, progress) => importBrowserDataURI(source.dataURI, parent, encrypt, driveId, batchID, progress),
     };
 }
@@ -1002,7 +1006,12 @@ async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, 
             state.cancelingUpload = false;
             invalidateTransferCaches();
             if (failuresCount > 0) {
-                notify({ level: 'error', title: desktopText('Some browser imports failed'), body: desktopText('{failed} of {total} browser items could not be imported.', { failed: failuresCount, total: items.length }) });
+                const urlOnly = items.every((item) => item.sourceKind === 'url');
+                notify({
+                    level: 'error',
+                    title: desktopText(urlOnly ? 'Some URL imports failed' : 'Some browser imports failed'),
+                    body: desktopText(urlOnly ? '{failed} of {total} URLs could not be imported.' : '{failed} of {total} browser items could not be imported.', { failed: failuresCount, total: items.length }),
+                });
             }
         }
     } finally {
@@ -1105,6 +1114,7 @@ export function captureBrowserFileImport(files: File[]): () => void {
         const items: BrowserImportItem[] = selected.map((file) => ({
             name: file.name || 'Browser file',
             size: file.size,
+            sourceKind: 'file',
             upload: (parent, encrypt, drive, batchID, progress) => importBrowserFile(file, parent, encrypt, drive, batchID, progress),
         }));
         enqueueBrowserImportItems(items, parentID, destination);
@@ -1167,6 +1177,7 @@ export function importDataURLForCurrentFolder(dataURI: string): void {
     const items: BrowserImportItem[] = [{
         name: info.name,
         size: info.size,
+        sourceKind: 'data-uri',
         upload: (parent, encrypt, driveId, batchID, progress) => importBrowserDataURI(dataURI, parent, encrypt, driveId, batchID, progress),
     }];
     void withUploadSelection(async () => {
