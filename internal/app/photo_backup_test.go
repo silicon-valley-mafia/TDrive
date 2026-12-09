@@ -585,6 +585,109 @@ func configurePhotoBackupWriteScenario(t *testing.T, custom bool) (selectedCache
 	return selectedCache, defaultCache, tempRoot
 }
 
+func TestStagePhotoBackupFileCanceledDuringCopyRemovesPartialStage(t *testing.T) {
+	payload := bytes.Repeat([]byte{0x6d}, 2*(1<<20)+123)
+
+	for _, cacheCase := range []struct {
+		name   string
+		custom bool
+	}{
+		{name: "default cache"},
+		{name: "custom cache", custom: true},
+	} {
+		t.Run(cacheCase.name, func(t *testing.T) {
+			selectedCache, defaultCache, tempRoot := configurePhotoBackupWriteScenario(t, cacheCase.custom)
+			t.Setenv("TDRIVE_CACHE_TRACE", "1")
+
+			sourceDir := filepath.Join(filepath.Dir(tempRoot), "photo-source")
+			if err := os.MkdirAll(sourceDir, 0o700); err != nil {
+				t.Fatalf("create photo source directory: %v", err)
+			}
+			sourcePath := filepath.Join(sourceDir, "cancel-during-copy.jpg")
+			if err := os.WriteFile(sourcePath, payload, 0o600); err != nil {
+				t.Fatalf("create photo-backup source: %v", err)
+			}
+			sourceInfo, err := os.Stat(sourcePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			asset := photobackup.Asset{
+				Name:    "cancel-during-copy.jpg",
+				Version: fmt.Sprintf("%d:%d", sourceInfo.ModTime().UnixNano(), sourceInfo.Size()),
+				Size:    sourceInfo.Size(),
+			}
+
+			var trace bytes.Buffer
+			previousLogger := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&trace, &slog.HandlerOptions{Level: slog.LevelDebug})))
+			defer slog.SetDefault(previousLogger)
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			validations := 0
+			canceledDuringWrite := false
+			validateCache := func() error {
+				validations++
+				// The first three checks guard setup and OpenFile. The next check
+				// is photoBackupWriter.Write immediately before its first buffer.
+				if validations == 4 {
+					canceledDuringWrite = true
+					cancel()
+				}
+				return nil
+			}
+			staged, cleanup, stageErr := stagePhotoBackupFileWithValidator(
+				ctx, sourcePath, asset, validateCache,
+			)
+			if staged != "" {
+				cleanup()
+			}
+			if !errors.Is(stageErr, context.Canceled) {
+				t.Fatalf("staging error = %v; want cancellation during copy", stageErr)
+			}
+			if !canceledDuringWrite || validations < 4 {
+				t.Fatalf("cache validator calls = %d, canceled-during-write=%t; want cancellation on first writer check",
+					validations, canceledDuringWrite)
+			}
+			if staged != "" {
+				t.Fatalf("canceled staging published path %q", staged)
+			}
+
+			stageRoot := filepath.Join(selectedCache, photoBackupCacheRootName)
+			remaining, err := os.ReadDir(stageRoot)
+			if err != nil {
+				t.Fatalf("read photo-backup staging root after cancellation: %v", err)
+			}
+			if len(remaining) != 0 {
+				t.Fatalf("partial photo-backup resource directory remains after cancellation: %v", remaining)
+			}
+			logged := trace.String()
+			if !strings.Contains(logged, "component=photo-backup-stage") ||
+				!strings.Contains(logged, fmt.Sprintf("bytes=%d", 1<<20)) ||
+				!strings.Contains(logged, "cache_dir="+selectedCache) {
+				t.Fatalf("partial photo-backup write was not traced with selected cache and exact 1 MiB bytes: %s", logged)
+			}
+			if cacheCase.custom {
+				defaultStageRoot := filepath.Join(defaultCache, photoBackupCacheRootName)
+				if _, err := os.Lstat(defaultStageRoot); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("canceled photo staging touched unselected default cache %q: %v", defaultStageRoot, err)
+				}
+			}
+			tempEntries, err := os.ReadDir(tempRoot)
+			if err != nil {
+				t.Fatalf("read isolated OS temp directory: %v", err)
+			}
+			if len(tempEntries) != 0 {
+				t.Fatalf("canceled photo staging wrote to OS temp: %v", tempEntries)
+			}
+			sourceAfter, err := os.ReadFile(sourcePath)
+			if err != nil || !bytes.Equal(sourceAfter, payload) {
+				t.Fatalf("canceled staging changed original photo source: bytes=%d err=%v", len(sourceAfter), err)
+			}
+		})
+	}
+}
+
 func TestStagePhotoBackupFileMeasuresSelectedCacheAndCleanupDefaultAndCustom(t *testing.T) {
 	payload := bytes.Repeat([]byte("photo-backup-stage"), (1<<20)/len("photo-backup-stage")+17)
 	for _, cacheCase := range []struct {

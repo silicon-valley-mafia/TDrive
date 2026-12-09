@@ -1772,6 +1772,16 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - No local Go test/build/gofmt execution available in this GitHub-only session. No production changes or generated bindings in this commit. Current code batch: `346e97a` (1/4), this W-12 encrypted import coverage (2/4); W-13 will be 3/4 and code commit 4/4 triggers CI. Open QUESTIONs: none.
 - Exact next step: add W-13 cancellation-during-copy coverage proving partial photo-backup staging is removed and the original source remains unchanged (3/4 `[skip ci]`); then choose a final Phase W item for commit 4/4 and validate W-23 on Windows in that run.
 
+### 2026-12-09 21:01 UTC state
+
+- Parent/head: `a59dbb587b77440793365ef6cd6c4364fd8b8720`; synced clean. Re-read REVIEW (20:55 UTC findings only), DIRECTIVE (GO), START-HERE/README, AGENTS Commands/Verification, TESTING.md, photo-backup staging implementation and cache-storage architecture.
+- W-12 correction in this code commit 3/4: encrypted `RunImport` requires `Service.WriteCiphertextTemp` at preflight. Add a test-scoped implementation using `datadir.CreateCacheTemp`, `tdcrypto.EncryptStream`, `LogTempFileWrite("upload-ciphertext")`, key-copy zeroing and `RemoveTempFile` on failure. This makes encrypted archive import actually exercise the selected cache instead of failing before extraction/upload.
+- W-13: add `TestStagePhotoBackupFileCanceledDuringCopyRemovesPartialStage` for default + custom cache. Cancel on the first writer validation (after the three pre-copy checks), allow exactly one 1 MiB buffer to be written, then let the next context-aware source read cancel. Assert the partial staging directory is removed, exact partial-byte error event is logged under the selected cache, no OS-temp/default-cache spill occurs, and the original source remains byte-identical.
+- Run `48400399597` remains the red parent run on `bcfa7ff`: Windows/Linux/macOS/race/Tests failed in the shared write-path tests; Android/Browser/WebKit/Bindings/Static passed; iOS queued. Those failures are addressed by `346e97a`; W-23 updater/service checks remain unvalidated until the next CI run.
+- No local Go test/build/gofmt execution available in this GitHub-only session. This commit is test-only and does not change product behavior or generated bindings. Current code batch: `346e97a` (1/4), `a59dbb5` (2/4), this commit (3/4); next code commit 4/4 must be the last commit of its push and triggers CI.
+- Exact next step: inspect the final Phase W items and add one focused remaining coverage gap as code commit 4/4 (no `[skip ci]`); then inspect the resulting workflow for W-07 through W-23, especially W-23 Windows PASS. Open QUESTIONs: none.
+
+
 
 
 

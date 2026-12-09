@@ -3435,6 +3435,23 @@ func TestWritePathHarnessMeasuresArchiveImportDefaultAndCustom(t *testing.T) {
 						}
 						return bytes.Repeat([]byte{0x6b}, 32), nil
 					}
+					service.WriteCiphertextTemp = func(plain io.Reader, plaintextSize int64, masterKey []byte) (*os.File, error) {
+						tmp, err := datadir.CreateCacheTemp("tdrive-upload-*")
+						if err != nil {
+							return nil, err
+						}
+						keyCopy := bytes.Clone(masterKey)
+						defer clear(keyCopy)
+						writeErr := tdcrypto.EncryptStream(plain, tmp, keyCopy, plaintextSize)
+						if writeErr == nil {
+							_, writeErr = tmp.Seek(0, io.SeekStart)
+						}
+						datadir.LogTempFileWrite("upload-ciphertext", tmp, writeErr)
+						if writeErr != nil {
+							return nil, errors.Join(writeErr, datadir.RemoveTempFile(tmp))
+						}
+						return tmp, nil
+					}
 				}
 				var folderSequence int64
 				service.CreateFolder = func(ctx context.Context, channelID int64, name, parentID string) (string, error) {
