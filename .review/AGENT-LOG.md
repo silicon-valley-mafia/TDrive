@@ -743,3 +743,25 @@ Run URL: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48255519885
 - Left: repair the test-only channel-capacity deadlock and add a bounded wait; local Go test/gofmt execution unavailable in this GitHub-only session.
 - Exact next step: use a workers-deep notification channel, guard worker completion with a 10-second timeout, re-read current DIRECTIVE/head, then push one code commit that runs CI.
 - Open question: WebKit biometric reload timeout is outside D-R3-1; observe on the next CI run before deciding whether it repeats.
+
+
+### D-R3-1 fix — 2026-12-09 08:56 UTC
+
+- Failure reproduced by run 336 (`48255519885`): `TestBudgetStressReservationsNeverExceedLimit` timed out after 600 seconds. The goroutine dump showed workers blocked sending at the first-wave notification line while holding reservations.
+- Change: size `firstWaveAdmitted` to `workers`, matching the maximum of one send per worker (`j == 0`). The main test still drains exactly `firstWave` events before releasing the full-budget wave; any later first-reservation notifications fit in the remaining buffer instead of blocking workers.
+- Added a bounded completion wait: run `wg.Wait()` in a completion goroutine and fail after 10 seconds. The existing deferred, idempotent first-wave release remains in place for early exits.
+- Test that fails without the fix: `TestBudgetStressReservationsNeverExceedLimit`; run 336 is direct CI evidence of the deadlock. Local `go test -count=20 -race ./backend/memorylimit/` and `gofmt` were unavailable in this GitHub-only session; the next automatic CI run must verify the updated test.
+
+### Bug hunt D-R3-1 — 2026-12-09 08:56 UTC
+
+- Notification bound: exactly one send is possible per worker because it is guarded by `j == 0`; capacity `workers` therefore covers the maximum, not merely the first wave.
+- Gate semantics retained: the coordinator still waits for exactly `firstWave` notifications, then checks `Used() == limit` and `peak == limit` before closing the release channel. Later notifications cannot make the initial-wave assertion pass early because the channel is consumed only once per admitted worker and all workers start with the same reservation amount; firstWave events correspond to reservations filling the budget.
+- Cleanup: `unblockFirstWave` remains deferred and guarded by `sync.Once`; a timeout now fails within 10 seconds rather than hanging the package-level suite until CI's 10-minute timeout. No production `Budget` implementation or call site changed.
+
+### 2026-12-09 08:56 UTC state
+- Parent head before this code push: `4280b84b3c89311de53f5b69a1eb706636bd65c5`; branch remains `feature/configurable-cache-location`.
+- Item: D-R3-1, fix the stress-test notification deadlock and bound worker completion; only `backend/memorylimit/budget_test.go` and this log are changed.
+- Done: defect reproduced in run `48255519885`; source inspection confirms one notification maximum per worker and preserves the full-budget admission barrier.
+- Left: CI verification of the new test and a repeat check of the separate WebKit timeout; no local Go test or gofmt available here.
+- Exact next step: inspect the automatic workflow for this commit, verify Tests/frontend and race, then continue the remaining Phase R audit.
+- Last CI: `48255519885` — Go test deadlock FAIL; WebKit 1/45 timeout FAIL; race/static/bindings/browser/platform jobs PASS; Windows Store SKIPPED.

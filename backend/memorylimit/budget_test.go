@@ -98,7 +98,7 @@ func TestBudgetStressReservationsNeverExceedLimit(t *testing.T) {
 	budget := NewBudget(limit)
 	var peak atomic.Uint64
 	var wg sync.WaitGroup
-	firstWaveAdmitted := make(chan struct{}, firstWave)
+	firstWaveAdmitted := make(chan struct{}, workers)
 	releaseFirstWave := make(chan struct{})
 	errs := make(chan error, workers)
 	var releaseOnce sync.Once
@@ -147,7 +147,16 @@ func TestBudgetStressReservationsNeverExceedLimit(t *testing.T) {
 	}
 	unblockFirstWave()
 
-	wg.Wait()
+	workersDone := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(workersDone)
+	}()
+	select {
+	case <-workersDone:
+	case <-time.After(10 * time.Second):
+		t.Fatal("stress workers did not complete within 10 seconds")
+	}
 	close(errs)
 	for err := range errs {
 		t.Errorf("reserve: %v", err)
