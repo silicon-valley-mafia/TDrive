@@ -2111,3 +2111,12 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Run `48329554935`: frontend + Go tests/vet, Browser contracts, Static/vulnerability, Generated bindings, Android, race, Linux AppImage and Windows all passed; iOS/Darwin/WebKit remained queued at last poll.
 - Exact next step: bug-hunt U3/R-U3-3 with stale URI-list, Mozilla URL and HTML data-URI drags, plus active/stale internal row drags, editable targets, no-drive and virtual-view cases. Add a regression for the formats the helper advertises before changing production code again.
 - Open question: native WKWebView/WebKitGTK non-file drop delivery remains owner-manual. No unsupported success claim.
+
+### 2026-12-09 15:19 UTC state
+
+- Branch `feature/url-import`; current code head `27e4c8e8d89f849fcdf2297947c387b62258f189`. Fresh CI window started at corrected head `795dd6e`; code commits 1/4 `8e3bafb` (Mozilla URL + HTML data-URI stale-state tests), 2/4 `2f00a1d` (no-drive, virtual-view and editable target boundaries), 3/4 `27e4c8e` (HTML URL stale-state test). All three use `[skip ci]`.
+- U3/R-U3-3 test matrix now includes stale `text/uri-list`, `text/x-moz-url`, HTML URL and HTML data-URI dragover/drop; all assert the browser dragover is accepted and the correct import handler receives the payload. Internal `tdrive-move` remains unprevented/not consumed; no-drive, virtual Photos view and editable textarea URI drops are not cancelled or imported.
+- `readDropPayload` inspection confirms Mozilla URL uses its first line, HTML scans image/video/source media URLs, and URI-list priority is preserved. The tests use the actual dragover then drop sequence rather than only dispatching drop.
+- Exact next step: fourth code commit will make the shared `BROWSER_URL_DRAG_TYPES` Set the single source for both `isSupportedDrag` and `hasBrowserURLDragPayload`. That commit must omit `[skip ci]` to start one CI run on the exact head; do not add another code commit until the result is inspected.
+- CI run `48330400975` remains the last workflow for the previous batch; frontend + Go checks, Browser, Static, bindings, Android and race passed; Windows mountwrite timeout and Linux AppImage Docker apt 404 are unrelated runner/environment failures. Run `48329554935` has corresponding checks all green, including Windows and Linux. Apple/iOS/WebKit were queued at last poll.
+- Manual native WKWebView/WebKitGTK non-file drop delivery remains unverified. Reviewer State: GO; no new DEFECT.
