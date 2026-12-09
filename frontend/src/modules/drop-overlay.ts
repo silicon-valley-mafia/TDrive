@@ -24,9 +24,9 @@ let listEl: HTMLElement | null = null;
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
 const browserFileDropTimers = new Set<ReturnType<typeof setTimeout>>();
 const MAX_PENDING_BROWSER_FILE_DROP_TIMERS = 10;
-// These browser-originated payload formats cannot be produced by TDrive's
+// External payload types cannot be produced by TDrive's
 // internal row move, which uses only the explicit text/plain sentinel.
-const BROWSER_URL_DRAG_TYPES = new Set(['text/uri-list', 'text/x-moz-url', 'text/html']);
+const EXTERNAL_DROP_TYPES = new Set(['Files', 'text/uri-list', 'text/x-moz-url', 'text/html']);
 let fadeTimer: ReturnType<typeof setTimeout> | null = null;
 let layoutFrame: number | null = null;
 let visible = false;
@@ -41,17 +41,17 @@ let sentVisible = false;
 let sentTitle = '';
 let sentBox: DropOverlayBox | null = null;
 
-function hasBrowserURLDragPayload(event: DragEvent): boolean {
+function hasExternalDropPayload(event: DragEvent): boolean {
     const types = event.dataTransfer?.types;
     if (!types) return false;
-    return Array.from(types).some((type) => BROWSER_URL_DRAG_TYPES.has(type));
+    return Array.from(types).some((type) => EXTERNAL_DROP_TYPES.has(type));
 }
 
 function isSupportedDrag(event: DragEvent) {
     const types = event.dataTransfer?.types;
     if (!types) return false;
     const offered = Array.from(types);
-    if (offered.includes('Files') || offered.some((type) => BROWSER_URL_DRAG_TYPES.has(type))) {
+    if (offered.some((type) => EXTERNAL_DROP_TYPES.has(type))) {
         return true;
     }
     // Accept plain text on the non-editable import surface even when it
@@ -270,7 +270,7 @@ export function activateDropOverlay(): () => void {
 
     const onDragOver = (event: DragEvent) => {
         if (!isSupportedDrag(event) || !state.activeChannel || state.virtualView !== null) return;
-        if (state.dragState && !hasBrowserURLDragPayload(event)) return;
+        if (state.dragState && !hasExternalDropPayload(event)) return;
         // Accept the drag before drop so browsers keep delivering it to the
         // file list. Native File drops remain with Wails' path-only handler.
         if (isFileListTarget(event.target)) {
