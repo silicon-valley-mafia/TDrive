@@ -1680,3 +1680,12 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Left: correct the four-result acquire call sites, confirm main Go/race/static and platform results on the next CI head, then finish D5 bug hunt before moving to D-U3-6. V/X/T and U1-U3 sweep remain.
 - Exact next step: push the compile-signature correction with this handover, then inspect all jobs for the new head and resolve any remaining code-caused failure.
 - Open questions: C-U3-7 remains owner-only; mixed public/private DNS test is queued for X; WKWebView/WebKitGTK URL/HTML drop path remains a manual platform check. `AGENTS.md checked: all + Commands and generated files + Verification`.
+
+### 2026-12-09 10:52 UTC state
+
+- Branch `feature/url-import`; checkpoint base head `c7199f688e41ce9b7069d4150143e2ac64c15461`; D-U3-5 implementation on `0cea51f16ed9e16a2f2cc6447f8c900a0f9916f8`.
+- Done: main Go/frontend, targeted race, Static/vulnerability, Generated bindings, Browser contracts and Android all passed on CI run [48283898153](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48283898153); no code-caused failures reported.
+- Still running at checkpoint: Linux AppImage smoke, Darwin Wails build, iOS device archive; WebKit queued. Windows Wails job had completed success.
+- Left: finish recording all jobs in 48283898153; complete D-U3-5 bug-hunt note, then D-U3-6 Windows filename regression test-first. C-U3-7 owner ruling is now BOTH modes with Settings choice (default review), queued after D6; X mixed-public/private DNS test remains.
+- Exact next step: inspect final Linux/Darwin/iOS/WebKit outcomes, then begin D-U3-6 with a test-only commit for `NUL.tar.gz` and invalid Windows filename characters.
+- `AGENTS.md checked: all; Commands and generated files + Verification re-read. Reviewer DIRECTIVE: GO.`
