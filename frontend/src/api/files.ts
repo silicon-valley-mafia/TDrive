@@ -77,8 +77,11 @@ type URLImportBinding = (
 type ResolveURLImportsBinding = (
     rawURLs: string[],
     expectedChannelID: number,
-    batchID: string,
+    preflightID: string,
 ) => Promise<URLImportPreflightResult[]>;
+
+type BeginURLImportPreflightBinding = () => ReturnType<typeof rawSelectFolder>;
+type EndURLImportPreflightBinding = (preflightID: string) => ReturnType<typeof rawCancelUpload>;
 
 type BeginURLImportBatchBinding = () => ReturnType<typeof rawSelectFolder>;
 type EndURLImportBatchBinding = (batchID: string) => ReturnType<typeof rawCancelUpload>;
@@ -108,10 +111,23 @@ const rawImportURLToDriveFs = Reflect.get(
     appBindingNamespace,
     "ImportURLToDriveFS"
 ) as URLImportBinding;
-const rawResolveURLImports = Reflect.get(
-    appBindingNamespace,
-    "ResolveURLImports"
-) as ResolveURLImportsBinding;
+// Resolve newer preflight exports lazily because most frontend tests
+// intentionally provide partial Wails module mocks.
+const resolveURLImportsBinding = (): ResolveURLImportsBinding => {
+    const binding = Reflect.get(appBindingNamespace, "ResolveURLImports");
+    if (typeof binding !== "function") throw new Error("URL import preflight is unavailable in this application build.");
+    return binding as ResolveURLImportsBinding;
+};
+const beginURLImportPreflightBinding = (): BeginURLImportPreflightBinding => {
+    const binding = Reflect.get(appBindingNamespace, "BeginURLImportPreflight");
+    if (typeof binding !== "function") throw new Error("URL import preflight is unavailable in this application build.");
+    return binding as BeginURLImportPreflightBinding;
+};
+const endURLImportPreflightBinding = (): EndURLImportPreflightBinding => {
+    const binding = Reflect.get(appBindingNamespace, "EndURLImportPreflight");
+    if (typeof binding !== "function") throw new Error("URL import preflight is unavailable in this application build.");
+    return binding as EndURLImportPreflightBinding;
+};
 const rawBeginURLImportBatch = Reflect.get(
     appBindingNamespace,
     "BeginURLImportBatch"
@@ -358,6 +374,18 @@ export async function retryUploadToDriveFs(paths: string[], parentIds: string[],
     return normalizeUploadResult(await invokeBackend(rawRetryUploadToDriveFs, paths, parentIds, encrypt, expectedChannelId), paths.length);
 }
 
+export async function beginURLImportPreflight(): Promise<string> {
+    const preflightID = await invokeBackend(beginURLImportPreflightBinding());
+    if (typeof preflightID !== "string" || !preflightID) {
+        throw new Error("The backend did not create a URL preflight session.");
+    }
+    return preflightID;
+}
+
+export async function endURLImportPreflight(preflightID: string): Promise<void> {
+    await invokeBackend(endURLImportPreflightBinding(), preflightID);
+}
+
 const URL_IMPORT_PREFLIGHT_STATES = new Set<URLImportPreflightState>([
     "valid",
     "invalid",
@@ -371,9 +399,9 @@ const URL_IMPORT_PREFLIGHT_STATES = new Set<URLImportPreflightState>([
 export async function resolveURLImports(
     rawURLs: string[],
     expectedChannelID: number,
-    batchID: string,
+    preflightID: string,
 ): Promise<URLImportPreflightResult[]> {
-    const raw = await invokeBackend(rawResolveURLImports, rawURLs, expectedChannelID, batchID);
+    const raw = await invokeBackend(resolveURLImportsBinding(), rawURLs, expectedChannelID, preflightID);
     if (!Array.isArray(raw) || raw.length !== rawURLs.length) {
         throw new Error("The backend returned an incomplete URL preflight result.");
     }
