@@ -51,7 +51,7 @@ function isSupportedDrag(event: DragEvent) {
     const types = event.dataTransfer?.types;
     if (!types) return false;
     const offered = Array.from(types);
-    if (offered.some((type) => ['Files', 'text/uri-list', 'text/x-moz-url', 'text/html'].includes(type))) {
+    if (offered.includes('Files') || offered.some((type) => BROWSER_URL_DRAG_TYPES.has(type))) {
         return true;
     }
     // Accept plain text on the non-editable import surface even when it
