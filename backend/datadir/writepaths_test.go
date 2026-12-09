@@ -638,6 +638,55 @@ func newWritePathUploadService(t *testing.T) *filesvc.Service {
 	}
 }
 
+type writePathBlockingUploadTelegram struct {
+	*tgclient.Fake
+	entered chan<- struct{}
+	release <-chan struct{}
+}
+
+func (client *writePathBlockingUploadTelegram) waitForUploadRelease(ctx context.Context) error {
+	select {
+	case client.entered <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case <-client.release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (client *writePathBlockingUploadTelegram) SendFile(
+	ctx context.Context,
+	peer tgclient.InputPeer,
+	source io.Reader,
+	name, caption string,
+	totalSize int64,
+	onProgress func(sent, total int64),
+) (tgclient.SendFileResult, error) {
+	if err := client.waitForUploadRelease(ctx); err != nil {
+		return tgclient.SendFileResult{}, err
+	}
+	return client.Fake.SendFile(ctx, peer, source, name, caption, totalSize, onProgress)
+}
+
+func (client *writePathBlockingUploadTelegram) SendFileWithRandomID(
+	ctx context.Context,
+	peer tgclient.InputPeer,
+	source io.Reader,
+	name, caption string,
+	totalSize int64,
+	onProgress func(sent, total int64),
+	randomID int64,
+) (tgclient.SendFileResult, error) {
+	if err := client.waitForUploadRelease(ctx); err != nil {
+		return tgclient.SendFileResult{}, err
+	}
+	return client.Fake.SendFileWithRandomID(ctx, peer, source, name, caption, totalSize, onProgress, randomID)
+}
+
 func TestWritePathHarnessMeasuresSmallUploadDefaultAndCustom(t *testing.T) {
 	sourcePath := filepath.Join(t.TempDir(), "small-upload.txt")
 	payload := []byte("small plaintext upload; no scratch file should be needed")
@@ -1486,6 +1535,198 @@ func TestWritePathHarnessImagePreviewAndVideoRangeCacheDoNotWriteDisk(t *testing
 				t.Fatalf("image preview or video range cache emitted disk-write events: %+v", report.events)
 			}
 		})
+	}
+}
+
+func TestWritePathHarnessThreeConcurrentUploadsAndPreview(t *testing.T) {
+	const concurrentUploads = 3
+	imageBytes := []byte{
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+		0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+		0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+		0x89,
+	}
+	imagePath := filepath.Join(t.TempDir(), "concurrent-preview.png")
+	if err := os.WriteFile(imagePath, imageBytes, 0o600); err != nil {
+		t.Fatalf("create concurrent preview source: %v", err)
+	}
+	uploadPaths := make([]string, concurrentUploads)
+	for i := range uploadPaths {
+		name := fmt.Sprintf("concurrent-encrypted-%d.bin", i)
+		uploadPaths[i] = filepath.Join(t.TempDir(), name)
+		payload := bytes.Repeat([]byte{byte(0x41 + i)}, 128*1024)
+		if err := os.WriteFile(uploadPaths[i], payload, 0o600); err != nil {
+			t.Fatalf("create concurrent upload source %q: %v", name, err)
+		}
+	}
+
+	var expectedCiphertextBytes int64
+	var selectedCache string
+	report, err := runWritePathScenario(t, true, func(h *writePathHarness) error {
+		selectedCache = h.selectedCache
+		service := newWritePathUploadService(t)
+		service.MaxConcurrentUploads = concurrentUploads
+		service.MasterKeyForUpload = func(_ int64, encrypted bool) ([]byte, error) {
+			if !encrypted {
+				return nil, nil
+			}
+			return bytes.Repeat([]byte{0x5a}, 32), nil
+		}
+
+		// The test service's SQLite projection callback is made safe for the
+		// three independent Upload calls; actual send and preview traffic stay
+		// concurrent through the goroutine-safe Telegram fake.
+		var emitMu sync.Mutex
+		var nextMessageID int64 = 1000
+		service.EmitOp = func(channelID int64, op projection.Op) (int64, error) {
+			emitMu.Lock()
+			defer emitMu.Unlock()
+			nextMessageID++
+			header := projection.Format(op)
+			_, err := projection.ProjectFromOp(service.DB, channelID, nextMessageID, op, 7, header)
+			return nextMessageID, err
+		}
+
+		previewFixture, err := service.Upload(
+			context.Background(), writePathUploadChannelID, []string{imagePath}, []string{""}, false,
+		)
+		if err != nil {
+			return fmt.Errorf("upload preview fixture: %w", err)
+		}
+		if len(previewFixture) != 1 {
+			return fmt.Errorf("preview fixture upload count = %d, want 1", len(previewFixture))
+		}
+
+		fake := service.TG.(*tgclient.Fake)
+		entered := make(chan struct{}, concurrentUploads)
+		release := make(chan struct{})
+		var releaseOnce sync.Once
+		releaseUploads := func() { releaseOnce.Do(func() { close(release) }) }
+		defer releaseUploads()
+		uploadCtx, cancelUploads := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancelUploads()
+		var uploadWG sync.WaitGroup
+		defer func() {
+			releaseUploads()
+			cancelUploads()
+			uploadWG.Wait()
+		}()
+		service.TG = &writePathBlockingUploadTelegram{
+			Fake: fake, entered: entered, release: release,
+		}
+
+		type uploadResult struct {
+			files []filesvc.Metadata
+			err   error
+		}
+		results := make(chan uploadResult, concurrentUploads)
+		start := make(chan struct{})
+		for _, sourcePath := range uploadPaths {
+			uploadWG.Add(1)
+			go func(source string) {
+				defer uploadWG.Done()
+				<-start
+				files, err := service.Upload(
+					uploadCtx, writePathUploadChannelID, []string{source}, []string{""}, true,
+				)
+				results <- uploadResult{files: files, err: err}
+			}(sourcePath)
+		}
+		close(start)
+
+		// Each send is held only after encryption has produced its selected-
+		// cache temp file, so all three ciphertext files coexist at this point.
+		for i := 0; i < concurrentUploads; i++ {
+			select {
+			case <-entered:
+			case result := <-results:
+				releaseUploads()
+				return fmt.Errorf("upload completed before all concurrent sends entered: files=%d err=%v", len(result.files), result.err)
+			case <-time.After(5 * time.Second):
+				releaseUploads()
+				return fmt.Errorf("only %d of %d encrypted uploads reached the blocked send", i, concurrentUploads)
+			}
+		}
+		h.samplePeakBytes()
+
+		previewCtx, cancelPreview := context.WithTimeout(context.Background(), 5*time.Second)
+		previewDone := make(chan error, 1)
+		go func() {
+			preview, err := service.PreviewFile(previewCtx, writePathUploadChannelID, previewFixture[0].MsgID)
+			if err != nil {
+				previewDone <- fmt.Errorf("preview during concurrent uploads: %w", err)
+				return
+			}
+			decoded, err := base64.StdEncoding.DecodeString(preview.DataBase64)
+			if err != nil || preview.MimeType != "image/png" || !bytes.Equal(decoded, imageBytes) {
+				previewDone <- fmt.Errorf("concurrent preview mime=%q bytes=%d err=%v; want exact %d-byte PNG",
+					preview.MimeType, len(decoded), err, len(imageBytes))
+				return
+			}
+			previewDone <- nil
+		}()
+		var previewErr error
+		previewTimedOut := false
+		select {
+		case previewErr = <-previewDone:
+		case <-previewCtx.Done():
+			previewErr = fmt.Errorf("image preview did not finish while all three upload sends were blocked: %w", previewCtx.Err())
+			previewTimedOut = true
+		}
+		cancelPreview()
+		releaseUploads()
+
+		for i := 0; i < concurrentUploads; i++ {
+			select {
+			case result := <-results:
+				if result.err != nil {
+					return fmt.Errorf("concurrent encrypted upload %d: %w", i, result.err)
+				}
+				if len(result.files) != 1 || !result.files[0].Encrypted {
+					return fmt.Errorf("concurrent encrypted upload %d metadata = %+v", i, result.files)
+				}
+				expectedCiphertextBytes += result.files[0].Size
+			case <-uploadCtx.Done():
+				return fmt.Errorf("concurrent encrypted upload %d did not finish after releasing Telegram sends: %w", i, uploadCtx.Err())
+			}
+		}
+		if previewTimedOut {
+			select {
+			case <-previewDone:
+			case <-time.After(2 * time.Second):
+				return fmt.Errorf("timed-out image preview did not stop after cancellation")
+			}
+		}
+		if previewErr != nil {
+			return previewErr
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.unknown) != 0 {
+		t.Fatalf("unclassified concurrent upload/preview paths: %v", report.unknown)
+	}
+	if len(report.deltas) != 0 || len(report.removed) != 0 {
+		t.Fatalf("concurrent uploads/preview left or removed files: created/changed=%+v removed=%+v", report.deltas, report.removed)
+	}
+	if len(report.events) != concurrentUploads {
+		t.Fatalf("concurrent upload/preview emitted %d disk-write events, want three ciphertext writes: %+v", len(report.events), report.events)
+	}
+	var eventBytes int64
+	for _, event := range report.events {
+		if event.component != "upload-ciphertext" || event.category != "upload-ciphertext" ||
+			event.storage != "tdrive_cache" || filepath.Clean(event.cacheDir) != filepath.Clean(selectedCache) {
+			t.Fatalf("concurrent upload write event escaped selected cache: %+v; want cache %q", event, selectedCache)
+		}
+		eventBytes += event.bytes
+	}
+	if expectedCiphertextBytes <= 0 || eventBytes != expectedCiphertextBytes ||
+		report.peakBytes["upload-ciphertext"] != expectedCiphertextBytes {
+		t.Fatalf("concurrent ciphertext bytes events/peak/metadata = %d/%d/%d; want one aggregate peak across all three uploads",
+			eventBytes, report.peakBytes["upload-ciphertext"], expectedCiphertextBytes)
 	}
 }
 
