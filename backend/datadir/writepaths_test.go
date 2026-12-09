@@ -1082,3 +1082,86 @@ func TestWritePathHarnessCanceledEncryptedUploadCleansCiphertextTemp(t *testing.
 	}
 }
 
+func TestWritePathHarnessTelegramFailureCleansEncryptedCiphertextTemp(t *testing.T) {
+	sourcePath := filepath.Join(t.TempDir(), "telegram-failure-upload.bin")
+	payload := bytes.Repeat([]byte("f"), (64<<10)+17)
+	if err := os.WriteFile(sourcePath, payload, 0o600); err != nil {
+		t.Fatalf("create failing upload source: %v", err)
+	}
+	chunks := int64(len(payload))/(64*1024) + 1
+	wantCipherBytes := int64(50+len(payload)) + 16*chunks
+
+	for _, cacheCase := range []struct {
+		name   string
+		custom bool
+	}{
+		{name: "default cache"},
+		{name: "custom cache", custom: true},
+	} {
+		t.Run(cacheCase.name, func(t *testing.T) {
+			selectedCache := ""
+			report, err := runWritePathScenario(t, cacheCase.custom, func(h *writePathHarness) error {
+				selectedCache = h.selectedCache
+				service := newWritePathUploadService(t)
+				fake := service.TG.(*tgclient.Fake)
+				fake.FailNextSend()
+				key := bytes.Repeat([]byte{0x42}, 32)
+				service.RequireEncryptionKey = func(encrypted bool) ([]byte, error) {
+					if !encrypted {
+						return nil, nil
+					}
+					return bytes.Clone(key), nil
+				}
+				service.MasterKeyForUpload = func(_ int64, encrypted bool) ([]byte, error) {
+					if !encrypted {
+						return nil, nil
+					}
+					return bytes.Clone(key), nil
+				}
+
+				uploaded, err := service.Upload(
+					context.Background(),
+					writePathUploadChannelID,
+					[]string{sourcePath},
+					[]string{""},
+					true,
+				)
+				if !errors.Is(err, tgclient.ErrInjectedSend) {
+					return fmt.Errorf("encrypted upload error = %v, want injected Telegram send failure", err)
+				}
+				if len(uploaded) != 0 {
+					return fmt.Errorf("failed encrypted upload returned metadata: %+v", uploaded)
+				}
+				if accepted := len(fake.SentFiles()); accepted != 0 {
+					return fmt.Errorf("fake Telegram accepted %d files despite injected send failure", accepted)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(report.unknown) != 0 {
+				t.Fatalf("unclassified Telegram-failure writes: %v", report.unknown)
+			}
+			if len(report.deltas) != 0 {
+				t.Fatalf("ciphertext temp remains after Telegram failure: %+v", report.deltas)
+			}
+			if len(report.removed) != 0 {
+				t.Fatalf("failed upload removed pre-existing files: %+v", report.removed)
+			}
+			if len(report.events) != 1 {
+				t.Fatalf("failed encrypted upload events = %d, want one ciphertext temp: %+v", len(report.events), report.events)
+			}
+			event := report.events[0]
+			if event.component != "upload-ciphertext" || event.category != "upload-ciphertext" ||
+				event.storage != "tdrive_cache" ||
+				filepath.Clean(event.cacheDir) != filepath.Clean(selectedCache) ||
+				event.bytes != wantCipherBytes ||
+				report.peakBytes["upload-ciphertext"] != wantCipherBytes {
+				t.Fatalf("failed ciphertext event = %+v, peak=%d; want cache=%q bytes=%d",
+					event, report.peakBytes["upload-ciphertext"], selectedCache, wantCipherBytes)
+			}
+		})
+	}
+}
+

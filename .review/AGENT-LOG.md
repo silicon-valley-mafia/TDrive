@@ -1363,3 +1363,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Run 389 `48347480564` is active on `c44a359e`; Static PASS, Generated bindings PASS; Tests/frontend, race, Browser, Android, Linux and Windows still running at last poll; Darwin/iOS/WebKit queued. This test is unexecuted pending next CI batch.
 - Exact next step: inspect source cleanup and cancellation semantics once more; add W-06 Telegram failure cleanup then W-07 destination-local download disposition/test within this batch. No production code changed.
 
+
+### 2026-12-09 16:25 UTC state
+
+- Head before this push: `39f640e61ac5889bc33dc75aefab6c9086c65ba3`; re-read DIRECTIVE/REVIEW: GO, no new DEFECT; AGENTS upload/data-safety and TESTING.md conventions checked.
+- W-06 batch commit 3/4 adds encrypted-upload failure coverage under default and custom cache roots. `tgclient.Fake.FailNextSend` injects a definitive Telegram error before acceptance; the test checks error identity, zero sent files, exact selected-cache ciphertext event/size, and no residual scratch file.
+- W-05 0/50/99 cancellation tests and W-06 Telegram-failure tests are test-only. Run 389 `48347480564` on `c44a359e`: Static PASS, Tests/frontend PASS, Generated bindings PASS, Android PASS; race/browser/Linux/Windows in progress; Darwin/iOS/WebKit queued at last poll. Batch CI will validate this batch's W-05/W-06 additions plus the earlier import-order fix.
+- Exact next step: bug-hunt W-05/W-06 cleanup assertions, then continue with W-07 download temp disposition and cancellation test or W-08 preview/cache scenario before the fourth commit trigger.
+
