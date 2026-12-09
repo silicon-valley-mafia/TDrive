@@ -11,13 +11,15 @@
     }
 
     let { onCancel, onConfirm }: Props = $props();
-    // The dashboard can unmount while a review is open (for example, a drive
-    // or app-surface transition). Settle the pending import and release staged
-    // sources through the same Cancel path as an explicit user dismissal.
-    onDestroy(onCancel);
     let value = $state('');
     let wasOpen = false;
     const view = urlImportModal.state;
+    // The dashboard can unmount while a review is open (for example, a drive
+    // or app-surface transition). Settle the pending import and release staged
+    // sources through the same Cancel path as an explicit user dismissal.
+    onDestroy(() => {
+        if ($view.open) onCancel();
+    });
     const parsed = $derived(parseURLImportList(value));
     const reviewItems = $derived([...( $view.payload?.items ?? []), ...parsed.items]);
     const ready = $derived(reviewItems.length > 0 && reviewItems.length <= MAX_URL_IMPORT_ITEMS && !parsed.exceededLimit && !parsed.inputTooLarge);

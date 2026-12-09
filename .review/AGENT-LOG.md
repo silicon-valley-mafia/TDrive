@@ -2024,3 +2024,12 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: poll run `48326924551` for frontend typecheck/lint/Vitest/build/Go results; then add the Svelte destroy-callback closure fix and any focused regression coverage using `[skip ci]`.
 - Open questions: no C-U3-7 policy questions; physical cache staging interpretation remains as implemented (retained source references, no duplicate in-memory payload); WKWebView/WebKitGTK non-file delivery is still unverified.
 - `AGENTS.md` Upload/retry task row, Commands and generated files, Verification, TESTING.md and transfers-and-mounts guide checked. Reviewer directive remains State: GO.
+
+### 2026-12-09 14:44 UTC state
+
+- Branch `feature/url-import`; current remote head before this code change `779f9d501481fa48436335de2aba72786616ef26`. This is code commit 1/4 in the next four-code-commit window and is explicitly `[skip ci]`.
+- Done: record the two unintended CI runs from commits `9b19cc6` and `a788c61`; no further workflow trigger until four additional code commits accrue. Latest correctness fix head `a788c61` has CI run `48326924551` still in progress.
+- This change makes modal teardown invoke the current Cancel prop through a closure, only while the modal remains open. That avoids stale callback capture and avoids cancelling again after confirm/explicit close.
+- Exact next step: poll `48326924551` and address any code-caused failures; continue C-U3-7 integration checks with subsequent code commits marked `[skip ci]`.
+- Open questions: staged browser inputs remain references held until confirmation/cancel, without extra byte copies; native WKWebView/WebKitGTK delivery remains unverified. Reviewer directive GO; AGENTS.md Commands and generated files + Verification reread.
+
