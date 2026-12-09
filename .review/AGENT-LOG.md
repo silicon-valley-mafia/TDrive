@@ -866,3 +866,13 @@ Run URL: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48255519885
 - Exact next step: inspect `removePendingCacheTree` and its errors, then make an offline-volume regression that runs cleanup six times and verifies marker/staging/root discovery after remount.
 - Last CI: run `48270779018` on `151143f` — Go/frontend, race, static, bindings, browser, Android, Linux and Windows PASS; WebKit/iOS/macOS cancelled by run 347. Run 347 `48273784230` pending.
 - Matrix: CL-10 remains P until the new nested-cache regression passes on CI.
+
+
+### 2026-12-09 09:55 UTC state
+
+- Head SHA: `d5e00c0c656eb3cbd7bd0fa298f1fcb56f36ff11`; code commit `D-R4-5: import strings for cache path comparison`; parent `3e91741d4b7c94869f15ffcc0e835e9fbac5a71e`.
+- Item: D-R4-5, minimal compile fix for D-R4-1.
+- Done: added `strings` to `internal/app/cache_location.go`; code diff was one insertion in one file; no production behavior beyond enabling the already-reviewed Windows case-fold branch; generated bindings untouched. The GitHub Contents API fast-forwarded this code commit.
+- Left: required CI on exact head `d5e00c0`. Reviewer requires both Tests and frontend build and Static and vulnerability analysis PASS before D-R4-5 closes; then D-R4-1 tests must be confirmed on that exact head. D-R4-2 remains queued until that gate passes.
+- Exact next step: locate the Actions run for `d5e00c0`, inspect Tests/frontend and Static first, continue other checks while they execute, and do not make another code push until both required jobs pass.
+- Last CI: run `48273784230` on `f8bddb4` — Tests/frontend, race, static/vulnerability, Android, Linux Wails and Windows Wails FAIL from the same `undefined: strings` compile error; Browser and Generated bindings PASS; WebKit/iOS/darwin cancelled. The new code SHA `d5e00c0` has been pushed; Actions API had not yet exposed a run at state capture.
