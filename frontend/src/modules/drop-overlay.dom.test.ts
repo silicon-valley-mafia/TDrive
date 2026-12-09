@@ -644,6 +644,30 @@ describe('drop overlay', () => {
         expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalled();
     });
 
+    it('does not import browser File drops on input, select, or contenteditable surfaces', () => {
+        const list = document.getElementById('file-list')!;
+        const input = document.createElement('input');
+        const select = document.createElement('select');
+        const contenteditable = document.createElement('div');
+        contenteditable.setAttribute('contenteditable', 'true');
+        list.append(input, select, contenteditable);
+        state.dragState = {
+            items: [],
+            parentId: 'source',
+            blocked: new Set(),
+            row: document.createElement('div'),
+        };
+
+        for (const [index, editor] of [input, select, contenteditable].entries()) {
+            const file = new File([String(index)], `editor-${index}.png`, { type: 'image/png' });
+            editor.dispatchEvent(fileDrag('dragover', ['Files'], {}, [file]));
+            editor.dispatchEvent(fileDrag('drop', ['Files'], {}, [file]));
+        }
+
+        expect(mocks.captureBrowserFileImport).not.toHaveBeenCalled();
+        expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalled();
+    });
+
     it('keeps the internal row-move sentinel authoritative when Files is also offered', () => {
         const list = document.getElementById('file-list')!;
         state.dragState = {
