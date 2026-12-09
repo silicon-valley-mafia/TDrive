@@ -494,6 +494,7 @@
   "Require approval to join": "जुड़ने के लिए मंज़ूरी ज़रूरी है",
   "Reset": "रीसेट करें",
   "Resized preview. Download for original quality.": "पूर्वावलोकन का आकार बदला गया है। मूल गुणवत्ता के लिए डाउनलोड करें।",
+  "Resized preview": "आकार बदला गया पूर्वावलोकन",
   "Cache folder unavailable": "\u0915\u0948\u0936 \u092b\u093c\u094b\u0932\u094d\u0921\u0930 \u0909\u092a\u0932\u092c\u094d\u0927 \u0928\u0939\u0940\u0902 \u0939\u0948",
   "Choose again": "\u092b\u093f\u0930 \u0938\u0947 \u091a\u0941\u0928\u0947\u0902",
   "Restart TDrive to use the selected cache location.": "\u091a\u0941\u0928\u0947 \u0917\u090f \u0915\u0948\u0936 \u0938\u094d\u0925\u093e\u0928 \u0915\u093e \u0909\u092a\u092f\u094b\u0917 \u0915\u0930\u0928\u0947 \u0915\u0947 \u0932\u093f\u090f TDrive \u092a\u0941\u0928\u0903 \u0906\u0930\u0902\u092d \u0915\u0930\u0947\u0902\u0964",

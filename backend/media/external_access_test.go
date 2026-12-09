@@ -172,6 +172,67 @@ func TestExternalPhotoReferenceRefreshPreservesVariantAndIdentity(t *testing.T) 
 	}
 }
 
+
+func TestOpenExternalImageFallsBackToBoundedPreviewWhenOriginalExceedsPixelLimit(t *testing.T) {
+	budget := memorylimit.ProcessBudget()
+	previousLimit := budget.Limit()
+	previousUsed := budget.Used()
+	budget.SetLimit(8 << 20)
+	t.Cleanup(func() { budget.SetLimit(previousLimit) })
+
+	fake := tgclient.NewFake(1234)
+	peer := tgclient.InputPeer{Kind: tgclient.PeerGroup, ChannelID: 42}
+	fake.SeedMediaSourcePeers(tgclient.SourcePeer{Kind: tgclient.PeerGroup, ID: 42, Title: "Images"})
+	body := jpegFixture(t, 64, 48)
+	message := tgclient.HistoryMessage{
+		PeerKind: tgclient.PeerGroup, ChannelID: 42, MsgID: 7,
+		HasMedia: true, DocumentID: 701, DocumentAccessHash: 702,
+		MediaSize: int64(len(body)), DocumentName: "photo.jpg", MimeType: "image/jpeg",
+	}
+	fake.SeedHistory(message)
+	fake.SeedSourceDocumentBody(tgclient.PeerGroup, 42, 7, body)
+
+	svc := NewService(Config{
+		DB: newResolverTestDB(t), Peers: staticPeerResolver{peer: peer}, Ranges: fake,
+		ImageAdmission: ImageAdmissionLimits{MaxPixels: 16},
+	})
+	defer svc.Close()
+	opened, err := svc.OpenExternal(t.Context(), ExternalMedia{
+		Peer: peer, Client: fake, Message: message, AccountID: 1, Generation: "generation-1",
+	}, func(add func() error) error { return add() })
+	if err != nil {
+		t.Fatalf("OpenExternal should fall back to a bounded preview when original admission fails: %v", err)
+	}
+	if !opened.ImagePreview {
+		t.Fatal("external image result did not identify its resized preview")
+	}
+	if opened.Info.StoredSize != int64(len(body)) || opened.Info.Name != "photo.jpg" {
+		t.Fatalf("preview replaced original metadata: %#v", opened.Info)
+	}
+	session := svc.server.session(opened.Token)
+	if session == nil || session.previewSize <= 0 || len(session.previewData) == 0 {
+		t.Fatal("external image did not retain bounded preview bytes")
+	}
+	if session.imageReservation == nil || session.MimeType() != "image/jpeg" {
+		t.Fatal("external preview was published without its decoded-surface reservation")
+	}
+	if got := budget.Used(); got <= previousUsed {
+		t.Fatalf("preview did not reserve decoded memory: baseline=%d current=%d", previousUsed, got)
+	}
+	if err := svc.CloseSession(opened.Token); err != nil {
+		t.Fatal(err)
+	}
+	if session.imageReservation != nil || len(session.previewData) != 0 {
+		t.Fatal("closing external preview retained its reservation or bytes")
+	}
+	if err := svc.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := budget.Used(); got != previousUsed {
+		t.Fatalf("budget use after external service close = %d, want baseline %d", got, previousUsed)
+	}
+}
+
 func TestOpenExternalImageHoldsAndReleasesDecodeReservation(t *testing.T) {
 	budget := memorylimit.ProcessBudget()
 	previousLimit := budget.Limit()

@@ -775,3 +775,22 @@ Run URL: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48255519885
 - Exact next step: inspect run `48265819750`'s Go and race job results and continue tracing release/cancellation paths while it runs.
 - Open question: run 336 WebKit biometric reload timeout is independent; determine whether it repeats in run 340.
 - Last CI: `48265819750` (head `3eb1273`) queued at 08:57 UTC; previous completed run `48255519885` had Go stress deadlock FAIL and one WebKit timeout FAIL; all other executed jobs PASS, Windows Store SKIPPED.
+
+
+### R2(b) external-source image admission — 2026-12-09 09:12 UTC
+
+- Failing behavior: `OpenExternal` admitted channel-source images directly with `admitImage` + `TryReserve`; any over-limit original returned an error rather than attempting the shared 1600 px image-viewer preview. The existing `admitViewerImage` path already supports external sessions via bounded `thumbnail.GenerateLocal`, but this caller bypassed it.
+- Regression: `TestOpenExternalImageFallsBackToBoundedPreviewWhenOriginalExceedsPixelLimit` uses a 64×48 JPEG and a 16-pixel original limit. Before the change, `OpenExternal` returns `ErrImageTooLarge`; expected behavior is a bounded JPEG preview with the original file metadata retained, a decoded-surface reservation held, and bytes/reservation cleared on close.
+- Change: external images now use `admitViewerImage(ctx, session, true)`; returned `OpenResult.ImagePreview` indicates when preview bytes replace original display bytes. Original source identity and metadata stay unchanged.
+- UI: channel-source viewer preserves the flag and displays a localized `Resized preview` status label only for fallback sessions; normal/original images keep the existing status-free UI. Added a DOM regression for visible and reset states and translation entries for all desktop locales.
+- Bug hunt: cancellation and malformed/unsafe-image errors still propagate rather than silently substituting; only `ErrImageTooLarge` / `ErrImageMemoryBudget` enter fallback. Fallback bytes are JPEG, max 1600 px edge / 4 MiB, charged for decoded pixels before publication; context cancellation after reservation releases it. Closing the session clears preview bytes and decoded reservation. Download/other source semantics remain read-only and original metadata remains on the capability.
+- Verification: not run locally (no local Go / Node toolchain attached to this GitHub-only editing session); run 340 Go/frontend, race, static, bindings, browser, WebKit and Android jobs are green; Linux/Windows Wails green; iOS and darwin/arm64 Mac jobs still queued at this state.
+
+### 2026-12-09 09:12 UTC state
+
+- Parent branch head: `3281aeac237f81bf3e5be8b074a63c48e717ae94`; reviewer follow-up commit closes D-R3-1. Branch remains `feature/configurable-cache-location`; no other PR or branch touched.
+- Item: R2(b), external Telegram/channel image caller gap; backend fallback, visible viewer note and regression tests staged for this code push.
+- Done: prior R3 deadlock fix verified by run `48265819750` on code head `3eb1273`; Go/frontend, race, static, bindings, browser, WebKit, Android, Wails Linux and Windows PASS. iOS and darwin/arm64 still queued.
+- Left: CI verification of external preview fallback and UI note; poll remaining run-340 Mac jobs; continue remaining R2 caller audit and Phase R bug hunt.
+- Exact next step: push this bounded R2(b) change, then inspect its automatic CI run and continue R2 audit while runners execute.
+- Last CI: run `48265819750` — Tests/frontend, race, static, bindings, browser, WebKit, Android, Linux and Windows PASS; iOS + darwin/arm64 QUEUED. Previous run `48255519885` red on pre-fix R3 deadlock and one WebKit timeout; WebKit timeout did not repeat in run 340.

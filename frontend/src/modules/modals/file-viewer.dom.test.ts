@@ -162,6 +162,23 @@ describe('encrypted file viewer lifecycle', () => {
         await vi.waitFor(() => expect(mocks.closeMedia).toHaveBeenCalledWith(`source-${kind}`));
     });
 
+    it('visibly marks a source image when the backend serves resized preview bytes', async () => {
+        const opener = vi.fn().mockResolvedValue({
+            ...opened('resized-source-image', false, 'image.jpg'),
+            kind: 'image',
+            imagePreview: true,
+        });
+        await openFileViewer({ id: 4, name: 'image.jpg', size: 10, kind: 'image' }, opener);
+        flushSync();
+        expect(get(fileViewerState)).toMatchObject({ imagePreview: true });
+        expect(host.querySelector('.source-image-preview-note')?.textContent).toBe('Resized preview');
+        opener.mockResolvedValue({ ...opened('original-source-image', false, 'image.jpg'), kind: 'image' });
+        await openFileViewer({ id: 5, name: 'image.jpg', size: 10, kind: 'image' }, opener);
+        flushSync();
+        expect(get(fileViewerState)).toMatchObject({ imagePreview: false });
+        expect(host.querySelector('.source-image-preview-note')).toBeNull();
+    });
+
     it('shows an image decode error and clears it for the next source image', async () => {
         const opener = vi.fn().mockResolvedValue({ ...opened('bad-image', false, 'image.jpg'), kind: 'image' });
         await openFileViewer({ id: 4, name: 'image.jpg', size: 10, kind: 'image' }, opener);
