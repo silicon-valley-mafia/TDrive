@@ -1428,3 +1428,21 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
   - `URL drop is too large`
   - `The pasted URL list exceeds the text limit.`
 - The second string is already used by the URL-import modal; U3 reuses it on the drop path. Both strings should be checked consistently across every desktop catalog during T, with English fallback and any untranslated locale recorded.
+
+
+### 2026-12-09 08:01 UTC session start
+
+- Session branch: `feature/url-import`; branch head at start: `1e526729366c9a470788f6b3b1f08fb3fb09aa6b`. Fetched `origin`, checked out the branch and rebased onto `origin/feature/url-import`; worktree was clean and up to date. The git runner rejects `git pull` as a command, so the permitted equivalent (fetch + checkout + rebase onto `origin/feature/url-import`) was used.
+- Read `.review/START-HERE.md`, `.review/DIRECTIVE.md`, `.review/README.md`, and the full current `.review/REVIEW.md`. The latest review-file commit is `9ca9888` at `2026-12-09T07:10:51Z`, earlier than the previous Agent-Log commit `c25233c` at `2026-12-09T12:54:13+05:30` (`07:24:13Z`); there are no REVIEW entries newer than the previous agent log.
+- D1 result: corrected test-fixture commit `43556251429859ee38ad834b3bbbc6104cb40d0b` is verified by run [48251548361](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48251548361): **11/11 jobs passed** (Tests/frontend build, Generated bindings, Static/vulnerability analysis, Targeted race detector, Browser frontend contracts, WebKit media contracts, Android, Wails Linux, Windows, macOS and iOS). Windows Store sideload package: **skipped** by the workflow. PR remains open and draft; owner retains all merge/ready actions.
+- No current CI DEFECT is open. Remaining platform qualification is explicit in the prior Wails beta.22 research: non-file drag DOM delivery is supported by source for Windows/WebView2, but remains unproven for macOS/WKWebView and Linux/WebKitGTK; retain those OS manual checks in wrap-up.
+- Starting item 1: correct the future-dated Baseline/Design timestamps using the original commit time from Git history. Then continue the remaining U3 sweep, T translations, cross-feature Sweep, and Wrap-up in the current directive order.
+
+
+### 2026-12-09 08:03 UTC state
+
+- Branch: `feature/url-import`; current reviewer/code base: `887d15b`; this notes-only push records session recovery and CI. Run `48251548361`: 11/11 passed; Windows Store sideload was skipped by design.
+- Item: D1 is addressed by `4355625` + run `48251548361`; next is item 1 (correct Baseline/Design timestamps), then remaining U3 work. No code changes in this push.
+- Done: fetched/rebased branch; read START-HERE, DIRECTIVE, README, REVIEW, AGENTS.md and CONTRIBUTING.md; inspected last 20 commits and the last Agent-Log handover. `AGENTS.md checked: all`.
+- Left: append timestamp correction from `b2b742c` (commit time 2026-12-09 00:23:50 +05:30 = 2026-12-08 18:53:50 UTC); then read transfer/runtime architecture and TESTING guides before U3 code work.
+- Open QUESTION: URL/HTML-only webpage drop delivery remains unproven on WKWebView and WebKitGTK; keep per-OS manual tests for Wrap-up. Last CI `48251548361` is all-green; next code change must trigger CI.
