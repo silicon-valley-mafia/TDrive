@@ -2471,3 +2471,10 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 AGENTS.md checked: all. CONTRIBUTING.md, `.review/START-HERE.md`, `.review/DIRECTIVE.md`, `.review/README.md`, TESTING.md and `docs/architecture/transfers-and-mounts.md` reread.
 
 Next item: Phase F1 backend URL preflight. Read URL downloader service/API ownership and test fixtures; first add httptest coverage for state classification and SSRF non-contact, then implement preflight through the existing pinned dialer/redirect policy.
+### 2026-12-09 19:47 UTC state
+
+- Phase F1 test-first batch after `e8e7530` currently 3/4 code commits: `1718492` adds preflight result states + `Resolve` test seam and tests for HEAD metadata, Range fallback, invalid/unsupported URL, private DNS, HTTP error/size and redirect revalidation; `fcde601` pins the per-URL timeout configuration at 10 seconds; `f76e24e` adds unknown-size, DNS-failure and timeout assertions.
+- The resolver and ResolveMany methods remain deliberately incomplete scaffolds; the tests are expected to fail until the implementation batch. This is the F1 red baseline, not a claimed feature implementation.
+- Older CI run `48386121416` on `e8e7530`: Tests/frontend, Browser, Android, bindings, race, static/vulnerability, Linux and Windows PASS. Darwin Wails still building; iOS and WebKit queued at 19:47 UTC. No failures reported.
+- Reviewer latest remains 19:16 UTC sign-off; no newer DEFECT; directive State GO. AppImage apt retry remains an owner question and is not in this batch.
+- Exact next step: add ResolveMany's max-four concurrency regression as code commit 4/4, without `[skip ci]`, after run `48386121416`'s Darwin build is reconciled; inspect the resulting red CI and implement the pinned-client preflight in the next four-code-commit batch.
