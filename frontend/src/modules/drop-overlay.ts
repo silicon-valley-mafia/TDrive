@@ -26,7 +26,8 @@ const browserFileDropTimers = new Set<ReturnType<typeof setTimeout>>();
 const MAX_PENDING_BROWSER_FILE_DROP_TIMERS = 10;
 // External payload types cannot be produced by TDrive's
 // internal row move, which uses only the explicit text/plain sentinel.
-const EXTERNAL_DROP_TYPES = new Set(['Files', 'text/uri-list', 'text/x-moz-url', 'text/html']);
+const EXTERNAL_DROP_TYPES = new Set(['files', 'text/uri-list', 'text/x-moz-url', 'text/html']);
+const INTERNAL_ROW_DRAG_TYPE = 'application/x-tdrive-row-move';
 let fadeTimer: ReturnType<typeof setTimeout> | null = null;
 let layoutFrame: number | null = null;
 let visible = false;
@@ -44,21 +45,24 @@ let sentBox: DropOverlayBox | null = null;
 function hasExternalDropPayload(event: DragEvent): boolean {
     const types = event.dataTransfer?.types;
     if (!types) return false;
-    return Array.from(types).some((type) => EXTERNAL_DROP_TYPES.has(type));
+    const offered = Array.from(types, (type) => type.toLowerCase());
+    return offered.some((type) => EXTERNAL_DROP_TYPES.has(type))
+        || (offered.includes('text/plain') && !offered.includes(INTERNAL_ROW_DRAG_TYPE));
 }
 
-function isSupportedDrag(event: DragEvent) {
+function isSupportedDrag(event: DragEvent): boolean {
     const types = event.dataTransfer?.types;
     if (!types) return false;
-    const offered = Array.from(types);
+    const offered = Array.from(types, (type) => type.toLowerCase());
     if (offered.some((type) => EXTERNAL_DROP_TYPES.has(type))) {
         return true;
     }
-    // Accept plain text on the non-editable import surface even when it
-    // is not a usable URL. The resulting drop event can show explicit
-    // unsupported feedback (notably for blob: URLs) instead of being silently
-    // discarded by browsers that require dragover.preventDefault().
-    return offered.includes('text/plain') && isFileListTarget(event.target);
+    // Plain text is external only when the private TDrive row-move marker is
+    // absent. This accepts address-bar URL drags without reading protected
+    // DataTransfer contents during dragover, and keeps internal moves out.
+    return offered.includes('text/plain')
+        && !offered.includes(INTERNAL_ROW_DRAG_TYPE)
+        && isFileListTarget(event.target);
 }
 
 function isEditableSurface(target: Element): boolean {
