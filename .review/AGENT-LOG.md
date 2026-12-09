@@ -1499,3 +1499,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Added `TestDaemonMissingCustomCacheVolumeFailsClosedAndWarnsWithoutWrites`: writes a valid selected base/marker preference, removes the selected volume, runs the daemon loader/warn helper, verifies user-facing warning text, subsequent cache failure, no default cache or OS-temp writes, no mountpoint recreation, and unchanged persistent-data entries.
 - Run 398 `48364679105` is queued on W-15 head `ef1597ad`; it should validate W-13..W-15 after W-08/W-12 test fixes and the W-13/W-15 fixture corrections. Exact next step: add W-18 read-only custom-cache regression as batch commit 4/4 and trigger CI.
 
+
+### 2026-12-09 17:47 UTC state
+
+- Parent/head before push: `18044eaadb0fea8a8ada022cb282f5d2f6f6f065`; DIRECTIVE/REVIEW re-read: GO, no newer DEFECT.
+- W-18 batch commit 4/4 adds non-Windows read-only custom-root validation: selected volume marker and preference remain readable, but creation of the TDrive child fails; the OS-default cache, OS temp and persistent data remain untouched. Windows skips this permission-mode test because directory mode bits do not enforce read-only access.
+- Also fixed W-17 test's missing `strings` import. Run 398 `48364679105` on `ef1597ad` failed Tests, Static, Linux and Windows because W-15's `bytes.Equal` import was missing; fixed in `1900a07e`. Generated bindings, Android and WebKit PASS; Browser and Race were still running at last poll. This fourth code commit has no `[skip ci]` and triggers exact-head validation of W-13..W-18.
+- No local compilation claimed; all code paths/imports/call sites rechecked from current source. Next: inspect exact-head CI, fix any code-caused red job, then continue W-19 ENOSPC.
+

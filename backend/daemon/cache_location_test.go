@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"TDrive/backend/datadir"
@@ -462,6 +464,81 @@ func TestDaemonMissingCustomCacheVolumeFailsClosedAndWarnsWithoutWrites(t *testi
 			t.Fatalf("persistent data changed on missing-volume startup: before=%v after=%v",
 				dataEntriesBefore, dataEntriesAfter)
 		}
+	}
+}
+
+func TestDaemonReadOnlyCustomCacheDoesNotFallbackOrWriteTemp(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows directory mode bits do not enforce read-only access")
+	}
+	parent := isolateDaemonCacheLocationEnvironment(t)
+	dataDir, err := datadir.Dir()
+	if err != nil {
+		t.Fatalf("resolve persistent data directory: %v", err)
+	}
+	defaultCache, err := datadir.DefaultCachePath()
+	if err != nil {
+		t.Fatalf("resolve OS-default cache path: %v", err)
+	}
+
+	selectedBase := filepath.Join(parent, "read-only-custom-volume")
+	if err := os.MkdirAll(selectedBase, 0o700); err != nil {
+		t.Fatalf("create selected cache volume: %v", err)
+	}
+	marker := "daemon-read-only-volume-identity"
+	if err := os.WriteFile(filepath.Join(selectedBase, datadir.CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatalf("write selected cache volume marker: %v", err)
+	}
+	preference, err := json.Marshal(map[string]string{"base": selectedBase, "marker": marker})
+	if err != nil {
+		t.Fatalf("encode read-only cache preference: %v", err)
+	}
+	preferencePath := filepath.Join(dataDir, datadir.CacheLocationConfigName)
+	if err := os.WriteFile(preferencePath, preference, 0o600); err != nil {
+		t.Fatalf("persist read-only cache preference: %v", err)
+	}
+	if err := os.Chmod(selectedBase, 0o500); err != nil {
+		t.Fatalf("make selected cache root read-only: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(selectedBase, 0o700) })
+
+	// The selected volume itself is readable and its marker is valid. The
+	// TDrive child is absent, so the first cache write must fail to create it.
+	if err := datadir.LoadCustomCacheLocation(); err != nil {
+		t.Fatalf("load readable read-only cache preference: %v", err)
+	}
+	if _, err := datadir.CacheDir(); err == nil {
+		t.Fatal("read-only custom cache unexpectedly created or opened a writable TDrive cache")
+	}
+	cacheChild := filepath.Join(selectedBase, "TDrive")
+	if _, err := os.Lstat(cacheChild); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("read-only custom volume gained a TDrive cache child: %v", err)
+	}
+	if _, err := os.Lstat(defaultCache); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("read-only custom cache fell back to OS-default cache %q: %v", defaultCache, err)
+	}
+
+	customEntries, err := os.ReadDir(selectedBase)
+	if err != nil {
+		t.Fatalf("read read-only custom root: %v", err)
+	}
+	if len(customEntries) != 1 || customEntries[0].Name() != datadir.CacheVolumeMarkerName {
+		t.Fatalf("read-only custom root entries = %v, want only volume marker", customEntries)
+	}
+	tempRoot := filepath.Join(parent, "os-temp")
+	tempEntries, err := os.ReadDir(tempRoot)
+	if err != nil {
+		t.Fatalf("read isolated OS temp root: %v", err)
+	}
+	if len(tempEntries) != 0 {
+		t.Fatalf("read-only custom cache failure spilled to OS temp: %v", tempEntries)
+	}
+	dataEntries, err := os.ReadDir(dataDir)
+	if err != nil {
+		t.Fatalf("read persistent preference directory: %v", err)
+	}
+	if len(dataEntries) != 1 || dataEntries[0].Name() != datadir.CacheLocationConfigName {
+		t.Fatalf("persistent data entries after read-only failure = %v, want only cache preference", dataEntries)
 	}
 }
 
