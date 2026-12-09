@@ -1832,3 +1832,12 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: read the frontend task row/Settings and transfer UI guides for C-U3-7; add the six owner-required test-first cases (default review, remove before confirm, Cancel stage cleanup, immediate mode, persistence across restart, second drop joins the open review list), push those tests with the known current failure evidence, then implement.
 - Open questions: none on D7. R-U3-9 is explicitly queued as the first X case: remove Cf/Zl/Zp except preserve ZWNJ/ZWJ, with tests for invisible format/separator names plus emoji-family and Persian names.
 - Last CI 48299674446 on 8d59872: code jobs listed above green; main frontend suite red only on C-U3-7 URL-list review; Darwin/iOS/separate WebKit queued; Windows Store sideload skipped. AGENTS.md checked: Commands and generated files + Verification re-read; directive GO.
+
+### 2026-12-09 12:49 UTC state
+
+- Branch `feature/url-import`; recovered head `7b1127f8a492b0b2897bdf08e7eb91c62f358ca9`; active item C-U3-7 (both modes in Settings, default review) after reviewer closed D-U3-7 and set Phase F / Z requirements.
+- Done: read START-HERE, AGENTS, CONTRIBUTING, DIRECTIVE, README; reconciled newest reviewer entries and 20-commit history; verified the existing C-U3-7 baseline red in run `48299674446` at `transfers.dom.test.ts:1664`.
+- CI not yet in prior state: run `48304064489` on reviewer commit `d10d5b1` was cancelled across all jobs (Generated bindings alone completed success) after reviewer noted missing `[skip ci]`. Run `48299674446`: Tests/frontend failed only the URL-list review-modal test (2,517 passed / 1 failed); race, Linux, Windows, Static, Generated bindings, Browser and Android passed; Darwin/iOS/WebKit cancelled; Windows Store skipped.
+- Left: complete the six C-U3-7 test-first cases, implement persisted Settings choice and both workflows; then U3 finish, F1-F10, V/X/T, sweep and Phase Z.
+- Exact next step: inspect current drop/paste controller, modal store, Settings persistence, and relevant frontend architecture/task rows; extend the existing failing URL-list test without weakening it.
+- Open questions: none on C-U3-7 policy (owner ruling: Review before importing default / Import immediately); R-U3-9 and X adversarial cases remain queued. Manual WKWebView/WebKitGTK drop delivery is not yet claimed. `AGENTS.md checked: all; current directive GO`.
