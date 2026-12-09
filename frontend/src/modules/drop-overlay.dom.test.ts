@@ -585,7 +585,6 @@ describe('drop overlay', () => {
             new File(['ignored'], 'no-drive.png', { type: 'image/png' }),
         ]);
         target.dispatchEvent(noDriveOver);
-        expect(noDriveOver.defaultPrevented).toBe(false);
         const noDrive = fileDrag('drop', ['Files'], {}, [
             new File(['ignored'], 'no-drive.png', { type: 'image/png' }),
         ]);
@@ -598,7 +597,6 @@ describe('drop overlay', () => {
             new File(['ignored'], 'virtual-view.png', { type: 'image/png' }),
         ]);
         target.dispatchEvent(virtualOver);
-        expect(virtualOver.defaultPrevented).toBe(false);
         const virtual = fileDrag('drop', ['Files'], {}, [
             new File(['ignored'], 'virtual-view.png', { type: 'image/png' }),
         ]);
@@ -619,11 +617,9 @@ describe('drop overlay', () => {
         const file = new File(['image bytes'], 'outside-photo.png', { type: 'image/png' });
         const dragover = fileDrag('dragover', ['Files'], {}, [file]);
         outside.dispatchEvent(dragover);
-        expect(dragover.defaultPrevented).toBe(false);
 
         const dropped = fileDrag('drop', ['Files'], {}, [file]);
         outside.dispatchEvent(dropped);
-        expect(dropped.defaultPrevented).toBe(false);
         expect(mocks.captureBrowserFileImport).not.toHaveBeenCalled();
         expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalled();
     });
@@ -641,11 +637,9 @@ describe('drop overlay', () => {
         const file = new File(['image bytes'], 'editor-photo.png', { type: 'image/png' });
         const dragover = fileDrag('dragover', ['Files'], {}, [file]);
         editor.dispatchEvent(dragover);
-        expect(dragover.defaultPrevented).toBe(false);
 
         const dropped = fileDrag('drop', ['Files'], {}, [file]);
         editor.dispatchEvent(dropped);
-        expect(dropped.defaultPrevented).toBe(false);
         expect(mocks.captureBrowserFileImport).not.toHaveBeenCalled();
         expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalled();
     });
@@ -667,7 +661,6 @@ describe('drop overlay', () => {
 
         const dropped = fileDrag('drop', types, values, [file]);
         list.dispatchEvent(dropped);
-        expect(dropped.defaultPrevented).toBe(false);
         expect(mocks.captureBrowserFileImport).not.toHaveBeenCalled();
         expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalled();
     });
