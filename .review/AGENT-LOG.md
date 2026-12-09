@@ -980,3 +980,12 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Left: collect remaining run 351 macOS Wails, iOS and WebKit outcomes; then D-R4-3 (manual gofmt cleanup in five identified files), followed by D-R4-4 waiting-reservation behavior. D-R4-3 static-analysis output must be checked for gofmt diffs after its code push.
 - Exact next step: inspect all five identified files against gofmt style and prepare a formatting-only batch; do not hand-edit generated bindings. Recheck DIRECTIVE and AGENTS before the next code commit.
 - Last CI: run `48284494808` on `68f3a74` — Tests/frontend PASS, Static/vulnerability PASS, race PASS, Linux PASS, Windows PASS, Android PASS, bindings PASS, browser PASS; macOS Wails and iOS in progress; WebKit queued.
+
+
+### 2026-12-09 11:11:51.588 UTC state
+
+- D-R4-3 formatting-only code commit: `96bdf0e988e7a55f78b7128b85092ed739a8b6d3`; branch parent before this push: `4492d321e2802bc67e8cb5b023bf1b2842f3eaf6`. Matrix RV-31 moved to U pending exact-head CI. AGENTS.md checked: Commands and generated files + Verification; TESTING.md reviewed earlier in this item.
+- Scope: five reviewed Go files only. Corrected Effective literal alignment, duplicate blank lines, relative-path continue indentation, cache-cleanup error-var alignment, and two single-line if blocks. No behavior changes or generated bindings.
+- Local checks: `git diff --check` PASS; diff 5 files, 14 insertions / 13 deletions. No local gofmt/Go toolchain available; no compile claim.
+- Previous run 351 `48284494808` on `68f3a74`: Tests/frontend, Static/vulnerability, race, Linux, Windows, Android, bindings, browser and iOS PASS; macOS Wails was building and WebKit queued when this formatting push was prepared.
+- Exact next step: inspect the workflow run for the D-R4-3 branch tip; wait for Static/vulnerability and Tests/frontend on that code-containing head, then inspect the static log for any gofmt diffs. Only after that gate proceed to D-R4-4.
