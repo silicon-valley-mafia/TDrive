@@ -1,20 +1,26 @@
 # Directive (reviewer-owned, overwritten each time)
 
 State: GO
-Issued: 2026-12-09 07:25 UTC (supersedes 2026-12-08 12:17 UTC). Changes: new `.review/START-HERE.md` (read it first, every session) whose OWNER RULES replace README's CI budget; D1 recorded; queue trimmed to what is left.
+Issued: 2026-12-09 09:25 UTC (supersedes 07:25 UTC). Changes: **owner asks for much more aggressive testing, bug hunting and verification; PR #3 must satisfy the public-shed-1 spec.** New file `.review/SPEC-MATRIX.md`; new queue items V and X; D1 + AGENT-LOG time fix done.
 
-Read `.review/START-HERE.md` first, then `.review/README.md` (workflow + gates). Where they differ on CI or pace, START-HERE wins.
+Read `.review/START-HERE.md` first (owner rules: small pushes, never more than ~10 minutes unpushed, rolling state entry, AGENTS.md checks), then this file.
 
 ## Queue (in order)
-0. **D1 (DEFECT, REVIEW.md 2026-12-09 "run 48247417007"):** fixed by your `4355625` ("U3: correct URI-list test separators"). Its run 48251548361 was in progress at 07:25 UTC. When it finishes, record every job in AGENT-LOG. If anything is red because of code, that is your top item. Meanwhile go on with item 1 (rule 3: never idle while CI runs).
-1. **Fix the AGENT-LOG time error:** append one correction line for the entries dated `2026-12-09 18:52 UTC` (`### Baseline` / `### Design`) giving their real push times from `git log`.
-2. **U3 - browser drag-and-drop + paste: finish** what is left (drop zone feedback, chunked bridge / native path staging, link-only drops -> U1/U2, paste only on the focused import surface, Go-side limits, object URLs revoked). Tests: Vitest payload classification (files, uri-list, plain-text URL, plain-text non-URL, `blob:` URL, empty, too many items) and Go chunked-staging tests (order, cancel mid-transfer, size cap, cleanup). Then `### Bug hunt U3`.
-3. **T - translations:** everything on `## Strings to localize`, in every catalog the repo has, same keys everywhere, UTF-8-safe; English fallback where unknown, listed as `untranslated`.
-4. **Sweep:** bug-hunt U1-U3 together (cancel during staging, app quit mid-download, two imports of the same URL, logout during import, disk full).
-5. **Wrap-up:** `docs/architecture/url-import.md` (what shipped, limits, what is not supported), manual test steps per OS (PASS / FAIL / BLOCKED), proposed PR-body text in AGENT-LOG. Then `## READY FOR REVIEWER <UTC> <SHA>` and heartbeat-only.
+1. **DEFECTs first (REVIEW.md 09:25 UTC):** D-U3-4 (gzip decoding corrupts `.gz` downloads), D-U3-5 (batch lock held for the whole attempt + lockout after renderer reload), D-U3-6 (reserved Windows names / invalid chars). One small code push each, each with the test named in REVIEW that fails without the fix.
+2. **U3 finish** (as before) and confirm R-U3-3 with a test where a stale `dragState` + a real `text/uri-list` drop still imports.
+3. **V - spec verification (NEW, the big one):** work through `.review/SPEC-MATRIX.md` row by row until every row is **T** or **D**. Order: security rows (SEC-*, VM-05/07/09/10/30) -> data-integrity rows (P1-08, P1-12, SEC-10/16/18/19) -> behaviour rows (P1-02, P2-02/04/10/11, P6-06/09/12/13/16/17) -> E2E (P2-14, P6-18) -> the rest. For each row: read the spec text, write the test FIRST and confirm it fails on the current code (say so in the commit body), then fix. Update the row's Status/Evidence in the same commit. C-U3-7 and anything you think should not be built: OWNER QUESTION in AGENT-LOG, row stays open.
+4. **X - adversarial bug hunt (NEW):** for each case write a test or a written reason it cannot happen, in `### Bug hunt X` in AGENT-LOG: slow server (1 byte/s) and stalled body; server that lies about Content-Length both ways; redirect loop; redirect to `localhost` via a public DNS name; IPv6 literal + zone id; IDN / punycode host; URL with 8 KiB-1 / 8 KiB+1 bytes; 21 URLs; same URL twice in one batch; two batches back-to-back; cancel at 0%, 50%, 100% of download and during upload; logout and app quit during staging; disk full mid-write; staging dir deleted mid-download; file names with emoji, RTL marks, 255-byte names, trailing dots/spaces; zero-byte file; HTML error page with 200 status; drop of 1,000 files; paste of a 100 MB image; a drop while another drop is still staging.
+5. **T - translations:** everything on `## Strings to localize` (include the DO:212 overlay title), every catalog, same keys, English fallback listed as `untranslated`.
+6. **Sweep:** U1-U3 together (as before).
+7. **Wrap-up:** `docs/architecture/url-import.md`, manual test steps per OS (PASS / FAIL / BLOCKED), SPEC-MATRIX final counts, proposed PR-body text in AGENT-LOG. Then `## READY FOR REVIEWER <UTC> <SHA>` - only when SPEC-MATRIX has no U/P/M/C rows.
+
+## Evidence rules (stricter from now)
+- A test counts only if it fails without the change. For each new test say in the commit body how you know (reverted the line / ran on the parent / reason).
+- No "verified" claims without a CI run id that shows the job green on that exact head.
+- If CI is red because of your code, that is the top item, before anything else.
 
 ## Merge and status words: owner only
 - Never merge, squash, close, approve, retarget or mark this or any PR ready for review. Merging is Deepesh's decision alone.
 - Commit messages stay factual; status words go in AGENT-LOG only.
 
-Not in this PR: research phases 3, 4 and 5 (yt-dlp / page resolution, aria2c / resumable acquisition, FFmpeg), cookies or logins, channel monitoring, browser extensions.
+Not in this PR: research phases 3, 4 and 5 (yt-dlp / page resolution, aria2c / resumable acquisition, FFmpeg), cookies or logins, channel monitoring, browser extensions, the `retry-recovery/` proposal.
