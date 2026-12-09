@@ -495,6 +495,46 @@ describe('drop overlay', () => {
         expect(mocks.notify).not.toHaveBeenCalled();
     });
 
+    it('imports Mozilla URL drops while an internal drag state is stale', () => {
+        const list = document.getElementById('file-list')!;
+        state.dragState = {
+            items: [],
+            parentId: 'source',
+            blocked: new Set(),
+            row: document.createElement('div'),
+        };
+        const values = { 'text/x-moz-url': 'https://cdn.test/from-mozilla.mp4\nMozilla drop' };
+        const dragover = fileDrag('dragover', ['text/x-moz-url'], values);
+        list.dispatchEvent(dragover);
+        expect(dragover.defaultPrevented).toBe(true);
+
+        const dropped = fileDrag('drop', ['text/x-moz-url'], values);
+        list.dispatchEvent(dropped);
+        expect(dropped.defaultPrevented).toBe(true);
+        expect(mocks.importURLsForCurrentFolder).toHaveBeenCalledWith(['https://cdn.test/from-mozilla.mp4']);
+        expect(mocks.notify).not.toHaveBeenCalled();
+    });
+
+    it('imports HTML data-URI drops while an internal drag state is stale', () => {
+        const list = document.getElementById('file-list')!;
+        state.dragState = {
+            items: [],
+            parentId: 'source',
+            blocked: new Set(),
+            row: document.createElement('div'),
+        };
+        const dataURI = 'data:image/png;base64,AAAA';
+        const values = { 'text/html': `<div><img src="${dataURI}"></div>` };
+        const dragover = fileDrag('dragover', ['text/html'], values);
+        list.dispatchEvent(dragover);
+        expect(dragover.defaultPrevented).toBe(true);
+
+        const dropped = fileDrag('drop', ['text/html'], values);
+        list.dispatchEvent(dropped);
+        expect(dropped.defaultPrevented).toBe(true);
+        expect(mocks.importDataURLForCurrentFolder).toHaveBeenCalledWith(dataURI);
+        expect(mocks.notify).not.toHaveBeenCalled();
+    });
     it('ignores in-app row drags and hides immediately on drop', () => {
         window.dispatchEvent(fileDrag('dragover', ['text/plain']));
         expect(overlay().hidden).toBe(true);
