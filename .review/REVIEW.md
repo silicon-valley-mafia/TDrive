@@ -261,3 +261,7 @@ Owner (Deepesh, 18:05 IST): "PR 3 needs various features implementation and work
 D-U3-7 + R-U3-8 read on `8d59872` and closed earlier (12:23 UTC); run `48299674446` code jobs green per AGENT-LOG; the one frontend red is the intended C-U3-7 test-first baseline.
 
 SPEC-MATRIX at audit had 33 non-T feature/behaviour rows. They are grouped into F1..F10 in DIRECTIVE.md so the feature work lands as ten reviewable pushes instead of row-by-row. Reviewer defaults (RD) for the open policy questions - bad-ports list, no https->http redirect, idle timeout instead of a fixed 30-min total, 24 h stage expiry, warn-not-block on MIME mismatch, SVG never rendered - are stated there; the owner can override any of them, and they go in the PR body under "Decisions to confirm".
+
+## 2026-12-09 12:58 UTC - reviewer: CI budget re-confirmed by the owner [skip ci]
+
+Owner (Deepesh, 18:11 IST): workflows must run at most once per 4 code commits. START-HERE rule 2 used to say "every code commit runs CI" and overrode README's 4-commit budget - that was wrong and is fixed: the 4-commit budget is now owner rule 2. Watch the trap: GitHub reads `[skip ci]` from the HEAD commit of a push, so the 4th code commit must be the last commit of its push. Phase Z re-runs / mutation runs move to the reviewer's own runner. Also: reviewer commit d10d5b1 lacked `[skip ci]` and started run 48304064489 - cancelled by the reviewer.

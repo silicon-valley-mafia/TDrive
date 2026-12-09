@@ -3,6 +3,8 @@
 State: GO
 Issued: 2026-12-09 12:55 UTC (supersedes 11:45 UTC). Changes: D-U3-7 closed (run `48299674446`). **NEW owner requirement (Deepesh 2026-12-09 18:05 IST): "PR 3 needs various features implementation and working ... in the end both need rigorous testing too."** So after C-U3-7 comes **Phase F - feature build-out**: every missing/partial FEATURE row of SPEC-MATRIX, grouped F1..F10 below, before the verification passes. **Phase Z (rigorous final testing)** is added before READY. SPEC-MATRIX gained rows F1..F10 (pointers) and Z-01..Z-09.
 
+**CI budget reminder (owner, 2026-12-09 18:11 IST) - START-HERE rule 2 wins over anything below:** at most ONE workflow run per 4 code commits (commits 1-3 `[skip ci]`, the 4th runs CI and must be the last commit of its push). Every "wait for CI / exact-head run / test-first red run" step below means: the run of the batch that contains the commit (to show a test-first red, make the test commit the 4th of its batch and put the fix in the next batch). Phase Z: the 3 consecutive full runs and the mutation proofs on `mut/` branches are done by the REVIEWER on its own runner - you only name the test per mutated line and record the reviewer's run ids; do not push `mut/` branches and do not re-run CI.
+
 Read `.review/START-HERE.md` first (owner rules: small pushes, never more than ~10 minutes unpushed, rolling state entry, AGENTS.md checks), then this file.
 
 ## Standing workflow per item: develop -> verify -> test (fails without the change) -> bug hunt -> fix -> repeat; log `## <item>: DONE <UTC> <SHA>`.
