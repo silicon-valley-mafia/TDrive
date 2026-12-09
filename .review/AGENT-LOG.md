@@ -1841,3 +1841,12 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Left: complete the six C-U3-7 test-first cases, implement persisted Settings choice and both workflows; then U3 finish, F1-F10, V/X/T, sweep and Phase Z.
 - Exact next step: inspect current drop/paste controller, modal store, Settings persistence, and relevant frontend architecture/task rows; extend the existing failing URL-list test without weakening it.
 - Open questions: none on C-U3-7 policy (owner ruling: Review before importing default / Import immediately); R-U3-9 and X adversarial cases remain queued. Manual WKWebView/WebKitGTK drop delivery is not yet claimed. `AGENTS.md checked: all; current directive GO`.
+
+### 2026-12-09 12:57 UTC state
+
+- Branch `feature/url-import`; parent `c3e8a5cbf425ab89be0c7c8b884859bd5b8fbe79`; C-U3-7 test-first batch, code commit 1 of 4 (skip CI).
+- Done: added a transfer DOM regression for default-review File drop: stage the browser bytes, open the review modal, perform no upload before confirmation, and discard the stage when Cancel resolves the modal. Added mock seams for the forthcoming stage/discard and append APIs; no production code changed.
+- Left: add data-URI review/cancel and explicit immediate-mode tests; add removal/second-drop-append integration tests; add Settings selector + persistence DOM test. The fourth code commit in this four-code batch will trigger the single CI baseline run.
+- Exact next step: add the data-URI and immediate-mode cases to `transfers.dom.test.ts`; preserve existing immediate behavior by selecting it explicitly in those tests.
+- C-U3-7 owner ruling: both behaviors; preference label `Dropped and pasted files`; `Review before importing` default, `Import immediately` alternate. URL lists remain reviewed in both modes.
+- `AGENTS.md task row Upload/retry/mount writes`, Commands and generated files and Verification were reread; directive remains GO. No local test run is available in this GitHub-only repository session.

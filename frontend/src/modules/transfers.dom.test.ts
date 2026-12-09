@@ -26,6 +26,10 @@ const mocks = vi.hoisted(() => ({
     importBrowserFile: vi.fn(),
     importBrowserDataURI: vi.fn(),
     inspectBrowserDataURI: vi.fn(),
+    stageBrowserFileForReview: vi.fn(),
+    stageBrowserDataURIForReview: vi.fn(),
+    discardBrowserFileReviewStage: vi.fn(),
+    appendURLImportReviewItems: vi.fn(),
 }));
 
 // Go always emits an event's payload as a JSON array of its original args
@@ -78,12 +82,18 @@ vi.mock('./notif-bell', () => ({
     cancelSingleUpload: mocks.cancelSingleUpload,
 }));
 vi.mock('./encryption', () => ({ loadEncryptionStatus: vi.fn() }));
-vi.mock('./modals/url-import', () => ({ openURLImportModal: mocks.openURLImportModal }));
+vi.mock('./modals/url-import', () => ({
+    openURLImportModal: mocks.openURLImportModal,
+    appendURLImportReviewItems: mocks.appendURLImportReviewItems,
+}));
 vi.mock('./browser-file-import', () => ({
     BrowserFileImportError: mocks.BrowserFileImportError,
     importBrowserFile: mocks.importBrowserFile,
     importBrowserDataURI: mocks.importBrowserDataURI,
     inspectBrowserDataURI: mocks.inspectBrowserDataURI,
+    stageBrowserFileForReview: mocks.stageBrowserFileForReview,
+    stageBrowserDataURIForReview: mocks.stageBrowserDataURIForReview,
+    discardBrowserFileReviewStage: mocks.discardBrowserFileReviewStage,
 }));
 vi.mock('./modals/import-options', () => ({
     openImportOptionsModal: mocks.openImportOptionsModal, cancelImportOptions: vi.fn(),
@@ -1653,6 +1663,29 @@ describe('URL import item cancellation and upload event identity', () => {
     });
 });
 
+
+
+describe('review before importing dropped browser files', () => {
+    it('stages a dropped File for review and removes the stage when the user cancels', async () => {
+        window.localStorage.removeItem('tdrive.dropped-paste-mode.v1');
+        const file = new File(['photo'], 'browser-photo.png', { type: 'image/png' });
+        const stage = { id: 'review-file-1', token: 'review-file-stage-1', name: file.name, size: file.size };
+        mocks.stageBrowserFileForReview.mockResolvedValueOnce(stage);
+        mocks.openURLImportModal.mockResolvedValueOnce(null);
+
+        importBrowserFilesForCurrentFolder([file]);
+
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+        expect(mocks.stageBrowserFileForReview).toHaveBeenCalledOnce();
+        expect(mocks.stageBrowserFileForReview).toHaveBeenCalledWith(file, expect.anything());
+        expect(mocks.importBrowserFile).not.toHaveBeenCalled();
+        expect(mocks.importBrowserDataURI).not.toHaveBeenCalled();
+
+        await vi.waitFor(() => expect(mocks.discardBrowserFileReviewStage).toHaveBeenCalledWith(stage));
+        expect(app.ImportBrowserFileToDriveFS).not.toHaveBeenCalled();
+        expect(app.ImportURLToDriveFS).not.toHaveBeenCalled();
+    });
+});
 
 describe('browser drop and paste imports', () => {
     it('opens URL-list drops in the review modal before starting any acquisition', async () => {
