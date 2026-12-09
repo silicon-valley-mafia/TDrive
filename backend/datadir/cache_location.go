@@ -231,6 +231,50 @@ func PathsOverlap(a, b string) bool {
 	return false
 }
 
+// sameDirectoryPath compares cleaned spellings first, then identifies existing
+// directory prefixes by filesystem identity and requires the remaining suffixes
+// to match. This recognizes aliases such as Windows 8.3 names and junctions
+// without treating two different descendants of a shared parent as equal.
+func sameDirectoryPath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	a = filepath.Clean(a)
+	b = filepath.Clean(b)
+	if samePathSpelling(a, b) {
+		return true
+	}
+	absoluteA, err := filepath.Abs(a)
+	if err != nil {
+		return false
+	}
+	absoluteB, err := filepath.Abs(b)
+	if err != nil {
+		return false
+	}
+	identitiesA := existingPathIdentities(filepath.Clean(absoluteA))
+	identitiesB := existingPathIdentities(filepath.Clean(absoluteB))
+	for _, identityA := range identitiesA {
+		for _, identityB := range identitiesB {
+			if os.SameFile(identityA.info, identityB.info) &&
+				samePathSpelling(identityA.suffix, identityB.suffix) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func samePathSpelling(a, b string) bool {
+	a = filepath.Clean(a)
+	b = filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+
 type existingPathIdentity struct {
 	info   os.FileInfo
 	suffix string

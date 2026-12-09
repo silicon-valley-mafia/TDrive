@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -698,10 +697,5 @@ func sameCacheCleanupDirectory(leftBase, leftDirectory, rightBase, rightDirector
 }
 
 func sameCacheCleanupPath(a, b string) bool {
-	a = filepath.Clean(a)
-	b = filepath.Clean(b)
-	if runtime.GOOS == "windows" {
-		return strings.EqualFold(a, b)
-	}
-	return a == b
+	return sameDirectoryPath(a, b)
 }

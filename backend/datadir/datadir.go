@@ -440,7 +440,7 @@ func OpenCacheFile(path string) (*os.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("datadir: canonicalize active cache directory: %w", err)
 	}
-	if filepath.Clean(resolvedCacheDir) != filepath.Clean(cacheDir) {
+	if !sameDirectoryPath(resolvedCacheDir, cacheDir) {
 		return nil, fmt.Errorf("datadir: configured cache directory changed while opening file")
 	}
 	root, err := os.OpenRoot(resolvedCacheDir)
@@ -1109,7 +1109,7 @@ func CreateCacheDir(pattern string) (createdPath string, createdInfo os.FileInfo
 	if err != nil {
 		return "", nil, err
 	}
-	if filepath.Clean(currentCacheDir) != filepath.Clean(cacheDir) {
+	if !sameDirectoryPath(currentCacheDir, cacheDir) {
 		return "", nil, fmt.Errorf("%w: cache selection changed while creating workspace", ErrCacheUnavailable)
 	}
 	openedRootInfo, err := root.Stat(".")
@@ -1322,6 +1322,8 @@ func RemoveCacheDirIfSame(name string, expected os.FileInfo) error {
 	if err != nil {
 		return fmt.Errorf("datadir: inspect cache directory identity: %w", err)
 	}
+	// Compare identities relative to the pinned cache root instead of absolute
+	// path spellings, which may differ for Windows 8.3 aliases or junctions.
 	if !current.IsDir() || current.Mode()&os.ModeSymlink != 0 || !os.SameFile(expected, current) {
 		return nil
 	}
