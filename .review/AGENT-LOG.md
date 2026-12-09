@@ -1150,3 +1150,12 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Done: Phase W harness helper snapshots HOME/XDG cache+config/TMPDIR and Windows LOCALAPPDATA/APPDATA/TEMP/TMP/USERPROFILE roots plus default/custom/data roots; captures staging telemetry; samples peak bytes; classifies file deltas and fails on unknown paths; self-test covers default and custom cache temp placement and cleanup.
 - Left: run the single batch workflow on the new head; verify D-R4-4 tests and Static, then check the harness test, without any further CI-triggering push until the next 4-code batch. Runs 368/369 were cancelled before tests/Static completed.
 - Exact next step: inspect run 370 for Tests/frontend, Static, and Phase W harness result; then begin W-B1 test-first. No PR-level status action.
+
+
+### 2026-12-09 13:17 UTC state
+
+- Head before this push: `300b37e1fb40cc9317bb811f2ffd43b451956626`; branch verified clean/rebased. Run 372 `48308381057`: Tests/frontend PASS (Go tests + vet), Static/vulnerability PASS, targeted race PASS, Windows Wails PASS, Linux Wails PASS, Android PASS, browser PASS, Generated bindings PASS; Darwin, iOS and standalone WebKit remain queued. Zero failures/cancellations.
+- Bug hunt W-harness found teardown restored `datadir.Dir()` (which includes `/TDrive`) as the argument to `datadir.Set()` (which expects the parent base), leaking a doubled path into later tests.
+- Done: next batch commit 1/4 fixes restoration using `filepath.Dir(priorDataDir)` and adds a regression proving both data and cache overrides are restored exactly after a scenario. Commit carries `[skip ci]`.
+- Left: finish run 372's queued platform checks; then proceed W-B1 test-first and the remaining Phase W write-path inventory.
+- Exact next step: verify exact branch head / review queue and inspect W-B1 cache-directory ownership/cleanup; add a failing test before production changes. No PR-level status action.

@@ -112,10 +112,11 @@ func runWritePathScenario(t *testing.T, custom bool, scenario func(*writePathHar
 
 	datadir.Set("")
 	datadir.SetCache("")
-	t.Cleanup(func() {
-		datadir.Set(priorDataDir)
+	defer func() {
+		// Dir returns the app directory itself; Set expects its parent base.
+		datadir.Set(filepath.Dir(priorDataDir))
 		datadir.SetCache(priorCacheBase)
-	})
+	}()
 
 	dataDir, err := datadir.Dir()
 	if err != nil {
@@ -499,5 +500,39 @@ func TestWritePathHarnessMeasuresDefaultAndCustomCacheTemp(t *testing.T) {
 				t.Fatalf("captured event = %+v", event)
 			}
 		})
+	}
+}
+
+func TestWritePathHarnessRestoresDatadirOverrides(t *testing.T) {
+	dataBase := t.TempDir()
+	cacheBase := t.TempDir()
+	datadir.Set(dataBase)
+	datadir.SetCache(cacheBase)
+	t.Cleanup(func() {
+		datadir.Set("")
+		datadir.SetCache("")
+	})
+
+	wantDataDir, err := datadir.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCacheBase := datadir.CacheBase()
+
+	if _, err := runWritePathScenario(t, false, func(*writePathHarness) error {
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	gotDataDir, err := datadir.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotDataDir != wantDataDir {
+		t.Fatalf("data directory after scenario = %q, want %q", gotDataDir, wantDataDir)
+	}
+	if got := datadir.CacheBase(); got != wantCacheBase {
+		t.Fatalf("cache base after scenario = %q, want %q", got, wantCacheBase)
 	}
 }
