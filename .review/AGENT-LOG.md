@@ -1675,3 +1675,17 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Re-read START-HERE, AGENTS.md (all sections), CONTRIBUTING.md, DIRECTIVE (GO), README, current REVIEW and TESTING.md; Commands/Verification were rechecked before this push. Only two test expectations changed; no product code or generated bindings.
 - CI `48386144220` on `f3ccbd5`: Tests/frontend, Static, race, Linux, Android, Browser and Generated bindings PASS; Windows failed only these two stale path expectations; macOS/iOS/WebKit were queued. `git diff --check` passed; local Go execution is unavailable in this GitHub-only session.
 - Next: continue the DIRECTIVE queue at D-R4-4 / Phase W after this reviewer defect; code commits 2-3 use `[skip ci]`, commit 4 triggers the next run. Fetch and re-read REVIEW/DIRECTIVE before that push. Open QUESTIONs: none.
+
+## D-R4-4: DONE 2026-12-09 12:56 UTC 69293427352335c25e6b406df9aa026b51cbf526
+
+- `Budget.Reserve` snapshots the admission limit under the budget mutex and checks `ErrReservationTooLarge` once at admission. A later `SetLimit` reduction does not reclassify an already-waiting request; the waiter still waits for current usage/capacity or context cancellation. Requests started after the reduction are checked against the reduced limit.
+- Regression coverage: `TestBudgetWaiterSurvivesLimitDecreaseWithinStartingLimit`, `TestBudgetWaiterCanBeCancelledAfterLimitDecrease`, and `TestBudgetLimitDecreaseBelowUsageBlocksUntilRelease`. The primary waiter regression fails against the old loop because the limit-change broadcast caused the old repeated `bytes > b.limit` check to return `ErrReservationTooLarge`.
+- Run 372 `48308381057` on code head `300b37e1fb40cc9317bb811f2ffd43b451956626`: Tests/frontend (Go tests + vet), Static/vulnerability, targeted race, Windows, Linux, Android, Generated bindings, Browser and iOS PASS; Darwin and standalone WebKit CANCELLED; Windows Store SKIPPED. No failed job. RV-18 retains its separate 32-bit gap.
+
+### 2026-12-09 20:06 UTC state
+
+- Parent/head before this reviewer-status commit: `1a8cdff9a5656da5f74e16a5affb9587f782e0e8`; working tree synced/clean. Re-read latest REVIEW (19:40 UTC entry only), DIRECTIVE (GO), START-HERE/README, AGENTS.md, CONTRIBUTING.md and TESTING.md.
+- Phase W bypass decisions: W-B1 T (run 375 `48322935188`, Tests/Static/race + Linux/Windows/Darwin/Android pass); W-B2 T (run 380 `48326956520`, Tests/Static/race/Windows/Darwin/Android/Browser/WebKit pass; Linux AppImage packaging alone failed on external Ubuntu dbus-package 404; iOS cancelled); W-B3 T (run 385 `48341846881` Linux pass, then run 388 `48345813216` Windows + Tests/Static pass after the POSIX-mode guard; run 389 `48347480564` race pass); W-B4 remains P (tests/core + Windows passed in runs 388/389, Linux job cancelled before the desktop source-local scenario was confirmed).
+- No new code or generated bindings in this status update. Current code-batch count remains 1/4 after `32795222b6b7bfcea47cef16c3c85cdb34b9f80c`; exact-head CI still needed for that 8.3 test correction. Previous run 48386144220 on `f3ccbd5` was cancelled after new head; its Tests/Static/race/Linux/Android/Browser/Bindings passed and Windows failed only the two stale expectations now fixed.
+- Exact next step: complete W-07 encrypted-file and folder-download path/byte/cancellation scenarios as code commit 2/4 `[skip ci]`, after re-reading the download callers and transfer contracts. Open QUESTIONs: none.
+
