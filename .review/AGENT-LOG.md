@@ -876,3 +876,22 @@ Run URL: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48255519885
 - Left: required CI on exact head `d5e00c0`. Reviewer requires both Tests and frontend build and Static and vulnerability analysis PASS before D-R4-5 closes; then D-R4-1 tests must be confirmed on that exact head. D-R4-2 remains queued until that gate passes.
 - Exact next step: locate the Actions run for `d5e00c0`, inspect Tests/frontend and Static first, continue other checks while they execute, and do not make another code push until both required jobs pass.
 - Last CI: run `48273784230` on `f8bddb4` — Tests/frontend, race, static/vulnerability, Android, Linux Wails and Windows Wails FAIL from the same `undefined: strings` compile error; Browser and Generated bindings PASS; WebKit/iOS/darwin cancelled. The new code SHA `d5e00c0` has been pushed; Actions API had not yet exposed a run at state capture.
+
+
+### D-R4-5 CLOSED — 2026-12-09 10:03 UTC
+
+- Fixed code head: `d5e00c0c656eb3cbd7bd0fa298f1fcb56f36ff11`; required run: `48275836171`.
+- **Tests and frontend build: PASS**. Steps `Typecheck frontend`, `Lint frontend`, `Test frontend with coverage`, `Build frontend`, `Run Go tests`, and `Run Go vet` all completed successfully. The Go test step reported `ok TDrive/backend/datadir`, so both D-R4-1 regressions ran and passed on the fixed head.
+- **Static and vulnerability analysis: PASS** on the same head. Generated bindings PASS; Android build PASS.
+- D-R4-5 is closed. D-R4-1's compile issue is corrected and its new app/datadir tests pass on this head.
+- Separate CI finding: Wails build (darwin/arm64) failed in `backend/media/TestOpenExternalImageFallsBackToBoundedPreviewWhenOriginalExceedsPixelLimit`: `thumbnail.GenerateLocal` rejected the fixture because the test lowered the shared budget to 8 MiB, below the native ImageIO sampled decoder's fixed 16 MiB encoded-buffer reservation. The failing step was the native cache/auth/media test suite; the test fixture will be raised to 32 MiB in a separate test-only fix. This is not the missing-import failure and does not invalidate D-R4-5's two required gates.
+- Run 348's race, browser, Linux, Windows, WebKit and iOS jobs were still running/queued at state capture; the macOS leg above failed and Android passed. Continue collecting the run ledger.
+
+### 2026-12-09 10:03 UTC state
+
+- Branch head before this log update: `bf83ea2304fa030fd9762d3c3c9635c2d4355a43`; exact code SHA verified: `d5e00c0c656eb3cbd7bd0fa298f1fcb56f36ff11`.
+- Item: D-R4-5 closed after the two required CI gates passed on the code head; D-R4-1's two new tests passed in `backend/datadir`.
+- Done: missing `strings` import committed; full test/frontend job PASS; static/vulnerability PASS; generated bindings PASS; Android PASS. Captured independent macOS external-image preview test fixture issue above.
+- Left: fix the macOS R2(b) test fixture without changing production code, collect the rest of run 348; then continue D-R4-2 test-first -> failing CI -> production fix -> passing CI. D-R4-3 formatting and D-R4-4 active limit decrease follow.
+- Exact next step: after the 10-minute code-push interval, push the one-line 8 MiB -> 32 MiB test-fixture correction and its state; then collect the resulting run before moving to D-R4-2.
+- Last CI: run `48275836171` on code head `d5e00c0` — Tests/frontend PASS; Static/vulnerability PASS; generated bindings PASS; Android PASS; macOS Wails FAIL only in the external-image fallback test budget fixture (8 MiB < native sampled decoder working set); race, browser, Linux, Windows in progress; WebKit/iOS queued.
