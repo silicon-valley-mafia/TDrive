@@ -537,16 +537,34 @@ describe('drop overlay', () => {
         };
 
         const dragover = fileDrag('dragover', types, values);
-        list.dispatchEvent(dragover);
-        await vi.advanceTimersByTimeAsync(20);
-        expect(overlay().hidden).toBe(true);
-
         const dropped = fileDrag('drop', types, values);
-        list.dispatchEvent(dropped);
-        expect(mocks.captureBrowserFileImport).not.toHaveBeenCalled();
-        expect(mocks.importURLsForCurrentFolder).not.toHaveBeenCalled();
-        expect(mocks.importDataURLForCurrentFolder).not.toHaveBeenCalled();
-        expect(mocks.notify).not.toHaveBeenCalled();
+        const trackedEvents = new Map<Event, string>([
+            [dragover, 'dragover'],
+            [dropped, 'drop'],
+        ]);
+        const preventDefaultCalls: string[] = [];
+        const originalPreventDefault = Event.prototype.preventDefault;
+        const preventDefaultSpy = vi.spyOn(Event.prototype, 'preventDefault').mockImplementation(function (this: Event) {
+            const label = trackedEvents.get(this);
+            if (label) preventDefaultCalls.push(label + ': ' + (new Error().stack ?? 'stack unavailable'));
+            originalPreventDefault.call(this);
+        });
+
+        try {
+            list.dispatchEvent(dragover);
+            expect(dragover.defaultPrevented, preventDefaultCalls.join(' | ') || 'no preventDefault call captured').toBe(false);
+            await vi.advanceTimersByTimeAsync(20);
+            expect(overlay().hidden).toBe(true);
+
+            list.dispatchEvent(dropped);
+            expect(dropped.defaultPrevented, preventDefaultCalls.join(' | ') || 'no preventDefault call captured').toBe(false);
+            expect(mocks.captureBrowserFileImport).not.toHaveBeenCalled();
+            expect(mocks.importURLsForCurrentFolder).not.toHaveBeenCalled();
+            expect(mocks.importDataURLForCurrentFolder).not.toHaveBeenCalled();
+            expect(mocks.notify).not.toHaveBeenCalled();
+        } finally {
+            preventDefaultSpy.mockRestore();
+        }
     });
 
     it('does not consume internal row-move drops as browser payloads', () => {
