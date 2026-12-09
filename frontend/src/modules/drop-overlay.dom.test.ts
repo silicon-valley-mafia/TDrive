@@ -765,6 +765,32 @@ describe('drop overlay', () => {
         expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalled();
     });
 
+    it('defaults invalid contenteditable values and inherits plaintext-only editing', () => {
+        const list = document.getElementById('file-list')!;
+        const invalidAtRoot = document.createElement('div');
+        invalidAtRoot.setAttribute('contenteditable', 'not-a-state');
+        const plaintextEditor = document.createElement('div');
+        plaintextEditor.setAttribute('contenteditable', 'plaintext-only');
+        const invalidInsidePlaintext = document.createElement('div');
+        invalidInsidePlaintext.setAttribute('contenteditable', 'not-a-state');
+        plaintextEditor.append(invalidInsidePlaintext);
+        list.append(invalidAtRoot, plaintextEditor);
+        state.dragState = {
+            items: [],
+            parentId: 'source',
+            blocked: new Set(),
+            row: document.createElement('div'),
+        };
+
+        const allowed = new File(['default non-editable'], 'default-state.png', { type: 'image/png' });
+        invalidAtRoot.dispatchEvent(fileDrag('drop', ['Files'], {}, [allowed]));
+        expect(mocks.captureBrowserFileImport).toHaveBeenCalledWith([allowed]);
+
+        const blocked = new File(['inherited editable'], 'plaintext-state.png', { type: 'image/png' });
+        invalidInsidePlaintext.dispatchEvent(fileDrag('drop', ['Files'], {}, [blocked]));
+        expect(mocks.captureBrowserFileImport).toHaveBeenCalledOnce();
+    });
+
     it('keeps the internal row-move sentinel authoritative when Files is also offered', () => {
         const list = document.getElementById('file-list')!;
         state.dragState = {
