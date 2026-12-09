@@ -318,6 +318,15 @@ func validateCacheBaseOnOpenDirectory(selected string, root *os.File, mountedLoc
 		if runtime.GOOS == "windows" {
 			sameActiveBase = strings.EqualFold(filepath.Clean(absolute), filepath.Clean(active.Base))
 		}
+		if !sameActiveBase {
+			// EvalSymlinks can return an 8.3/short-name spelling on Windows,
+			// while the saved preference retains the long path. Compare the
+			// opened directory identities before treating the active root as
+			// a conflicting overlap.
+			if activeInfo, statErr := os.Stat(active.Base); statErr == nil && activeInfo.IsDir() {
+				sameActiveBase = os.SameFile(rootInfo, activeInfo)
+			}
+		}
 		if !sameActiveBase && datadir.PathsOverlap(directory, activeDirectory) {
 			return "", "", fmt.Errorf("%w: cache location cannot overlap the current custom cache directory", errUnsafeCacheLocation)
 		}

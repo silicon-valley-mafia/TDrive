@@ -895,3 +895,11 @@ Run URL: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48255519885
 - Left: fix the macOS R2(b) test fixture without changing production code, collect the rest of run 348; then continue D-R4-2 test-first -> failing CI -> production fix -> passing CI. D-R4-3 formatting and D-R4-4 active limit decrease follow.
 - Exact next step: after the 10-minute code-push interval, push the one-line 8 MiB -> 32 MiB test-fixture correction and its state; then collect the resulting run before moving to D-R4-2.
 - Last CI: run `48275836171` on code head `d5e00c0` — Tests/frontend PASS; Static/vulnerability PASS; generated bindings PASS; Android PASS; macOS Wails FAIL only in the external-image fallback test budget fixture (8 MiB < native sampled decoder working set); race, browser, Linux, Windows in progress; WebKit/iOS queued.
+
+
+### 2026-12-09 10:18 UTC state
+
+- Session recovered at branch head `0c8cf548ff46e4fd38b1d923a4c31feb7a756b45`; re-read START-HERE, README, AGENTS.md, CONTRIBUTING.md, DIRECTIVE and last 20 commits. AGENTS.md checked: all.
+- Run 348 `48275836171` completed core gates: Tests/frontend PASS, Static/vulnerability PASS, race PASS, bindings PASS, browser PASS, Linux PASS, Android PASS. Windows Wails failed `TestValidateCacheBaseRejectsOverlapWithCurrentCustomCache/same_current_cache_remains_selectable`: Windows resolved path uses a short-name spelling, so string equality missed the same active directory. macOS Wails failed `TestOpenExternalImageFallsBackToBoundedPreviewWhenOriginalExceedsPixelLimit`: test budget 8 MiB was below ImageIO sampled decoder working set. iOS cancelled; WebKit queued; Windows Store skipped.
+- Recovered D-R4-2 draft is stashed separately. Current top fix is the run-348 Windows regression plus macOS fixture; code change uses `os.SameFile(rootInfo, activeInfo)` for active-root identity and gives the image fallback test 32 MiB headroom above current use.
+- Next: push these two small corrections with this handover; require the new CI run to compile and pass Tests/frontend + Static. Then return to D-R4-2 test-first (missing volume across six starts, retained journal + recovered staging root), as directed. No local Go toolchain; CI is the verification source.

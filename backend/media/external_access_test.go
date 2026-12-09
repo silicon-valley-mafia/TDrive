@@ -177,7 +177,7 @@ func TestOpenExternalImageFallsBackToBoundedPreviewWhenOriginalExceedsPixelLimit
 	budget := memorylimit.ProcessBudget()
 	previousLimit := budget.Limit()
 	previousUsed := budget.Used()
-	budget.SetLimit(8 << 20)
+	budget.SetLimit(previousUsed + (32 << 20))
 	t.Cleanup(func() { budget.SetLimit(previousLimit) })
 
 	fake := tgclient.NewFake(1234)
