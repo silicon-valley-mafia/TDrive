@@ -1026,3 +1026,12 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Previous run 354 `48291966039` on `0722aa3`: Tests/frontend FAIL and race FAIL only because `internal/app/cache_location.go` remains not gofmt-clean; the other four reviewed files pass. Static/vulnerability PASS; browser PASS; Android PASS; Windows PASS; generated bindings PASS. Linux Wails and iOS still running; macOS Wails and WebKit queued.
 - D-R4-3 remains open; RV-31 stays U. The current guard will print the first source/gofmt line context for the remaining file on this exact code head.
 - Exact next step: inspect the new run for `24e1826`; read the new mismatch context and apply only the remaining Go 1.26 whitespace correction. After Tests/frontend + Static PASS, mark RV-31 T and proceed to D-R4-4 test-first.
+
+
+### 2026-12-09 11:50 UTC state
+
+- Current branch head `f64835f245afb5e95cdb30bfa68cbd26168cd879`; item D-R4-3 formatter gate. AGENTS.md checked: Commands and generated files + Verification.
+- Run 354 `48291966039` on code head `0722aa3997a4166590b9f2dc04e87894c65a9dc9`: Tests/frontend FAIL and race FAIL solely because `TestReviewedGoFilesRemainGofmtClean` reports `internal/app/cache_location.go` not gofmt-clean; the other four reviewed files pass. Static/vulnerability PASS; browser PASS; generated bindings PASS; Android PASS; Linux PASS; Windows PASS; WebKit PASS; iOS PASS; macOS Wails in progress.
+- A diagnostic test update exists as commit `24e18264797d5930a69d1809903dd1fa7c595e8a`, but its preceding final ref update landed on the `[skip ci]` state commit, so no workflow run was triggered for that intermediate code commit. No verification is claimed for `24e1826`.
+- Left: make a new code push that runs the formatter diagnostic on its exact head. The prepared version logs Go `runtime.Version()` and quoted source/gofmt line context. Then apply only the remaining internal/app formatting correction; RV-31 remains U.
+- Exact next step: push diagnostic test commit `9b09b6a9595027e51a31cbfad00a2c5a1b802dd5` (rebased onto any newer branch head if needed), confirm Actions run for that exact SHA, append its run ID and continue.
