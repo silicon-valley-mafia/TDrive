@@ -649,3 +649,42 @@ This entry is deliberately durable for the next worker/session. The owner explic
 
 ### Current-session heartbeat marker
 - This checkpoint is documentation-only and does not consume a code-commit slot. Current branch base when this entry was prepared: `d0108fae8da6dc267d56f4ff69f886c767d678e6`.
+
+
+### 07:37 UTC session start
+
+- Live PR #2 head: `06c2f347001179a9a61b2d4012f6a86db456cb90`. Ran `git fetch origin`, checked out `feature/configurable-cache-location`, stashed the log-only edit, rebased onto `origin/feature/configurable-cache-location`, and restored the edit; local HEAD matched the fetched branch.
+- Read `.review/START-HERE.md`, `.review/DIRECTIVE.md`, `.review/README.md`, every current `.review/REVIEW.md` entry after the previous log checkpoint, and the final 80 lines of this log. No active unaddressed DEFECT is listed. The Linux mount-path and datadir-test truncation defects are historical and their corrected-head workflows passed.
+- Starting item: complete Phase R status and audit R1/R2/R3 against the live `c830f92` code commit and run 48247400632 before the whole-diff sweep and Phase C.
+
+### Run 48247400632 (run 333) — complete ledger, head `c830f926ea14464a67085188e0c5b9e1f6eeff87`
+
+Run URL: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48247400632
+
+| Job | Result |
+|---|---|
+| Tests and frontend build | PASS |
+| Targeted race detector | PASS |
+| Static and vulnerability analysis | PASS |
+| Generated bindings | PASS |
+| Browser frontend contracts | PASS |
+| WebKit media contracts | PASS |
+| Wails build (linux/amd64) | PASS |
+| Wails build (windows/amd64) | PASS |
+| Wails build (darwin/arm64) | PASS |
+| Android build (arm64-v8a) | PASS |
+| iOS build (simulator bundle + device archive) | PASS |
+| Windows Store sideload package | SKIPPED by workflow configuration |
+
+All 11 executed validation jobs succeeded; the Windows Store package was skipped by design. This validates the code at `c830f92`; the later `06c2f34` commit changed only reviewer-owned instructions/prompt files.
+
+### R status 2026-12-09 07:37 UTC
+
+- **R1 — implemented and CI-green at c830f92.** The persisted Auto/presets/Custom setting, physical-RAM-derived Max/fallback, GUI and daemon startup application, live application, Settings UI/help text and generated bindings are present. Run 333 passed Go/frontend tests, race, bindings, static analysis and all supported platform builds. A final edge-coverage audit remains.
+- **R2(a) aggregate range cache — implemented and CI-green at c830f92.** Cross-session aggregate cap/LRU and pre-fetch transient admission are present with eviction/refusal/cancellation coverage.
+- **R2(b) direct image decode — implemented and CI-green at c830f92.** Pixel-surface admission and bounded 1600 px preview fallback/visible note are present. Recheck all decode entry points during the remaining caller sweep.
+- **R2(c) fMP4 — implemented and CI-green at c830f92.** Source and output working sets are separately reserved and bounded; regression coverage checks budget refusal/release.
+- **R2(d) thumbnail decode — implemented and CI-green at c830f92.** Local thumbnail decoding reserves compressed/pixel working sets; desktop poster output is file-backed and routed through the same bounded decoder in c830f92.
+- **Additional R2 guards at c830f92 — implemented and CI-green.** Random-access final-authentication and per-ReadAt buffers; resumable-download worker/checkpoint buffers; mount-staging plaintext/encrypted/hash buffers. These cover concurrent scratch allocations beyond uploader/downloader/range/remux/thumbnail surfaces.
+- **R3 — partial.** Reservation/release and error/cancel coverage exists; R1 low/high RAM and Custom floor/Max tests plus UI Vitest coverage exist. The explicit parallel stress test asserting peak reservations never exceed the 70% transient budget, plus a consolidated limit-change/mobile/32-bit/unknown-RAM bug hunt, still need confirmation.
+- **Bug hunt R — in progress.** Finish tracing every `ProcessBudget`/allocation call site, `testing/synctest` test paths, active-limit changes, low-RAM/unknown-RAM and clone/concurrent-read lifetimes before marking Phase R complete.
