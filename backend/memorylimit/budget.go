@@ -97,8 +97,9 @@ func (b *Budget) TryReserve(bytes uint64) (*Reservation, bool) {
 	return &Reservation{budget: b, bytes: bytes}, true
 }
 
-// Reserve waits until bytes fit, the limit changes, or ctx is cancelled. A
-// request larger than the current total limit fails immediately.
+// Reserve rejects a request larger than the limit at admission, then waits
+// until the current limit has capacity or ctx is cancelled. A later limit
+// reduction does not invalidate a request that is already waiting.
 func (b *Budget) Reserve(ctx context.Context, bytes uint64) (*Reservation, error) {
 	if b == nil {
 		return nil, fmt.Errorf("memory budget is unavailable")
@@ -119,12 +120,16 @@ func (b *Budget) Reserve(ctx context.Context, bytes uint64) (*Reservation, error
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	admissionLimit := b.limit
+	if bytes > admissionLimit {
+		return nil, fmt.Errorf("%w: requested %d bytes, limit %d", ErrReservationTooLarge, bytes, admissionLimit)
+	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
-		}
-		if bytes > b.limit {
-			return nil, fmt.Errorf("%w: requested %d bytes, limit %d", ErrReservationTooLarge, bytes, b.limit)
 		}
 		if b.used <= b.limit && bytes <= b.limit-b.used {
 			b.used += bytes

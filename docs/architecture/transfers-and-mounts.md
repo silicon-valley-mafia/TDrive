@@ -530,6 +530,14 @@ surfaces before reading, and staged-file hash verification reserves its copy
 buffer before scanning. File contents remain file-backed; these reservations
 cover the bounded working buffers, not whole-file contents.
 
+A blocking `Reserve` validates that a requested working set fits the limit
+when the request is admitted. If `SetLimit` later lowers the ceiling while that
+request is waiting, the waiter remains queued rather than being reclassified as
+an impossible request. It is admitted only when both current usage and the
+current limit permit it, or returns when its context is cancelled. Requests
+started after a reduction are checked against the reduced limit and still fail
+immediately when they are individually too large.
+
 ## Source and regression map
 
 - Upload outcomes: [retry tests](../../backend/services/file/upload_retry_test.go)
