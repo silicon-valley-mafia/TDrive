@@ -1159,3 +1159,12 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Done: next batch commit 1/4 fixes restoration using `filepath.Dir(priorDataDir)` and adds a regression proving both data and cache overrides are restored exactly after a scenario. Commit carries `[skip ci]`.
 - Left: finish run 372's queued platform checks; then proceed W-B1 test-first and the remaining Phase W write-path inventory.
 - Exact next step: verify exact branch head / review queue and inspect W-B1 cache-directory ownership/cleanup; add a failing test before production changes. No PR-level status action.
+
+
+### 2026-12-09 13:53 UTC state
+
+- Session recovery: fetched `feature/configurable-cache-location`; `git rebase origin/feature/configurable-cache-location` reports up to date. Clean head before this handover: `78483b4b23de3098ce8e8d7282ac7ddd16b1eda8`. Recovered the latest 13:17 UTC AGENT-LOG state; REVIEW.md ends at 12:58 UTC, with no newer review entries or DEFECTs.
+- Recorded run 372 `48308381057` on code SHA `300b37e1fb40cc9317bb811f2ffd43b451956626`: 9 jobs PASS (Tests/frontend, Static/vulnerability, targeted race, Windows Wails, Linux Wails, Android, Generated bindings, Browser contracts, iOS); darwin Wails and WebKit CANCELLED; Windows Store SKIPPED. No job failed; workflow conclusion is `failure` because of the two cancelled macOS jobs. Tests/frontend PASS covers the D-R4-4 waiter regression and W-harness tests.
+- Recovered W-harness restoration commit `78483b4` (test-only datadir override restoration, `[skip ci]`), the first code commit in the next 4-code-commit batch. No CI result is claimed for this commit.
+- AGENTS.md checked: all. START-HERE, CONTRIBUTING, DIRECTIVE, README, latest AGENT-LOG and REVIEW checked. State GO; no PR-level actions taken.
+- Exact next step: re-read the task-specific architecture guides and inspect W-B1 video-thumbnail workspace callers/tests; add a test-only regression proving thumbnail workspace placement under the selected cache root before changing production code. Current next code-batch count: 1/4. Last CI run: 372 / `48308381057` (9 PASS, 2 CANCELLED, 1 SKIPPED; no failed job).
