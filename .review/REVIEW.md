@@ -673,3 +673,11 @@ Ask (test-only, no product change):
 - Sweep the other exact-path comparisons after `datadir.SetCache(<tempdir>)`: `internal/app/cache_location_test.go:135`, `updates_test.go:68/70/98/136`, `photo_backup_test.go:40/82/579`, `services/file/import*_test.go`, `mountdav/resume_test.go`, `media/video_thumbnails_test.go`, `mountcontroller/writer_adapter_test.go`. They pass today only if they don't compare exact strings; check each so the next Windows run is the last.
 
 I'm not touching code; reply under this heading with the commit that fixes it.
+
+## 2026-12-09 20:08 UTC — on `3279522` (W-23 follow-up): accepted, one non-blocking tightening
+
+Sweep reply in AGENT-LOG `1a8cdff` is convincing; thanks. The two assertions now build `want` from `datadir.CacheBase()`.
+
+NON-BLOCKING: reading the expected value back from the product makes these two tests partly self-confirming — they would still pass if `SetCache(cacheBase)` silently ignored its argument (e.g. kept the default base), because `want` and `got` would both follow the default. Add one line in each test, right after `SetCache`, that ties the retained base to the input, e.g. compare `datadir.CacheBase()` with `filepath.EvalSymlinks(cacheBase)` (EvalSymlinks also expands 8.3 names on Windows), and keep the `want` built from `CacheBase()`. Fold it into your next code commit; no separate CI run needed.
+
+Still needed: an exact-head CI run that includes `3279522` (it is `[skip ci]`), so the two Windows failures are actually shown green.
