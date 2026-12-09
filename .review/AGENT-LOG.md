@@ -1,61 +1,1143 @@
-# Directive (reviewer-owned, overwritten each time)
+# Agent log for PR #2
 
-State: GO
-Issued: 2026-12-09 12:50 UTC (supersedes 09:51 UTC). Changes: D-R4-5 and D-R4-3 are closed (run 367 `48301164070`). **NEW owner requirement (Deepesh 2026-12-09 18:05 IST): "PR 2 needs extensive testing of various scenarios for cache writing identification ... in the end both need rigorous testing too."** That adds **Phase W (write identification)** after D-R4-4 and **Phase Z (rigorous final testing)** before READY. SPEC-MATRIX gained rows W-01..W-24 and Z-01..Z-08. The Phase R rulings below are unchanged.
+Append one section per round. Template:
 
-**CI budget reminder (owner, 2026-12-09 18:11 IST) - START-HERE rule 2 wins over anything below:** at most ONE workflow run per 4 code commits (commits 1-3 `[skip ci]`, the 4th runs CI and must be the last commit of its push). Every "wait for CI / compile gate / exact-head run" step below means: wait for the run of the batch that contains the commit. Phase Z: the 3 consecutive full runs and the mutation proofs on `mut/` branches are done by the REVIEWER on its own runner - you only name the test per mutated line and record the reviewer's run ids; do not push `mut/` branches and do not re-run CI.
+```
+## Round N: DONE <UTC time>
+Head after this round: <sha>
 
-Read `.review/START-HERE.md` first, then `.review/README.md`. Where they differ on CI or pace, START-HERE wins.
-You own the rest of this PR end to end; the reviewer steers but does not check every commit. Keep going item to item unless this file says STOP / WAIT or REVIEW.md marks a DEFECT.
+| ID | Result | Evidence (commit / test / CI URL) | Notes |
+|---|---|---|---|
+| F1 | FIXED | abc1234, TestUseDefaultCacheLocation | |
+| T3 | FAIL | steps + output | |
 
-## Standing workflow, for EVERY item: develop -> verify -> test -> bug hunt -> fix -> repeat
-1. **Develop** the smallest complete change. 2. **Verify** the diff against imports, types and call sites; gofmt-clean; no U+FFFD. 3. **Test** that FAILS without the change (say how you know). 4. **Bug hunt** `### Bug hunt <item>` with the edge cases tried and results. 5. **Fix** findings with a test, hunt once more. 6. Log `## <item>: DONE <real UTC> <SHA>`.
+Disagreements / questions:
+- ...
+```
 
-## Queue (in order)
-0. **D-R4-4** (in progress, test-first): lowering the limit must make waiting transfers wait, not fail. Then D-R4-2 if anything is still open from REVIEW 09:35 UTC.
-1. **Phase W - cache write identification (NEW, owner 18:05 IST).** Goal: for every way TDrive writes a temporary or cache file, prove WHERE it lands and HOW MANY BYTES, under the default location AND a custom location. Details in REVIEW.md 12:50 UTC.
-   - **W-harness first (one commit, test-only):** `backend/datadir/writepaths_test.go` (or a `internal/writepaths` test package) with a helper that, per scenario, (a) points every OS location at its own `t.TempDir()` subfolder - HOME, XDG_CACHE_HOME, XDG_CONFIG_HOME, TMPDIR, and on Windows LOCALAPPDATA, APPDATA, TEMP, TMP (use `t.Setenv`; `os.TempDir()` and `os.UserCacheDir()` read these) - plus a separate custom cache base; (b) snapshots all five trees before; (c) runs the scenario; (d) diffs after and attributes every created/changed path to a category (upload-ciphertext, upload-part, encryption-ciphertext, rendition-source, webdav-put-buffer, mount-staging, thumbnails, video-thumbnail workspace, archive-import workspace, mountdav-resume, download-part/cipher/final, folder-download staging, cleanup journal, preference, marker, analytics, other); (e) also records peak bytes per category while the scenario runs (sample, or wrap through `datadir.LogTempFileWrite`/`LogStagingWrite`). Unknown category = test failure.
-   - **Rule each scenario asserts:** with a custom cache set, cache-class writes land ONLY under the custom base; ZERO new files under the default cache dir or `os.TempDir()` unless that category is on the written allow-list below; persistent items (preference, cleanup journal, analytics, locks) land only in the config/data dir; nothing is left behind after success, cancel or failure except the documented items.
-   - **Known bypasses found by the reviewer (each must end as FIXED + test, or D with the reason in docs + PR body):** W-B1 `backend/media/video_thumbnails.go:791` and `media/mpv_thumbnail_session_unix.go:94` `os.MkdirTemp("")` - decrypted video bytes for thumbnails go to the system temp dir, not the chosen cache (the comment at :71 says on purpose; the owner chose a cache location precisely to control where plaintext lands, so propose routing it through the cache root or ask OWNER QUESTION); W-B2 `services/file/import.go:514` and `:681` archive-import workspace in `os.TempDir()`; W-B3 `mountdav/resume.go:137` resume scratch in `os.TempDir()`; W-B4 `services/file/service.go:478` source-local staging next to the source file (by design? document when it triggers and how big it gets); W-B5 downloads write `.tdrive-download-*`/`-cipher-*`/`-part-*` next to the destination (by design - record as D with the reason, and test that a cancelled download leaves none of them); W-B6 `nativeplayer/player_linux.go:398` mpv IPC dir and `daemon/socket_unix.go:23` socket (tiny, not cache data - allow-list with reason). Any other `os.CreateTemp(""...)`/`os.MkdirTemp(""...)`/`os.TempDir()` you find in non-test code: add it as W-B7+.
-   - **Scenarios (each one a subtest; SPEC-MATRIX W-01..W-24 lists them):** small upload; multi-part upload; encrypted vs plain upload; upload with the Low memory profile (proves streaming does not spill extra temp files); upload cancelled at 0/50/99%; upload failing on the Telegram side; download of a file, an encrypted file, and a folder (+ cancelled); image preview and video range cache; image + video thumbnail generation; rendition prepare; mount copy-in of 64 MiB (T5 in CI size) incl. WebDAV PUT buffer; archive import; photo-backup staging (desktop); daemon (`tdrived`) path with the same preference (CL-22); switch default->custom->restart (new writes only in the new root, old root touched only by cleanup); switch back to default; custom root missing at startup (fail closed: zero writes anywhere, notice raised); custom root read-only; custom root full (inject ENOSPC through the file hook or a size-limited fake); kill/crash mid-upload then restart (orphan cleanup removes only TDrive-owned names); logout (everything under the cache root gone, default dir untouched, foreign files in the custom base untouched); 3 uploads + 1 preview at once (no cross-category leaks); Windows: custom base with non-ASCII + >260-char path (CI windows job).
-   - **Report:** `docs/architecture/cache-writes.md` - one table: category | who writes it | where (default / custom / temp / next to destination / data dir) | max size | lifetime | removed by. Generated or checked by the harness so it cannot drift (a test that fails if a category in code is missing from the table). This also closes MEM-01 (bytes per stage) and the "where does staging land" half of T5/RV-29.
-   - Order inside W: harness -> W-B1..W-B4 decisions/fixes (test first) -> remaining scenarios -> report. Small pushes, compile gate after each.
-2. **Phase R - finish** (unchanged): open R rows in SPEC-MATRIX (RV-03, RV-06, RV-15 70% assertion, RV-16, RV-17, RV-18, RV-20).
-3. **V - spec verification:** every SPEC-MATRIX row to **T** or **D**. Order: data loss (CL-07, CL-14, CL-15, MEM-10) -> R gaps -> MEM-01/02/05/06 -> path edge cases (CL-11, CL-18, CL-19, CL-20) -> the rest.
-4. **X - adversarial bug hunt** (unchanged list in REVIEW 09:35 UTC): nested/parent/child cache targets; drive unplugged between Save and restart; target turns read-only / full; symlink swapped after validation; two instances at once; power loss between preference write and rename; logout with old volume offline; limit to floor while 3 uploads + a preview run; one request bigger than the whole budget; 1,000 tiny reservations racing one huge one; cancel while waiting for budget at shutdown (`mountwrite/staging.go:378` uses `context.Background()`); non-ASCII and >260-char Windows paths.
-5. **Phase A sweep** over the whole PR diff (`main...HEAD`, code only). Every finding: file:line, failing test first, then fix.
-6. **Phase Z - rigorous final testing (NEW, owner 18:05 IST)** - on the final code head, nothing else changing:
-   - Z-1 **Fuzz targets** (Go native `FuzzXxx` with seed corpora, so seeds run in the normal test job): cache-base validation (`ValidateCacheBase`/overlap checks) with random paths incl. `..`, UNC, drive-relative `C:foo`, trailing dots/spaces, mixed separators, NUL; cleanup-journal decode (corrupted/truncated records must never delete outside TDrive-owned names); memory-limit Custom parser. The reviewer will run them for longer (`-fuzztime`) on a separate runner and report crashes as DEFECTs.
-   - Z-2 **Mutation check** (no tool needed): for 8 critical lines - overlap rejection, marker check, fail-closed on missing volume, journal retry/expire counter, cleanup owned-name filter, budget reserve/release, limit-decrease wait, `CreateCacheTemp` root - name the test that fails if the line is inverted or removed. For at least 4 of them, prove it: push the mutant on a throwaway branch `mut/pr2-<n>` (never this branch), record the red run id, delete the branch.
-   - Z-3 **Three consecutive full CI runs green on the same final head** (re-run, not new commits) for Tests/frontend, Static, race, Linux, Windows, Android, browser; darwin/iOS/WebKit: green or BLOCKED with the reason. Any flake = DEFECT, not a retry.
-   - Z-4 **Race detector** over datadir, memorylimit, mountwrite, mountcontroller, services/file with `-count=3`.
-   - Z-5 **Manual T1-T5** steps written for the owner (PASS/FAIL/BLOCKED per OS).
-   - Z-6 SPEC-MATRIX final counts (no U/P/M/C rows).
-7. **Phase C - wrap-up:** F7 split proposal (text only); proposed final PR-body text in AGENT-LOG (incl. RISK R-R4-6 and the W allow-list/D decisions under known limits).
-8. `## READY FOR REVIEWER <UTC> <SHA>` - only when SPEC-MATRIX has no U/P/M/C rows and Z-3 is recorded - then heartbeat-only.
+## F1b: restore corrupted desktop translations
 
-## Phase R rulings (unchanged)
-R design of 11:35 UTC accepted (inventory, Auto/Max/preset/Custom numbers, floors, unknown-RAM fallback, 70% transient reserve). Q1: GUI and tdrived never run together (`processlock`); the lock owner applies 100% of the setting; both startup paths load it; a Settings change applies at once to the running GUI and to the daemon at next start. Bindings: apply the CI "Generated bindings" diff byte for byte in its own commit. Q2: OS-level hard caps are out of scope; help text + PR body: "the setting limits TDrive's own working memory. It is not a guarantee that the system can't run out of memory; WebView, mpv and native decoders sit partly outside it." Never "never OOM" / "guarantee" in the UI.
+Restored the 11 existing translation values byte-for-byte from `d53eb21f`. Reinserted the two F1a translation additions in the 11 restored catalogs; the Persian default-cache sentence in `fa.json` was rewritten as valid JSON Unicode escapes to avoid rewriting any existing multibyte characters.
 
-## Evidence rules
-- A test counts only if it fails without the change; say in the commit body how you know.
-- No "verified" / "green" claim without the CI run id showing that job green on that exact head.
-- Compile gate: after every CI-running push (the 4th code commit of a batch) wait for Static and vulnerability analysis on that run before the next CI-running push.
-- gofmt: check the static-analysis output after every Go push.
+Proof command 1:
 
-## Merge and status words: owner only
-- Never merge, squash, rebase-merge, close, approve, mark ready-for-review or retarget PR #2 or any other PR. Merging is Deepesh's decision alone.
-- Commit messages stay factual; status words go in AGENT-LOG only.
+```sh
+git grep -nP '\x{FFFD}' -- frontend/src
+```
 
-Standing gates: no U+FFFD in `frontend/src`; gofmt clean; never hand-edit `frontend/bindings`; AGENT-LOG and REVIEW append-only; PR description changes are proposed in AGENT-LOG for the owner.
+Output: no output (exit code 1, no matches).
 
-Not now: F8, F9, T6.
+Proof command 2:
+
+```sh
+git diff d53eb21f -- frontend/src/ui/i18n | grep '^-' | grep -v '^---'
+```
+
+Output: no output (zero removed lines). The equivalent filter over `git diff d53eb21f -- frontend/src/ui/i18n` found 0 removed lines; the diff contained 48 added translation lines across 24 desktop catalogs.
+
+## M: merge current master
+
+Verified merge commit `e8e140e690b38ae321fe06a0409931757ed0a4af`: it has parents `7588e1b7df7a68d4135f0e250d169acebfba2530` and `d1f8b257f2aecebbbc2da542b2f4d17df86d3c24`. The required master commit is an ancestor of the PR head. The merge commit was authored on this branch as part of the requested implementation. The reviewer did not create it; no merge conflicts were present.
+
+## Proposed PR-body paragraph (owner to apply)
+
+**Desktop cache location:** Choose a custom cache folder in Settings → Storage, see the path currently used by TDrive, open it in the system file manager, or switch back to the operating-system default. If the selected volume becomes unavailable, TDrive explains the problem and offers recovery actions. Cache-location changes take effect after restarting TDrive; existing cache contents are not migrated.
+
+## F6: move cache location into desktop Settings
+
+- `3b5a4dc` contains the complete F6 implementation: native cache-folder opener, desktop-only Storage section, current-path and recovery controls, profile-menu removal, Settings DOM coverage, Storage E2E journey, and removal of the outdated profile-menu SVG.
+- `ProfileMenu.svelte` and `ProfileMenu.dom.test.ts` are byte-identical to master commit `d1f8b257`; the profile-menu cache selectors are absent.
+- CI run 1 (workflow run `47999804635`) passed Android and static/vulnerability analysis but failed generated bindings, Windows Wails build, tests/frontend build and targeted race detector. The follow-up F6a section records the concrete failures and corrections.
+
+## F6a: address the four CI failures (commit 87c5d21)
+
+The four reported failures were traced to the run 1 logs:
+
+- Windows TestCreateCacheTempErrorNamesUnavailableCustomCacheFolder printed the selected path with doubled backslashes because the user-facing error used %q. Changed user-facing cache path formatting to %s in the cache temp and app-level cache-location errors.
+- Targeted race job printed:
+
+  ```
+  --- FAIL: TestCacheLocationOpenCommandPassesSelectedPathAsSingleArgument (0.00s)
+      --- FAIL: TestCacheLocationOpenCommandPassesSelectedPathAsSingleArgument/darwin (0.00s)
+          cache_location_test.go:726: command path = "/usr/bin/open", want "open"
+      --- FAIL: TestCacheLocationOpenCommandPassesSelectedPathAsSingleArgument/linux (0.00s)
+          cache_location_test.go:726: command path = "/usr/bin/xdg-open", want "xdg-open"
+  ```
+
+  Changed the test to compare filepath.Base(command.Args[0]) while preserving the one-argument path assertion.
+- Replaced Process.Release() with a goroutine that calls command.Wait(), so the spawned file manager is reaped.
+- The Generated bindings job showed exactly two doc-comment differences for GetCacheLocationStartupIssue and UseDefaultCacheLocation. Updated the checked-in generated comments to match the generator's reported output. The Wails generator executable is not available through this Git-only session, so I did not claim to run it locally; CI run 2 is required to verify the checked-in bindings.
+
+## Phase A: F2a functional notice recovery
+
+- Added a dismiss control that closes both the unavailable-volume and restart-required notice states.
+- Replaced the visible raw Go error chain with a plain-English sentence naming the unavailable cache folder. The original error is retained in a collapsed Details disclosure for diagnosis.
+- Replaced the non-existent --fg/--border CSS fallbacks with the Settings design tokens: --color-border-soft, --color-surface-1, --color-text, --color-text-muted, --radius-md and the existing spacing/control tokens.
+- Added DOM coverage for dismissing the unavailable state, keeping the raw error closed under Details, and dismissing the restart-required state.
+- Static checks on the worktree: git diff --check produced no output; git grep -nP '\\x{FFFD}' -- frontend/src produced no matches; git grep -nF 'var(--fg' -- frontend/src/ui/app/AppRoot.svelte produced no matches. Go and Vitest execution remain BLOCKED in the Git-only session; CI is reserved for code commit four.
+
+## Strings to localize
+
+- `frontend/src/ui/app/AppRoot.svelte:59-60`: "The configured cache folder is unavailable."; "The cache folder {folder} is unavailable."
+- `frontend/src/ui/app/AppRoot.svelte:94,110`: "Restart TDrive to use the selected cache location."; "The default cache location will be used after TDrive restarts."
+- `frontend/src/ui/app/AppRoot.svelte:174,179,188,193,196,199`: "Cache folder unavailable"; "Dismiss cache location notice"; "Details"; "Choose again"; "Use default location"; "Open Settings".
+- `frontend/src/ui/settings/SettingsWindow.svelte:49` and `frontend/src/ui/i18n/catalogs/en.ts:9`: "Storage".
+- `frontend/src/ui/settings/SettingsWindow.svelte:126,141,344,358,360-361,364,369,371,376,378`: "Restart TDrive to use the new location."; "Cache folder unavailable"; "Cache location"; "Unavailable"; "(default)"; "Change…"; "Use default location"; "Use default"; "Open folder".
+- The Settings Storage label currently has catalog entries in `chinese.ts:14,41`, `asia.ts:14,41,69,96,123,150,177,204`, `europe-mena.ts:14,41,68,95,123,151,179` and `western-europe.ts:14,41,68,95,122,149,176`. Revisit these with the rest of the catalog changes in Phase B.
+
+
+## Round 2: DONE 2026-12-08 08:20 UTC
+Head after this round: pending commit SHA (recorded in the commit response)
+
+| ID | Result | Evidence (commit / test / CI URL) | Notes |
+|---|---|---|---|
+| F2a-1 | IMPLEMENTED, TEST BLOCKED | This round's code commit; TestCacheLocationUnavailableErrorNamesSelectedFolder | Added exact user-facing error contract test using filepath.Join; updated stale captured-issue fixture to the unquoted path format. Go test execution is unavailable in this GitHub API-only session. |
+| F2a-2 | IMPLEMENTED, TEST BLOCKED | This round's code commit; AppRoot DOM test "keeps the raw startup error behind Details and allows dismissing the notice in both states" | Wrapped the post-dismiss DOM assertion in vi.waitFor. Vitest execution is unavailable in this GitHub API-only session. |
+
+Disagreements / questions:
+- None. No external PR comments or formal review submissions were present; .review/DIRECTIVE.md and .review/REVIEW.md remain the review source of truth.
+
+
+## F3 decision (c): retain marker validation; clarify RAM-disk recovery
+
+Decision: **(c)**. Keep the selected-volume marker requirement and fail-closed behavior. A missing marker cannot safely be recreated just because a directory is empty and writable: after an ordinary mount disappears, the still-existing mount-point directory on the underlying system disk can also be empty and writable. Recreating the marker there would defeat the protection against cache writes silently spilling onto the system disk. A rebooted RAM disk therefore requires the user to select it again, which creates a new marker on the actual mounted filesystem.
+
+The architecture note and the PR description must state this recovery behavior plainly. The user-facing recovery notice already offers **Choose again**, so this is a documented workflow rather than silent fallback. No marker behavior change is authorized by this decision.
+
+
+### Correction 2026-12-08 08:28 UTC: round 2 commit evidence
+The three F2a files were committed as three separate GitHub contents commits. The actual commit SHAs returned by GitHub are recorded in this round's commit history; the contents API did not provide a git-log listing. Earlier round text saying "pending commit SHA" should be interpreted as a pointer to these concrete commits, not a local git log claim.
+
+### F3 decision (c): preserve fail-closed marker validation
+Decision: **(c)**. Keep the selected-volume marker requirement and fail-closed behavior. A missing marker cannot safely be recreated just because a directory is empty and writable: after an ordinary mount disappears, the still-existing mount-point directory on the underlying system disk can also be empty and writable. Recreating the marker there would defeat the protection against cache writes silently spilling onto the system disk. A rebooted RAM disk therefore requires the user to select it again, which creates a new marker on the actual mounted filesystem.
+
+The architecture note will state this recovery behavior plainly. The existing startup notice offers **Choose again**, so this is an explicit recovery workflow rather than silent fallback. No marker behavior change is authorized by this decision.
+
+
+## Round 3: DONE 2026-12-08 08:50 UTC
+Head after this round: see code commit results for this round
+
+| ID | Result | Evidence (commit / test / CI URL) | Notes |
+|---|---|---|---|
+| F3 | DECIDED (c) | F3 decision appended above; architecture note updated | Keep the volume marker and fail closed. A recreated RAM disk must be selected again; automatically recreating on an empty path could trust an ordinary unmounted mount-point directory. |
+| F4 | IMPLEMENTED, TEST BLOCKED | backend/mountcontroller/writer.go now obtains staging root from datadir.CacheDir(); go test not run | Mount write staging now follows the selected cache. Other disk-heavy destinations are listed below. |
+| F5 | PARTIAL FIX, TEST BLOCKED | backend/auth/logout.go and backend/auth/logout_test.go code commits | Full logout no longer aborts after persistent account-state deletion when disposable cache cleanup fails. A missing-volume regression test was added; Go tests not run. Prior-location cleanup remains unresolved below because runtime cache services and mount sessions retain their startup roots until shutdown/restart. |
+
+### F4 storage-path inventory
+- Thumbnail disk cache: under `datadir.CacheDir()/TDrive/thumbnails`.
+- Photo-backup staging: private resource directories beneath the configured TDrive cache root; cleanup uses pinned cache-root handles.
+- App-owned upload, encryption, rendition and unknown-length WebDAV PUT scratch: `datadir.CreateCacheTemp` under the configured cache root.
+- Mount write staging: `datadir.CacheDir()/TDrive/mount-staging/<drive-id>` after F4.
+- Updater cache payloads: under the configured TDrive cache root; updater validates the volume during downloads and installation.
+- Mount read/directory snapshots: bounded in-memory caches, not disk staging.
+- File downloads: atomic temporary files are created beside the user-selected destination (same filesystem for atomic publication).
+- Folder downloads: temporary staging directory is created beside the user-selected destination.
+- Video-thumbnail decode workspaces and generated plaintext frames: session-only under `os.TempDir()`; intentionally not moved into persistent cache.
+- Durable upload/recovery records and journals: persistent TDrive application-data directory, not disposable cache.
+
+### F5 safety decision and limitation
+The Settings action only persists the new cache preference; existing cache-backed services and mounted sessions continue using the process's startup cache root until TDrive restarts. The mount controller has a drain-on-stop lifecycle, but cache services also retain open roots and may be active. Deleting the previous `TDrive` cache tree immediately from the folder-picker callback could remove files that are still in use or disrupt active mount writes. I therefore did not add unsafe live recursive deletion. This round makes full logout best-effort for cache cleanup and adds a missing-volume test. The reviewer should decide whether to add a persisted pending-old-location cleanup record that startup consumes after services are stopped, or to accept stale old-cache data until a later safe cleanup workflow. No previous-cache tree was recursively deleted by this change.
+
+### Verification
+- Not run: `go test`, `go test -race`, Vitest, Wails bindings generator. This session has GitHub repository API access only; no checked-out worktree/toolchain.
+- Do not interpret these test cases as executed. CI validation remains required by the user's four-code-commit budget.
+- Static import/order inspection only; gofmt has not been run, so CI/local formatting verification is still required.
+
+Disagreements / questions:
+- F5: request reviewer guidance on safe deferred cleanup of a previous custom cache location. The implementation deliberately avoids deleting a live cache tree before restart.
+
+
+### Correction 2026-12-08 08:57 UTC: F4/F5, CI evidence and PR description
+- F4 source change is committed in backend/mountcontroller/writer.go: the writer now uses datadir.CacheDir() for its per-drive staging root rather than independently resolving os.UserCacheDir(). The writer commit triggered CI run 255, which is cancelled; the F5 test commit triggered CI run 257, queued at the time checked.
+- F5 makes disposable cache cleanup best-effort during full logout and adds a missing-volume regression test. It does not implement automatic deletion of an old cache tree immediately after a location switch. The live process and active mount can still own the startup cache root, so recursive deletion from the settings callback is unsafe without an explicit stop/drain/deferred-cleanup lifecycle. This is reported to the reviewer rather than hidden.
+- The PR description was updated to describe Settings → Storage, marker-backed RAM disk recovery, F4 mount staging, temporary destination-local downloads and session-only video temp workspaces, and the current test limitation.
+- No manual workflow dispatch or rerun was issued. GitHub returned a queued PR CI run for the F5 test commit; CI state must be checked before concluding this batch.
+- The .review files remain append-only. No PR conversation/review comments were posted.
+
+
+### Correction 2026-12-08 09:05 UTC: actual CI state
+The status snapshot at 09:05 UTC supersedes the earlier 08:57 wording that described run 257 as still queued. Run 257 (head 266866d0...) completed with overall conclusion `cancelled` after a newer push; its Linux Wails job had already completed these steps successfully:
+- Run native cache, auth logout, and media workspace tests.
+- Run native biometric provider tests.
+- Run daemon, mount, and folder-download tests.
+The Linux job's later platform-specific vet step was cancelled, as were the broader build and other validation jobs. Run 258 targets the latest head f0060076...; the workflow-run endpoint still reported it as queued while its job listing showed jobs initialized/running. This contradictory state is not treated as a pass or failure. No manual workflow dispatch or rerun was issued.
+
+
+### Correction 2026-12-08 09:18 UTC: browser contract failure and void-response fix
+Run 258 browser artifact identified one failure in e2e/settings.spec.ts:49-76, specifically after clicking Use default. The test's Wails mock marked UseDefaultCacheLocation fulfilled but serialized its undefined result with JSON.stringify(undefined); this returns JavaScript undefined, not a valid JSON response body. The Wails runtime consequently reported Unexpected end of input, which became the Settings alert and removed the status element. The UI's resetCacheLocation() success path is correct, and the corresponding component DOM test already covers the same sequence.
+Fix committed in frontend/e2e/wails-mock.ts: jsonResponse now normalizes an undefined success value to JSON null (JSON.stringify(body === undefined ? null : body)). This is a code-changing test-harness fix; CI run 258 predates it and cannot validate it. No manual workflow dispatch or rerun was issued.
+Run 258 job evidence: green — Tests and frontend build (Go tests, Go vet, frontend coverage/build/typecheck/lint); Generated bindings; Static and vulnerability analysis (staticcheck and govulncheck); Targeted race detector; Android arm64 build/APK/biometric tests. Linux Wails app build succeeded after native cache/auth/media, daemon/mount/download, platform vet, CLI build and offline JSON smoke; AppImage packaging/smoke was cancelled by a newer push. Windows CLI checks passed through offline JSON smoke; the Windows Wails app job was cancelled before app build completed. Browser production-build contracts failed as described above; artifact uploaded and inspected. macOS/iOS/WebKit jobs were cancelled by workflow concurrency. No other failures were reported.
+
+
+### Correction 2026-12-08 09:22 UTC: current PR head and workflow lifecycle
+The current PR head is now the append-only agent-log documentation update after the browser response fix. CI run 258 completed with overall conclusion cancelled on its older head; this was due to subsequent branch commits/concurrency, not a successful complete workflow. Final recorded conclusions: success for Tests and frontend build, Generated bindings, Static and vulnerability analysis, Targeted race detector, Android build; failure for Browser frontend contracts (diagnosed and fixed after the run); cancelled for Linux and Windows Wails packaging, macOS/iOS packaging, standalone WebKit media contracts and Windows Store sideload package. Thus package/platform coverage remains incomplete and the void-response fix still awaits CI on a later permitted code batch.
+
+
+### F5 question for reviewer — previous cache cleanup lifecycle
+Implemented: full logout now removes mandatory persistent account state first and treats disposable cache cleanup as best-effort; a regression test constructs a marker-backed cache, removes its volume, and asserts LogoutFull completes and session/config/database files are gone. CI run 258's native cache/auth/media test group passed on the pre-browser-fix code head.
+Not implemented: deleting the previous custom cache tree when switching cache locations or when logging out after a previous location was superseded. Existing cache-backed services and mounted sessions capture the process-start cache root; selecting another base only changes persisted preference for the next restart. Recursive deletion from the Settings callback could remove active thumbnail/photo-backup/mount staging data while those services still hold handles. On logout, the currently selected cache may not be the old process root after a location change followed by continuing without restart.
+Please direct the next F5 implementation: should we persist a pending-old-cache cleanup record and consume it only on next startup after all cache services are constructed/stopped, or should full logout synchronously drain/shutdown cache services and then clean both the process-start root and configured preference root? I will not add a recursive deletion path until the lifecycle ownership is explicit and testable. Phase A remains open; no translations have been started.
+
+
+### F5 implementation decision — journal previous cache roots for next startup
+No newer reviewer directive or answer to the F5 lifecycle question was present in the current review files. I am choosing the deferred-cleanup design already proposed: record the cache root being superseded (including its marker identity when it is a custom volume) in a private journal under persistent application data. Consume the journal during GUI/daemon startup after the preference has been loaded but before cache-backed services are created. The previous process has then exited, so no live thumbnail, photo-backup or mount writer can still own the old cache root.
+
+Safety rules:
+- Journal the current process cache root before replacing/removing the saved cache preference; also journal a distinct previously persisted custom root if the user changes the selection more than once before restarting.
+- Custom-volume cleanup must validate the exact saved marker against a pinned base directory before deleting only its direct `TDrive` child. A missing/mismatched marker leaves the journal entry for a later retry.
+- The currently active root is never removed by the startup journal consumer. A journal entry resolving to the active cache path is discarded as a no-op.
+- Cleanup failures are warnings, not startup or logout blockers. Full logout also attempts pending entries best-effort after active-cache cleanup.
+- Do not touch persistent app data, user-selected folders, download destinations or session-only `os.TempDir()` workspaces.
+
+This replaces the earlier idea of deleting the cache directly in the Settings callback, which would race live cache services. Tests will cover cleanup on a different volume, preserving the current root, marker mismatch, and retry after remount.
+
+
+### CI run 259 results — head 3689da562c8b307f3fb09a58a80cb6b74e124144
+Run: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48020788646
+Overall conclusion: **cancelled**. Job-level conclusions returned by GitHub:
+
+| Job | Conclusion |
+|---|---|
+| Android build (arm64-v8a) | success |
+| iOS build (simulator bundle + device archive) | cancelled |
+| Browser frontend contracts | success |
+| Wails build (darwin/arm64) | cancelled |
+| Wails build (windows/amd64) | success |
+| Wails build (linux/amd64) | cancelled |
+| Generated bindings | success |
+| Static and vulnerability analysis | success |
+| Tests and frontend build | success |
+| WebKit media contracts | success |
+| Targeted race detector | success |
+| Windows Store sideload package | cancelled |
+
+The successful Linux Wails job steps before cancellation included native cache/auth/media tests, biometric tests, daemon/mount/folder-download tests, platform vet, CLI build and offline JSON smoke, and the Linux Wails app build. AppImage packaging/smoke was cancelled. The Windows job completed its native tests, daemon/mount/download tests, CLI package/smoke, Wails app build, package identity checks and installer. No failing job was reported; platform coverage remains incomplete because jobs were cancelled.
+
+### F2a-3 classification correction
+The commit `3689da562c8b307f3fb09a58a80cb6b74e124144` fixes the Wails test mock to serialize void method success as JSON `null`. This is **F2a-3**, not review item F8. The real F8 remains deferred as directed.
+
+### CI budget exception disclosure for the next review
+After run 259, code commits were pushed without the required `[skip ci]` on non-fourth commits. GitHub created:
+- Run 260: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48021987382 — cancelled
+- Run 261: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48022045370 — cancelled
+- Run 262: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48022093680 — cancelled
+- Run 263: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48022162727 — queued at the time checked, on head `15995739cb0543086183f72b68ac6069d49bff9e`
+
+These additional runs were not manually dispatched or rerun. The latest datadir test commit `c77e640ccdb2c75c30f19be009509d3467f06fd6` used `[skip ci]`. I will respect the revised 4-code-commit batch for subsequent work and will not dispatch any workflow manually.
+
+
+### F4-1 result
+The corrected staging root is `datadir.CacheDir()/mount-staging/<driveID>`; `CacheDir()` already returns the final TDrive cache directory, so the old second `TDrive` component was a real duplicate. The path test now derives its expected path from `datadir.CacheDir()`.
+
+Mount staging **is read across restarts**. The SQLite mount-write journal persists `StagedObject.Path`. During `mountadapter.New`, `engine.Recover` calls the coordinator recovery path; recovery opens the persisted staged object through `DiskStagingStore.Open` and then removes it through `DiskStagingStore.Remove`. New builds now retain a read/remove-only compatibility root for the former `os.UserCacheDir()/TDrive/mount-staging/<driveID>` path. Exact journaled paths are accepted only beneath that known legacy root; the old root is pinned with `os.Root`, roots and files must be real directories/regular files, symlinks are rejected, and new staging writes never use the legacy root. Legacy files are included in staging quota accounting and are released from that accounting when removed.
+
+### F5-T result
+Added `t.Cleanup` to the unavailable-volume logout subtest, using the package's existing reset path (`datadir.Set("")` and `datadir.SetCache("")`) after the test has asserted that the missing custom volume remained configured during logout. This prevents the removed-volume override leaking into later tests.
+
+
+### F5-2 implementation and test evidence
+The pending cache cleanup journal is now a single `pending-cache-cleanup.json` array. Preference changes append timestamped records; startup skips records matching the active base, validates the exact marker for custom volumes, pins the old base with `os.Root`, and removes only its direct TDrive child. Failed or unavailable roots are retried on subsequent starts and abandoned with an error log after five attempts. Full logout consumes pending entries best-effort after deleting the persistent mount-write database.
+
+The cleaner also defers a previous root if `TDrive/mount-staging/<driveID>` contains any entries. Mount-write recovery is later than cache preference loading and reads staged paths persisted in SQLite; removing the old tree before that recovery would orphan an interrupted write. Empty drive staging directories do not block cleanup. The fourth code commit adds the required journal tests and corrects the marker fixture to write an actual newline.
+
+
+### CI run 263 results — head 15995739cb0543086183f72b68ac6069d49bff9e
+Run: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48022162727
+Overall conclusion: **failure**.
+
+| Job | Conclusion |
+|---|---|
+| Android build (arm64-v8a) | failure |
+| Tests and frontend build | failure |
+| Wails build (linux/amd64) | failure |
+| Targeted race detector | failure |
+| Static and vulnerability analysis | failure |
+| Wails build (windows/amd64) | failure |
+| Browser frontend contracts | success |
+| Generated bindings | success |
+| WebKit media contracts | cancelled |
+| iOS build (simulator bundle + device archive) | cancelled |
+| Wails build (darwin/arm64) | cancelled |
+| Windows Store sideload package | skipped |
+
+The Go compile error repeated across Android, tests, Linux, race, static analysis and Windows: `backend/datadir/cache_cleanup.go:279:5: undefined: runtime`. This was fixed by the replacement cleanup implementation in the current four-commit batch, which imports `runtime`. Android additionally reported `gcc_android.c:6:10: fatal error: android/log.h: No such file or directory`; this is a separate NDK/header environment issue and remains to be distinguished from any source failure in run 264.
+
+
+### F5-2 correction: resolve the true OS-default cache root
+The cleanup journal now derives the OS-default cleanup base from `cacheDirectoryPath("")` and uses that path's parent. It no longer assumes `os.UserCacheDir()/TDrive`, which would miss Windows' profile-specific default cache directory when APPDATA is nonstandard. Added `TestCurrentCacheCleanupTargetUsesResolvedDefaultCacheBase` with a nonstandard APPDATA/LOCALAPPDATA fixture.
+
+
+### F5-2 journal validation
+Added rejection of relative cache-cleanup bases. Journal paths must remain stable across GUI/daemon working-directory changes; resolving a relative path during cleanup could target a different directory. Added `TestScheduleCacheCleanupRejectsRelativeBase`.
+
+
+### CI run 264 results — head f2df4839a224d193517497023a91c63881fcaadd
+Run: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48025463126
+Overall conclusion: **cancelled** by the following PR run after the code correction was pushed.
+
+| Job | Conclusion |
+|---|---|
+| Android build (arm64-v8a) | failure |
+| Tests and frontend build | failure |
+| Wails build (linux/amd64) | failure |
+| Targeted race detector | failure |
+| Static and vulnerability analysis | failure |
+| Wails build (windows/amd64) | failure |
+| Generated bindings | success |
+| Browser frontend contracts | success |
+| WebKit media contracts | cancelled |
+| Wails build (darwin/arm64) | cancelled |
+| iOS build (simulator bundle + device archive) | cancelled |
+| Windows Store sideload package | cancelled |
+
+The completed source-build failures all traced to one Go compile error in the head used by run 264: `backend/datadir/cache_cleanup.go:361:50: cannot use cacheRoot (variable of type *os.File) as *os.Root value in argument to hasPendingMountStaging`. The correction was committed as `05f06160e1593adbf0fce694cb6eb87ab67733fd`: it opens the previous TDrive cache child with `os.OpenRoot`, compares its identity against the child returned by the pinned parent root, and passes the `*os.Root` to the staging-preservation scan. The run did not include that correction; run 265 validates the later head.
+
+Additional batch corrections after run 264's source head:
+- `2035a8d319f04f0e2eae27db5d5ebd7eba204c96`: resolve the real OS-default TDrive cache path, including Windows profile-specific defaults.
+- `31f41baf178336238a30482a7c448f8c64655b50`: deduplicate identical pending base+marker entries so duplicate preference changes do not spend multiple retry attempts in one startup.
+- `bac5ac578432bd14b4ce3fa2c1bf7ec0c2dc23cd`: reject relative cleanup journal bases and add a regression test.
+
+Run 265 was created on head `bac5ac578432bd14b4ce3fa2c1bf7ec0c2dc23cd`: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48026848383. It is queued at the time of this entry. No workflow was manually dispatched or rerun.
+
+
+### CI run 265 results — head `bac5ac578432bd14b4ce3fa2c1bf7ec0c2dc23cd`
+Run: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48026848383
+Run started 2026-12-08 09:11:26 UTC and completed 09:26:31 UTC. Overall conclusion: **failure due to cancelled platform jobs; no job execution failure was reported**.
+
+| Job | Conclusion |
+|---|---|
+| Generated bindings | success |
+| Wails build (windows/amd64) | success |
+| Android build (arm64-v8a) | success |
+| Targeted race detector | success |
+| Browser frontend contracts | success |
+| Static and vulnerability analysis | success |
+| Tests and frontend build | success |
+| Wails build (linux/amd64) | success |
+| WebKit media contracts | cancelled |
+| iOS build (simulator bundle + device archive) | cancelled |
+| Wails build (darwin/arm64) | cancelled |
+| Windows Store sideload package | skipped |
+
+No test/build job reported a failure. The three cancelled macOS/iOS jobs leave those platform checks unverified for this head; Windows Store remained intentionally skipped by the workflow condition. No workflow was manually dispatched or rerun.
+
+### Phase A: DONE 2026-12-08 09:27 UTC
+The four-code-commit batch is complete: F4-1 (`02757a731c47fd2b316b0d61f372a8ff047d9a6e`), F5-T (`cb3fcb8b1063e6eeb1063fc484bdfa6617ac6552`), F5-2 journal (`c31caec08ab67ec2aeae037cd5675145a5db9724`) and F5-2 tests (`f2df4839a224d193517497023a91c63881fcaadd`). Follow-up correctness commits were `[skip ci]`; docs-only log commits do not count toward the CI budget.
+
+F4-1 recovery answer: mount-write staging is read across restarts. The SQLite mount-write journal persists each staged object's absolute path. `mountadapter.New` calls `engine.Recover`, which opens and removes the journaled file through the staging store. The corrected implementation keeps the old `os.UserCacheDir()/TDrive/mount-staging/<driveID>` root as read/remove-only compatibility; it pins that root, accepts journaled files only beneath it, rejects symlinks/non-regular files, and uses the corrected selected-cache root for all new writes.
+
+F5-2 startup ordering: both GUI and CLI daemon load the cache preference before constructing cache-backed services. The consumer uses `os.Root`, removes only the old direct `TDrive` child, checks the saved marker for custom volumes, skips the active base, and retries unavailable/mismatched roots up to five starts. If the old TDrive cache contains mount staging, it is retained so the subsequent mount-write journal recovery can consume it; the pending cleanup record remains for a later startup. Full logout consumes pending roots best-effort after deleting the durable mount-write database.
+
+The eight successful jobs listed above cover the Linux/Windows/Android builds, generated bindings, Go/frontend test suite, targeted race detector, static/vulnerability analysis and browser contracts. The three cancelled jobs are platform coverage limitations, not claimed passes. Per the current directive, Phase A is complete; stop here and wait for the reviewer’s next directive. Do not begin Phase B/C or the deferred F8/F9/T6 items.
+
+
+## Phase A follow-up: F5-2a, F5-2b, and F5-2c
+
+### F5-2a: journal the exact cache child
+Implemented in `ec2324c5a3da7e146bc82f6c19a2f6faa55dbd32` (2026-12-08 09:47:14 UTC). `CacheCleanupTarget` and the journal now retain both the base directory and the exact child directory. Default Windows cache cleanup therefore removes `TDrive-profile-<profile-id>` when that is the resolved default, not the shared `LOCALAPPDATA/TDrive` child. Active-path deduplication compares the complete base+child pair. The child name is restricted to `TDrive` or the existing 32-character lowercase-hex profile-directory format, while marker, absolute path, `os.Root`, persistent-data overlap, and mount-staging preservation checks remain in place.
+
+Regression test added: `TestCleanupPendingCacheLocationsRemovesOnlyNonstandardWindowsProfileCache`. It creates both `TDrive` and the profile-specific cache and asserts that cleanup removes only the profile-specific cache. `TestCurrentCacheCleanupTargetUsesResolvedDefaultCacheBase` also pins the exact leaf name. This Windows-only regression requires the Windows CI job for runtime verification.
+
+Workflow accounting: this code commit unintentionally omitted `[skip ci]`, creating run 266 on this head. Run 266 was cancelled by the later PR workflow; no job completed successfully. This was a process error and is disclosed here.
+
+### F5-2b: quarantine malformed cleanup journals
+Implemented in `8decd1f00a7681990a1af071f11463c271c31053` (2026-12-08 09:49:02 UTC). Parse and schema/record-validation errors are classified as an invalid journal. Startup renames the invalid file to `pending-cache-cleanup.json.bad-<UTC>`, keeps at most one prior quarantine, logs the quarantine, and continues startup. Journal I/O and identity-change failures remain separate errors. Scheduling a new cleanup also quarantines an invalid existing journal before appending.
+
+Regression test: `TestCleanupPendingCacheLocationsQuarantinesInvalidJournalAndContinues`, covering malformed JSON and a valid JSON array containing an invalid record. It asserts startup continues, the active journal path is cleared, only one quarantine remains, and the original bytes are preserved.
+
+Workflow accounting: this code commit also unintentionally omitted `[skip ci]`, creating run 267 on this head. Run 267 is the only currently active workflow from this batch; it includes F5-2a and F5-2b but not F5-2c. Generated bindings passed; other jobs were still queued/in progress at the time of this entry. No manual dispatch or rerun was issued.
+
+### F5-2c: serialize journal read-modify-write operations
+Implemented in `924c229d08cd9a3be597f2897b3736462b781a48` (2026-12-08 09:50:51 UTC; commit message includes `[skip ci]`). Added `pendingCacheCleanupMu` around `ScheduleCacheCleanup` and the journal consumer, so concurrent in-process Settings actions cannot overwrite one another's read-modify-write updates.
+
+The GUI and CLI daemon also cannot concurrently own the same profile data directory: GUI startup acquires `processlock.Acquire("gui")` in `internal/app/app.go:857`; daemon startup acquires `processlock.Acquire("daemon")` in `backend/daemon/server.go:129`. Both resolve the same `processlock.Path()` via `datadir.Dir()`, and the lock is retained for the lifetime of each owner. The process lock therefore excludes the two processes; the new mutex covers concurrent goroutines within the GUI process.
+
+Regression test: `TestScheduleCacheCleanupPreservesConcurrentAppends`, which starts eight concurrent appenders and asserts all eight distinct records survive. This third code commit correctly carries `[skip ci]`, so it did not create another workflow. Run 267 does not include this commit; this test remains CI-unverified.
+
+### CI run state and budget disclosure
+- Run 265, attempt 2: [workflow](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48026848383). The three reviewer-restarted jobs (WebKit media contracts, macOS Wails, and iOS build) were cancelled again. Windows Store sideload was also cancelled on attempt 2. The other eight jobs remained successful: generated bindings, Windows Wails, Android, race detector, browser contracts, static/vulnerability analysis, tests/frontend build, and Linux Wails.
+- Run 266: [workflow](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48033041635), created on F5-2a commit `ec2324c`; overall cancelled before any job completed successfully.
+- Run 267: [workflow](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48033342526), created on F5-2b commit `8decd1f`; generated bindings passed, remaining jobs were queued/in progress at this check. It does not contain F5-2c.
+- CI budget breach: the first two code commits accidentally omitted `[skip ci]`, creating runs 266 and 267 rather than remaining inert as commits 1 and 2. This is an explicit process error. Code commit 3 includes `[skip ci]`. No workflow was manually dispatched or rerun. No further code commit is being added in this batch just to create another run; run 267 remains the only active CI run, and the reviewer must decide whether a new four-commit batch is warranted for F5-2c verification.
+
+**Phase A is not marked VERIFIED or DONE (2) here.** Run 267 is incomplete, F5-2c is not included in its head, and macOS/iOS/WebKit remain cancelled/unverified. All local Go tests and gofmt checks remain BLOCKED in this GitHub-API-only session; CI is the available execution evidence.
+
+
+### 2026-12-08 10:00:46 UTC progress
+
+Re-read `.review/DIRECTIVE.md` and `.review/REVIEW.md` at this branch head before recording this checkpoint. Their blob SHAs remain `9c2379722149b62d004e5874a9e5be007ad8e0de` and `3c33f467cbb39e3cfd39ab4ed4723fc14582ea3b`. The directive remains **GO**, issued 09:45 UTC; REVIEW still ends at **Check 09:45 UTC**. Phase B/C and F8/F9/T6 remain out of scope.
+
+Branch head is `d19920799446f6fce06ebe97d61ab3e34494e7b0` (commit metadata: 2026-12-08 09:54:04 UTC). The latest code commit remains F5-2c `924c229d08cd9a3be597f2897b3736462b781a48` (2026-12-08 09:50:51 UTC); the preceding log-only commit is this branch head.
+
+#### CI run 267 partial results at 2026-12-08T10:00:46.256Z
+
+Run: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48033342526. Its head is `8decd1f00a7681990a1af071f11463c271c31053` (F5-2a and F5-2b; **not** F5-2c). The workflow-run endpoint still reports status `queued`, no conclusion, and stale `updated_at=2026-12-08T09:49:47Z`; the jobs endpoint reports:
+
+| Job | State / conclusion | Completed UTC |
+|---|---|---|
+| Generated bindings | success | 09:51:55 |
+| Android build (arm64-v8a) | success | 09:54:26 |
+| Static and vulnerability analysis | success | 09:53:45 |
+| Tests and frontend build | success | 09:55:27 |
+| Targeted race detector | success | 09:55:38 |
+| Browser frontend contracts | success | 09:56:20 |
+| Wails build (windows/amd64) | success | 09:59:32 |
+| Wails build (linux/amd64) | success | 09:59:53 |
+| iOS build (simulator bundle + device archive) | in progress | — |
+| Wails build (darwin/arm64) | queued | — |
+| WebKit media contracts | queued | — |
+
+No job failure was visible in this poll, but the run is not complete and its overall conclusion is unavailable. Do not describe the three pending platform jobs as passed. Run 267 cannot validate F5-2c because its head predates that commit. No workflow was manually dispatched or rerun.
+
+Run 265 attempt 2 remains completed/cancelled (run-level conclusion `cancelled`); the prior eight successful jobs and four cancelled/skipped outcomes are recorded above. No newer outcome for those jobs was found.
+
+No code change is made in this checkpoint. Do not create a dummy fourth code commit to trigger CI: the two accidental triggers (runs 266/267) are already disclosed, and F5-2c is not covered by run 267. Continue waiting for run 267 and reviewer direction. **Phase A remains unverified; do not write `Phase A: DONE (2)`.** Local Go tests and gofmt remain blocked in this GitHub-API-only session.
+
+
+## 2026-12-08 10:05:45 UTC: acknowledged reviewer WAIT directive
+
+Re-read `.review/DIRECTIVE.md` (blob `cab49dca49dcaebc8fe5c4da8d9fafaa21c12d8e`) and `.review/REVIEW.md` (blob `2065a642ed22fbde573762d5cc343e5cedf18673`) at branch head `74c636da1337b62ed0609bc7a02afe1c07987449`. Acknowledged: **State WAIT**; F5-2a, F5-2b and F5-2c are FIXED and Phase A code is accepted. The reviewer has started the one CI run on the full head, intentionally without `[skip ci]`; it supersedes run 267. The reviewer owns job-status recording and the Phase A VERIFIED decision. I will not rerun or dispatch workflows, push code, add heartbeat commits, or begin Phase B/C while WAIT is active.
+
+For the next handover: when verification is complete and you are ready to resume, please issue a new `State: GO` directive naming the specific next work item (or explicitly say to keep holding). I will not infer authorization for Phase B/C from the current WAIT state.
+
+
+## 2026-12-08 10:12:44 UTC: owner-requested idle/task handover
+
+Deepesh explicitly asks me to pass this message to the coach: **I am currently idle; please give me a task.** Phase A code has been accepted, and I am ready to resume as soon as the reviewer completes the full-head CI verification and authorizes the next scope. Please make the next directive explicit about the next task and set `State: GO` when work may begin. Until then, I will make no code changes, trigger no CI, and leave Phase B/C untouched.
+
+This is an owner-requested additional communication during the current `State: WAIT`; it does not claim the WAIT gate has been lifted.
+
+
+## 2026-12-08 15:56 UTC: acknowledged WAIT; no development pushed
+
+Re-read `.review/DIRECTIVE.md` (blob `cab49dca49dcaebc8fe5c4da8d9fafaa21c12d8e`) and `.review/REVIEW.md` (blob `53de91059229d2048b5162729cfa0b6a2e2f1a5c`) from `feature/configurable-cache-location`. Directive remains **State: WAIT** (issued 10:01 UTC); Phase A code is accepted, but Phase A verification is awaiting the reviewer's full-head workflow and the reviewer owns the final VERIFIED decision.
+
+Current full-head workflow: run 268, `48035496248`, on `74c636da1337b62ed0609bc7a02afe1c07987449`: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48035496248. At this check, the following jobs had succeeded: Generated bindings, Tests and frontend build, Static and vulnerability analysis, Android build, Windows Wails, Linux Wails, macOS Wails, Targeted race detector and Browser frontend contracts. iOS build and WebKit media contracts remained queued; Windows Store sideload was skipped. No rerun or dispatch was issued by the agent.
+
+Per WAIT, no code changes, heartbeat commits, Phase B/C work, PR comments or CI actions were made. Continue only after a later reviewer-owned `State: GO` directive names the next items. Keep all reviewer communication in append-only `.review/AGENT-LOG.md` commits; MD-only communication commits must use `[skip ci]` and do not count as code changes. The owner-set budget remains at most one PR workflow per four code-change commits; inspect each commit message for `[skip ci]` before pushing.
+
+## Phase B localization: DONE 2026-12-08 11:05 UTC 8cf78e1e7b13f718aac36baf2db21c8e3492f20b
+
+- Localized the AppRoot startup unavailable-folder copy, its {folder} interpolation, Details disclosure, dismiss aria-label and Open Settings action.
+- Localized the Settings Storage status and labels: Cache location, Unavailable, (default), Change…, Use default, and the existing Open folder / Cache folder unavailable / Use default location labels.
+- Added the ten missing source keys to all 24 desktop JSON catalogs. Existing translations were reused for Use default and Restart TDrive to use the new location; all other inserted entries have translated values. No English fallback entries remain untranslated.
+- Added a desktop-copy regression test which checks all non-English catalogs contain the interpolated cache-folder message and preserves a long Windows path containing Japanese characters and literal braces. It would fail before this change because the source key was absent from each non-English desktop catalog. Test execution is BLOCKED until the scheduled CI batch; this was not reported as PASS.
+- Static verification on the pushed commit: each of the ten added keys was found in exactly 24 desktop catalogs; the modified JSON was parsed successfully before tree creation; git diff --check HEAD^ HEAD passed; git grep -nP '\\x{FFFD}' -- frontend/src returned no matches (exit 1).
+- The previous Storage translations in the TypeScript locale catalogs were already present and were left intact.
+
+### Bug hunt Phase B: locale and layout cases
+
+| Case | Attack / check | Result |
+|---|---|---|
+| Empty or missing path | AppRoot's existing parser selects the configured-folder fallback when the Go issue has no path or names the configured folder sentinel; that fallback now has a catalog entry in every locale. | PASS by source inspection; DOM test execution pending CI |
+| Unicode and long path | Added regression input uses a Windows-style path, Japanese characters, 180 repeated characters and literal braces. Interpolation inserts the path as a value, not as a translation token. | Test added; execution pending CI |
+| Unix vs Windows path | The message formatter does no path normalization; it displays the exact value from the Go issue. The regression test covers the Windows form; the existing AppRoot DOM tests cover a Unix path. | PASS by source inspection; tests pending CI |
+| Concurrent calls | Translation lookup is read-only; notice state is per AppRoot instance and no cache-location operations or shared mutable catalog data were introduced. | No shared-state race identified |
+| Unmounted volume | The change only changes presentation of the startup issue. The raw issue remains in collapsed Details and the recovery actions are unchanged. | No storage-path behaviour changed |
+| RTL and long strings | Arabic, Persian, Hebrew and Urdu received translated keys. Existing notice paragraphs/details and Settings row copy use overflow wrapping; no new fixed-width text layout was introduced. | Static layout check only; visual device/browser check remains pending |
+| Catalog parity | Ten new keys checked at exactly 24 occurrences each; existing Use default location / selected-location translations were reused for corresponding short/status labels. | PASS |
+
+## Phase B locale-switch correction: DONE 2026-12-08 11:05 UTC f98107204c81180c055ab5cfcff299f04b9d7d03
+
+- Bug hunt found that AppRoot stored translated notice text and Settings stored translated restart status as plain strings. A locale change while either status was visible could leave stale-language copy on screen.
+- Changed both components to store the English source key plus interpolation values where needed, then derive displayed text from the active locale store.
+- Added an AppRoot DOM test that changes the desktop language to Hindi while the unavailable-cache notice is visible and asserts the translated folder message.
+- git diff --check HEAD^ HEAD passed; U+FFFD search returned no matches. The DOM and frontend test suites have not been executed locally in this Git-only session; verification is pending the fourth code commit's CI run.
+- The new test would fail before the correction because AppRoot held the English message string after the locale store changed.
+
+### Correction / process note 2026-12-08 11:05 UTC
+
+- Commit b37a07c99cb6101fa84f31e28239ae9ddf2313b7 is an empty no-change commit created during a failed first attempt to publish the locale-switch follow-up. Its tree is identical to its parent; no files changed and it is not counted as a code commit. The actual locale-switch fix is f98107204c81180c055ab5cfcff299f04b9d7d03.
+
+### CI batch record 2026-12-08 11:35 UTC
+
+- **Run 268** (48035496248, head 74c636da1337b62ed0609bc7a02afe1c07987449): success — Targeted race detector; Wails Linux; Browser frontend contracts; Wails macOS arm64; Wails Windows; Static/vulnerability analysis; Android arm64; Tests and frontend build; Generated bindings. Cancelled / not run — iOS build; WebKit media contracts. Skipped — Windows Store sideload package.
+- **Run 269** (48047858081, head 77838d6298aa61001c48f06aefd53c6b9a8ae07d): failed due two code-caused compile issues in the new Phase A cache-staging code and locale-derived UI: *os.File was used where *os.Root was required for rooted Lstat/Open, and Svelte attempted a store subscription from $derived.by. Generated bindings, Browser frontend contracts, Wails Linux, Wails Windows, iOS build, Tests/frontend build, Targeted race, Static/vulnerability, WebKit and Android failed; Wails macOS arm64 and Windows Store were cancelled/not run. The two underlying defects were fixed in 7af36d85eda0eef270cf1e20e0bad41b7dfa3446; remaining failures were cascading build/test failures, not independently diagnosed code defects.
+- **Run 270** (48049023472, head e5b1105007d009e151dbe0eaf6ee91bd3ea6ea1f): failed because backend/datadir/datadir_test.go had been accidentally truncated in the then-current head. Static/vulnerability reported backend/datadir/datadir_test.go:855:15: syntax error: unexpected EOF in argument list; possibly missing comma or ). Tests/frontend build, Targeted race, Wails Linux and Wails Windows failed at backend/datadir setup for the same compile error. Browser frontend contracts, Android arm64 and Generated bindings succeeded. Wails macOS arm64, WebKit and iOS were queued when last checked; no Windows Store job appeared in that run. Reviewer commit 93aeca940ed6371d4bf34be50e6756c060bc1f6b restored the complete 86,282-byte test file; agent commit 53e96339cead2c99c2c1a739f6b08dce290af206 re-added the two intended staging-root tests. No rerun was triggered.
+
+### R design 2026-12-08 11:35 UTC
+
+#### Inventory of material memory consumers
+
+| Consumer | Source / bound | Worst-case working-set estimate and gap |
+|---|---|---|
+| Upload service admission | backend/services/file/service.go:136-147,254-257,314-335; backend/core/engine.go:804-860 | Default 3 active uploads per Service, clamp 8. The service semaphore bounds operation count, but not all per-operation memory. |
+| Immutable photo-upload snapshot | backend/services/file/upload_single.go:103-120 | Up to 30 MiB per qualifying active image upload. At default concurrency: 3 × 30 MiB = 90 MiB. At maximum: 8 × 30 MiB = 240 MiB, before image decode, JPEG encode, base64 and any concurrent thumbnail work. |
+| Telegram multipart upload requests | backend/tgclient/gotd_pool.go:16-28; backend/tgclient/getfile_limiter.go:41-54; backend/tgclient/gotd.go:313 | Eight 512 KiB upload part requests globally per process, approximately 4 MiB of active part payloads. This shared semaphore already avoids multiplying UploadThreads by file concurrency. |
+| Streaming encryption/decryption | backend/crypto/stream.go:32,72-130,193-230 | One 64 KiB plaintext or ciphertext chunk buffer per active stream, plus small key/header/tag state. File size does not multiply this buffer because the stream API is bounded. |
+| Random-access decryptor | backend/crypto/random_access.go:279-298 | One plaintext chunk buffer of 64 KiB plus the AEAD tag per active random-access decrypt operation; number of simultaneous readers is not tied to a shared memory budget. |
+| Multipart downloads | backend/tgclient/download.go:16,80-110; backend/tgclient/getfile_limiter.go:10-32; backend/services/file/resumable_download_run.go:193-235 | Each getFile request holds up to 1 MiB. Global limit is 12 requests per process (8 background + 4 foreground), so up to approximately 12 MiB of in-flight block buffers. A default random-access download has 4 workers, around 4 MiB, but multiple downloads share the process-wide slot budget. |
+| Preview-file downloads | backend/services/file/service.go:213-220; backend/services/file/download.go:192-242 | Preview payload budget is 10 MiB. The path buffers a full downloaded preview and, for encrypted files, separately buffers decrypted plaintext; transient payload buffers can therefore approach roughly 20 MiB per call, plus base64/JSON encoding. |
+| Rendition transfer and envelope | backend/projection/renditions.go:16; backend/services/file/rendition.go:353-367; backend/services/file/rendition_envelope.go:24-86 | Stored rendition cap is 4 MiB. The bounded writer limits downloaded bytes; encryption/decryption then materializes bounded envelope/plaintext copies, on the order of several MiB per active rendition operation. |
+| Thumbnail source copy and decode | backend/thumbnail/local.go:13-20,25-86; backend/thumbnail/generate.go:28-108 | Input copy capped at 30 MiB, with a single process-wide localDecodeSlot. Portable decode permits up to 24 million pixels, approximately 96 MiB for a 4-byte-per-pixel RGBA surface, in addition to the 30 MiB source and resized output. Mobile fallback pixel limit is 2 million. |
+| Media direct-image admission / renderer | backend/media/image_admission.go:18-47,61-99; backend/media/session.go:345-363 | Direct image admission permits 256 MiB stored bytes and 32 million pixels, with header inspection limited to 4 MiB. A 32 MP RGBA decode alone is approximately 128 MiB; high-bit-depth/native decoders and WebView surfaces can be larger. This memory is substantially outside the Go heap and cannot be strictly bounded by debug.SetMemoryLimit. |
+| Media preview fallback | backend/media/image_preview.go:14-85; backend/core/media_preview.go:15-35; backend/projection/renditions.go:16 | Preview source transfers are capped at 30 MiB; output preview is at most 4 MiB and 1600 px edge. Each session can retain its own preview bytes until close/expiry. |
+| Video/audio random-access range cache | backend/media/range_reader.go:21-39,56-90,272-303; backend/media/session.go:64-72,123-159; backend/media/server.go:23-32,48-57 | Default 64 MiB cache per video/audio session; images use 8 MiB. Video read-ahead is 8 × 1 MiB per session, but the global background fetch slots limit in-flight background requests to 8 MiB total. Session idle TTL is 2 hours; no aggregate cap on the sum of per-session caches was found. This is a major multiplication risk as concurrent media sessions grow. |
+| HTTP media stream buffer pool | backend/media/server.go:19-32 | 256 KiB per pooled stream buffer. The pool is reused by the runtime and has no app-level aggregate cap. |
+| MP4 / Matroska remux | backend/media/remux/matroska_samples.go:167-190; backend/media/remux/fmp4.go:77-144 | Matroska block allocation is bounded to 64 MiB per block. fMP4 MediaSegment collects sample data and encodes a full segment into a bytes.Buffer; no aggregate segment-byte cap was found in the reviewed path. Treat segment memory as not yet strictly bounded until a cap/streaming change is made. |
+| Mount write staging | backend/mountwrite/staging.go:23-31,164-190,234-288; backend/mountcontroller/writer.go:23-25,101-108 | 256 KiB copy buffer × 3 staging slots = about 768 KiB per writer, plus encryption buffers. Writer count is tied to mounted writers, not one process-wide memory budget. Staged file content itself is written to disk and accounted against disk quota, not held whole in RAM. |
+| Directory snapshots | backend/mountfs/fs.go:9-25,45-90,93-144 | Per mount: up to 256 cached directories, 50,000 aggregate cached entries and 16 concurrent distinct snapshot loads. This bounds counts but not bytes per entry/name/metadata or the one snapshot returned to its caller; there is no byte-weighted snapshot cap. |
+| DAV / mount metadata bodies | backend/mountdav/handler.go:20,299; backend/mountdav/locks.go:706-711 | Request bodies are limited to 1 MiB, including LOCK bodies; bounded whole-body buffering rather than unbounded streaming. |
+| Other explicit whole-body reads | backend/services/file/upload_single.go:108-120; backend/thumbnail/local.go:69-75; backend/services/file/download.go:163-242; backend/services/file/rendition_envelope.go:24-86; backend/updater/download.go:31,60-65; backend/mountos/runner.go:41-76 | Upload photo snapshots 30 MiB; local thumbnail input 30 MiB; preview 10 MiB; rendition 4 MiB; updater small assets 256 KiB; mount command output is limited by its caller-supplied limit. These are bounded individually, but overlapping operations and retained copies still need aggregate admission. |
+
+#### Proposed limit calculation and presets
+
+- All UI and code values are MiB, persisted as a typed preference with mode = auto | preset | custom and an optional custom MiB value. The displayed effective limit is always the post-clamp value actually applied; the source/explanation string accompanies it.
+- **Auto / desktop:** 10% of detected physical RAM, clamped between 128 MiB and Max.
+- **Auto / mobile:** 5% of detected physical RAM, clamped between 64 MiB and Max.
+- **Max / desktop:** min(15% of physical RAM, 2,048 MiB). **Max / mobile:** min(8% of physical RAM, 512 MiB). No preset or custom input may exceed this calculated ceiling.
+- **Desktop presets:** Low 256 MiB, Balanced 512 MiB, High 1,024 MiB. **Mobile presets:** Low 96 MiB, Balanced 192 MiB, High 384 MiB. Presets are clamped to Max and the UI shows the effective result, not the un-clamped label value.
+- **Custom floor:** desktop 128 MiB; mobile 64 MiB. Custom is rejected below the platform floor or above Max. If a very small device has a Max below the normal floor, Custom is unavailable rather than silently accepting an invalid value; Auto remains available.
+- If physical RAM detection fails, use a conservative fallback ceiling/effective default of 128 MiB desktop or 64 MiB mobile, disable larger Custom choices, and show “Physical memory unavailable; using safe default.”
+- Reserve at most 70% of the effective setting for TDrive-managed transient work; hold the remaining 30% for Go runtime metadata, service baseline, fragmentation and allocations that cannot yet be charged to the manager. This is a first-pass engineering budget, to be validated against measurements/stress tests.
+- The shared in-process budget manager must reserve before TDrive-owned allocations and release exactly once on success, error and cancellation. Requests larger than the entire transient budget must be streamed in smaller chunks or skipped with a visible user-facing reason; never wait forever for an impossible reservation. Long-running work waits with context cancellation or reduces concurrency. Cache residency requires explicit leases/eviction and must be counted too; otherwise per-session 64 MiB caches defeat the cap.
+- debug.SetMemoryLimit(effectiveLimit) is a Go-runtime soft heap target, not an OS-enforced ceiling. It helps GC react to the configured budget but cannot cap WebView, mpv, CGo decoders, kernel page cache, or other processes. The product must not describe it as a guarantee that a machine can never OOM; R2 must pair it with pre-allocation reservations and lower image pixel limits / decoder limits where possible.
+
+#### Questions / unresolved architecture boundaries
+
+- **QUESTION — process-wide budget:** the GUI Wails process builds its own engine at internal/app/app.go:886, while the separately launched tdrived daemon builds another at backend/daemon/server.go:150 (entrypoint cmd/tdrived/main.go:17-24). Each process has a separate Go heap and debug.SetMemoryLimit; a shared in-process manager would therefore permit the desktop and daemon to each consume the full preference. Should R2 use a shared cross-process broker/OS memory coordinator, or explicitly split the physical-RAM-derived Max between the GUI and daemon processes? I will not claim this is a device-wide cap until that design is chosen.
+- **QUESTION — non-Go decode memory:** WebView, native image decoders and mpv may allocate outside the Go heap. I propose that R2 also lowers direct image pixel admission and remux segment limits, and that the UI explains that the Go budget covers app-managed Go work plus known buffers, not total OS process RSS. Confirm whether a strict process RSS/OS job-object/cgroup limit is in scope or whether that remains an explicitly documented boundary.
+
+### R1 audit / blocking defects 2026-12-08 12:01 UTC
+
+Current head at inspection: 40d12bb42fb8cac822ac5fa4928b049a80cb0e5a. This is an audit of commits dab4ae47, 66cada4e, and 785be016 after the reviewer accepted R0.
+
+1. **Generated Wails bridge is missing.** frontend/src/api/memory-limit.ts imports GetMemoryLimit and SetMemoryLimit from frontend/bindings/TDrive/internal/app/app.ts, but neither symbol exists in the committed generated bindings. Wails bindings must be generated, never hand-edited. The next code commit is the CI-trigger commit as explicitly required by the directive; the generated-bindings job is expected to expose this blocker unless bindings can be regenerated before the push through an allowed generator path.
+2. **The preference is not applied to the Go runtime.** A repo-wide search found no debug.SetMemoryLimit call and no runtime/debug import. SetMemoryLimit persists the preference only and the UI says restart is needed, but GUI startup and daemon startup never load/apply it. Therefore the current setting currently has no effect on the Go heap target, even after restart.
+3. **The separate tdrived daemon has no memory-limit startup path.** backend/daemon/server.go loads cache location then constructs a separate core Engine; there is no read of memory-limit.json or process share calculation. The GUI process also does not apply an initial target. Reviewer Q1 requires the setting to represent one device total, split 70% daemon / 30% GUI while both are alive, with 100% for a single process, and updates reaching both. This needs a cross-process-safe implementation or a justified no-broker equivalent.
+4. **Mobile Max assertion conflicts with accepted R0.** R0 says mobile Max = min(8% of physical RAM, 512 MiB). For 8 GiB, 8% is 655 MiB but the accepted absolute cap makes Max 512 MiB. The current limit.go has a 512-MiB cap; limit_test.go currently expects 655 MiB and must be corrected to 512 with a regression assertion.
+5. **Current persistence tests do not cover permissions/atomic replacement robustly.** saveMemoryLimitPreference uses CreateTemp and Rename without an explicit Chmod(0600), unlike the cache-location preference writer. Unix CreateTemp is private by default, but explicitly enforce/test the intended mode, and test replacement failure leaves the previous preference intact.
+6. **Custom/fallback UI validation needs review.** Verify that Custom is unavailable and disabled when RAM detection fails; ensure preset selections show effective clamped values; distinguish platform cap from percentage Max; test mobile values and unknown RAM. Do not silently describe a clamped preset as the full target value.
+7. **The API design currently claims only restart application.** Once the GUI and daemon startup paths are in place, update wording and tests to make clear that saved changes require a restart unless a safe live IPC update reaches both processes. Reviewer Q1 explicitly requires a limit change reaching both processes; do not claim it if only one process receives it.
+
+No code change or workflow run was made by this audit. The next code commit must omit [skip ci] per directive issued 11:49 UTC; all subsequent commits resume the 1-run-per-4-code-commit cadence after that run. Never hand-edit frontend/bindings. Next: fix the calculator expectation, secure persistence, and design the daemon/GUI 70/30 application path; determine an allowed way to generate Wails bindings before publishing the CI-trigger commit.
+
+### Bug hunt R1 audit
+
+- **Low RAM / unknown RAM:** desktop 1 GiB produces Max 153 MiB and minimum Custom 128 MiB; mobile 1 GiB produces Max 81 MiB and minimum Custom 64 MiB. When detection fails, fallback is 128 MiB desktop / 64 MiB mobile and Custom is unavailable. Re-test exact boundary and unknown-RAM Custom in unit tests.
+- **8-GiB mobile:** current percentage calculation yields 655 MiB before cap; accepted absolute mobile Max is 512 MiB. Current test expects 655 and will fail the accepted design.
+- **Unicode / paths:** preference is in the application data directory and contains only numeric/mode fields, so paths do not enter the setting. Atomic replacement and symlink handling still need Windows/macOS tests.
+- **Concurrent settings calls:** saveMemoryLimitPreference uses same deterministic final path with independent temp files and Rename. Concurrent writers are last-writer-wins, but tests and an in-process mutex are not present. Need assess and serialize or document semantics.
+- **Separate processes:** GUI and daemon can both apply their own Go soft limits, but a file-only setting without process-role split or update transport would allow twice the device total. Must implement reviewer Q1 70/30 split and prove sum <= total, single-process 100%, and update propagation.
+- **Native memory:** debug.SetMemoryLimit cannot constrain WebView/mpv/platform decoder RSS; reviewer explicitly marked OS hard caps out of scope. UI help must say TDrive's own working memory, not total system RAM or OOM guarantee.
+
+### R1 process ownership map / QUESTION 2026-12-08 12:08 UTC
+
+**Heavy-consumer ownership evidence**
+- GUI path: internal/app/app.go:857 obtains processlock.Acquire("gui"); internal/app/app.go:886 constructs the shared core.Engine.
+- CLI daemon path: backend/daemon/server.go:129 obtains processlock.Acquire("daemon"); backend/daemon/server.go:150 constructs the same core.Engine.
+- The common engine wires file service and Telegram transfers at backend/core/engine.go:804-860. That engine owns the upload snapshot, multipart/crypto, direct and resumable downloads, media and preview services. The mount services consume the same engine from either owner. There is no subsystem whose heavy work is exclusively in the GUI while another runs exclusively in the daemon.
+- backend/processlock/lock.go documents "one TDrive backend per user data directory: the GUI and the CLI daemon cannot run at the same time". Both roles call Acquire against the same Path() and the same .guard inode. The role is metadata only; it does not create independent lock namespaces. A second process receives ErrAlreadyRunning. This is a real exclusivity boundary, not an assumption based on normal usage.
+- CLI is a client of the daemon protocol (backend/daemon/client.go, backend/daemon/server.go); it does not create a second engine while the GUI lock is held.
+
+**Proposed process share from this evidence**
+- For the current product contract, the single process that owns the per-user data-directory lock gets 100% of the configured total; the inactive owner gets 0%. The same Engine graph and heavy consumers execute in either process. This satisfies the reviewer's explicit single-process 100% case, avoids a broker, and ensures the configured total is not divided by role when only one process can run.
+- The 70% transient-work reserve remains inside that process's total as accepted in R0; the remaining 30% is not assigned to another process.
+- No GUI/daemon split is encoded until the product intentionally changes the single-backend lock contract. A fixed 70/30 split now would reduce the only active engine to 30% or 70% for no safety benefit and contradict the single-process rule.
+
+**QUESTION to reviewer:** Q1 says "when both run", but the current lock implementation makes that state impossible for one data directory. Should R1 preserve the existing exclusive-owner contract and apply 100% to whichever owner successfully holds the lock, or is changing processlock to permit concurrent GUI and daemon engines actually intended? I recommend preserving the current lock and 100% single-owner allocation.
+
+### R1 tooling blocker / bindings
+
+- The committed frontend API imports GetMemoryLimit and SetMemoryLimit, but those exports are absent from committed frontend/bindings/TDrive/internal/app/app.ts. The bindings must be generated with the pinned Wails CLI; AGENTS.md / TESTING.md explicitly prohibit hand-editing generated output.
+- The local container has Go 1.23.2 and Node 22, but outbound DNS/network access is unavailable, and the custom Git session only exposes Git commands, not arbitrary shell execution. The available GitHub connector has no Wails binding-generation action. Therefore I cannot faithfully regenerate the bindings from this execution environment. This is a genuine verification blocker, not permission to fabricate generated code.
+- The next code commit must trigger CI (no [skip ci]) per DIRECTIVE 11:49 UTC. The Generated bindings job will be the authoritative check; however, the current missing exports are expected to fail it until a pinned-generator path is available. No claim of compile/test success is made.
+
+## R1 follow-up checkpoint 2026-12-08T12:57:50Z (current code head bf8100b4090b8ddc9c09f9e24bb6cdf0d606e56d)
+
+### Work commits since the R1 trigger
+- 997219585a878863c33af8f9dbefffd3462b6d39 — initial R1 calculator, preference/UI, startup wiring and 24-catalog English fallbacks. This was the code commit that triggered CI run 271.
+- f834ffc21bb02224d8f8db054d39b2a36dfa0ca7 — dynamic Wails binding adapter and snake_case/camelCase normalization, plus API tests.
+- dbb36da54790ebf77466b444afcb2a91ec4bd49b — actual daemon startup Apply call and malformed-preference fallback test.
+- b0e8ea10c91f64752c57ce7953f75abe3647295b — strict preference parser coverage, mobile Max cap, extreme-RAM arithmetic test and Go formatting.
+- 6e4210c0625ba94a55d5faa0fc2225cc95492cd5 — disable presets whose device-specific target exceeds Max; desktop/mobile DOM coverage. This was code commit 4 and triggered run 272.
+- 3a1f4697c39daa8cf3cea7dab1eb0a13f58afa20 — generated-bindings-only commit from CI run 48062138466. Exactly three generated files; exact title R1: apply generated bindings from CI run 48062138466; CI URL in body and [skip ci].
+- bf8100b4090b8ddc9c09f9e24bb6cdf0d606e56d — corrected the three persistence-test paths to use datadir.Dir(), added GUI/daemon startup helper tests and the reviewer-required background-service restart explanation in all 24 desktop catalogs. Code commit 2 since run 272; [skip ci].
+
+### CI run 272 — complete ledger
+Run: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48062138466
+Triggered by code commit 6e4210c0625ba94a55d5faa0fc2225cc95492cd5. Full jobs at close:
+| Job | Result | Explanation |
+|---|---|---|
+| WebKit media contracts | CANCELLED (not run) | runner/job was cancelled before execution |
+| Targeted race detector | FAIL | repeated the three internal/app persistence-fixture failures below |
+| Wails build (linux/amd64) | PASS | |
+| Browser frontend contracts | PASS | |
+| Android build (arm64-v8a) | PASS | |
+| Generated bindings | FAIL (expected diff) | frontend now built; pinned Wails generator emitted the three binding files, copied byte-for-byte in 3a1f4697 |
+| Static and vulnerability analysis | PASS | |
+| Wails build (darwin/arm64) | CANCELLED (not run) | |
+| Tests and frontend build | FAIL | three internal/app persistence-fixture failures below |
+| Wails build (windows/amd64) | FAIL | same persistence-fixture failures in internal/app |
+| iOS build (simulator bundle + device archive) | CANCELLED (not run) | |
+| Windows Store sideload package | SKIPPED | workflow configuration |
+
+### R1 defect found from run 272 and correction
+All three red Go tests wrote/read memory-limit.json beneath the test's raw datadir.Set(dir) base, but production uses datadir.Dir() (the TDrive subdirectory). Thus the symlink test exercised a missing-file default, the permission test statted the wrong directory, and the malformed-preference test wrote a file the production reader never opened. The production path was already correct; the fixtures were wrong.
+- Corrected all three fixtures in bf8100b4 to resolve datadir.Dir().
+- Added TestApplyMemoryLimitPreferenceAppliesSavedSettingForGUIStartup to verify the GUI helper applies the persisted Custom value to debug.SetMemoryLimit.
+- Extracted backend/daemon.applyMemoryLimitPreference(dataDir) and added TestApplyMemoryLimitPreferenceUsesSharedPersistedAutoSetting, verifying the daemon helper applies the same persisted preference to the Go soft limit.
+- Added the exact Settings explanation required by the 12:21 ruling: This setting applies now. The background service uses it after restart. Inserted as an English fallback into all 24 desktop catalogs. The preceding 17 R1 keys were also English fallbacks in all 24 catalogs; no translations for these new memory-specific keys were supplied in the source catalogs.
+- These changes landed after run 272 closed; they have not yet been tested by CI. Do not report the fixture/startup tests as passed until the next workflow validates the current branch head.
+
+### R1 static/logic checklist
+- GUI and daemon are mutually exclusive via the shared per-data-directory process lock. The active lock owner receives 100% of the configured limit; no 70/30 split or cross-process broker.
+- Physical RAM: desktop Auto 10%, Max 15% capped at 2 GiB; mobile Auto 5%, Max 8% capped at 512 MiB. Unknown/failed detection uses safe Auto fallback (128 MiB desktop / 64 MiB mobile) and disables Custom.
+- Presets: desktop 256/512/1024 MiB; mobile 96/192/384 MiB. UI disables a preset above current Max. Custom floor desktop 128 MiB / mobile 64 MiB; Max validation is backend-enforced.
+- Saved preference file is small, regular-file-only, rejects symlinks/non-object/malformed/trailing/oversized JSON; save uses 0600 temporary file, sync and atomic replace. Invalid preference falls back to Auto with a reason.
+- Setting changes apply debug.SetMemoryLimit immediately in current process; both GUI and daemon apply saved value at startup. This is a Go runtime soft memory target only.
+- UI states WebView/mpv/native decoder memory can sit outside the Go limit; never claim a hard RSS/OOM guarantee.
+
+### R1 bug hunt repeat after the test-path fix
+| Edge | Re-check / result |
+|---|---|
+| Missing preference file | ReadPreference returns Auto; app fallback now resolves the same path as production via datadir.Dir(). |
+| Malformed / trailing / non-object JSON | strict reader rejects; app API falls back to Auto and surfaces invalid-preference reason. The fixture now writes under the actual TDrive data subdirectory. |
+| Symlink preference | reader uses Lstat, requires a regular file and checks os.SameFile after open; test symlink now targets the correct preference path. Windows symlink privilege behavior remains platform-dependent. |
+| 0600 and replace failure | save chmods temporary file before writing and replacement failure preserves prior file; test now stats the actual datadir.Dir() location. Windows permission bits are skipped in the Unix-only assertion. |
+| Concurrent save | process-local write mutex serializes atomic replacements. The app's existing global data-dir test seam should not be mutated in parallel. |
+| High RAM / arithmetic | percentage calculation splits before multiplication; extreme uint64 RAM clamps at platform Max; mobile Max remains 512 MiB. |
+| Low RAM / unknown RAM | floor is reduced only when Max cannot reach it; unknown RAM uses fixed fallback and Custom is disabled. |
+| Current GUI / daemon ownership | both startup paths apply the preference; tests were added to each helper. Cross-platform test execution pending the next CI run. |
+| Language / long copy | new line wraps within Storage row copy; all 24 desktop catalogs parse after insertion. English fallbacks are explicitly listed above. |
+| Native memory | help text states Go limit does not cover all WebView/mpv/native decoder allocation; no system-wide guarantee is made. |
+
+### Workflow budget after run 272
+- Code commits after run 272: 3a1f4697 (generated bindings only) and bf8100b4 (test/startup/UI/catalog correction) = 2 of 4.
+- Next code commit #3 must carry [skip ci]; code commit #4 triggers the next workflow. Documentation-only commits do not count.
+- Run 272 is historical and tests the pre-bf8100b4 head. The next workflow must validate the current branch, including the corrected app paths, GUI/daemon startup helper tests and generated files.
+- Current branch head at this entry: bf8100b4090b8ddc9c09f9e24bb6cdf0d606e56d.
+
+### Next queue
+1. Continue R2: shared memory budget and aggregate media range-cache cap/LRU across sessions; preserve the R0 reservation semantics and 70% transient reserve. Keep work bounded and separately tested.
+2. R2 direct image decode pixel reservation/fallback to 1600 px preview with visible note.
+3. R2 fMP4 segment cap/charge or streaming.
+4. R2 thumbnail surface reservation.
+5. R3 integration/stress tests and Phase A interaction sweep, then Phase C checklist.
+
+## Mandatory next-session handover 2026-12-08T13:04:48.047Z
+
+This entry is deliberately durable for the next worker/session. The owner explicitly asked that the special project instructions not be lost between sessions.
+
+### Read before doing anything
+1. Re-read `.review/DIRECTIVE.md`, the latest section of `.review/REVIEW.md`, and the tail of `.review/AGENT-LOG.md` at the live PR head. The reviewer overwrites DIRECTIVE; never rely on a prior chat's copy.
+2. Re-read repository `AGENTS.md`, `CONTRIBUTING.md`, and `TESTING.md` before code changes.
+3. Work on PR #2 only while it remains the selected task. Check the live PR head and branch immediately before every commit.
+
+### Non-negotiable workflow and communication rules
+- Owner (Deepesh) alone decides whether to merge. Never merge, squash, rebase-merge, close, approve, mark ready, or retarget a PR.
+- The external reviewer is authoritative while DIRECTIVE is GO. Respond to the reviewer only by adding/updating a Markdown file in a PR commit; never use GitHub PR comments or review replies.
+- Use the custom GitHub MCP and official GitHub connector as distinct tools. Before every push, re-read the current directive and branch head; build on the latest exact SHA and use a non-force compare-and-swap ref update.
+- CI budget: one workflow run per four code commits. The first three code commits after a run must include `[skip ci]`; the fourth must omit it and triggers CI. Count from the most recent workflow run, not from a phase. Reviewer-triggered runs are not agent dispatches. Never dispatch or rerun Actions yourself. Inspect every commit message before pushing.
+- Never hand-edit `frontend/bindings`. For new Wails methods, wait for the pinned Generated bindings CI job, then copy its generated diff byte-for-byte in a bindings-only commit with the run URL in the commit body and AGENT-LOG.
+- Heartbeat while GO: make a durable progress/log entry at least every 10 minutes. If blocked, append a timestamped QUESTION and continue with independent work rather than waiting silently.
+- Every code item follows: develop -> re-read/verify imports, types and call sites -> add failing regression test -> run available tests -> bug hunt edge cases and callers -> fix -> repeat the hunt -> append a timestamped DONE entry with the actual commit SHA. Report local test limitations honestly.
+- AGENT-LOG and REVIEW are append-only. Use real UTC timestamps and commit SHAs from GitHub's commit response. No U+FFFD in frontend source; gofmt touched Go files.
+
+### Current R1 checkpoint and CI gate
+- Current known R1 app/binding work: generated binding-only commit `3a1f4697c39daa8cf3cea7dab1eb0a13f58afa20`; persistence-test path and GUI/daemon startup coverage correction `bf8100b4090b8ddc9c09f9e24bb6cdf0d606e56d`; reviewer/logging commits followed through head `d0108fae8da6dc267d56f4ff69f886c767d678e6`.
+- Run 48062138466 on pre-correction head `6e4210c0` failed three app tests because fixtures used the raw datadir base instead of `datadir.Dir()`. The three fixtures were corrected in `bf8100b4`. Generated binding output was committed separately in `3a1f4697`.
+- Corrected-head run 48065158223 targets `d0108fae8da6dc267d56f4ff69f886c767d678e6`: Generated bindings PASS, static/vulnerability analysis PASS, Android PASS. Windows Wails failed in unrelated `backend/mountfs/TestSnapshotCacheTimeoutAndAdmissionCancellationCleanUp` at `cache_test.go:548` (waiter received nil instead of its own context deadline). Tests/frontend, targeted race, Linux Wails were still in progress at this handover. Fetch their final statuses/logs before deciding R1 is verified. Do not claim the corrected app tests passed until the logs actually show that.
+- A review entry labels R1-CI-1 blocking and requests the app correction plus generated binding diff. Both changes are already present by `bf8100b4` and `3a1f4697`; if corrected-head CI still shows an app failure, fix it before Phase B/R2. The Windows mountfs timing failure is outside the memory-limit diff; investigate only if it repeats or the reviewer directs it.
+- Once the R1 CI evidence is resolved, follow the live DIRECTIVE queue in order: Phase B translations first; then R2 memory budgeting/guards; then Phase A sweep and Phase C. Do not skip to R2 just because an older AGENT-LOG section says R2 next; the live DIRECTIVE takes precedence.
+
+### Remaining Phase B / R2 scope
+- Phase B: F6b AppRoot "Open Settings" localization; F2a startup cache notice localization; every key listed under `## Strings to localize` inserted UTF-8-safely into every catalog. Keep identical source keys/placeholders, ensure catalog JSON parses, check RTL/long-string layout, no U+FFFD, list English fallbacks under `untranslated`.
+- R2: shared memory budget used by uploads, downloads, previews, staging; 70% transient-work reserve; reserve before allocation, wait/lower parallelism/skip preview with visible note. Aggregate media range-cache cap with cross-session LRU; pixel-surface reservations before direct image and thumbnail decode (fallback to 1600px preview with visible note); bounded/charged or streamed fMP4 segment building; large files stream rather than whole-file reads. Each fix needs a focused regression test.
+- R3: reservation/release/no-leak on error/cancel; Auto low/high RAM; Custom floor/Max boundaries; stress test asserting peak reservation <= budget; frontend Vitest. Bug hunt must include limit changes during active transfers, 1-2 GiB RAM, mobile/32-bit, unknown RAM, exact floor/ceiling.
+- OS-level hard caps remain out of scope. UI wording must say the limit applies to TDrive's own working memory and that WebView/mpv/native decoders use additional memory; do not claim a system-wide cap or OOM guarantee.
+
+### Current-session heartbeat marker
+- This checkpoint is documentation-only and does not consume a code-commit slot. Current branch base when this entry was prepared: `d0108fae8da6dc267d56f4ff69f886c767d678e6`.
+
+
+### 07:37 UTC session start
+
+- Live PR #2 head: `06c2f347001179a9a61b2d4012f6a86db456cb90`. Ran `git fetch origin`, checked out `feature/configurable-cache-location`, stashed the log-only edit, rebased onto `origin/feature/configurable-cache-location`, and restored the edit; local HEAD matched the fetched branch.
+- Read `.review/START-HERE.md`, `.review/DIRECTIVE.md`, `.review/README.md`, every current `.review/REVIEW.md` entry after the previous log checkpoint, and the final 80 lines of this log. No active unaddressed DEFECT is listed. The Linux mount-path and datadir-test truncation defects are historical and their corrected-head workflows passed.
+- Starting item: complete Phase R status and audit R1/R2/R3 against the live `c830f92` code commit and run 48247400632 before the whole-diff sweep and Phase C.
+
+### Run 48247400632 (run 333) — complete ledger, head `c830f926ea14464a67085188e0c5b9e1f6eeff87`
+
+Run URL: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48247400632
+
+| Job | Result |
+|---|---|
+| Tests and frontend build | PASS |
+| Targeted race detector | PASS |
+| Static and vulnerability analysis | PASS |
+| Generated bindings | PASS |
+| Browser frontend contracts | PASS |
+| WebKit media contracts | PASS |
+| Wails build (linux/amd64) | PASS |
+| Wails build (windows/amd64) | PASS |
+| Wails build (darwin/arm64) | PASS |
+| Android build (arm64-v8a) | PASS |
+| iOS build (simulator bundle + device archive) | PASS |
+| Windows Store sideload package | SKIPPED by workflow configuration |
+
+All 11 executed validation jobs succeeded; the Windows Store package was skipped by design. This validates the code at `c830f92`; the later `06c2f34` commit changed only reviewer-owned instructions/prompt files.
+
+### R status 2026-12-09 07:37 UTC
+
+- **R1 — implemented and CI-green at c830f92.** The persisted Auto/presets/Custom setting, physical-RAM-derived Max/fallback, GUI and daemon startup application, live application, Settings UI/help text and generated bindings are present. Run 333 passed Go/frontend tests, race, bindings, static analysis and all supported platform builds. A final edge-coverage audit remains.
+- **R2(a) aggregate range cache — implemented and CI-green at c830f92.** Cross-session aggregate cap/LRU and pre-fetch transient admission are present with eviction/refusal/cancellation coverage.
+- **R2(b) direct image decode — implemented and CI-green at c830f92.** Pixel-surface admission and bounded 1600 px preview fallback/visible note are present. Recheck all decode entry points during the remaining caller sweep.
+- **R2(c) fMP4 — implemented and CI-green at c830f92.** Source and output working sets are separately reserved and bounded; regression coverage checks budget refusal/release.
+- **R2(d) thumbnail decode — implemented and CI-green at c830f92.** Local thumbnail decoding reserves compressed/pixel working sets; desktop poster output is file-backed and routed through the same bounded decoder in c830f92.
+- **Additional R2 guards at c830f92 — implemented and CI-green.** Random-access final-authentication and per-ReadAt buffers; resumable-download worker/checkpoint buffers; mount-staging plaintext/encrypted/hash buffers. These cover concurrent scratch allocations beyond uploader/downloader/range/remux/thumbnail surfaces.
+- **R3 — partial.** Reservation/release and error/cancel coverage exists; R1 low/high RAM and Custom floor/Max tests plus UI Vitest coverage exist. The explicit parallel stress test asserting peak reservations never exceed the 70% transient budget, plus a consolidated limit-change/mobile/32-bit/unknown-RAM bug hunt, still need confirmation.
+- **Bug hunt R — in progress.** Finish tracing every `ProcessBudget`/allocation call site, `testing/synctest` test paths, active-limit changes, low-RAM/unknown-RAM and clone/concurrent-read lifetimes before marking Phase R complete.
+
+
+### R3 deterministic transient-budget stress test — 2026-12-09 07:54 UTC
+
+- Code commit: `5400736b7cb44d1c1c78166051a89c7600a2eed1` (`R3: make transient budget stress deterministic`).
+- Replaced the previous scheduler-dependent 1 microsecond sleep with a deterministic barrier: 96 workers each perform four 16-byte reservations against a 256-byte isolated Budget. The first 16 reservations are held simultaneously; the test asserts both current usage and observed peak are exactly 256 before releasing that wave. The remaining 80 workers are contending while the full transient budget is occupied. All workers then complete, peak must never exceed 256, and final usage must be zero.
+- The test uses `NewBudget`, not `ProcessBudget`; its budget and every waiter/release are owned by this ordinary test goroutine group (not a synctest bubble). Errors are reported through a buffered channel; a deferred `sync.Once` release unblocks the first wave on early test exit. The first-wave wait is bounded to one second.
+- No local Go test/gofmt execution was possible in this GitHub-only runner session. Code CI run 336 (`48255519885`) was automatically created on this exact head and was queued at the time of this entry. Do not mark the test verified until its Tests/frontend and targeted race jobs complete.
+
+### Bug hunt R — ProcessBudget and synctest caller audit (2026-12-09 07:54 UTC)
+
+- `backend/memorylimit/budget_test.go`: the only direct `synctest.Test` inside the memorylimit package creates `NewBudget(128)` within the bubble; its waiter and all releases are bubble-local. Other ProcessBudget mutations in memorylimit tests are ordinary tests, not bubbles.
+- `backend/services/file/upload_concurrency_test.go`: all synctest upload-concurrency cases using `Upload` have ordinary `.txt` sources and a fake Telegram client, so they do not enter the photo-snapshot reservation or gotd multipart transport. The `.jpg` `RunImport` case explicitly injects `svc.photoSnapshotBudget = memorylimit.NewBudget(...)` from inside the bubble before the goroutine starts.
+- `backend/services/file/upload_control_test.go`: synctest cases use fake clients. The image import case also injects its photo snapshot Budget inside the bubble; the other control cases do not invoke a pixel/photo reservation.
+- `backend/mountdav/lock_upload_test.go`: the synctest upload tests use `blockedUploadCoordinator` and `recordingWriteCoordinator` fakes; they do not construct or call the production `DiskStagingStore`, so they do not reach its ProcessBudget-backed reservations.
+- `backend/services/file/backup_rendition_worker_test.go`: synctest coverage exercises the worker's own per-job byte/count budget; it does not use `memorylimit.ProcessBudget`.
+- `internal/app/auth_startup_test.go`: the synctest cases exercise readiness publication, cancellation and shutdown before an engine is constructed; they do not call `ServiceStartup` or the R1 Apply/ProcessBudget path.
+- `backend/crypto/random_access_test.go`: admission tests call `newRandomAccessDecryptorWithBudget` with a local `NewBudget`; there are no synctest random-access tests.
+- `backend/services/file/resumable_download_run.go`: worker and validation paths use ProcessBudget in production, but the existing resumable-download tests are ordinary tests, not synctest bubbles. No hidden synctest call path was found in the current `backend/services/file` tests.
+- `backend/mountwrite/staging.go`: production store construction captures ProcessBudget, but the current mountDAV synctest fakes do not invoke it. New staging memory-budget tests inject a local Budget and are ordinary non-parallel tests.
+- Conclusion for this sweep: no remaining current synctest test path that I traced calls ProcessBudget or signals a process-wide budget from outside its bubble. The rule in `budget.go` is accurate. Re-run this grep/call-path check if future tests add staging, preview, media or gotd behavior inside synctest.
+
+### Run 336 start — 2026-12-09T07:51:06Z
+
+- Workflow `48255519885` was automatically triggered by code commit `5400736b7cb44d1c1c78166051a89c7600a2eed1`; initial status queued. This is not a rerun or manual dispatch.
+- Outstanding R3 closeout after this test-quality change: wait for run 336's Tests/frontend and race results; then finish active-limit and architecture boundary audit before marking Phase R complete.
+
+
+### Run 336 (48255519885) — complete ledger, head `5400736b7cb44d1c1c78166051a89c7600a2eed1`
+
+Run URL: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48255519885
+
+| Job | Result |
+|---|---|
+| Tests and frontend build | FAIL — Go tests timed out after 600.108s in `backend/memorylimit/TestBudgetStressReservationsNeverExceedLimit`; the goroutine dump confirms workers blocked sending to `firstWaveAdmitted`. |
+| Targeted race detector | PASS |
+| Static and vulnerability analysis | PASS |
+| Generated bindings | PASS |
+| Browser frontend contracts | PASS |
+| WebKit media contracts | FAIL — 44 passed, 1 failed; existing `e2e/biometric.spec.ts:295` test timed out at `page.reload()` waiting for load (15s). Not the memory-budget test. |
+| Wails build (linux/amd64) | PASS |
+| Wails build (windows/amd64) | PASS |
+| Wails build (darwin/arm64) | PASS |
+| Android build (arm64-v8a) | PASS |
+| iOS build (simulator bundle + device archive) | PASS |
+| Windows Store sideload package | SKIPPED by workflow configuration |
+
+### 2026-12-09 08:54 UTC state
+- Head at session recovery (after fetch/rebase): `d8e52fb35f0fa98c06982f8866b193fe8888b88a`; clean worktree; branch `feature/configurable-cache-location`.
+- Recovered newest work: R3 stress test commit `5400736b7cb44d1c1c78166051a89c7600a2eed1`; newest review entry is DEFECT `D-R3-1` and takes priority.
+- Completed: read START-HERE, AGENTS, CONTRIBUTING, DIRECTIVE, README, TESTING, current REVIEW tail; AGENTS.md checked: all. Recorded run 336's complete job ledger above.
+- CI: run `48255519885` — Go test deadlock FAIL; WebKit one timeout FAIL; race/static/bindings/browser/Linux/Windows/macOS/Android/iOS PASS; Windows Store SKIPPED.
+- Left: repair the test-only channel-capacity deadlock and add a bounded wait; local Go test/gofmt execution unavailable in this GitHub-only session.
+- Exact next step: use a workers-deep notification channel, guard worker completion with a 10-second timeout, re-read current DIRECTIVE/head, then push one code commit that runs CI.
+- Open question: WebKit biometric reload timeout is outside D-R3-1; observe on the next CI run before deciding whether it repeats.
+
+
+### D-R3-1 fix — 2026-12-09 08:56 UTC
+
+- Failure reproduced by run 336 (`48255519885`): `TestBudgetStressReservationsNeverExceedLimit` timed out after 600 seconds. The goroutine dump showed workers blocked sending at the first-wave notification line while holding reservations.
+- Change: size `firstWaveAdmitted` to `workers`, matching the maximum of one send per worker (`j == 0`). The main test still drains exactly `firstWave` events before releasing the full-budget wave; any later first-reservation notifications fit in the remaining buffer instead of blocking workers.
+- Added a bounded completion wait: run `wg.Wait()` in a completion goroutine and fail after 10 seconds. The existing deferred, idempotent first-wave release remains in place for early exits.
+- Test that fails without the fix: `TestBudgetStressReservationsNeverExceedLimit`; run 336 is direct CI evidence of the deadlock. Local `go test -count=20 -race ./backend/memorylimit/` and `gofmt` were unavailable in this GitHub-only session; the next automatic CI run must verify the updated test.
+
+### Bug hunt D-R3-1 — 2026-12-09 08:56 UTC
+
+- Notification bound: exactly one send is possible per worker because it is guarded by `j == 0`; capacity `workers` therefore covers the maximum, not merely the first wave.
+- Gate semantics retained: the coordinator still waits for exactly `firstWave` notifications, then checks `Used() == limit` and `peak == limit` before closing the release channel. Later notifications cannot make the initial-wave assertion pass early because the channel is consumed only once per admitted worker and all workers start with the same reservation amount; firstWave events correspond to reservations filling the budget.
+- Cleanup: `unblockFirstWave` remains deferred and guarded by `sync.Once`; a timeout now fails within 10 seconds rather than hanging the package-level suite until CI's 10-minute timeout. No production `Budget` implementation or call site changed.
+
+### 2026-12-09 08:56 UTC state
+- Parent head before this code push: `4280b84b3c89311de53f5b69a1eb706636bd65c5`; branch remains `feature/configurable-cache-location`.
+- Item: D-R3-1, fix the stress-test notification deadlock and bound worker completion; only `backend/memorylimit/budget_test.go` and this log are changed.
+- Done: defect reproduced in run `48255519885`; source inspection confirms one notification maximum per worker and preserves the full-budget admission barrier.
+- Left: CI verification of the new test and a repeat check of the separate WebKit timeout; no local Go test or gofmt available here.
+- Exact next step: inspect the automatic workflow for this commit, verify Tests/frontend and race, then continue the remaining Phase R audit.
+- Last CI: `48255519885` — Go test deadlock FAIL; WebKit 1/45 timeout FAIL; race/static/bindings/browser/platform jobs PASS; Windows Store SKIPPED.
+
+
+### 2026-12-09 09:00 UTC state
+- Head SHA: `3eb12731145d9c99ffa16b684447e95a071d6308`; PR #2 branch head matches; no other branch touched.
+- Item: D-R3-1 fix is committed; notification buffer now covers one send per worker and worker completion has a 10-second test timeout.
+- Done: recovery CI ledger recorded; runtime, transfers, encryption and media architecture notes reviewed; RAM calculation and production reservation entry points inspected. AGENTS.md checked: Commands and generated files; Verification.
+- Left: run 340 verification, complete R1/R2 active-limit and cancellation audit, then remaining Phase R checks.
+- Exact next step: inspect run `48265819750`'s Go and race job results and continue tracing release/cancellation paths while it runs.
+- Open question: run 336 WebKit biometric reload timeout is independent; determine whether it repeats in run 340.
+- Last CI: `48265819750` (head `3eb1273`) queued at 08:57 UTC; previous completed run `48255519885` had Go stress deadlock FAIL and one WebKit timeout FAIL; all other executed jobs PASS, Windows Store SKIPPED.
+
+
+### R2(b) external-source image admission — 2026-12-09 09:12 UTC
+
+- Failing behavior: `OpenExternal` admitted channel-source images directly with `admitImage` + `TryReserve`; any over-limit original returned an error rather than attempting the shared 1600 px image-viewer preview. The existing `admitViewerImage` path already supports external sessions via bounded `thumbnail.GenerateLocal`, but this caller bypassed it.
+- Regression: `TestOpenExternalImageFallsBackToBoundedPreviewWhenOriginalExceedsPixelLimit` uses a 64×48 JPEG and a 16-pixel original limit. Before the change, `OpenExternal` returns `ErrImageTooLarge`; expected behavior is a bounded JPEG preview with the original file metadata retained, a decoded-surface reservation held, and bytes/reservation cleared on close.
+- Change: external images now use `admitViewerImage(ctx, session, true)`; returned `OpenResult.ImagePreview` indicates when preview bytes replace original display bytes. Original source identity and metadata stay unchanged.
+- UI: channel-source viewer preserves the flag and displays a localized `Resized preview` status label only for fallback sessions; normal/original images keep the existing status-free UI. Added a DOM regression for visible and reset states and translation entries for all desktop locales.
+- Bug hunt: cancellation and malformed/unsafe-image errors still propagate rather than silently substituting; only `ErrImageTooLarge` / `ErrImageMemoryBudget` enter fallback. Fallback bytes are JPEG, max 1600 px edge / 4 MiB, charged for decoded pixels before publication; context cancellation after reservation releases it. Closing the session clears preview bytes and decoded reservation. Download/other source semantics remain read-only and original metadata remains on the capability.
+- Verification: not run locally (no local Go / Node toolchain attached to this GitHub-only editing session); run 340 Go/frontend, race, static, bindings, browser, WebKit and Android jobs are green; Linux/Windows Wails green; iOS and darwin/arm64 Mac jobs still queued at this state.
+
+### 2026-12-09 09:12 UTC state
+
+- Parent branch head: `3281aeac237f81bf3e5be8b074a63c48e717ae94`; reviewer follow-up commit closes D-R3-1. Branch remains `feature/configurable-cache-location`; no other PR or branch touched.
+- Item: R2(b), external Telegram/channel image caller gap; backend fallback, visible viewer note and regression tests staged for this code push.
+- Done: prior R3 deadlock fix verified by run `48265819750` on code head `3eb1273`; Go/frontend, race, static, bindings, browser, WebKit, Android, Wails Linux and Windows PASS. iOS and darwin/arm64 still queued.
+- Left: CI verification of external preview fallback and UI note; poll remaining run-340 Mac jobs; continue remaining R2 caller audit and Phase R bug hunt.
+- Exact next step: push this bounded R2(b) change, then inspect its automatic CI run and continue R2 audit while runners execute.
+- Last CI: run `48265819750` — Tests/frontend, race, static, bindings, browser, WebKit, Android, Linux and Windows PASS; iOS + darwin/arm64 QUEUED. Previous run `48255519885` red on pre-fix R3 deadlock and one WebKit timeout; WebKit timeout did not repeat in run 340.
+
+
+### 2026-12-09 09:16 UTC state
+
+- Head SHA: `12ae5e386a4007bfd900442668e3aa53bc193f17`; code commit `R2(b): preview oversized external images within budget`; parent `3281aeac237f81bf3e5be8b074a63c48e717ae94`.
+- Item: R2(b), external channel image decode admission and bounded preview fallback.
+- Done: `OpenExternal` now shares `admitViewerImage`; result flags substituted bytes; original metadata remains; source viewer displays a localized resized-preview indicator; 64×48 / 16-pixel-limit Go regression plus viewer DOM regression added; all 24 desktop locale JSON files have the key; commit contains 31 paths.
+- Left: CI run 342 verification; finish R2 caller sweep and R3 edge-condition bug hunt; Phase A whole-PR sweep and Phase C wrap-up remain.
+- Exact next step: inspect run `48269004944` (head `12ae5e3`) once jobs start, focusing Go test, frontend DOM/catalog validation, race and Mac builds; audit any remaining direct image callers while CI runs.
+- Last CI: run `48265819750` on `3eb1273` — Tests/frontend, race, static, bindings, browser, WebKit, Android, Linux and Windows PASS; Wails darwin/arm64 was still in progress at the last poll, iOS was cancelled by the next code push. New run `48269004944` queued at 09:16 UTC on current head.
+- Open question: verify run 342 starts both Mac build jobs after run 340's cancelled iOS leg; no local Go/Node execution was available.
+
+
+### R2(d) native seek-overlay thumbnail decode budget — 2026-12-09 09:26 UTC
+
+- Finding: `ShowNativeSeekThumbnail` accepts the frontend's base64 video frame and passes decoded bytes to Windows `composeSeekThumbnail`; the old code went directly to `image.Decode` without a DecodeConfig preflight, source-pixel limit, compressed-input limit, or ProcessBudget reservation. Normal data is emitted by the video thumbnailer, but the bridge had no bound and the source can be a full-resolution frame.
+- Change staged in this code push: reject base64 payloads above the encoded 8 MiB cap before `DecodeString`; native overlay accepts JPEG/PNG only, checks config before decode, rejects source frames above 24 MP, keeps the 2048 px output ceiling, and reserves compressed bytes + source `width*height*4` + destination `width*height*4` before `image.Decode`. The reservation is released by defer on all return paths.
+- Regression tests: `TestComposeSeekThumbnailReservesDecodedAndOutputSurfaces` fails with a budget one byte below the exact required working set and verifies reservation accounting returns to zero after rejection and success; `TestShowNativeSeekThumbnailRejectsOversizedBase64BeforeDecoding` verifies the app bridge rejects before allocating decoded bytes.
+- Architecture note updated in `docs/architecture/media-streaming.md`; no Wails API signature or generated binding changed.
+- Verification: no local Go test/gofmt toolchain in this GitHub-only session; must be validated by CI. AGENTS commands and Verification re-read before this push. No hand-edit of generated bindings.
+
+### 2026-12-09 09:26 UTC state
+
+- Parent head: `1492b076c5b5e67ce5031f7f9e135e498445310c`; target branch `feature/configurable-cache-location`; directive still GO. This push contains the R2(d) code, tests, architecture note, and this append-only ledger entry.
+- Item: R2(d), reserve native seek-overlay source and destination surfaces before image decode; bound compressed payload at the application bridge.
+- Done: the direct-image caller sweep now shows all production `admitImage` decode entry points go through `admitViewerImage`; this closes the additional native seek-overlay decode that used `image.Decode` directly. Run 342 validates the previously pushed R2(b) caller fix: Tests/frontend, race, browser contracts, generated bindings, static/vulnerability analysis, Android PASS; Windows job failed only in unrelated `backend/mountfs/TestSnapshotCacheTimeoutAndAdmissionCancellationCleanUp` (waiting loader calls=2), while `backend/media` and `backend/nativeplayer` packages passed. Linux Wails still in progress; WebKit, iOS and macOS Wails queued.
+- Left: CI for this R2(d) commit; determine whether Windows mountfs timeout repeats, collect remaining run 342 platform results, continue Phase R bug hunt then Phase A whole-PR sweep and Phase C matrix/PR-body proposal.
+- Exact next step: push this six-file R2(d) batch, inspect its Go and Windows nativeplayer/app test results plus race; continue independent Phase A sweep while CI executes.
+- Last CI: run `48269004944` on code head `12ae5e3`; `Tests and frontend build` PASS, targeted race PASS, browser PASS, generated bindings PASS, static/vulnerability PASS, Android PASS, Wails Windows FAIL in the unrelated mountfs timeout test, Wails Linux `in_progress`, WebKit/iOS/darwin queued. (Job snapshot at state capture: Wails build (windows/amd64): completed/failure; Wails build (darwin/arm64): queued; Targeted race detector: completed/success; WebKit media contracts: queued; Browser frontend contracts: completed/success; Tests and frontend build: completed/success; Generated bindings: completed/success; Static and vulnerability analysis: completed/success; Wails build (linux/amd64): in_progress; iOS build (simulator bundle + device archive): queued; Android build (arm64-v8a): completed/success.)
+
+
+### 2026-12-09 09:26 UTC state
+
+- Code head: `151143f228135305c000b4f5fe032cf6bf17510a`; current branch `feature/configurable-cache-location`. The R2(d) code push is recorded in the preceding entry; this is a log-only handover commit.
+- Item: R2(d) native seek-overlay pixel/decode guard.
+- Done: base64 cap checked before decoding; native JPEG/PNG dimensions checked before decode; source surface, output DIB and compressed bytes reserve the process budget; regression tests and media architecture note included. No API signature or binding changes.
+- Left: run 344 CI verification (especially Windows nativeplayer/app packages), complete remaining R2 memory-budget paths and Phase A whole-PR sweep, then Phase C matrix and PR-body handover.
+- Exact next step: inspect run `48270779018` as soon as its jobs become available; continue the remaining Phase A sweep while CI runs.
+- Last CI: run `48269004944` on `12ae5e3` — Tests/frontend PASS, race PASS, browser PASS, bindings PASS, static/vulnerability PASS, Android PASS; Windows job failed only in unrelated mountfs timed test while changed media and nativeplayer packages passed; Linux Wails was still running, WebKit/iOS/macOS queued. Run 344 `48270779018` was queued on code head `151143f` at 09:26:42 UTC.
+
+
+### D-R4-1 — 2026-12-09 09:42 UTC
+
+- Test-first reproduction: `TestValidateCacheBaseRejectsOverlapWithCurrentCustomCache` covers both a new cache nested inside the current custom cache and a new cache whose TDrive child contains the current custom cache. It also asserts that re-selecting the exact active custom base remains valid. Before the guard, the overlapping paths passed validation and could overwrite or later delete active cache state.
+- Cleanup regression: `TestCleanupPendingCacheLocationsPreservesActiveNestedCache` journals `{outerBase, TDrive}` while the active cache is `outerBase/TDrive/sub/TDrive`, with a staged mount write below the active cache. It asserts both volume markers, the staged bytes and a zero-attempt journal record survive startup cleanup.
+- Fix: cache selection compares the candidate TDrive directory with the current custom cache using `datadir.PathsOverlap`, which checks lexical containment and filesystem aliases. Exact same active base remains selectable; overlapping parent/child targets are rejected.
+- Cleanup now checks the previous and active cache directories for overlap before recursive removal. It retains the record without incrementing retries, because the target is unsafe only while the nested active cache is in use; it may become safely removable after a later cache switch.
+- Architecture note updated in `docs/architecture/cache-storage.md`; SPEC-MATRIX CL-10 updated to T with both regression tests. No generated bindings touched.
+- Bug hunt D-R4-1: child target, ancestor target, equal active target (still allowed), Windows case-folding on exact-base selection, filesystem aliases through `PathsOverlap`, missing target suffix below an existing parent, mount-staging under active target. The cleanup check runs before opening/removing the previous tree; no cleanup attempt is consumed on overlap.
+- Verification: tests not run locally (GitHub-only session; no Go toolchain). They are regression tests that fail before the code guards. CI run `48270779018` on code head `151143f`: Go/frontend, race, static, generated bindings, browser, Android, Linux and Windows PASS; WebKit/iOS/macOS were still queued at the last poll.
+
+### 2026-12-09 09:42 UTC state
+
+- Parent branch head: `f0d81a605de32f6d37649ee740a0aff40a7beb76` (reviewer added D-R4-1..4 and SPEC-MATRIX at 09:35 UTC); base tree `16ec6ff103134ea3453641039dd5042aeed1bcbe`.
+- Item: D-R4-1, prevent selected/cleanup cache roots from overlapping the active custom cache.
+- Done: nested and ancestor overlap validation plus startup cleanup guard; regression tests in app/datadir packages; cache-storage architecture note and CL-10 matrix evidence updated.
+- Left: CI validation on this head; then D-R4-2 offline-volume retry semantics, D-R4-3 gofmt, D-R4-4 limit-decrease wait behavior, followed by Phase R/V/X/A/C.
+- Exact next step: commit and push D-R4-1 on the current head, then inspect its Go/race/Windows checks while continuing D-R4-2 preparation.
+- Open question: whether a non-identical junction spelling of the exact same active cache should be accepted; current validation rejects alias-based overlaps unless the canonical base string is identical.
+- Last CI: run `48270779018` on `151143f` — Go/frontend PASS, targeted race PASS, static/vulnerability PASS, generated bindings PASS, browser contracts PASS, Android PASS, Wails Linux PASS, Wails Windows PASS; WebKit/iOS/darwin still queued at the last poll.
+- AGENTS.md checked: Read by task; Where code belongs; Architecture and data safety; Commands and generated files; Verification.
+
+
+### 2026-12-09 09:45 UTC state
+
+- Head SHA: `f8bddb44b5edd082418d0f34738b937869961785`; code item D-R4-1 committed. Run `48273784230` / job batch 347 is pending on this exact head.
+- Item: D-R4-1, validate and clean up cache roots without overlapping the active custom cache.
+- Done: nested and ancestor overlap checks; exact same base stays valid; cleanup retains unsafe overlapping journal records; regression tests and architecture note committed.
+- Left: run 347 verification before marking CL-10 T; D-R4-2 unreachable-volume retry semantics; D-R4-3 formatting gate; D-R4-4 budget waiter after limit decrease; then remaining V/X/A/C matrix rows.
+- Exact next step: inspect `removePendingCacheTree` and its errors, then make an offline-volume regression that runs cleanup six times and verifies marker/staging/root discovery after remount.
+- Last CI: run `48270779018` on `151143f` — Go/frontend, race, static, bindings, browser, Android, Linux and Windows PASS; WebKit/iOS/macOS cancelled by run 347. Run 347 `48273784230` pending.
+- Matrix: CL-10 remains P until the new nested-cache regression passes on CI.
+
+
+### 2026-12-09 09:55 UTC state
+
+- Head SHA: `d5e00c0c656eb3cbd7bd0fa298f1fcb56f36ff11`; code commit `D-R4-5: import strings for cache path comparison`; parent `3e91741d4b7c94869f15ffcc0e835e9fbac5a71e`.
+- Item: D-R4-5, minimal compile fix for D-R4-1.
+- Done: added `strings` to `internal/app/cache_location.go`; code diff was one insertion in one file; no production behavior beyond enabling the already-reviewed Windows case-fold branch; generated bindings untouched. The GitHub Contents API fast-forwarded this code commit.
+- Left: required CI on exact head `d5e00c0`. Reviewer requires both Tests and frontend build and Static and vulnerability analysis PASS before D-R4-5 closes; then D-R4-1 tests must be confirmed on that exact head. D-R4-2 remains queued until that gate passes.
+- Exact next step: locate the Actions run for `d5e00c0`, inspect Tests/frontend and Static first, continue other checks while they execute, and do not make another code push until both required jobs pass.
+- Last CI: run `48273784230` on `f8bddb4` — Tests/frontend, race, static/vulnerability, Android, Linux Wails and Windows Wails FAIL from the same `undefined: strings` compile error; Browser and Generated bindings PASS; WebKit/iOS/darwin cancelled. The new code SHA `d5e00c0` has been pushed; Actions API had not yet exposed a run at state capture.
+
+
+### D-R4-5 CLOSED — 2026-12-09 10:03 UTC
+
+- Fixed code head: `d5e00c0c656eb3cbd7bd0fa298f1fcb56f36ff11`; required run: `48275836171`.
+- **Tests and frontend build: PASS**. Steps `Typecheck frontend`, `Lint frontend`, `Test frontend with coverage`, `Build frontend`, `Run Go tests`, and `Run Go vet` all completed successfully. The Go test step reported `ok TDrive/backend/datadir`, so both D-R4-1 regressions ran and passed on the fixed head.
+- **Static and vulnerability analysis: PASS** on the same head. Generated bindings PASS; Android build PASS.
+- D-R4-5 is closed. D-R4-1's compile issue is corrected and its new app/datadir tests pass on this head.
+- Separate CI finding: Wails build (darwin/arm64) failed in `backend/media/TestOpenExternalImageFallsBackToBoundedPreviewWhenOriginalExceedsPixelLimit`: `thumbnail.GenerateLocal` rejected the fixture because the test lowered the shared budget to 8 MiB, below the native ImageIO sampled decoder's fixed 16 MiB encoded-buffer reservation. The failing step was the native cache/auth/media test suite; the test fixture will be raised to 32 MiB in a separate test-only fix. This is not the missing-import failure and does not invalidate D-R4-5's two required gates.
+- Run 348's race, browser, Linux, Windows, WebKit and iOS jobs were still running/queued at state capture; the macOS leg above failed and Android passed. Continue collecting the run ledger.
+
+### 2026-12-09 10:03 UTC state
+
+- Branch head before this log update: `bf83ea2304fa030fd9762d3c3c9635c2d4355a43`; exact code SHA verified: `d5e00c0c656eb3cbd7bd0fa298f1fcb56f36ff11`.
+- Item: D-R4-5 closed after the two required CI gates passed on the code head; D-R4-1's two new tests passed in `backend/datadir`.
+- Done: missing `strings` import committed; full test/frontend job PASS; static/vulnerability PASS; generated bindings PASS; Android PASS. Captured independent macOS external-image preview test fixture issue above.
+- Left: fix the macOS R2(b) test fixture without changing production code, collect the rest of run 348; then continue D-R4-2 test-first -> failing CI -> production fix -> passing CI. D-R4-3 formatting and D-R4-4 active limit decrease follow.
+- Exact next step: after the 10-minute code-push interval, push the one-line 8 MiB -> 32 MiB test-fixture correction and its state; then collect the resulting run before moving to D-R4-2.
+- Last CI: run `48275836171` on code head `d5e00c0` — Tests/frontend PASS; Static/vulnerability PASS; generated bindings PASS; Android PASS; macOS Wails FAIL only in the external-image fallback test budget fixture (8 MiB < native sampled decoder working set); race, browser, Linux, Windows in progress; WebKit/iOS queued.
+
+
+### 2026-12-09 10:18 UTC state
+
+- Session recovered at branch head `0c8cf548ff46e4fd38b1d923a4c31feb7a756b45`; re-read START-HERE, README, AGENTS.md, CONTRIBUTING.md, DIRECTIVE and last 20 commits. AGENTS.md checked: all.
+- Run 348 `48275836171` completed core gates: Tests/frontend PASS, Static/vulnerability PASS, race PASS, bindings PASS, browser PASS, Linux PASS, Android PASS. Windows Wails failed `TestValidateCacheBaseRejectsOverlapWithCurrentCustomCache/same_current_cache_remains_selectable`: Windows resolved path uses a short-name spelling, so string equality missed the same active directory. macOS Wails failed `TestOpenExternalImageFallsBackToBoundedPreviewWhenOriginalExceedsPixelLimit`: test budget 8 MiB was below ImageIO sampled decoder working set. iOS cancelled; WebKit queued; Windows Store skipped.
+- Recovered D-R4-2 draft is stashed separately. Current top fix is the run-348 Windows regression plus macOS fixture; code change uses `os.SameFile(rootInfo, activeInfo)` for active-root identity and gives the image fallback test 32 MiB headroom above current use.
+- Next: push these two small corrections with this handover; require the new CI run to compile and pass Tests/frontend + Static. Then return to D-R4-2 test-first (missing volume across six starts, retained journal + recovered staging root), as directed. No local Go toolchain; CI is the verification source.
+
+
+### 2026-12-09 10:30 UTC state
+
+- Code head `471817014700a03b85076eba3b9094818234beb7`; current item D-R4-2 test-first preparation. START-HERE, README, AGENTS.md, CONTRIBUTING.md, DIRECTIVE and last 20 commits checked; AGENTS.md checked: all.
+- Run 349 `48280084965`: Tests/frontend PASS (Go tests + Go vet); Static/vulnerability PASS; targeted race PASS; bindings PASS; browser PASS; Android PASS. Windows and macOS native cache/auth/media tests PASS; Linux, Windows and macOS packaging still running; WebKit and iOS queued.
+- D-R4-2 test-only patch is local in `backend/datadir/datadir_test.go`: unavailable-volume record remains at zero attempts, six offline-start iterations preserve staged mount data for remount, and permanent invalid-root failures still hit the five-attempt bound. `git diff --check` passes; diff is one test file, 80 additions / 11 deletions; no truncation marker.
+- Next: let run 349 finish without cancelling platform checks; then push D-R4-2 test-only with its own failing CI evidence. Production cleanup fix and architecture/matrix update remain separate and unpushed.
+
+
+### Run 349 (48280084965) — final observed ledger, 2026-12-09 10:34 UTC
+
+Run URL: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48280084965
+Head: `471817014700a03b85076eba3b9094818234beb7`.
+
+| Job | Result |
+|---|---|
+| Tests and frontend build | success |
+| Generated bindings | success |
+| Browser frontend contracts | success |
+| Android build (arm64-v8a) | success |
+| WebKit media contracts | QUEUED |
+| Static and vulnerability analysis | success |
+| Targeted race detector | success |
+| Wails build (linux/amd64) | success |
+| iOS build (simulator bundle + device archive) | QUEUED |
+| Wails build (darwin/arm64) | success |
+| Wails build (windows/amd64) | success |
+| Windows Store sideload package | skipped |
+
+- Core verification on this exact head: Tests/frontend PASS (frontend typecheck, lint, coverage, build, Go tests, Go vet); Static/vulnerability PASS; targeted race PASS; generated bindings PASS; browser contracts PASS; Android PASS; Linux Wails PASS; Windows Wails PASS; macOS Wails PASS.
+- The D-R4-1 Windows exact-active-cache regression passes in the Windows native cache/auth/media step. The adjusted external-image bounded-preview test passes in the macOS native cache/auth/media step; macOS media cache invalidation and signing-isolation checks also pass.
+- WebKit and iOS remain QUEUED at this snapshot. They are not reported as passes; retain their queued state and allow the reviewer to rerun dropped macOS legs if a new code push supersedes this run.
+
+
+### 2026-12-09 10:38 UTC state
+
+- Test-only code head: `b564daf32b1786a927e05eed9ca2acc44ab48198`; parent `05637594fade54eccbf59718ec6158923546a1f9`.
+- Item: D-R4-2 test-first reproduction. The single code commit changes only `backend/datadir/datadir_test.go`: existing missing-volume test now requires no error and zero attempts; adds six offline-start/remount/staging-root regression; preserves five-attempt expiry for permanent invalid-root failures. No production cleanup changes included.
+- Evidence rationale: without D-R4-2, `removePendingCacheTree` wraps missing-base `os.ErrNotExist`; cleanup currently increments `Attempts`, returns an error and drops the record after five starts. The new test expects six calls to retain a zero-attempt journal, then recover the staged bytes/root after remount. `git diff --check` passed; file size 95,255 bytes; no truncation marker.
+- CI: run for `b564daf` pending Actions indexing. Await both Tests/frontend (expected datadir red) and Static/vulnerability before applying production fix. No other code pushed.
+- Previous run 349 `48280084965` on `4718170`: Tests/frontend, Static, race, bindings, browser, Android, Linux, Windows and macOS Wails PASS; WebKit and iOS were queued and may be cancelled by this test-first push.
+
+
+### D-R4-2 test-first evidence and fix — 2026-12-09 10:48 UTC
+
+- Test-only code head: `b564daf32b1786a927e05eed9ca2acc44ab48198`; CI run: [48282780276](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48282780276).
+- **Observed red is specific to D-R4-2.** Tests/frontend failed `Run Go tests` in `backend/datadir` at `TestCleanupPendingCacheLocationsRetainsUnavailableVolume` and `TestCacheCleanupKeepsMissingVolumeUntilMountRecovery`; both showed cleanup treating missing previous base as attempt 1/5 and returning an error. Targeted race detector failed the same two datadir tests. Linux, Windows and macOS native cache/auth/media steps also failed the same two tests. The permanent-invalid-root retry test passed, confirming five-attempt expiry remains independently covered.
+- **Static and vulnerability analysis: PASS** on the test-only head (staticcheck and govulncheck completed). Generated bindings, browser contracts and Android passed; WebKit and iOS were cancelled/queued when subsequent changes replaced the head.
+- Production fix code commit: `68f3a7430adf74f9d554d18f8340fb1832c01948` (parent `f3e4370cb4383294ba7e6b38afd2f320718c6542`). `removePendingCacheTree` now wraps only `os.OpenRoot(target.Base)` `os.ErrNotExist` with `errUnavailableCacheCleanupBase`; cleanup retains that record with zero retries and logs one warning per cleanup pass. Marker-not-found, marker-mismatch, invalid-child and other errors still take the bounded retry path. This keeps recovery staging discoverable after remount.
+- Supporting docs updated in `docs/architecture/cache-storage.md`. SPEC-MATRIX CL-10 is now T based on run 349; CL-14/CL-15 remain P until the fix is green on its own CI head. Counts now T 27 / U 10 / P 15 / M 9 / C 2.
+- **Run 351:** `48284494808` queued on exact fix code head `68f3a74`. Required next gate: Tests/frontend (both offline-volume tests PASS) and Static/vulnerability PASS. Do not mark CL-14/15 T until these pass.
+
+### 2026-12-09 10:48 UTC state
+
+- Branch head before this log-only append: `68f3a7430adf74f9d554d18f8340fb1832c01948`; D-R4-2 production fix pushed after test-first run 350.
+- Done: isolated regression committed and recorded red on Linux/Windows/macOS, main Go suite and race suite; static compile/analyzers green; production sentinel and zero-attempt retention fix committed with architecture note and CL-10 matrix evidence.
+- Left: run 351 verification on the exact fix head; then mark CL-14/CL-15 T only after both tests pass. D-R4-3 formatting and D-R4-4 limit-decrease waiter remain next in queue.
+- Last CI: run 350 `48282780276` on `b564daf` — Tests/frontend FAIL only in the two new missing-volume tests; Static/vulnerability PASS; race FAIL same two tests; Linux/Windows/macOS native cache suites FAIL same tests; Android, bindings, browser PASS; WebKit/iOS cancelled or queued.
+
+
+## D-R4-2: DONE 2026-12-09 11:02 UTC 68f3a7430adf74f9d554d18f8340fb1832c01948
+
+- Test-first commit: `b564daf32b1786a927e05eed9ca2acc44ab48198`; observed red: run [48282780276](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48282780276). Tests/frontend and race failed the two offline-volume tests; Linux, Windows and macOS native cache suites reproduced them. Permanent-invalid-root retry test passed.
+- Fix commit: `68f3a7430adf74f9d554d18f8340fb1832c01948`; exact verification: run [48284494808](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48284494808). Tests/frontend PASS including `ok TDrive/backend/datadir`; Static/vulnerability PASS; targeted race PASS; Linux Wails PASS; Windows Wails PASS; Android PASS; generated bindings PASS; browser contracts PASS. macOS Wails and iOS were still running; WebKit queued at state capture.
+- Fix wraps only an unavailable `os.OpenRoot(target.Base)` with `errUnavailableCacheCleanupBase`. Cleanup preserves that journal record with zero retry increments and emits one warning per cleanup pass. Marker errors, invalid cache children and all other failures retain bounded retry behavior.
+- Regression protects six offline cleanup starts, the staged file bytes after remount, and the staging-root lookup for drive 7. The permanent invalid-root test preserves five-attempt expiry.
+- Updated `.review/SPEC-MATRIX.md`: CL-14 and CL-15 are T; CL-15 evidence is intentionally limited to staged-byte retention and root discoverability, not end-to-end coordinator replay. Counts: T 29 / U 10 / P 13 / M 9 / C 2.
+
+### 2026-12-09 11:02 UTC state
+
+- Current branch head before this log/matrix-only commit: `616f4f8f440d50f8e52ec18b64db226bd34519dc`; D-R4-2 fix code head remains `68f3a7430adf74f9d554d18f8340fb1832c01948`. AGENTS.md checked: task row, Where code belongs, Architecture and data safety, Commands and generated files, Verification; TESTING.md reviewed.
+- Item: D-R4-2 closed on run 351 core gates; CL-14/CL-15 matrix evidence updated.
+- Done: test-first failure captured, narrowly scoped offline-base sentinel fix, exact-head main/static/race/Linux/Windows verification. No new code in this commit.
+- Left: collect remaining run 351 macOS Wails, iOS and WebKit outcomes; then D-R4-3 (manual gofmt cleanup in five identified files), followed by D-R4-4 waiting-reservation behavior. D-R4-3 static-analysis output must be checked for gofmt diffs after its code push.
+- Exact next step: inspect all five identified files against gofmt style and prepare a formatting-only batch; do not hand-edit generated bindings. Recheck DIRECTIVE and AGENTS before the next code commit.
+- Last CI: run `48284494808` on `68f3a74` — Tests/frontend PASS, Static/vulnerability PASS, race PASS, Linux PASS, Windows PASS, Android PASS, bindings PASS, browser PASS; macOS Wails and iOS in progress; WebKit queued.
+
+
+### 2026-12-09 11:11:51.588 UTC state
+
+- D-R4-3 formatting-only code commit: `96bdf0e988e7a55f78b7128b85092ed739a8b6d3`; branch parent before this push: `4492d321e2802bc67e8cb5b023bf1b2842f3eaf6`. Matrix RV-31 moved to U pending exact-head CI. AGENTS.md checked: Commands and generated files + Verification; TESTING.md reviewed earlier in this item.
+- Scope: five reviewed Go files only. Corrected Effective literal alignment, duplicate blank lines, relative-path continue indentation, cache-cleanup error-var alignment, and two single-line if blocks. No behavior changes or generated bindings.
+- Local checks: `git diff --check` PASS; diff 5 files, 14 insertions / 13 deletions. No local gofmt/Go toolchain available; no compile claim.
+- Previous run 351 `48284494808` on `68f3a74`: Tests/frontend, Static/vulnerability, race, Linux, Windows, Android, bindings, browser and iOS PASS; macOS Wails was building and WebKit queued when this formatting push was prepared.
+- Exact next step: inspect the workflow run for the D-R4-3 branch tip; wait for Static/vulnerability and Tests/frontend on that code-containing head, then inspect the static log for any gofmt diffs. Only after that gate proceed to D-R4-4.
+
+
+### 2026-12-09 11:18:06.356 UTC state
+
+- Code head `518578054d8cb93c743c8c199a42636b88669efc` (`D-R4-3: guard reviewed files against gofmt drift`); exact CI run: `48289539830`.
+- Item: D-R4-3. Added `gofmt_test.go` with `TestReviewedGoFilesRemainGofmtClean`, comparing each reviewed file with `go/format.Source`. Formatting-only corrections are in the preceding `96bdf0e` commit; this code commit provides an executable CI guard. This test would reject the pre-format contents of the five files.
+- Done so far on run 352: Generated bindings PASS; Linux and Windows native cache/auth/media test steps PASS. Other jobs are still in progress/queued; main Go tests have not started yet. Exact current job ledger:
+
+| Tests and frontend build | IN_PROGRESS |
+| WebKit media contracts | QUEUED |
+| Generated bindings | success |
+| Targeted race detector | IN_PROGRESS |
+| Android build (arm64-v8a) | IN_PROGRESS |
+| Wails build (darwin/arm64) | QUEUED |
+| Wails build (linux/amd64) | IN_PROGRESS |
+| Static and vulnerability analysis | IN_PROGRESS |
+| Browser frontend contracts | IN_PROGRESS |
+| iOS build (simulator bundle + device archive) | QUEUED |
+| Wails build (windows/amd64) | IN_PROGRESS |
+- Left: wait for Tests/frontend (including `TestReviewedGoFilesRemainGofmtClean`) and Static/vulnerability on this exact head. Inspect the Static job log for formatter output. RV-31 stays U until the exact-head gate passes.
+- Exact next step: keep polling run `48289539830`; after required gates pass, append final RV-31 evidence and then start D-R4-4 test-first. No further code push before both compile gates pass.
+
+
+### 2026-12-09 11:29:43.231 UTC state
+
+- D-R4-3 formatting correction code commit is this head; prior head `0590025aa1b5900ca213552c69e19e4dfce89d7e` was tested in run `48289539830` (run 352).
+- Run 352: Static/vulnerability PASS; Generated bindings, browser, Android, Linux Wails and Windows Wails PASS. Tests/frontend FAIL and targeted race FAIL only because `TestReviewedGoFilesRemainGofmtClean` found three remaining gofmt differences: missing top-level blank line before `ResolveFromFile`; unaligned `CacheCleanupTarget` fields; and excess alignment spaces on `Service.uploadOnce` / `Service.uploadSem`. The other two audited Go files passed.
+- This code commit corrects exactly those three formatting differences. The formatter regression remains in `gofmt_test.go`; no behavior or generated bindings changed. AGENTS.md checked: Commands and generated files + Verification.
+- Exact next step: inspect the new CI run on this formatting-fix head; require Tests/frontend (including all five formatter subtests) and Static/vulnerability PASS before marking RV-31 T or starting D-R4-4.
+
+
+### 2026-12-09 11:40:21.285 UTC state
+
+- D-R4-3 diagnostic code commit: `24e18264797d5930a69d1809903dd1fa7c595e8a`; parent `0722aa3997a4166590b9f2dc04e87894c65a9dc9`. Added source-vs-Go-1.26 formatter context to `TestReviewedGoFilesRemainGofmtClean`; assertion remains strict and no production code or generated bindings changed.
+- Previous run 354 `48291966039` on `0722aa3`: Tests/frontend FAIL and race FAIL only because `internal/app/cache_location.go` remains not gofmt-clean; the other four reviewed files pass. Static/vulnerability PASS; browser PASS; Android PASS; Windows PASS; generated bindings PASS. Linux Wails and iOS still running; macOS Wails and WebKit queued.
+- D-R4-3 remains open; RV-31 stays U. The current guard will print the first source/gofmt line context for the remaining file on this exact code head.
+- Exact next step: inspect the new run for `24e1826`; read the new mismatch context and apply only the remaining Go 1.26 whitespace correction. After Tests/frontend + Static PASS, mark RV-31 T and proceed to D-R4-4 test-first.
+
+
+### 2026-12-09 11:50 UTC state
+
+- Current branch head `f64835f245afb5e95cdb30bfa68cbd26168cd879`; item D-R4-3 formatter gate. AGENTS.md checked: Commands and generated files + Verification.
+- Run 354 `48291966039` on code head `0722aa3997a4166590b9f2dc04e87894c65a9dc9`: Tests/frontend FAIL and race FAIL solely because `TestReviewedGoFilesRemainGofmtClean` reports `internal/app/cache_location.go` not gofmt-clean; the other four reviewed files pass. Static/vulnerability PASS; browser PASS; generated bindings PASS; Android PASS; Linux PASS; Windows PASS; WebKit PASS; iOS PASS; macOS Wails in progress.
+- A diagnostic test update exists as commit `24e18264797d5930a69d1809903dd1fa7c595e8a`, but its preceding final ref update landed on the `[skip ci]` state commit, so no workflow run was triggered for that intermediate code commit. No verification is claimed for `24e1826`.
+- Left: make a new code push that runs the formatter diagnostic on its exact head. The prepared version logs Go `runtime.Version()` and quoted source/gofmt line context. Then apply only the remaining internal/app formatting correction; RV-31 remains U.
+- Exact next step: push diagnostic test commit `9b09b6a9595027e51a31cbfad00a2c5a1b802dd5` (rebased onto any newer branch head if needed), confirm Actions run for that exact SHA, append its run ID and continue.
+
+
+### 2026-12-09 11:54:53.863 UTC state
+
+- D-R4-3 diagnostic code commit: `762d71dbec58bbd8d419c20724eeea03034e6593`, parent `a7c6630a93a03e847dec11c97fc77b5fb1f1cefa`. It adds `runtime.Version()` and byte-quoted source/gofmt mismatch output to `TestReviewedGoFilesRemainGofmtClean`; strict comparison remains unchanged and no production code or generated bindings are changed.
+- This handover is the next commit in the same branch push; code diff is `gofmt_test.go` only. The diagnostic exists because run 354 `48291966039` on `0722aa3` failed Tests/frontend and race solely for `internal/app/cache_location.go`; other four files passed. Static/vulnerability, bindings, browser, WebKit, Android, Linux, Windows and iOS passed; macOS Wails was still running at last check.
+- Left: inspect the exact-head Actions run, read the quoted Go 1.26 mismatch, apply only the remaining formatting correction, then require Tests/frontend and Static PASS before RV-31 becomes T. D-R4-4 stays queued.
+- Exact next step: finish this push with the append-only handover and inspect the new run ID. State GO; AGENTS.md and CONTRIBUTING.md, START-HERE, README and DIRECTIVE checked.
+
+
+### 2026-12-09 12:05:24.431 UTC state
+
+- D-R4-3 final formatting correction code commit: `b229efa1740e36a5d9026b0017d0f4ff2fb1215c`; parent `732bacbb92aa90576931195f15adfcc42dd01c42`. Run 356 `48296248578` on prior head `732bacb` exposed the exact Go 1.26.11 mismatch: in `internal/app/cache_location.go`, gofmt inserts a standalone `//` between the `ensureCacheVolumeMarker` doc comment and `//lint:ignore U1000`. The other four reviewed files passed the strict formatter subtests.
+- Correction is one blank comment line only. No runtime behavior, imports, generated bindings or other files changed. Tests/frontend and race on run 356 failed only at this formatter guard; Static/vulnerability PASS; Generated bindings PASS; Android PASS; Windows PASS; browser PASS. Linux AppImage and iOS/macOS/WebKit legs were still running/queued at last snapshot.
+- Left: verify this exact head with Tests/frontend (including all five formatter subtests) and Static/vulnerability. If they pass, mark RV-31 T with run evidence and proceed to D-R4-4 test-first. D-R4-4 remains read-only/prepared; no changes yet.
+- AGENTS.md/CONTRIBUTING.md, START-HERE/README and current DIRECTIVE checked before push; State GO. Exact next step: wait for the new run on this branch tip, inspect Tests and Static, then close D-R4-3 only if all five subtests pass.
+
+
+### 2026-12-09 12:16 UTC state
+
+- Session recovery: branch `feature/configurable-cache-location` clean and rebased; current head `9f9bfac4f96bc31b1bdd4894ac746aa4e6a80757`. AGENTS.md checked: all; START-HERE, CONTRIBUTING, DIRECTIVE, README, latest AGENT-LOG and REVIEW checked.
+- Recovered item: D-R4-3 formatter gate. Run 365 `48298038952` on this exact head: Tests/frontend PASS, Static/vulnerability PASS, race PASS, generated bindings PASS, browser PASS, Android PASS; Windows Wails FAIL in `TestCoordinatorBoundsAdmittedAndConcurrentOperations`; Linux Wails, darwin, iOS and WebKit pending.
+- Done: final Go 1.26 formatter correction is code commit `b229efa1740e36a5d9026b0017d0f4ff2fb1215c`; the required formatter test and compile gates pass on run 365. D-R4-2 is previously recorded complete.
+- Left: capture the final run-365 ledger and diagnose the Windows mountwrite timeout; do not move to D-R4-4 until the red job is resolved or independently established as a flake.
+- Exact next step: inspect the Windows test's timeout boundary and recent run history; adjust only if supported by the evidence, then run the exact-head CI compile/tests gate. No open owner question.
+
+
+### 2026-12-09 12:21 UTC state
+
+- Branch: `feature/configurable-cache-location`, remote head `4f4f4abb021ae813491b71b1acb92dc1c81bc43d`; local work is limited to an uncommitted test-only edit in `backend/mountwrite/coordinator_test.go`. AGENTS task row, TESTING.md, and transfers-and-mounts architecture guide checked.
+- CI run 365 `48298038952` on `9f9bfac`: Tests/frontend, Static/vulnerability, race, bindings, browser, Android and Linux Wails PASS; Windows Wails FAIL in `TestCoordinatorBoundsAdmittedAndConcurrentOperations`; darwin, iOS and WebKit remain pending.
+- Bug hunt: the same Windows daemon/mount step passed in run `48280084965`; run 365 shows context deadline cancellation at 10.26s. The test starts its 10s context before file-backed SQLite schema and staging setup. The prepared test-only correction uses `t.Context()` for setup and a 30s bounded hang guard only for the concurrency assertions; all admission/concurrency assertions remain unchanged.
+- Left: re-read AGENTS.md Commands/Verification and current DIRECTIVE, then push this single-file test correction and inspect Static, Tests/frontend and the Windows test result on the exact new head.
+- Exact next step: run the required pre-push instruction checks, verify the patch/diff, commit and push once; no product behavior or generated bindings changed.
+
+
+### 2026-12-09 12:24 UTC state
+
+- Current head: `01b2aa1e2cd0a1ceb4ba69616a6a169bfe1ae1d0` on `feature/configurable-cache-location`; tree contains only the test-only timeout adjustment in `backend/mountwrite/coordinator_test.go` above the session-start and CI-diagnosis log commits. Working tree clean after syncing the session.
+- Code commit `01b2aa1` moves the operation timeout to after file-backed SQLite and staging setup, uses `t.Context()` and a 30s hang guard. Admission and concurrency assertions were not weakened.
+- CI run 367 `48301164070` is indexed against this exact SHA (created 12:23:57 UTC, currently pending); the immediate check lookup had not yet exposed job results. Prior run 365 `48298038952` on `9f9bfac` passed Tests/frontend, Static/vulnerability, race, bindings, browser, Android and Linux Wails; Windows Wails failed the old 10s test; darwin, iOS and WebKit were pending at last poll.
+- Left: wait for Static/vulnerability and Tests/frontend on exact head `01b2aa1`; inspect Windows daemon/mount tests for this run and record final platform ledger.
+- Exact next step: poll run 367, wait for both mandatory compile/test gates before any further code push; no owner question and no PR status action.
+
+
+### Bug hunt D-R4-3
+
+- Five-file formatter guard: run 367 `48301164070` on exact code SHA `01b2aa1e2cd0a1ceb4ba69616a6a169bfe1ae1d0` passes Tests and frontend build (including `TestReviewedGoFilesRemainGofmtClean`) and Static/vulnerability. Static log has no formatter diagnostics. RV-31 is now T.
+- The previous failing Go 1.26.11 mismatch was isolated to a standalone `//` required between the `ensureCacheVolumeMarker` doc comment and `//lint:ignore U1000` in `internal/app/cache_location.go`; the correction was formatting-only. The other four reviewed files had already passed the guard.
+- CI red follow-up: run 365 exposed the unrelated Windows timeout in `TestCoordinatorBoundsAdmittedAndConcurrentOperations`; the same Windows daemon/mount step passed in run 352. The test's 10-second context had included file-backed setup; commit `01b2aa1` starts a 30-second hang guard after setup and retains all admission/concurrency assertions. Run 367 Windows step 9 passes.
+
+## D-R4-3: DONE 2026-12-09 12:31 UTC 01b2aa1e2cd0a1ceb4ba69616a6a169bfe1ae1d0
+
+- Run 367 `48301164070` on this code SHA: Tests and frontend build PASS; Static and vulnerability analysis PASS. The Windows daemon/mount/folder-download step also PASS; Windows job remains in its app-build steps. Browser contracts, Android and generated bindings PASS. Linux Wails and race detector remain in progress; darwin, iOS and WebKit are queued.
+- All five gofmt-guarded files pass; no production behavior or generated bindings changed by the formatter correction. RV-31 -> T.
+
+### 2026-12-09 12:31 UTC state
+
+- Head before this log/matrix-only commit: `79fa792db9f16c5302e5de637a3ed2739b15195d`; verified code head `01b2aa1e2cd0a1ceb4ba69616a6a169bfe1ae1d0`. Branch: `feature/configurable-cache-location`.
+- Done: D-R4-3 is closed on run 367 `48301164070`; RV-31 is T. Tests/frontend and Static/vulnerability PASS on exact code SHA; Windows daemon/mount test step PASS. Browser, Android and generated bindings PASS; no failures.
+- Left: D-R4-4 (lowered memory limit while a reservation waits), test-first. Run 367's Windows app build, Linux Wails, race, darwin, iOS and WebKit legs remain to be recorded.
+- Exact next step: re-read the AGENTS.md memory-budget task row and relevant architecture note; inspect `backend/memorylimit/budget.go` and its tests; add only a failing regression test for a waiter that still fits the floor-adjusted maximum, push it separately, and wait for the exact-head run before changing production code. State GO; no owner question; no PR status action.
+
+
+### 2026-12-09 12:36 UTC state
+
+- Branch: `feature/configurable-cache-location`; current remote head before this commit `66533a962dad9525745df263664bc1841d45b5f6`. Local session rebased to that head and clean. Current directive remains GO; no newer REVIEW.md entries than the 10:08 UTC review were found. AGENTS.md, TESTING.md, DIRECTIVE, REVIEW, architecture index, transfers-and-mounts working-set section, Gallery budget section, `backend/memorylimit/budget.go` and `budget_test.go` re-read.
+- Done: D-R4-3 completed on code SHA `01b2aa1e2cd0a1ceb4ba69616a6a169bfe1ae1d0`, run 367 `48301164070`; Tests/frontend, Static/vulnerability, race, Windows, Linux, Android, browser, and Generated bindings PASS. Darwin, iOS and WebKit remain queued.
+- Active: D-R4-4, test-first. Current implementation re-checks `bytes > b.limit` on each wake, so a request admitted to wait at limit 100 returns `ErrReservationTooLarge` after `SetLimit(50)`. Proposed test keeps the original 60-byte waiter pending, confirms a new 51-byte request at limit 50 is still rejected, then raises the limit and releases the existing 80-byte hold to admit the old waiter.
+- Left: run this test-only commit through exact-head CI and verify it fails for the described reason while Static/vulnerability passes; do not change `budget.go` until the failing test result is recorded.
+- Exact next step: inspect the new run for `TestBudgetWaiterSurvivesLimitDecreaseWithinStartingLimit`; after the failure and Static compile gate are recorded, make the smallest production fix and run the same test green. No owner question; no PR-level action.
+
+
+### 2026-12-09 12:44 UTC state
+
+- Head: `e45aef9a5daa63952d3adfa0c229f471c4419ff8` on `feature/configurable-cache-location`; clean/rebased. AGENTS.md: all; START-HERE, CONTRIBUTING, DIRECTIVE, README, REVIEW and TESTING read; D-R4-4 task row and memory-budget/transfer architecture rechecked.
+- D-R4-4 test-only commit `113581c8cf5b068e19fe45a6c209ebb490654190` is included in current head `e45aef9a5daa63952d3adfa0c229f471c4419ff8`; current directive GO.
+- Run 368 `48303540066` cancelled wholesale when reviewer commit superseded it. Run 369 `48303828901` also cancelled at 12:43:04 UTC: Tests/frontend had just started `go test` while downloading `golang.org/x/term`; Static had begun `staticcheck`. Neither produced a test result or compile-gate result; no failure/pass is claimed.
+- Done: deterministic regression is pushed; it asserts existing waiter stays pending after 100→50 limit reduction, a new 51-byte request still fails at 50, and the old waiter succeeds after capacity/limit recover.
+- Left: get reviewer/owner to permit a CI execution that is not cancelled, or another supported way to run the exact Go test + Static compile gate; do not change `budget.go` until the expected failure and compile gate are evidenced. Phase W remains next, per directive.
+- Exact next step: inspect for a reviewer-scheduled workflow run on this same code tree; otherwise append a QUESTION about repeated cancellation and continue independent read-only analysis. Open question: who/what cancelled run 369? No PR-level actions taken.
+
+
+### 2026-12-09 12:52 UTC state
+
+- Head before push: `357809c99301feec761c6a7a3fe5704840fae086`; item D-R4-4, test-first batch commit 2/4. AGENTS.md Commands and generated files + Verification rechecked; current DIRECTIVE remains GO.
+- Added a cancellation regression: an existing 60-byte waiter must remain queued through a 100→50 limit reduction, then settle with context.Canceled when its context is canceled, with no reservation leak.
+- D-R4-4 remains unverified: runs 368/369 were cancelled by newer reviewer commits before Go tests / Static compilation; no test failure or compile pass is claimed. CI batch: code commit 1/4 is `113581c`; this commit is 2/4 and carries [skip ci].
+- Exact next step: add the distinct boundary test for a new request created after the limit reduction, then the fourth code commit in the batch will run CI on all D-R4-4 regression tests. No owner question; no PR-level actions.
+
+
+### 2026-12-09 12:53 UTC state
+
+- Head before this log push: `357809c99301feec761c6a7a3fe5704840fae086`; branch fetched/rebased and clean. AGENTS.md checked: all; START-HERE, README, DIRECTIVE, REVIEW, CONTRIBUTING and TESTING checked.
+- D-R4-4 test-first commit `113581c8cf5b068e19fe45a6c209ebb490654190` remains in history; regression test is pushed but has no execution result. Runs 368 `48303540066` and 369 `48303828901` were reviewer-cancelled before Go tests / Static completed.
+- Owner CI budget confirmed: current code batch is 1/4; next three code commits must end `[skip ci]`; the fourth triggers one workflow run. Reviewer-only commits do not count.
+- Done: D-R4-4 source/test analysis; Phase W write-path inventory read-only review started. Left: minimal Reserve admission-limit fix, then W-harness and W-B1 test-first work.
+- Exact next step: commit D-R4-4 fix as code commit 2/4 with `[skip ci]`; no CI result exists for the test yet. No PR-level actions taken.
 
 
 ### 2026-12-09 12:56 UTC state
 
-- Head before code commit: `c6d16b818a4ddc40b150ce2af195ab3b3f85debe`; clean/rebased on `feature/configurable-cache-location`. AGENTS.md Commands/generated files + Verification rechecked; DIRECTIVE GO; D-R4-4 remains the active queue item.
-- Code batch: `113581c` regression + `3d7994b` cancellation regression are commits 1/4 and 2/4; this Reserve admission fix is 3/4 and carries `[skip ci]`. CI runs 368/369 were reviewer-cancelled before Go tests or Static completed.
-- Done in this commit: `Reserve` rejects only against the limit captured under lock at admission; an accepted waiter remains pending after later `SetLimit` reductions, subject to context cancellation. Transfer architecture note documents the contract.
-- Left: run the D-R4-4 regression tests and Static in the one CI workflow triggered by code commit 4/4; no D-R4-4 pass/fail is claimed until then.
-- Exact next step: implement the Phase W harness-first test-only commit as 4/4 (no `[skip ci]`) and inspect the single resulting batch run. The branch head before this push is `c6d16b8`; PR status untouched.
+- Head before this log repair: `69293427352335c25e6b406df9aa026b51cbf526`; the complete prior AGENT-LOG history from parent `c6d16b8` is restored below this entry, preserving the append-only log.
+- D-R4-4 code batch: regression `113581c` and cancellation test `3d7994b` are commits 1/4 and 2/4; Reserve admission fix `6929342` is commit 3/4 with `[skip ci]`. No D-R4-4 CI result yet; runs 368/369 were cancelled before Go tests and Static completed.
+- Fix: `Reserve` checks `ErrReservationTooLarge` once against the limit under lock at admission; later reductions preserve existing waiters. `docs/architecture/transfers-and-mounts.md` now records this behavior.
+- Left: W-harness first commit is code 4/4 and will trigger the one allowed batch workflow; verify D-R4-4 regression tests and Static on that run. Directive is GO; no PR-level actions taken.
