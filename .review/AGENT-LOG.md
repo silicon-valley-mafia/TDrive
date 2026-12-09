@@ -2585,3 +2585,13 @@ Next item: Phase F1 backend URL preflight. Read URL downloader service/API owner
 - `Could not access URL`
 - `File is too large`
 - `Type unknown`
+
+
+### 2026-12-09 21:18 UTC state
+
+- Exact-head run `48407072354` on `3dbcf12862d14c84a48f335f1093befa9e4ee11c` has two confirmed code-related failures:
+  1. `Tests and frontend build` job `148672133273`: TypeScript + svelte-check PASS (0 errors, 0 warnings); ESLint fails only at `UrlImportModal.svelte:20:27` with `svelte/prefer-svelte-reactivity` because `requestedURLs` is a mutable built-in Set. Fix by importing `SvelteSet` from `svelte/reactivity` and constructing `new SvelteSet<string>()`.
+  2. `Generated bindings` job `148672133288`: CI successfully ran `wails3 generate bindings -clean=true -ts -i`; committed bindings are stale. Exact CI diff adds exports/types in `frontend/bindings/TDrive/backend/services/file/index.ts` and `models.ts`, plus `BeginURLImportPreflight`, `EndURLImportPreflight`, and `ResolveURLImports` in `frontend/bindings/TDrive/internal/app/app.ts`. Use the exact generator-produced diff; never hand-invent or hand-edit generated output. No local wails3 shell is exposed in this session.
+- Other run `48407072354` lanes still active/queued at 21:18 UTC: Browser, Windows, Linux, static/vulnerability, targeted race, Android in progress; Darwin, iOS, WebKit queued. No results claimed for them yet.
+- Latest REVIEW tail re-read; no new DEFECT beyond 19:16 UTC sign-off. DIRECTIVE State GO. The previous 21:15 state logged the new UI strings.
+- Exact next step: after the 10-minute code-push interval from commit `3dbcf128` (not before `2026-12-09 21:25:35 UTC`), code commit 1/4 of the next batch fixes the lint issue using `SvelteSet` and applies the exact 3-file generator diff from run `48407072354`; ensure the commit contains no unrelated binding changes. Next add UI tests for the invalid/inaccessible states and parser-visible malformed URL behavior, then rerun the code4 failure and add any further regression fixes in the same batch.
