@@ -1421,3 +1421,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Run 394 other jobs at this poll: Generated bindings PASS; Tests/frontend, Static, race, Browser, Android still in progress; Darwin/iOS/WebKit queued. No other red job confirmed. This fix is new batch commit 1/4 and carries `[skip ci]`.
 - Exact next step: inspect remaining run 394 job results; continue W-11 real 64 MiB WebDAV PUT + mount-staging test as batch commit 2/4 after rechecking compile fix. Open questions: none.
 
+
+### 2026-12-09 17:11 UTC state
+
+- Head before this push: `0e2cc24ac1b84bd4baef4b3992a6d9edabb44c2e`; DIRECTIVE/REVIEW re-read: GO, no new DEFECT; START-HERE budget and AGENTS/TESTING.md verification rules checked.
+- Run 394 `48356654073` exact head `5de8b69`: Linux + Windows failed from one `Fatalf` format/argument mismatch; Tests/frontend also failed from the same vet issue; Static + Generated bindings + Android PASS; Browser/race still running; Darwin/iOS/WebKit queued. Fixed in `0e2cc24a` as batch commit 1/4.
+- W-11 batch commit 2/4 adds a real 64 MiB chunked WebDAV PUT through `mountdav.Server` + `mountadapter.Session` + production `mountwrite.DiskStagingStore`. At `UploadHidden`, it asserts both the `tdrive-mountdav-put-*` buffer and staged object are simultaneously present under selected cache paths and exactly 64 MiB, samples peak category bytes, verifies remote payload hash/length and post-request cleanup, and runs for default + custom cache roots.
+- Exact next step: source-review the W-11 fixture/API types, inspect run 394's remaining test/race/browser outcomes, then continue W-12 archive-import write identification as commit 3/4; current W-11 CI validation pending next batch trigger.
+

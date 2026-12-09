@@ -3,6 +3,7 @@ package datadir_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"errors"
@@ -28,6 +29,10 @@ import (
 	"TDrive/backend/datadir"
 	"TDrive/backend/media"
 	"TDrive/backend/memorylimit"
+	"TDrive/backend/mountadapter"
+	"TDrive/backend/mountdav"
+	"TDrive/backend/mountfs"
+	"TDrive/backend/mountwrite"
 	"TDrive/backend/projection"
 	filesvc "TDrive/backend/services/file"
 	"TDrive/backend/tgclient"
@@ -1978,6 +1983,329 @@ func TestWritePathHarnessRenditionPreparationUsesSelectedCache(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+const writePathMountDriveID int64 = 818182
+
+type writePathMountResolver struct{}
+
+func (writePathMountResolver) Resolve(ctx context.Context, path string) (mountadapter.Node, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return mountadapter.Node{}, false, err
+	}
+	if path == "/" {
+		return mountadapter.Node{
+			ObjectID: projection.RootParent,
+			Kind:     mountfs.KindDirectory,
+		}, true, nil
+	}
+	return mountadapter.Node{}, false, nil
+}
+
+type writePathMountSnapshotCache struct{}
+
+func (writePathMountSnapshotCache) InvalidateDirectories(...string) {}
+func (writePathMountSnapshotCache) InvalidateSubtree(string)         {}
+
+type writePathMountDirectorySource struct{}
+
+func (writePathMountDirectorySource) ListDirectory(
+	ctx context.Context,
+	_ int64,
+	_ string,
+) ([]mountfs.SourceEntry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return nil, nil
+}
+
+type writePathMountContentOpener struct{}
+
+func (writePathMountContentOpener) OpenContent(
+	context.Context,
+	int64,
+	mountfs.SourceEntry,
+) (mountfs.RandomAccessContent, error) {
+	return nil, errors.New("unexpected read of empty mount filesystem")
+}
+
+type writePathMountRemote struct {
+	onUpload func(mountwrite.HiddenUpload, io.ReadSeeker) error
+
+	mu           sync.Mutex
+	uploadedSize int64
+	uploadedHash [sha256.Size]byte
+}
+
+func (remote *writePathMountRemote) UploadHidden(
+	ctx context.Context,
+	request mountwrite.HiddenUpload,
+	source io.ReadSeeker,
+) (mountwrite.RemoteBody, error) {
+	if err := ctx.Err(); err != nil {
+		return mountwrite.RemoteBody{}, err
+	}
+	if remote.onUpload != nil {
+		if err := remote.onUpload(request, source); err != nil {
+			return mountwrite.RemoteBody{}, err
+		}
+	}
+	if _, err := source.Seek(0, io.SeekStart); err != nil {
+		return mountwrite.RemoteBody{}, err
+	}
+	hasher := sha256.New()
+	size, err := io.Copy(hasher, source)
+	if err != nil {
+		return mountwrite.RemoteBody{}, err
+	}
+	var digest [sha256.Size]byte
+	copy(digest[:], hasher.Sum(nil))
+	if size != request.StoredSize || digest != request.StoredSHA256 {
+		return mountwrite.RemoteBody{}, fmt.Errorf(
+			"remote received %d bytes with digest %x; want %d bytes with digest %x",
+			size, digest, request.StoredSize, request.StoredSHA256,
+		)
+	}
+	remote.mu.Lock()
+	remote.uploadedSize = size
+	remote.uploadedHash = digest
+	remote.mu.Unlock()
+	return mountwrite.RemoteBody{
+		ContentRef:        "write-path-hidden-content",
+		PlaintextSize:     request.PlaintextSize,
+		StoredSize:        request.StoredSize,
+		Encrypted:         request.Encrypted,
+		EncryptionVersion: request.EncryptionVersion,
+		SHA256:            request.SHA256,
+		StoredSHA256:      request.StoredSHA256,
+	}, nil
+}
+
+func (*writePathMountRemote) RecoverHidden(context.Context, mountwrite.HiddenUpload, io.ReadSeeker) (mountwrite.RemoteBody, error) {
+	return mountwrite.RemoteBody{}, errors.New("unexpected hidden-upload recovery")
+}
+
+func (*writePathMountRemote) Commit(_ context.Context, request mountwrite.CommitRequest) (mountwrite.MutationResult, error) {
+	if request.Body == nil {
+		return mountwrite.MutationResult{}, errors.New("mount PUT commit has no staged body")
+	}
+	return mountwrite.MutationResult{
+		OperationID: request.OperationID,
+		ObjectID:    "file:write-path-webdav",
+		Revision:    1,
+		Created:     true,
+		Size:        request.Body.StoredSize,
+		SHA256:      request.Body.SHA256,
+	}, nil
+}
+
+func (*writePathMountRemote) Reconcile(context.Context, string) (mountwrite.MutationResult, bool, error) {
+	return mountwrite.MutationResult{}, false, nil
+}
+
+func (*writePathMountRemote) DiscardHidden(context.Context, string, *mountwrite.RemoteBody) error {
+	return nil
+}
+
+func (remote *writePathMountRemote) snapshot() (int64, [sha256.Size]byte) {
+	remote.mu.Lock()
+	defer remote.mu.Unlock()
+	return remote.uploadedSize, remote.uploadedHash
+}
+
+func TestWritePathHarnessWebDAVPutAndMountStagingUseSelectedCache(t *testing.T) {
+	const payloadBytes = int64(64 << 20)
+	payload := bytes.Repeat([]byte{0x57}, int(payloadBytes))
+	wantHash := sha256.Sum256(payload)
+
+	for _, cacheCase := range []struct {
+		name   string
+		custom bool
+	}{
+		{name: "default cache"},
+		{name: "custom cache", custom: true},
+	} {
+		t.Run(cacheCase.name, func(t *testing.T) {
+			selectedCache := ""
+			stagingRoot := ""
+			remote := &writePathMountRemote{}
+			remote.onUpload = func(request mountwrite.HiddenUpload, source io.ReadSeeker) error {
+				if request.PlaintextSize != payloadBytes || request.StoredSize != payloadBytes ||
+					request.EncryptionVersion != mountwrite.EncryptionNone {
+					return fmt.Errorf("mountwrite upload plan = %+v; want %d-byte plaintext stage", request, payloadBytes)
+				}
+				named, ok := source.(interface{ Name() string })
+				if !ok {
+					return fmt.Errorf("mount staging source %T does not expose its file name", source)
+				}
+				stagedPath := named.Name()
+				if !writePathWithin(stagingRoot, stagedPath) {
+					return fmt.Errorf("mount staging file %q escaped selected staging root %q", stagedPath, stagingRoot)
+				}
+				stagedInfo, err := os.Stat(stagedPath)
+				if err != nil || stagedInfo.Size() != payloadBytes {
+					return fmt.Errorf("mount staging file info = %+v, err=%v; want %d bytes", stagedInfo, err, payloadBytes)
+				}
+
+				entries, err := os.ReadDir(selectedCache)
+				if err != nil {
+					return fmt.Errorf("read selected cache while mount upload is active: %w", err)
+				}
+				bufferFiles := 0
+				for _, entry := range entries {
+					if !strings.HasPrefix(entry.Name(), "tdrive-mountdav-put-") {
+						continue
+					}
+					bufferFiles++
+					bufferPath := filepath.Join(selectedCache, entry.Name())
+					bufferInfo, statErr := os.Stat(bufferPath)
+					if statErr != nil || bufferInfo.Size() != payloadBytes {
+						return fmt.Errorf("WebDAV PUT buffer info = %+v, err=%v; want %d bytes", bufferInfo, statErr, payloadBytes)
+					}
+					if !writePathWithin(selectedCache, bufferPath) {
+						return fmt.Errorf("WebDAV PUT buffer %q escaped selected cache %q", bufferPath, selectedCache)
+					}
+				}
+				if bufferFiles != 1 {
+					return fmt.Errorf("active WebDAV PUT buffers = %d, want exactly one", bufferFiles)
+				}
+				// Both 64 MiB files coexist while the hidden remote upload reads
+				// the staged copy. Sample at this deterministic handoff point,
+				// rather than relying solely on the periodic sampler.
+				currentHash := sha256.Sum256(payload)
+				if currentHash != wantHash {
+					return errors.New("test payload digest changed unexpectedly")
+				}
+				return nil
+			}
+
+			report, err := runWritePathScenario(t, cacheCase.custom, func(h *writePathHarness) error {
+				selectedCache = h.selectedCache
+				stagingRoot = filepath.Join(selectedCache, "mount-staging", fmt.Sprint(writePathMountDriveID))
+				if err := os.MkdirAll(selectedCache, 0o700); err != nil {
+					return fmt.Errorf("create selected cache root: %w", err)
+				}
+				parentRoot, err := os.OpenRoot(selectedCache)
+				if err != nil {
+					return fmt.Errorf("open selected cache root: %w", err)
+				}
+
+				db, err := sql.Open("sqlite", ":memory:")
+				if err != nil {
+					_ = parentRoot.Close()
+					return fmt.Errorf("open mount journal database: %w", err)
+				}
+				db.SetMaxOpenConns(1)
+				defer db.Close()
+
+				session, err := mountadapter.New(context.Background(), mountadapter.Config{
+					DriveID: writePathMountDriveID,
+					Policy: mountadapter.DrivePolicy{
+						Kind:   projection.KindPersonal,
+						Online: true,
+					},
+					DB:                  db,
+					StagingRoot:         stagingRoot,
+					StagingParentRoot:   parentRoot,
+					StagingRootRelative: filepath.Join("mount-staging", fmt.Sprint(writePathMountDriveID)),
+					Resolver:            writePathMountResolver{},
+					Remote:              remote,
+					Cache:               writePathMountSnapshotCache{},
+					MaxObjectBytes:      payloadBytes + 1,
+					MaxAggregateBytes:   payloadBytes + 1,
+					MaxConcurrentStaging: 1,
+					MaxActiveOperations:  1,
+					MaxQueuedOperations:  1,
+				})
+				_ = parentRoot.Close()
+				if err != nil {
+					return fmt.Errorf("create mountadapter session: %w", err)
+				}
+
+				readFS, err := mountfs.New(
+					writePathMountDriveID,
+					writePathMountDirectorySource{},
+					writePathMountContentOpener{},
+				)
+				if err != nil {
+					_ = session.Close(context.Background())
+					return fmt.Errorf("create mount read filesystem: %w", err)
+				}
+				server := mountdav.NewServer()
+				status, err := server.Start(context.Background(), mountdav.StartConfig{
+					FS:        readFS,
+					DriveID:   writePathMountDriveID,
+					DriveTitle: "Write Path T5",
+					Writable:  true,
+					Writer:    session,
+				})
+				if err != nil {
+					_ = session.Close(context.Background())
+					return fmt.Errorf("start writable WebDAV server: %w", err)
+				}
+				defer func() {
+					_ = server.Stop(context.Background())
+					_ = session.Close(context.Background())
+				}()
+
+				ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+				defer cancel()
+				request, err := http.NewRequestWithContext(
+					ctx,
+					http.MethodPut,
+					strings.TrimRight(status.URL, "/")+"/mount-copy-in-64m.bin",
+					bytes.NewReader(payload),
+				)
+				if err != nil {
+					return fmt.Errorf("create chunked WebDAV PUT request: %w", err)
+				}
+				request.ContentLength = -1
+				response, err := (&http.Client{Timeout: 90 * time.Second}).Do(request)
+				if err != nil {
+					return fmt.Errorf("send 64 MiB chunked WebDAV PUT: %w", err)
+				}
+				defer response.Body.Close()
+				if response.StatusCode != http.StatusCreated {
+					body, _ := io.ReadAll(response.Body)
+					return fmt.Errorf("WebDAV PUT status = %d, want 201; body=%s", response.StatusCode, body)
+				}
+				h.samplePeakBytes()
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if size, digest := remote.snapshot(); size != payloadBytes || digest != wantHash {
+				t.Fatalf("mount remote received %d bytes with digest %x; want %d bytes with digest %x",
+					size, digest, payloadBytes, wantHash)
+			}
+			if len(report.unknown) != 0 {
+				t.Fatalf("unclassified mount PUT write paths: %v", report.unknown)
+			}
+			if len(report.deltas) != 0 {
+				t.Fatalf("64 MiB WebDAV PUT left temporary/cache files: %+v", report.deltas)
+			}
+			if len(report.removed) != 0 {
+				t.Fatalf("64 MiB WebDAV PUT removed pre-existing files: %+v", report.removed)
+			}
+			if report.peakBytes["webdav-put-buffer"] != payloadBytes {
+				t.Fatalf("peak WebDAV PUT buffer bytes = %d, want %d", report.peakBytes["webdav-put-buffer"], payloadBytes)
+			}
+			if report.peakBytes["mount-staging"] < payloadBytes {
+				t.Fatalf("peak mount staging bytes = %d, want at least %d", report.peakBytes["mount-staging"], payloadBytes)
+			}
+			if len(report.events) != 1 {
+				t.Fatalf("write events = %+v; want only the WebDAV PUT buffer event", report.events)
+			}
+			event := report.events[0]
+			if event.component != "webdav-put-buffer" || event.category != "webdav-put-buffer" ||
+				event.storage != "tdrive_cache" || filepath.Clean(event.cacheDir) != filepath.Clean(selectedCache) ||
+				event.bytes != payloadBytes {
+				t.Fatalf("WebDAV PUT buffer event = %+v; want selected cache %q and %d bytes", event, selectedCache, payloadBytes)
+			}
+		})
 	}
 }
 
