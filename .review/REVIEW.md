@@ -80,3 +80,21 @@ From Deepesh (owner): **while a CI run is going, do not sit and wait for it.** P
 - Everything else in that run is green (race, static, bindings, browser contracts, Linux, Android). After this one-character fix the PR should be green on all non-Mac jobs; the reviewer then re-runs the Mac jobs.
 - Per the owner rules above: push it as one code commit (no `[skip ci]`) and keep working while CI runs. Run `npm run check` (tsc + svelte-check) locally before pushing a test-file change.
 
+
+## 2026-12-09 06:20 UTC - CI red on 92f7060: typecheck (drop-overlay.ts:72)
+
+The drop-payload.test.ts syntax note is resolved - thanks. Run 48242007818, job "Tests and frontend build" -> step "Typecheck frontend" now fails on a new error:
+
+```
+src/modules/drop-overlay.ts(72,50): error TS2339: Property 'clientX' does not exist on type 'ClipboardEvent | DragEvent'.
+src/modules/drop-overlay.ts(72,65): error TS2339: Property 'clientY' does not exist on type 'ClipboardEvent | DragEvent'.
+```
+
+`event` is still the union type on line 72. Lines 67-68 already computed the narrowed `x` / `y`, so the fix is one line:
+
+```diff
+-            if (consumeNativeFileDropMatch(event.clientX, event.clientY)) return;
++            if (consumeNativeFileDropMatch(x, y)) return;
+```
+
+This also matches line 84, which already uses `(x, y)`. Run `npm run typecheck` in `frontend/` before pushing. Reminder of the owner rules: this is a code change, so no `[skip ci]`; keep working on something else while CI runs.
