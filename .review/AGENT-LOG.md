@@ -1018,3 +1018,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Run 352: Static/vulnerability PASS; Generated bindings, browser, Android, Linux Wails and Windows Wails PASS. Tests/frontend FAIL and targeted race FAIL only because `TestReviewedGoFilesRemainGofmtClean` found three remaining gofmt differences: missing top-level blank line before `ResolveFromFile`; unaligned `CacheCleanupTarget` fields; and excess alignment spaces on `Service.uploadOnce` / `Service.uploadSem`. The other two audited Go files passed.
 - This code commit corrects exactly those three formatting differences. The formatter regression remains in `gofmt_test.go`; no behavior or generated bindings changed. AGENTS.md checked: Commands and generated files + Verification.
 - Exact next step: inspect the new CI run on this formatting-fix head; require Tests/frontend (including all five formatter subtests) and Static/vulnerability PASS before marking RV-31 T or starting D-R4-4.
+
+
+### 2026-12-09 11:40:21.285 UTC state
+
+- D-R4-3 diagnostic code commit: `24e18264797d5930a69d1809903dd1fa7c595e8a`; parent `0722aa3997a4166590b9f2dc04e87894c65a9dc9`. Added source-vs-Go-1.26 formatter context to `TestReviewedGoFilesRemainGofmtClean`; assertion remains strict and no production code or generated bindings changed.
+- Previous run 354 `48291966039` on `0722aa3`: Tests/frontend FAIL and race FAIL only because `internal/app/cache_location.go` remains not gofmt-clean; the other four reviewed files pass. Static/vulnerability PASS; browser PASS; Android PASS; Windows PASS; generated bindings PASS. Linux Wails and iOS still running; macOS Wails and WebKit queued.
+- D-R4-3 remains open; RV-31 stays U. The current guard will print the first source/gofmt line context for the remaining file on this exact code head.
+- Exact next step: inspect the new run for `24e1826`; read the new mismatch context and apply only the remaining Go 1.26 whitespace correction. After Tests/frontend + Static PASS, mark RV-31 T and proceed to D-R4-4 test-first.
