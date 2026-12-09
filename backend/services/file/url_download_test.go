@@ -245,6 +245,57 @@ func TestURLDownloaderResolveRevalidatesPrivateRedirectBeforeDialing(t *testing.
 	}
 }
 
+type failingURLIPResolver struct{ err error }
+
+func (r failingURLIPResolver) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
+	return nil, r.err
+}
+
+func TestURLDownloaderResolveReportsUnknownSizeWithoutInventingZero(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Disposition", `attachment; filename="unknown.bin"`)
+		w.Header().Set("Content-Type", "application/octet-stream")
+		// No Content-Length: callers must distinguish an unknown size from 0.
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	d := testURLDownloader()
+	d.dialOverride = localURLDialer(t, server.Listener)
+	got := d.Resolve(context.Background(), testServerURL(t, server, "unknown-size.test"))
+	if got.State != URLImportPreflightUnknownSize || got.Size != -1 {
+		t.Fatalf("preflight = %+v, want unknown-size with Size -1", got)
+	}
+}
+
+func TestURLDownloaderResolveMapsDNSFailureToInaccessible(t *testing.T) {
+	d := NewURLDownloader()
+	d.Resolver = failingURLIPResolver{err: errors.New("synthetic DNS failure")}
+	got := d.Resolve(context.Background(), "https://dns-failure.test/video.mp4")
+	if got.State != URLImportPreflightInaccessible {
+		t.Fatalf("state = %q, want inaccessible (result %+v)", got.State, got)
+	}
+}
+
+func TestURLDownloaderResolveEnforcesPerURLTimeout(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	d := testURLDownloader()
+	d.PreflightTimeout = 30 * time.Millisecond
+	d.dialOverride = localURLDialer(t, server.Listener)
+	started := time.Now()
+	got := d.Resolve(context.Background(), testServerURL(t, server, "slow-preflight.test"))
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("preflight took %s, want bounded by the configured timeout", elapsed)
+	}
+	if got.State != URLImportPreflightInaccessible {
+		t.Fatalf("state = %q, want inaccessible after timeout (result %+v)", got.State, got)
+	}
+}
+
 func TestURLDownloaderStreamsAndSanitizesFilename(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Disposition", `attachment; filename="../../CON.txt"`)
