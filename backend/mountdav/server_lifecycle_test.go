@@ -7,6 +7,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"TDrive/backend/datadir"
 	"TDrive/backend/mountfs"
 )
 
@@ -403,3 +406,55 @@ func TestServerReadProtocolSurface(t *testing.T) {
 		t.Fatalf("PUT status = %d, want 405", response.StatusCode)
 	}
 }
+
+func TestWritableServerStartFailsClosedWhenSelectedCacheVolumeIsUnavailable(t *testing.T) {
+	cacheBase := t.TempDir()
+	tempBase := t.TempDir()
+	t.Setenv("TMPDIR", tempBase)
+	t.Setenv("TEMP", tempBase)
+	t.Setenv("TMP", tempBase)
+
+	const markerToken = "selected-volume-token"
+	markerPath := filepath.Join(cacheBase, datadir.CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte(markerToken), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	datadir.SetCustomCache(cacheBase, markerToken)
+	datadir.Set("")
+	t.Cleanup(func() {
+		datadir.SetCache("")
+		datadir.Set("")
+	})
+	if err := os.WriteFile(markerPath, []byte("replacement-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	fs := testFS(t, nil)
+	server := NewServer()
+	status, err := server.Start(t.Context(), StartConfig{
+		FS:       fs.fs,
+		DriveID:  123,
+		Writable: true,
+		Writer:   &recordingWriteCoordinator{},
+	})
+	if err == nil {
+		if status.Running {
+			_ = server.Stop(t.Context())
+		}
+		t.Fatal("writable Server.Start succeeded after the selected cache volume identity changed")
+	}
+	if status != (Status{}) {
+		t.Fatalf("failed Server.Start status = %+v, want zero status", status)
+	}
+	if server.listener != nil || server.server != nil || server.resume != nil {
+		t.Fatal("failed writable Server.Start retained listener, HTTP server or resume store")
+	}
+	entries, err := os.ReadDir(tempBase)
+	if err != nil {
+		t.Fatalf("read OS temp sentinel directory: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("writable server fell back to OS temp after selected cache became unavailable: %v", entries)
+	}
+}
+
