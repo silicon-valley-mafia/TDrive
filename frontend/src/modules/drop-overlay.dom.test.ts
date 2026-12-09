@@ -46,7 +46,13 @@ beforeAll(() => {
         options?: boolean | AddEventListenerOptions,
     ) {
         if ((type === 'dragover' || type === 'drop') && listener) {
-            activeDragListeners.push({ target: this, type, listener, capture: listenerCapture(options) });
+            const capture = listenerCapture(options);
+            const alreadyRegistered = activeDragListeners.some((entry) =>
+                entry.target === this && entry.type === type && entry.listener === listener && entry.capture === capture,
+            );
+            // EventTarget ignores duplicate listener registrations with the
+            // same target, type, callback and capture flag. Mirror that rule.
+            if (!alreadyRegistered) activeDragListeners.push({ target: this, type, listener, capture });
         }
         originalAddEventListener.call(this, type, listener, options);
     });
@@ -142,10 +148,10 @@ describe('drop overlay', () => {
         disposeDropOverlay = activateDropOverlay();
     });
 
-    afterEach(() => {
+    afterEach(async () => {
         disposeDropOverlay?.();
         disposeDropOverlay = undefined;
-        if (overlayComponent) void unmount(overlayComponent, { outro: false });
+        if (overlayComponent) await unmount(overlayComponent, { outro: false });
         overlayComponent = null;
         resetDropOverlayState();
         resetNativeFileDropState();
