@@ -448,6 +448,7 @@ func cachePathIsWithin(parent, candidate string) bool {
 // directory, SameFile detects the replacement before the preference can be
 // saved. The open directory handle also lets us identify and remove only a
 // marker file this call created during a detected path swap.
+//
 //lint:ignore U1000 Used by cache_location_test.go and photo_backup_test.go.
 func ensureCacheVolumeMarker(base string) (string, error) {
 	root, err := os.Open(base)
