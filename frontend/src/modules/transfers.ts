@@ -772,7 +772,9 @@ function browserReviewItemToUpload(item: URLImportReviewItem): BrowserImportItem
             name: item.displayName,
             size: 0,
             upload: (parent, encrypt, driveId, batchID, progress) => {
-                const offProgress = onRuntimeEvent('url_import_progress', (received, total) => progress(received, total));
+                const offProgress = onRuntimeEvent('url_import_progress', (received, total) => {
+                    progress(Math.max(0, Number(received) || 0), Math.max(0, Number(total) || 0));
+                });
                 return importURLToDriveFs(item.url, parent, encrypt, driveId, batchID).finally(offProgress);
             },
         };
