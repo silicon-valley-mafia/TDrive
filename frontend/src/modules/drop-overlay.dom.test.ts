@@ -475,10 +475,15 @@ describe('drop overlay', () => {
             blocked: new Set(),
             row: document.createElement('div'),
         };
+        const dragover = fileDrag('dragover', ['text/uri-list'], {
+            'text/uri-list': 'https://cdn.test/after-stale-drag.mp4',
+        });
+        list.dispatchEvent(dragover);
+        expect(dragover.defaultPrevented).toBe(true);
+
         const dropped = fileDrag('drop', ['text/uri-list'], {
             'text/uri-list': 'https://cdn.test/after-stale-drag.mp4',
         });
-
         list.dispatchEvent(dropped);
 
         expect(dropped.defaultPrevented).toBe(true);
