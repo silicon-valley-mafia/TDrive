@@ -301,6 +301,7 @@ func TestURLDownloaderResolveManyCapsParallelismAtFour(t *testing.T) {
 	var active atomic.Int32
 	var maximum atomic.Int32
 	var requests atomic.Int32
+	releaseFirstWave := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		current := active.Add(1)
 		for {
@@ -309,8 +310,15 @@ func TestURLDownloaderResolveManyCapsParallelismAtFour(t *testing.T) {
 				break
 			}
 		}
-		requests.Add(1)
-		time.Sleep(25 * time.Millisecond)
+		if requests.Add(1) == 4 {
+			close(releaseFirstWave)
+		}
+		select {
+		case <-releaseFirstWave:
+		case <-r.Context().Done():
+			active.Add(-1)
+			return
+		}
 		w.Header().Set("Content-Disposition", `attachment; filename="batch.mp4"`)
 		w.Header().Set("Content-Type", "video/mp4")
 		w.Header().Set("Content-Length", "5")
@@ -324,7 +332,9 @@ func TestURLDownloaderResolveManyCapsParallelismAtFour(t *testing.T) {
 	for index := range rawURLs {
 		rawURLs[index] = testServerURL(t, server, fmt.Sprintf("batch-%d.test", index))
 	}
-	results := d.ResolveMany(context.Background(), rawURLs)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	results := d.ResolveMany(ctx, rawURLs)
 	if requests.Load() != int32(len(rawURLs)) {
 		t.Fatalf("request count = %d, want %d", requests.Load(), len(rawURLs))
 	}

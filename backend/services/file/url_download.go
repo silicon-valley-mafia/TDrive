@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -100,12 +101,36 @@ type URLDownloader struct {
 	PreflightTimeout time.Duration
 }
 
-// ResolveMany preserves input order while preflighting a bounded batch of URLs.
+// ResolveMany preserves input order while preflighting at most four URLs concurrently.
 func (d *URLDownloader) ResolveMany(ctx context.Context, rawURLs []string) []URLImportPreflightResult {
 	results := make([]URLImportPreflightResult, len(rawURLs))
-	for index, rawURL := range rawURLs {
-		results[index] = d.Resolve(ctx, rawURL)
+	if len(rawURLs) == 0 {
+		return results
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	workerCount := 4
+	if len(rawURLs) < workerCount {
+		workerCount = len(rawURLs)
+	}
+	jobs := make(chan int)
+	var workers sync.WaitGroup
+	workers.Add(workerCount)
+	for worker := 0; worker < workerCount; worker++ {
+		go func() {
+			defer workers.Done()
+			for index := range jobs {
+				results[index] = d.Resolve(ctx, rawURLs[index])
+			}
+		}()
+	}
+	for index := range rawURLs {
+		jobs <- index
+	}
+	close(jobs)
+	workers.Wait()
 	return results
 }
 
