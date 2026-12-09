@@ -692,6 +692,32 @@ describe('drop overlay', () => {
         expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalled();
     });
 
+    it('allows File drops on a non-editable region inside an editable surface', () => {
+        const list = document.getElementById('file-list')!;
+        const editor = document.createElement('div');
+        editor.setAttribute('contenteditable', 'true');
+        const nonEditableRegion = document.createElement('div');
+        nonEditableRegion.setAttribute('contenteditable', 'false');
+        editor.append(nonEditableRegion);
+        list.append(editor);
+        state.dragState = {
+            items: [],
+            parentId: 'source',
+            blocked: new Set(),
+            row: document.createElement('div'),
+        };
+        const file = new File(['non-editable region bytes'], 'allowed-photo.png', { type: 'image/png' });
+        const dragover = fileDrag('dragover', ['Files'], {}, [file]);
+        nonEditableRegion.dispatchEvent(dragover);
+        expect(dragover.defaultPrevented).toBe(true);
+
+        const dropped = fileDrag('drop', ['Files'], {}, [file]);
+        nonEditableRegion.dispatchEvent(dropped);
+        expect(mocks.captureBrowserFileImport).toHaveBeenCalledOnce();
+        vi.advanceTimersByTime(250);
+        expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenCalledWith([file]);
+    });
+
     it('keeps the internal row-move sentinel authoritative when Files is also offered', () => {
         const list = document.getElementById('file-list')!;
         state.dragState = {
