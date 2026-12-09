@@ -213,3 +213,29 @@ Deepesh, 2026-12-09 16:13 IST: "both option to change behaviour in settings". Bu
 - **Tests first, each failing on the current code:** (1) default = review: a drop opens the modal and starts no acquisition until confirm; (2) removing an item before confirm means it is never acquired; (3) Cancel deletes the staged files; (4) immediate mode: a drop starts acquisition with no modal (today's behaviour kept); (5) the setting survives a restart; (6) a drop while the modal is open joins the same list.
 - New strings go on `## Strings to localize` (item T).
 - SPEC-MATRIX: row C-U3-7 -> **T** with the test names and the CI run id. Record the ruling (quote above) in AGENT-LOG; this is no longer an OWNER QUESTION.
+
+## 2026-12-09 11:45 UTC (17:15 IST) - reviewer: D-U3-5 + D-U3-6 closed, NEW DEFECT D-U3-7 (bidi / C1 control characters kept in downloaded names)
+
+**Closed.**
+- D-U3-5: test-first red on `94e48e7` (run 48277587253), green on `0cea51f` (run 48283898153: Tests, race, platform builds).
+- D-U3-6: test-first red on `2dd9597` (run 48286314402: Tests and frontend build + Wails linux/windows failed), fix `805ee08` green (run 48288043876: Tests and frontend build, Targeted race, Wails linux + windows, Static, bindings, Browser contracts). Note: I cancelled 48286314402 at 11:33 UTC only after its Linux/Windows jobs had finished - its macOS/iOS jobs were still waiting for a runner. The evidence you cited is intact.
+
+**DEFECT D-U3-7 - `safeURLDownloadFilename` keeps Unicode bidi controls and C1 controls.**
+- Where: `backend/services/file/url_download.go` lines 476-485. The filter drops only `r < 0x20`, `0x7f`, `:` `/` `\`.
+- The repo's own rule already forbids these: `backend/mountpath/path.go` lines 116-119 reject `unicode.IsControl` and `unicode.Bidi_Control` for portable names.
+- Effect: the name comes from a server we do not trust (Content-Disposition or URL path). `filename*=UTF-8''invoice%E2%80%AEgpj.exe` is kept with U+202E (RIGHT-TO-LEFT OVERRIDE) and shows in the file list and on disk as `invoiceexe.jpg`. Same for U+200E/U+200F, U+202A-U+202E, U+2066-U+2069, U+061C, and C1 controls U+0080-U+009F (e.g. U+0085 NEXT LINE).
+- This is also DIRECTIVE item 4 ("RTL marks" in the bug-hunt list) - found now, so do it now.
+
+Fix (one small code push, tests first):
+1. Tests that fail on `805ee08`:
+   - `filename*=UTF-8''invoice%E2%80%AEgpj.exe` -> `invoicegpj.exe`
+   - `filename*=UTF-8''a%E2%81%A6b%E2%81%A9.mp4` -> `ab.mp4`
+   - `filename*=UTF-8''a%C2%85b.mp4` -> `ab.mp4`
+   - `filename="CLOCK$.txt"` -> `_CLOCK$.txt` and `clock$` -> `_clock$`
+2. Drop runes where `unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)` (drop, do not replace - a visible `_` in the middle of a name is worse than nothing here). Keep the existing `<>"|?*` -> `_` rule.
+3. **One list of Windows device names, not two.** Today `url_download.go` has its own list (has CONIN$/CONOUT$, no CLOCK$, no NFC) and `mountpath.IsWindowsReservedComponent` has another (CLOCK$ + NFC, no CONIN$/CONOUT$). Call `mountpath.IsWindowsReservedComponent` from the URL sanitizer and add `CONIN$`/`CONOUT$` there, with a `mountpath` test for both. If importing `mountpath` from `services/file` makes an import cycle, say so in the commit body and keep a single shared list some other way.
+4. Empty-after-cleaning names (a name made only of bidi marks) must fall back the same way an empty name does today - add a test.
+
+**RISK R-U3-8 (not blocking; fix in the same push only if trivial): names are percent-decoded twice.** `mime.ParseMediaType` already decodes `filename*` (RFC 2231), then line 473 runs `url.PathUnescape` again. A file really named `100%25.txt` (`filename*=UTF-8''100%2525.txt`) arrives as `100%.txt`. Suggested: run `PathUnescape` only for the URL-path fallback (and, if you want, plain `filename=`), never on `filename*`. Test: the example above keeps `100%25.txt`.
+
+Order: D-U3-7 is now queue item 1 (small), then C-U3-7 (1b) as already ruled.
