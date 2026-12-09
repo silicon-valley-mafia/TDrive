@@ -622,3 +622,22 @@ Owner (Deepesh, 18:11 IST): workflows must run at most once per 4 code commits. 
 - Fix (test only): build `want` from the canonical base, the way `datadir/datadir_test.go:932` already does - `canonical, err := filepath.EvalSymlinks(selectedBase)` (base must exist; it does after selection) and compare against `filepath.Join(canonical, "TDrive")`. Better: one helper `sameDir(t, a, b)` that EvalSymlinks both sides (or `os.SameFile` on Stat results) and use it at all 3 sites plus any other path-equality assert in this file.
 - Everything else in that run was green (tests+frontend, static, race, bindings, Android); Linux Wails still running when checked.
 - Fold into your next CI-triggering commit (4-commit budget); no separate run needed.
+
+## 2026-12-09 18:25 UTC - reviewer: W-18 follow-up - run 48371667802 (`41e8df4`) still red on Windows, and it points at a PRODUCT inconsistency [skip ci]
+
+The daemon fix (os.SameFile) worked: `backend/daemon` is green. New failure, same family:
+
+- `backend/datadir` `TestWritePathHarnessCrashRestartCleansOnlyOwnedCacheTemps` - `writepaths_test.go:2645` (reported at :2672): `selected cache after restart = C:\Users\runneradmin\...\custom-cache\TDrive`, want `C:\Users\RUNNER~1\...\custom-cache\TDrive`.
+
+Why this one matters more than the daemon one:
+- `h.selectedCache` is NOT a test-built string - it is the product's own `datadir.CacheDir()` after `datadir.SetCache(customBase)` (:160-161). Line :2611 (`SetCustomCache` then `CacheDir()`) PASSES with the short spelling.
+- After `SetCache("")` + `LoadCustomCacheLocation()` (:2640-2644) the same `CacheDir()` returns the LONG spelling.
+- So **`CacheDir()` returns a different string for the same folder depending on how the selection was made** (in-process SetCache/SetCustomCache keep the caller's spelling; the persisted-load path canonicalises via EvalSymlinks, `datadir/cache_location.go:137`).
+
+Ask (product, not only test):
+1. Make the spelling consistent: canonicalise the base in `SetCache` / `SetCustomCache` the same way the load path does (EvalSymlinks when the base exists), so `CacheDir()` is stable across a restart.
+2. Audit product code that compares cache paths as STRINGS - pending-cache-cleanup records vs the active cache ("defer previous cache cleanup because it overlaps the active cache"), `RemoveCacheDirIfSame`, any `prefix`/`==` check on cache roots. Each must compare canonical forms or identity (`os.SameFile`), never mixed spellings. A cleanup record written as `RUNNER~1\...` and compared to an active `runneradmin\...` must still be seen as the same folder (or it could be deleted as "previous").
+3. Regression test (Windows-meaningful): select a custom cache via a short 8.3 base (`t.TempDir()` on the runner already is one), schedule a cleanup of it as "previous", reload, and assert the active cache is not removed. Plus assert `CacheDir()` before and after reload are equal strings.
+4. Then the test at :2645 can stay a string compare (it is a valid stability check once 1 is done) - or use the os.SameFile helper if you choose NOT to change the product; say which in AGENT-LOG with the reason.
+
+Other `filepath.Clean(x) != filepath.Clean(selectedCache)` asserts in writepaths_test.go (:828 :1095 :1179 :1766 :1772 :1964 :1971 :2318 :2464 :2473 :2521 :2556) compare product-to-product values within one selection, so they pass today; they would also become safe for free with fix 1.
