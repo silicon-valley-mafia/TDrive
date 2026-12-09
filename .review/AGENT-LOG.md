@@ -1203,6 +1203,16 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Left: refactor RunImport to create a per-archive workspace using `datadir.CreateCacheDir`, remove the extracted workspace only with `datadir.RemoveCacheDirIfSame`, and extract directly into that private workspace without the nested OS-temp directory. Update cache-storage/transfers docs and record the W-B2 test/bug-hunt results after CI.
 - Exact next step: implement W-B2 production integration as code commit 2/4, preserving raw-archive fallback on extraction failures and making cache-volume unavailability fatal before sending. Last CI: run 375 / `48322935188` (Static, Generated bindings, Android, Windows native tests, Linux native cache/media tests PASS; other jobs in progress).
 
+### 2026-12-09 14:32 UTC state
+
+- Head before this push: `8acbbf29aafe73ad41a2b97b2d5168f82c0c7155`; fetched/rebased clean. DIRECTIVE remains GO. REVIEW.md latest note is 14:10 UTC (N-W-B1-1 fixed); no new DEFECTs.
+- W-B1 run 375 `48322935188` on code head `af044595eee2169e24202d715a80270cb3890273`: Browser frontend contracts PASS, Generated bindings PASS, targeted race detector PASS, Static/vulnerability PASS, Tests/frontend (Go tests and vet) PASS, Android build PASS, Windows Wails build PASS, Linux native cache/media tests PASS; Linux Wails packaging in progress and macOS/iOS/WebKit jobs queued or in progress. No job failure recorded at this check. The checked code SHA remains `af044595`; skip-CI W-B2 test commit `8acbbf2` is later and is not covered.
+- W-B2 production step: replaced the outer OS-temp root and nested `arc-*` temp directory with one randomized 0700 cache-root workspace per archive. Workspaces are validated against their returned directory identity, retained through the delayed `tasks.flush()` upload batch, and removed on RunImport return through `RemoveCacheDirIfSame`. Extraction failure/raw-archive fallback, cancellation and import errors all reach the deferred identity cleanup. Cache-storage and transfer architecture notes now specify plaintext workspace location, lifetime and fail-closed behavior. SPEC-MATRIX W-B2 is P pending exact-head CI.
+- This is code commit 2/4 in the current budget batch and carries `[skip ci]`. Tests are not run locally; the Git runner does not permit Go commands. W-B2 tests are expected to fail against the old OS-temp implementation by design; exact-head CI is still required.
+- Left: run a focused bug hunt on workspace replacement, extraction failure/raw fallback, multiple archives in one import, cancellation and cleanup after selected-volume loss; fix findings with tests. Then prepare commits 3/4 and 4/4 CI trigger.
+- Exact next step: inspect extraction error returns and RunImport's deferred upload/cleanup ordering; add targeted tests for multiple archives, cancellation and failed extraction while preserving queued upload source paths. Last CI: run 375 / `48322935188` (core tests/static/race/browser/bindings/native jobs listed above PASS; macOS/iOS/WebKit and packaging work still pending).
+
+
 
 
 

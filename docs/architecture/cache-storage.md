@@ -16,13 +16,14 @@ stable profile-specific sibling directory under %LOCALAPPDATA%, so profiles
 that share one OS cache base do not share TDrive's scratch files or disposable
 cache entries.
 The current cache-backed users include the thumbnail cache, session-scoped
-video-thumbnail workspaces (including the Unix mpv IPC socket), photo-backup
-staging, app-owned upload scratch files, and desktop updater payloads. Video
-workspaces hold generated frames only for the lifetime of a media session; they
-are not part of the persistent thumbnail cache. Temporary download files that
-sit beside the user's selected destination remain there so download replacement
-stays atomic. Durable upload/recovery staging remains in persistent application
-storage.
+video-thumbnail workspaces (including the Unix mpv IPC socket), per-archive
+extraction workspaces, photo-backup staging, app-owned upload scratch files,
+and desktop updater payloads. Video frames and extracted archive entries remain
+plaintext in private cache workspaces only for their respective media/import
+lifetimes; they are not part of the persistent thumbnail cache. Temporary
+download files that sit beside the user's selected destination remain there so
+download replacement stays atomic. Durable upload/recovery staging remains in
+persistent application storage.
 
 ## Selecting a location
 
@@ -94,6 +95,16 @@ selected cache root. If the cache preference or volume is unavailable, thumbnail
 workspace creation fails instead of falling back to the OS temporary directory.
 The mpv IPC socket is a session endpoint in this workspace, not a persistent
 media cache.
+
+Archive imports allocate one randomized 0700 workspace per archive through
+`datadir.CreateCacheDir`. Extracted entries remain plaintext there until the
+existing upload pipeline consumes them. Each workspace is retained until the
+import's deferred flush has finished using its queued file paths, then removed
+through `datadir.RemoveCacheDirIfSame` on success, extraction fallback,
+cancellation or failure. If the selected volume identity no longer validates,
+cleanup refuses to resolve the former mount path. Archive extraction does not
+fall back to OS temp: an unavailable selected cache fails the import before
+any extracted entry is uploaded.
 
 On desktop, when no custom cache location is selected, large upload ciphertext
 and multipart staging may be created beside the source file to avoid copying

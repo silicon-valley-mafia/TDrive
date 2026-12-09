@@ -82,8 +82,13 @@ so reviewing it cannot resend files that have since succeeded.
 Desktop folder imports also expose a bulk retry in Activity for eligible
 failed files from the current session. Each retry uses the original local
 file, resolved destination folder and encryption choice. It checks the
-source size and modification time before sending. Extracted archive entries
-are temporary, and sends with uncertain outcomes stay ineligible. Imports
+source size and modification time before sending. Archive extraction uses a
+private 0700 workspace under the selected TDrive cache root; extracted entries
+remain temporary plaintext until the normal upload pipeline consumes them.
+The workspace remains available through the queued upload flush and is then
+removed by directory identity. If the selected cache or volume is unavailable,
+extraction fails before any entry is sent rather than falling back to OS temp.
+Sends with uncertain outcomes stay ineligible. Imports
 that skip matching filenames keep that policy on retry. A window that stops
 before sending still reports its eligible local files for retry. If the
 import ends early, Activity and the retry dialog show an estimate of the

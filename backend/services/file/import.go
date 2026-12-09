@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"os"
 	"path"
@@ -501,25 +502,18 @@ func (s *Service) runImport(ctx context.Context, channelID int64, paths []string
 		return err
 	}
 
-	// The extraction temp dir is created lazily on the first archive we actually
-	// extract, so a folder-only import never touches /tmp.
-	var tmpRoot string
+	// Archive contents are queued for upload after traversal, so keep each
+	// private cache workspace alive until tasks.flush has consumed its files.
+	type archiveWorkspace struct {
+		path string
+		info os.FileInfo
+	}
+	var archiveWorkspaces []archiveWorkspace
 	defer func() {
-		if tmpRoot != "" {
-			_ = os.RemoveAll(tmpRoot)
+		for _, workspace := range archiveWorkspaces {
+			removeArchiveImportWorkspace(workspace.path, workspace.info)
 		}
 	}()
-	ensureTmp := func() (string, error) {
-		if tmpRoot == "" {
-			dir, err := os.MkdirTemp("", "tdrive-import-*")
-			if err != nil {
-				return "", err
-			}
-			datadir.LogStagingWrite("archive-import-workspace", dir, 0, nil)
-			tmpRoot = dir
-		}
-		return tmpRoot, nil
-	}
 
 	// Announce the import immediately so the bell shows activity through the
 	// prepare, extract, and folder-creation phases, before any uploads begin.
@@ -578,12 +572,13 @@ func (s *Service) runImport(ctx context.Context, channelID int64, paths []string
 			}
 		case IsArchive(p) && extractArchives:
 			s.emitEvent("import_progress", map[string]any{"label": "Extracting " + filepath.Base(p)})
-			root, err := ensureTmp()
+			workspace, workspaceInfo, err := createArchiveImportWorkspace()
 			if err != nil {
 				fatalErr = fmt.Errorf("create temp dir: %w", err)
 				break
 			}
-			dir, stats, err := s.extractArchiveToTemp(ctx, p, root, encrypt)
+			archiveWorkspaces = append(archiveWorkspaces, archiveWorkspace{path: workspace, info: workspaceInfo})
+			dir, stats, err := s.extractArchiveToWorkspace(ctx, p, workspace, workspaceInfo, encrypt)
 			tasks.oversize += stats.oversize
 			tasks.empty += stats.empty
 			tasks.ignored += stats.ignored
@@ -670,21 +665,44 @@ func (s *Service) runImport(ctx context.Context, channelID int64, paths []string
 	return nil
 }
 
-// extractArchiveToTemp unpacks an archive's safe regular-file entries into a new
-// temp directory under tmpRoot, preserving relative structure, and returns the
-// directory. StreamArchiveFiles already drops unsafe (zip-slip) and symlink
-// entries; the prefix check below is defense in depth.
-func (s *Service) extractArchiveToTemp(ctx context.Context, archivePath, tmpRoot string, encrypt bool) (string, archiveExtractStats, error) {
+func createArchiveImportWorkspace() (string, os.FileInfo, error) {
+	dir, info, err := datadir.CreateCacheDir("tdrive-import-*")
+	if err != nil {
+		return "", nil, fmt.Errorf("import: create archive cache workspace: %w", err)
+	}
+	datadir.LogStagingWrite("archive-import-workspace", dir, 0, nil)
+	return dir, info, nil
+}
+
+func removeArchiveImportWorkspace(dir string, info os.FileInfo) {
+	if dir == "" || info == nil {
+		return
+	}
+	if err := datadir.RemoveCacheDirIfSame(filepath.Base(dir), info); err != nil {
+		slog.Warn("file import: archive workspace cleanup failed", "error", err)
+	}
+}
+
+// extractArchiveToWorkspace unpacks an archive's safe regular-file entries into
+// a caller-owned, private cache workspace, preserving relative structure. The
+// caller removes that workspace with its pinned directory identity after the
+// queued uploads have finished. StreamArchiveFiles drops unsafe (zip-slip) and
+// symlink entries; the prefix check below is defense in depth.
+func (s *Service) extractArchiveToWorkspace(ctx context.Context, archivePath, workspacePath string, expectedWorkspace os.FileInfo, encrypt bool) (string, archiveExtractStats, error) {
 	if err := ctx.Err(); err != nil {
 		return "", archiveExtractStats{}, err
 	}
-	dir, err := os.MkdirTemp(tmpRoot, "arc-")
-	if err != nil {
-		return "", archiveExtractStats{}, err
+	dir := filepath.Clean(workspacePath)
+	currentInfo, err := os.Lstat(dir)
+	if err != nil || !currentInfo.IsDir() || currentInfo.Mode()&os.ModeSymlink != 0 ||
+		expectedWorkspace == nil || !os.SameFile(expectedWorkspace, currentInfo) {
+		if err == nil {
+			err = fmt.Errorf("archive workspace path no longer identifies the created directory")
+		}
+		return "", archiveExtractStats{}, fmt.Errorf("import: validate archive workspace: %w", err)
 	}
 	entries, ignored, err := scanArchiveForImport(ctx, archivePath)
 	if err != nil {
-		_ = os.RemoveAll(dir)
 		return "", archiveExtractStats{}, err
 	}
 	stripRoot := archiveDuplicateRoot(entries, archiveFolderName(archivePath))
@@ -771,7 +789,6 @@ func (s *Service) extractArchiveToTemp(ctx context.Context, archivePath, tmpRoot
 		return nil
 	})
 	if err != nil {
-		_ = os.RemoveAll(dir)
 		return "", stats, err
 	}
 	return dir, stats, nil
