@@ -833,3 +833,25 @@ Run URL: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48255519885
 - Left: run 344 CI verification (especially Windows nativeplayer/app packages), complete remaining R2 memory-budget paths and Phase A whole-PR sweep, then Phase C matrix and PR-body handover.
 - Exact next step: inspect run `48270779018` as soon as its jobs become available; continue the remaining Phase A sweep while CI runs.
 - Last CI: run `48269004944` on `12ae5e3` — Tests/frontend PASS, race PASS, browser PASS, bindings PASS, static/vulnerability PASS, Android PASS; Windows job failed only in unrelated mountfs timed test while changed media and nativeplayer packages passed; Linux Wails was still running, WebKit/iOS/macOS queued. Run 344 `48270779018` was queued on code head `151143f` at 09:26:42 UTC.
+
+
+### D-R4-1 — 2026-12-09 09:42 UTC
+
+- Test-first reproduction: `TestValidateCacheBaseRejectsOverlapWithCurrentCustomCache` covers both a new cache nested inside the current custom cache and a new cache whose TDrive child contains the current custom cache. It also asserts that re-selecting the exact active custom base remains valid. Before the guard, the overlapping paths passed validation and could overwrite or later delete active cache state.
+- Cleanup regression: `TestCleanupPendingCacheLocationsPreservesActiveNestedCache` journals `{outerBase, TDrive}` while the active cache is `outerBase/TDrive/sub/TDrive`, with a staged mount write below the active cache. It asserts both volume markers, the staged bytes and a zero-attempt journal record survive startup cleanup.
+- Fix: cache selection compares the candidate TDrive directory with the current custom cache using `datadir.PathsOverlap`, which checks lexical containment and filesystem aliases. Exact same active base remains selectable; overlapping parent/child targets are rejected.
+- Cleanup now checks the previous and active cache directories for overlap before recursive removal. It retains the record without incrementing retries, because the target is unsafe only while the nested active cache is in use; it may become safely removable after a later cache switch.
+- Architecture note updated in `docs/architecture/cache-storage.md`; SPEC-MATRIX CL-10 updated to T with both regression tests. No generated bindings touched.
+- Bug hunt D-R4-1: child target, ancestor target, equal active target (still allowed), Windows case-folding on exact-base selection, filesystem aliases through `PathsOverlap`, missing target suffix below an existing parent, mount-staging under active target. The cleanup check runs before opening/removing the previous tree; no cleanup attempt is consumed on overlap.
+- Verification: tests not run locally (GitHub-only session; no Go toolchain). They are regression tests that fail before the code guards. CI run `48270779018` on code head `151143f`: Go/frontend, race, static, generated bindings, browser, Android, Linux and Windows PASS; WebKit/iOS/macOS were still queued at the last poll.
+
+### 2026-12-09 09:42 UTC state
+
+- Parent branch head: `f0d81a605de32f6d37649ee740a0aff40a7beb76` (reviewer added D-R4-1..4 and SPEC-MATRIX at 09:35 UTC); base tree `16ec6ff103134ea3453641039dd5042aeed1bcbe`.
+- Item: D-R4-1, prevent selected/cleanup cache roots from overlapping the active custom cache.
+- Done: nested and ancestor overlap validation plus startup cleanup guard; regression tests in app/datadir packages; cache-storage architecture note and CL-10 matrix evidence updated.
+- Left: CI validation on this head; then D-R4-2 offline-volume retry semantics, D-R4-3 gofmt, D-R4-4 limit-decrease wait behavior, followed by Phase R/V/X/A/C.
+- Exact next step: commit and push D-R4-1 on the current head, then inspect its Go/race/Windows checks while continuing D-R4-2 preparation.
+- Open question: whether a non-identical junction spelling of the exact same active cache should be accepted; current validation rejects alias-based overlaps unless the canonical base string is identical.
+- Last CI: run `48270779018` on `151143f` — Go/frontend PASS, targeted race PASS, static/vulnerability PASS, generated bindings PASS, browser contracts PASS, Android PASS, Wails Linux PASS, Wails Windows PASS; WebKit/iOS/darwin still queued at the last poll.
+- AGENTS.md checked: Read by task; Where code belongs; Architecture and data safety; Commands and generated files; Verification.

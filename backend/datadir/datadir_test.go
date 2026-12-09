@@ -268,6 +268,53 @@ func TestCleanupPendingCacheLocationsRemovesPreviousCustomRoot(t *testing.T) {
 	}
 }
 
+func TestCleanupPendingCacheLocationsPreservesActiveNestedCache(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+
+	outerBase := t.TempDir()
+	writeCacheCleanupMarkerForTest(t, outerBase, "outer-volume-token")
+	outerCache := filepath.Join(outerBase, appDir)
+	activeBase := filepath.Join(outerCache, "sub")
+	if err := os.MkdirAll(activeBase, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeCacheCleanupMarkerForTest(t, activeBase, "active-volume-token")
+	activeCache := filepath.Join(activeBase, appDir)
+	staged := filepath.Join(activeCache, "mount-staging", "1", "pending.stage")
+	if err := os.MkdirAll(filepath.Dir(staged), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(staged, []byte("active staged mount write"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ScheduleCacheCleanup(CacheCleanupTarget{
+		Base: outerBase, Directory: appDir, Marker: "outer-volume-token", MarkerRequired: true,
+	}); err != nil {
+		t.Fatalf("schedule previous outer cache cleanup: %v", err)
+	}
+	SetCustomCache(activeBase, "active-volume-token")
+
+	if err := CleanupPendingCacheLocations(); err != nil {
+		t.Fatalf("cleanup should safely defer an overlapping active cache: %v", err)
+	}
+	if got, err := os.ReadFile(staged); err != nil || string(got) != "active staged mount write" {
+		t.Fatalf("active staged mount write after cleanup = %q err=%v", got, err)
+	}
+	for path, want := range map[string]string{
+		filepath.Join(outerBase, CacheVolumeMarkerName): "outer-volume-token",
+		filepath.Join(activeBase, CacheVolumeMarkerName): "active-volume-token",
+	} {
+		if got, err := os.ReadFile(path); err != nil || strings.TrimSpace(string(got)) != want {
+			t.Fatalf("cache marker %q after cleanup = %q err=%v, want %q", path, got, err, want)
+		}
+	}
+	journal, err := readPendingCacheCleanup(filepath.Join(mustDataDir(t), pendingCacheCleanupFileName))
+	if err != nil || len(journal) != 1 || journal[0].Attempts != 0 {
+		t.Fatalf("overlapping active-cache journal = %#v err=%v, want retained without consuming an attempt", journal, err)
+	}
+}
+
 func TestCleanupPendingCacheLocationsRetainsMarkerMismatchAndRetries(t *testing.T) {
 	clearOverride(t)
 	Set(t.TempDir())

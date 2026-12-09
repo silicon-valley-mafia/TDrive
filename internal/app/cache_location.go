@@ -307,6 +307,20 @@ func validateCacheBaseOnOpenDirectory(selected string, root *os.File, mountedLoc
 	if cachePathIsWithin(defaultCachePath, absolute) {
 		return "", "", fmt.Errorf("%w: cache location cannot be inside TDrive's default cache directory", errUnsafeCacheLocation)
 	}
+	if datadir.CustomCacheConfigured() {
+		active, activeErr := datadir.CurrentCacheCleanupTarget()
+		if activeErr != nil {
+			return "", "", fmt.Errorf("%w: resolve current cache directory: %v", errUnsafeCacheLocation, activeErr)
+		}
+		activeDirectory := filepath.Join(active.Base, active.Directory)
+		sameActiveBase := filepath.Clean(absolute) == filepath.Clean(active.Base)
+		if runtime.GOOS == "windows" {
+			sameActiveBase = strings.EqualFold(filepath.Clean(absolute), filepath.Clean(active.Base))
+		}
+		if !sameActiveBase && datadir.PathsOverlap(directory, activeDirectory) {
+			return "", "", fmt.Errorf("%w: cache location cannot overlap the current custom cache directory", errUnsafeCacheLocation)
+		}
+	}
 	for _, mountedLocation := range mountedLocations {
 		if mountedLocation == "" || (!filepath.IsAbs(mountedLocation) && filepath.VolumeName(mountedLocation) == "") {
 			continue

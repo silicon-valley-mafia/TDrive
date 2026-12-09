@@ -774,6 +774,63 @@ func TestValidateCacheBaseRejectsDirectoryInsideDefaultCacheDirectory(t *testing
 	}
 }
 
+func TestValidateCacheBaseRejectsOverlapWithCurrentCustomCache(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		activeBaseRel string
+		selectedRel   string
+		wantUnsafe    bool
+	}{
+		{name: "same current cache remains selectable", selectedRel: ".", wantUnsafe: false},
+		{name: "selected cache inside current cache", selectedRel: filepath.Join("TDrive", "sub"), wantUnsafe: true},
+		{name: "selected cache contains current cache", activeBaseRel: filepath.Join("TDrive", "sub"), selectedRel: ".", wantUnsafe: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateCacheLocationConfig(t)
+			root := t.TempDir()
+			activeBase := filepath.Join(root, tc.activeBaseRel)
+			if err := os.MkdirAll(activeBase, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			marker := "active-custom-volume-token"
+			if err := os.WriteFile(filepath.Join(activeBase, datadir.CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			activeCache := filepath.Join(activeBase, "TDrive")
+			if err := os.MkdirAll(activeCache, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			datadir.SetCustomCache(activeBase, marker)
+
+			selected := filepath.Join(root, tc.selectedRel)
+			if err := os.MkdirAll(selected, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			rootHandle, err := os.Open(selected)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rootHandle.Close()
+
+			_, _, validationErr := validateCacheBaseOnOpenDirectory(selected, rootHandle)
+			if tc.wantUnsafe {
+				if !errors.Is(validationErr, errUnsafeCacheLocation) {
+					t.Fatalf("overlapping current-cache selection error = %v, want errUnsafeCacheLocation", validationErr)
+				}
+				if tc.selectedRel != "." {
+					if _, err := os.Lstat(filepath.Join(selected, "TDrive")); !errors.Is(err, os.ErrNotExist) {
+						t.Fatalf("validation created nested TDrive cache before rejecting overlap: %v", err)
+					}
+				}
+				return
+			}
+			if validationErr != nil {
+				t.Fatalf("validating the unchanged active cache: %v", validationErr)
+			}
+		})
+	}
+}
+
 func TestValidateCacheBaseRejectsActiveTDriveMountRootAndDescendants(t *testing.T) {
 	isolateCacheLocationConfig(t)
 	mountRoot := filepath.Join(t.TempDir(), "mounts", "mount-123")

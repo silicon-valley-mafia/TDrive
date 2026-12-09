@@ -15,7 +15,7 @@ Sources: `silicon-valley-mafia/public-shed-1` -> `jeetrex17/TDrive/Issues/Commun
 | CL-07 | never keep recovery-critical state in volatile memory | 18 | **C** | mountcontroller/writer.go:85,105,133 | mount-write staging follows the selectable cache root; no tmpfs/RAM-disk detection. Keep mount staging on persistent storage or detect + warn/refuse |
 | CL-08 | no second cache-path setting | 18 | U | `datadir.CreateCacheTemp` everywhere | one test |
 | CL-09 | cache never overlaps persistent data | PR | T | `TestValidateCacheBaseRejectsPersistentDataOverlap` | - |
-| CL-10 | reject mount + folders inside the old cache | T3 | P | cache_location.go:303-324 | only DEFAULT cache checked -> **D-R4-1** |
+| CL-10 | reject mount + folders inside the old cache | T3 | T | cache_location.go:303-327; cache_cleanup.go:300-320; `TestValidateCacheBaseRejectsOverlapWithCurrentCustomCache`; `TestCleanupPendingCacheLocationsPreservesActiveNestedCache` | - |
 | CL-11 | reject unwritable target at selection | edge | U | probe cache_location.go:376-405 | selection-time test |
 | CL-12 | reject symlinked base / child | edge | T | `TestLoadCacheLocationRejectsSymlinkedBase` | - |
 | CL-13 | volume marker; unmounted drive fails closed | PR | T | `TestLoadCacheLocationRejectsDifferentVolumeMarker` | - |

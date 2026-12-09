@@ -40,6 +40,13 @@ TDrive cache directory). The selected root must not overlap the persistent
 application-data directory. The TDrive cache child and thumbnail shards are
 checked as real directories rather than followed through symlinks.
 
+A new selection is also rejected when its resulting TDrive directory overlaps
+the currently active custom cache in either direction. Startup cleanup applies
+the same overlap check before removing a journaled cache root: a parent or child
+of the active cache is retained for a later safe cleanup pass. This protects the
+active marker, cache contents and recovery-critical mount staging even when
+nested custom locations are involved.
+
 ## Detecting a missing or replaced volume
 
 A mount-point directory can remain present on the underlying filesystem after

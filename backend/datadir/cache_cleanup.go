@@ -315,6 +315,16 @@ func cleanupPendingCacheLocations(preserveMountStaging bool) error {
 		if sameCacheCleanupDirectory(target.Base, target.Directory, active.Base, active.Directory) {
 			continue
 		}
+		targetDirectory := filepath.Join(target.Base, target.Directory)
+		activeDirectory := filepath.Join(active.Base, active.Directory)
+		if PathsOverlap(targetDirectory, activeDirectory) {
+			// A previous cache record must never recursively remove a parent or
+			// child of the cache currently in use. Retain it so a later cache
+			// switch can make the old tree safely collectible.
+			slog.Warn("datadir: defer previous cache cleanup because it overlaps the active cache", "previous", targetDirectory, "active", activeDirectory)
+			remaining = append(remaining, record)
+			continue
+		}
 		cleanupErr := removePendingCacheTree(target, preserveMountStaging)
 		if cleanupErr == nil {
 			continue
