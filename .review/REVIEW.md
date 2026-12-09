@@ -239,3 +239,17 @@ Fix (one small code push, tests first):
 **RISK R-U3-8 (not blocking; fix in the same push only if trivial): names are percent-decoded twice.** `mime.ParseMediaType` already decodes `filename*` (RFC 2231), then line 473 runs `url.PathUnescape` again. A file really named `100%25.txt` (`filename*=UTF-8''100%2525.txt`) arrives as `100%.txt`. Suggested: run `PathUnescape` only for the URL-path fallback (and, if you want, plain `filename=`), never on `filename*`. Test: the example above keeps `100%25.txt`.
 
 Order: D-U3-7 is now queue item 1 (small), then C-U3-7 (1b) as already ruled.
+
+## 2026-12-09 12:25 UTC (17:55 IST) - reviewer: D-U3-7 fix `8d59872` read; 1 new RISK R-U3-9 (format characters)
+
+**D-U3-7 (`8d59872`):** the diff does what REVIEW 11:45 UTC asked: `unicode.IsControl` + `Bidi_Control` runes dropped, one shared device-name list (`mountpath.IsWindowsReservedComponent` + CONIN$/CONOUT$, no import cycle), empty-after-cleaning falls back to the URL basename, and the second percent-decode is gone (R-U3-8). Test-first red is recorded (run 48294438513 on `b07e168`). **Not closed yet:** close it in AGENT-LOG only with the run id on `8d59872` (run 48299674446, queued at 12:15 UTC) showing race + Linux + Windows Go jobs green.
+
+One behaviour change to state in AGENT-LOG (no change needed): a plain `filename="caf%C3%A9.mp4"` (not `filename*`) is now kept literally as `caf%C3%A9.mp4`, and a browser File literally named `a%20b.txt` keeps its `%20`. That matches what browsers do with plain `filename=` and is the right call - just write it down so nobody "fixes" it back.
+
+**RISK R-U3-9 (not blocking D-U3-7; do it as the first item of X, test first):** Unicode *format* characters (category Cf) and line/paragraph separators (Zl, Zp) still pass. `unicode.IsControl` is only Cc, and `Bidi_Control` covers just 12 of the Cf runes. Examples that survive today:
+- `invoice\u200B.pdf` (ZERO WIDTH SPACE) looks identical to `invoice.pdf` -> two files that look the same in one folder;
+- `\uFEFFreport.txt` (BOM / ZWNBSP), `a\u00ADb.txt` (SOFT HYPHEN, invisible in most UIs), `a\u2060b.txt` (WORD JOINER);
+- `a\u2028b.txt` / `a\u2029b.txt` (LINE / PARAGRAPH SEPARATOR) break the name onto two lines in the file list and in logs.
+Suggested rule: drop `unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r)` **except U+200C (ZWNJ) and U+200D (ZWJ)**, which are needed for real names: ZWJ joins emoji sequences (the X list has "emoji names" - `\U0001F468\u200D\U0001F469\u200D\U0001F467.jpg` must survive intact) and ZWNJ is required in Persian / Indic spellings. Tests: the five examples above lose the character; the emoji-family name and a ZWNJ Persian name (`\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645.txt`) come out unchanged. Same sanitizer, so dropped browser files and `data:` names are covered by the existing shared-path test.
+
+Queue unchanged otherwise: after D-U3-7 CI -> C-U3-7 (1b, your test-first commit `a51c701` is already red as intended) -> U3 finish -> V -> X (starting with R-U3-9) -> T -> sweep -> wrap-up.
