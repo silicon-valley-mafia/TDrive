@@ -550,6 +550,29 @@ describe('drop overlay', () => {
         expect(mocks.notify).not.toHaveBeenCalled();
     });
 
+    it('accepts plain-text URL drops when internal drag state is stale', () => {
+        const list = document.getElementById('file-list')!;
+        state.dragState = {
+            items: [],
+            parentId: 'source',
+            blocked: new Set(),
+            row: document.createElement('div'),
+        };
+        const values = { 'text/plain': 'https://cdn.test/from-plain-text.mp4' };
+
+        const dragover = fileDrag('dragover', ['text/plain'], values);
+        list.dispatchEvent(dragover);
+        expect(dragover.defaultPrevented).toBe(true);
+
+        const dropped = fileDrag('drop', ['text/plain'], values);
+        list.dispatchEvent(dropped);
+        expect(dropped.defaultPrevented).toBe(true);
+        expect(mocks.importURLsForCurrentFolder).toHaveBeenCalledWith([
+            'https://cdn.test/from-plain-text.mp4',
+        ]);
+        expect(mocks.notify).not.toHaveBeenCalled();
+    });
+
     it('imports browser File drops while an internal drag state is stale', () => {
         const list = document.getElementById('file-list')!;
         state.dragState = {
