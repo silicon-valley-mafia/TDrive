@@ -636,7 +636,7 @@ it('does not consume external File drops on folder rows when internal drag state
     const bubbledDrop = vi.fn();
     window.addEventListener('drop', bubbledDrop);
     try {
-        const payloads = [
+        const payloads: { types: string[]; values: Record<string, string> }[] = [
             { types: ['Files', 'text/plain'], values: { 'text/plain': 'https://cdn.test/preview.png' } },
             { types: ['Files'], values: {} },
         ];
@@ -681,7 +681,7 @@ it('does not consume folder drops without the complete private row marker', () =
     const bubbledDrop = vi.fn();
     window.addEventListener('drop', bubbledDrop);
     try {
-        const payloads = [
+        const payloads: { types: string[]; values: Record<string, string> }[] = [
             { types: ['application/x-tdrive-row-move'], values: { 'application/x-tdrive-row-move': '1' } },
             { types: ['text/plain'], values: { 'text/plain': 'tdrive-move' } },
             {
