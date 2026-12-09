@@ -41,14 +41,14 @@ let sentVisible = false;
 let sentTitle = '';
 let sentBox: DropOverlayBox | null = null;
 
-function isSupportedDrag(event: DragEvent) {
+function hasBrowserURLDragPayload(event: DragEvent): boolean {
     const types = event.dataTransfer?.types;
     if (!types) return false;
     return Array.from(types).some((type) => BROWSER_URL_DRAG_TYPES.has(type));
 }
 
-    const transfer = event.dataTransfer;
-    const types = transfer?.types;
+function isSupportedDrag(event: DragEvent) {
+    const types = event.dataTransfer?.types;
     if (!types) return false;
     const offered = Array.from(types);
     if (offered.some((type) => ['Files', 'text/uri-list', 'text/x-moz-url', 'text/html'].includes(type))) {
