@@ -5,6 +5,11 @@ import { appendURLImportReviewItems } from '../../modules/modals/url-import';
 import { urlImportModal } from './url-import-modal-store';
 import { stageBrowserDataURIForReview, stageBrowserFileForReview, takeBrowserFileReviewStage } from '../../modules/browser-file-import';
 
+const apiMocks = vi.hoisted(() => ({
+    resolveURLImports: vi.fn(),
+}));
+vi.mock('../../api/files', () => ({ resolveURLImports: apiMocks.resolveURLImports }));
+
 let host: HTMLElement;
 let component: ReturnType<typeof mount> | null;
 const onCancel = vi.fn();
@@ -19,6 +24,9 @@ async function settle(): Promise<void> {
 beforeEach(() => {
     onCancel.mockClear();
     onConfirm.mockClear();
+    apiMocks.resolveURLImports.mockImplementation(async (urls: string[]) => urls.map((url) => ({
+        url, name: url.split('/').pop() || 'download', content_type: 'application/octet-stream', size: 5, state: 'valid',
+    })));
     host = document.createElement('div');
     host.id = 'url-import-modal';
     document.body.appendChild(host);
@@ -55,7 +63,7 @@ describe('mixed URL import review modal', () => {
             size: 5,
         };
 
-        urlImportModal.open({ destination: 'Personal', personal: false, items: [fileItem, urlItem] });
+        urlImportModal.open({ destination: 'Personal', personal: false, preflightID: 'test-preflight', expectedChannelID: 1, items: [fileItem, urlItem] });
         await settle();
         expect(host.textContent).toContain('shared.png');
         expect(host.textContent).toContain('first.mp4');
@@ -79,6 +87,86 @@ describe('mixed URL import review modal', () => {
         expect(onConfirm).toHaveBeenCalledWith([fileItem, dataItem]);
     });
 
+    it('blocks Queue for unsafe and oversized preflight results', async () => {
+        const items = [
+            { id: 'unsafe', url: 'https://unsafe.test/private.mp4', displayName: 'private.mp4' },
+            { id: 'large', url: 'https://large.test/huge.zip', displayName: 'huge.zip' },
+        ];
+        apiMocks.resolveURLImports.mockResolvedValueOnce([
+            { url: items[0].url, name: 'private.mp4', content_type: 'video/mp4', size: 12, state: 'unsafe' },
+            { url: items[1].url, name: 'huge.zip', content_type: 'application/zip', size: 3_000_000_000, state: 'too-large' },
+        ]);
+        urlImportModal.open({
+            destination: 'Personal', personal: false, preflightID: 'test-preflight', expectedChannelID: 1, items,
+        });
+        await settle();
+        await vi.waitFor(() => expect(apiMocks.resolveURLImports).toHaveBeenCalledOnce());
+
+        expect(host.querySelector('[data-state="unsafe"]')?.textContent).toContain('Blocked for safety');
+        expect(host.querySelector('[data-state="too-large"]')?.textContent).toContain('File is too large');
+        const confirm = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Queue'));
+        expect(confirm?.disabled).toBe(true);
+        expect(onConfirm).not.toHaveBeenCalled();
+    });
+
+    it('allows Queue for valid and unknown-size URL preflights only', async () => {
+        const items = [
+            { id: 'valid', url: 'https://cdn.test/known.mp4', displayName: 'known.mp4' },
+            { id: 'unknown', url: 'https://cdn.test/unknown.bin', displayName: 'unknown.bin' },
+        ];
+        apiMocks.resolveURLImports.mockResolvedValueOnce([
+            { url: items[0].url, name: 'known.mp4', content_type: 'video/mp4', size: 500, state: 'valid' },
+            { url: items[1].url, name: 'unknown.bin', content_type: 'application/octet-stream', size: -1, state: 'unknown-size' },
+        ]);
+        urlImportModal.open({
+            destination: 'Personal', personal: false, preflightID: 'test-preflight', expectedChannelID: 1, items,
+        });
+        await settle();
+        await vi.waitFor(() => expect(apiMocks.resolveURLImports).toHaveBeenCalledOnce());
+
+        expect(host.querySelector('[data-state="valid"]')?.textContent).toContain('Ready');
+        expect(host.querySelector('[data-state="unknown-size"]')?.textContent).toContain('Size unknown');
+        const confirm = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Queue'));
+        expect(confirm?.disabled).toBe(false);
+        confirm?.click();
+        expect(onConfirm).toHaveBeenCalledWith(items);
+    });
+
+    it('preflights a newly pasted URL and blocks Queue until it is classified', async () => {
+        urlImportModal.open({
+            destination: 'Personal', personal: false, preflightID: 'test-preflight', expectedChannelID: 1, items: [],
+        });
+        await settle();
+        const textarea = host.querySelector<HTMLTextAreaElement>('#url-import-value');
+        if (!textarea) throw new Error('URL input was not mounted');
+        textarea.value = 'https://cdn.test/typed.mp4';
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        await settle();
+
+        await vi.waitFor(() => expect(apiMocks.resolveURLImports).toHaveBeenCalledWith(
+            ['https://cdn.test/typed.mp4'], 1, 'test-preflight',
+        ));
+        expect(host.querySelector('[data-state="valid"]')?.textContent).toContain('Ready');
+        const confirm = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Queue'));
+        expect(confirm?.disabled).toBe(false);
+    });
+
+    it('preflights growing review lists in groups of at most four URLs', async () => {
+        const items = Array.from({ length: 5 }, (_, index) => ({
+            id: `url-${index + 1}`,
+            url: `https://cdn.test/file-${index + 1}.mp4`,
+            displayName: `file-${index + 1}.mp4`,
+        }));
+        urlImportModal.open({
+            destination: 'Personal', personal: false, preflightID: 'test-preflight', expectedChannelID: 1, items,
+        });
+        await settle();
+        await vi.waitFor(() => expect(apiMocks.resolveURLImports).toHaveBeenCalledTimes(2));
+
+        expect(apiMocks.resolveURLImports).toHaveBeenNthCalledWith(1, items.slice(0, 4).map((item) => item.url), 1, 'test-preflight');
+        expect(apiMocks.resolveURLImports).toHaveBeenNthCalledWith(2, [items[4].url], 1, 'test-preflight');
+    });
+
     it('releases a staged File source as soon as its review row is removed', async () => {
         const file = new File(['photo'], 'release-me.png', { type: 'image/png' });
         const stage = await stageBrowserFileForReview(file);
@@ -89,7 +177,7 @@ describe('mixed URL import review modal', () => {
             displayName: stage.name,
             size: stage.size,
         };
-        urlImportModal.open({ destination: 'Personal', personal: false, items: [fileItem] });
+        urlImportModal.open({ destination: 'Personal', personal: false, preflightID: 'test-preflight', expectedChannelID: 1, items: [fileItem] });
         await settle();
 
         const removeFile = host.querySelector<HTMLButtonElement>('[aria-label="Remove release-me.png"]');
@@ -110,7 +198,7 @@ describe('mixed URL import review modal', () => {
             displayName: stage.name,
             size: stage.size,
         };
-        urlImportModal.open({ destination: 'Personal', personal: false, items: [dataItem] });
+        urlImportModal.open({ destination: 'Personal', personal: false, preflightID: 'test-preflight', expectedChannelID: 1, items: [dataItem] });
         await settle();
 
         const removeItem = host.querySelector<HTMLButtonElement>('[aria-label="Remove Dropped image"]');
@@ -134,7 +222,7 @@ describe('mixed URL import review modal', () => {
             url: 'https://cdn.test/keep.mp4',
             displayName: 'keep.mp4',
         };
-        urlImportModal.open({ destination: 'Personal', personal: false, items: [fileItem, urlItem] });
+        urlImportModal.open({ destination: 'Personal', personal: false, preflightID: 'test-preflight', expectedChannelID: 1, items: [fileItem, urlItem] });
         await settle();
 
         const removeFile = host.querySelector<HTMLButtonElement>('[aria-label="Remove remove-me.png"]');
@@ -150,7 +238,7 @@ describe('mixed URL import review modal', () => {
     });
 
     it('cancels a pending review when the dashboard unmounts', async () => {
-        urlImportModal.open({ destination: 'Personal', personal: false, items: [] });
+        urlImportModal.open({ destination: 'Personal', personal: false, preflightID: 'test-preflight', expectedChannelID: 1, items: [] });
         await settle();
 
         const mounted = component;
@@ -170,7 +258,7 @@ describe('mixed URL import review modal', () => {
             displayName: 'cancel.png',
             size: 5,
         };
-        urlImportModal.open({ destination: 'Personal', personal: false, items: [fileItem] });
+        urlImportModal.open({ destination: 'Personal', personal: false, preflightID: 'test-preflight', expectedChannelID: 1, items: [fileItem] });
         await settle();
 
         const cancel = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === 'Cancel');
