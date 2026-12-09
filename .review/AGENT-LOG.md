@@ -1459,3 +1459,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - W-13 batch commit 2/4 adds a desktop photo-backup staging scenario around the exact `stagePhotoBackupFile` path called by `uploadPhotoBackupWithRenditions`. It runs with default and custom cache bases, checks the per-resource location under `photo-backup-desktop/resource-*`, exact copied bytes, private 0600 file mode, `photo-backup-stage` log/cache_dir, no OS-temp write, no unselected default-cache stage root, cleanup and source preservation.
 - Run 397 `48362189885` on `ebc0becb`: Linux failed `TestWritePathHarnessImagePreviewAndVideoRangeCacheDoNotWriteDisk` (expected one 1 MiB range, actual intended 256 KiB prefix + 1 MiB block) and W-12 upload order assertion (ZIP entry order vs tree-walk send order); Windows failed only the range expectation. Fixes pushed in `0bf0153a` (1/4); exact-head CI still pending. Generated bindings, Android and Static PASS; Browser, Tests, Race still running; Darwin/iOS/WebKit queued at last poll.
 
+
+### 2026-12-09 17:39 UTC state
+
+- Parent/head before push: `bcd652ce25b402873b881e1308a9b4c2dd07e6a7`; DIRECTIVE/REVIEW reread: GO, no new DEFECT.
+- W-13 follow-up: POSIX 0600 assertion now skips only the Unix permission-bit comparison on Windows, while file size, contents, destination and cleanup remain asserted on every platform.
+- W-14 batch commit 3/4 adds a daemon-package integration test that writes the persisted `cache-location.json` base/marker, calls the exact shared `datadir.LoadCustomCacheLocation()` loader used in `daemon.Run`, creates/writes/removes a real `tdrive-upload-*` cache temp, verifies exact bytes and selected path, and confirms the unselected OS-default cache remains absent.
+- Run 397 `48362189885` exact head `ebc0becb`: Tests/frontend and race failed only the two known W-08/W-12 assertion mismatches; Linux same two; Windows range-only; Static, Generated bindings and Android PASS. Corrections are in `0bf0153a`; W-13 mode portability and W-14 now in this third commit `[skip ci]`. Exact next step: inspect latest review and run 397 browser/final statuses, then build W-15 default↔custom restart transition as batch commit 4/4.
+

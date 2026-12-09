@@ -640,10 +640,13 @@ func TestStagePhotoBackupFileMeasuresSelectedCacheAndCleanupDefaultAndCustom(t *
 				cleanup()
 				t.Fatalf("stat staged photo: %v", err)
 			}
-			if stagedInfo.Size() != int64(len(payload)) || stagedInfo.Mode().Perm() != 0o600 {
+			if stagedInfo.Size() != int64(len(payload)) {
 				cleanup()
-				t.Fatalf("staged photo size/mode = %d/%04o, want %d/0600",
-					stagedInfo.Size(), stagedInfo.Mode().Perm(), len(payload))
+				t.Fatalf("staged photo size = %d, want %d", stagedInfo.Size(), len(payload))
+			}
+			if runtime.GOOS != "windows" && stagedInfo.Mode().Perm() != 0o600 {
+				cleanup()
+				t.Fatalf("staged photo mode = %04o, want private 0600", stagedInfo.Mode().Perm())
 			}
 			got, err := os.ReadFile(staged)
 			if err != nil || !bytes.Equal(got, payload) {
