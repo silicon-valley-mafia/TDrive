@@ -14,7 +14,6 @@ const (
 )
 
 var (
-	errURLImportBatchActive      = errors.New("another URL import batch is already active")
 	errURLImportBatchUnavailable = errors.New("URL import batch is unavailable")
 	errURLImportBatchLimit       = errors.New("URL import batch exceeds its 8 GiB cumulative download limit")
 	errURLImportBatchItemsLimit  = errors.New("URL import batch exceeds its 20-item limit")
@@ -26,7 +25,6 @@ type urlImportBatch struct {
 	cancel   context.CancelFunc
 	used     int64
 	items    int
-	inFlight int
 }
 
 // urlImportBatchBudget is owned by App. Each batch has its own context and
@@ -54,24 +52,6 @@ func newURLImportBatch(parent context.Context) (*urlImportBatch, error) {
 		ctx:    ctx,
 		cancel: cancel,
 	}, nil
-}
-
-// begin starts a batch only when no renderer batch is active. It is used by
-// unit-level callers that need strict overlap rejection.
-func (b *urlImportBatchBudget) begin() (string, error) {
-	batch, err := newURLImportBatch(context.Background())
-	if err != nil {
-		return "", err
-	}
-	b.mu.Lock()
-	if b.active != nil {
-		b.mu.Unlock()
-		batch.cancel()
-		return "", errURLImportBatchActive
-	}
-	b.active = batch
-	b.mu.Unlock()
-	return batch.id, nil
 }
 
 // replace starts a fresh renderer batch and cancels the previous one. The
@@ -121,7 +101,7 @@ func (b *urlImportBatchBudget) end(id string) {
 // acquire reserves one item and returns its remaining byte budget, a callback
 // charged before every bounded staging write, a release callback and the
 // batch-scoped context. It never keeps b.mu locked during download or upload.
-func (b *urlImportBatchBudget) acquire(id string) (int64, func(int64) error, func(), context.Context, error) {
+func (b *urlImportBatchBudget) acquire(id string) (int64, func(int64) error, context.Context, error) {
 	b.mu.Lock()
 	batch, err := b.activeLocked(id)
 	if err != nil {
@@ -138,7 +118,6 @@ func (b *urlImportBatchBudget) acquire(id string) (int64, func(int64) error, fun
 		return 0, nil, nil, nil, errURLImportBatchItemsLimit
 	}
 	batch.items++
-	batch.inFlight++
 	batchCtx := batch.ctx
 	b.mu.Unlock()
 
@@ -154,17 +133,7 @@ func (b *urlImportBatchBudget) acquire(id string) (int64, func(int64) error, fun
 		batch.used += count
 		return nil
 	}
-	var releaseOnce sync.Once
-	release := func() {
-		releaseOnce.Do(func() {
-			b.mu.Lock()
-			if batch.inFlight > 0 {
-				batch.inFlight--
-			}
-			b.mu.Unlock()
-		})
-	}
-	return remaining, consume, release, batchCtx, nil
+	return remaining, consume, batchCtx, nil
 }
 
 // reserveItem accounts a browser File before its first staging chunk and

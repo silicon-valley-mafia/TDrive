@@ -1655,3 +1655,19 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: inspect every job for the new head and confirm both D5 regressions pass in main Go and targeted race tests; fix any implementation-caused failure before D-U3-6.
 - Open questions: C-U3-7 still awaits owner direction; WKWebView/WebKitGTK drop delivery remains for manual checks. Previous test-first runs: `48275889883` and `48277587253` with outcomes above. New implementation CI: pending.
 - `AGENTS.md checked: Commands and generated files + Verification`.
+
+### D-U3-5 test API and dead-path correction 2026-12-09 10:29 UTC
+
+- Run [48279827742](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48279827742) on `5198077`: the main Go job failed at three compile errors in `url_import_budget_test.go` (two old `reserveItem` result assignments and unused `batchCtx`); the targeted race job failed with the same compile errors. Staticcheck also reported these and flagged the now-unused strict `begin()` helper and `errURLImportBatchActive`; it additionally listed unrelated U1000 symbols (`nativeMediaSession`, photo-backup background symbols, `lockEncryptionSession`) to reassess after the package compiles. Generated bindings, Browser contracts and Android passed. Linux/Windows were still running; iOS in progress; WebKit queued at this state.
+- Removed the obsolete strict-begin path and active-batch error; App renderer startup uses `replace` as the only batch creation route. Removed the no-op `inFlight`/release callback; the captured batch pointer plus context liveness is the per-attempt token, and the quota lock is held only for admission and each charge.
+- Updated all budget tests to use `replace`, adapted the browser-stage cleanup test to the renderer API, migrated every `reserveItem` / `acquire` return arity, and changed the contention regression to prove a renderer replacement completes within 100 ms while an older attempt is acquired.
+- `AGENTS.md checked: Commands and generated files + Verification`; no local Go or staticcheck execution is claimed.
+
+### 2026-12-09 10:29 UTC state
+
+- Branch `feature/url-import`; parent head `5198077d31cb075fca43cc7125eb70032e6046c4`; item D-U3-5 follow-up, correcting compile/static-analysis issues found on `5198077`.
+- Done: removed the unused strict-begin API/error and redundant in-flight release bookkeeping; all App and test call sites now follow the batch-context API.
+- Left: CI on this follow-up; check whether the unrelated U1000 findings persist after the package compiles, then continue D-U3-6 only after D5 checks pass.
+- Exact next step: inspect main Go tests, targeted race and staticcheck for this new head; treat any remaining code-caused failure as top priority.
+- Open questions: C-U3-7 remains owner-only; mixed public/private DNS test is queued for X; WKWebView/WebKitGTK drop delivery remains a manual platform check. Last CI `48279827742` on parent `5198077`: main Go tests, race and staticcheck failed on the compile/dead-path issues detailed above; Generated bindings, Browser and Android passed; Linux/Windows in progress, iOS in progress, WebKit queued. New follow-up CI: pending.
+- `AGENTS.md checked: Commands and generated files + Verification`.

@@ -173,9 +173,12 @@ func TestBrowserFileImportStageCleansWhenTransferContextIsCanceled(t *testing.T)
 
 func TestEndURLImportBatchAbortsOnlyItsBrowserFileStages(t *testing.T) {
 	app := &App{}
-	batchID, err := app.urlImportBatchBudget.begin()
+	batchID, previousID, err := app.urlImportBatchBudget.replace(context.Background())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if previousID != "" {
+		t.Fatalf("initial batch replacement returned previous ID %q, want empty", previousID)
 	}
 	root := t.TempDir()
 	finishedTarget := 0

@@ -381,11 +381,10 @@ func (a *App) ImportURLToDriveFS(rawURL, parentID string, encrypt bool, expected
 	if err != nil {
 		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
 	}
-	remaining, consumeBatchBytes, releaseBatch, batchCtx, err := a.urlImportBatchBudget.acquire(batchID)
+	remaining, consumeBatchBytes, batchCtx, err := a.urlImportBatchBudget.acquire(batchID)
 	if err != nil {
 		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
 	}
-	defer releaseBatch()
 
 	ctx, finish := a.transfers.begin(batchCtx, uploadTransfer)
 	defer finish()
