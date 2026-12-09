@@ -1523,3 +1523,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Test verifies all five owned scratch prefixes are removed, `foreign.keep` remains byte-for-byte unchanged, and the only final deltas are marker, preference and the foreign file. The write-path category helper now attributes otherwise-unrecognized files under selected-cache to `other` rather than reporting unknown.
 - Run 399 exact-head job results: all main jobs were still in progress/queued at last poll; no pass/fail conclusion yet. Exact next step: W-21 logout cleanup and foreign/default cache preservation as batch commit 3/4, then W-22 concurrency as commit 4/4 CI trigger.
 
+
+### 2026-12-09 18:11 UTC state
+
+- Parent/head before push: `3c306c2b3d19beb92be5d77d20133719779bd082`; re-read DIRECTIVE/REVIEW: GO; new reviewer DEFECT W-18 is top priority. AGENTS, CONTRIBUTING, START-HERE, README and daemon runtime/cache guides checked.
+- W-18 Windows fix (test-only): run 399 `48366084536` fails three daemon tests because `filepath.Clean` compares long `runneradmin` and short `RUNNER~1` spellings of the same directory. Added `assertSameDirectory` using `os.Stat` + `os.SameFile`; replaced all seven directory path string comparisons in `backend/daemon/cache_location_test.go`, including temp-parent and default-root assertions. Run 399 otherwise: Tests/frontend, Static, race, Linux, Browser, Generated bindings and Android PASS; Windows FAIL; Darwin/iOS/WebKit queued.
+- This is batch code commit 3/4 (`[skip ci]`): W-19 ENOSPC simulation and W-20 crash/restart cleanup are the two preceding code commits; reviewer commit `3c306c2` changes only `.review/*` and does not count. W-18 test fix has known red evidence from run 399 and awaits exact-head CI.
+- Exact next step: W-21 logout cleanup test as code commit 4/4 (trigger CI for W-18..W-21), then inspect Tests + Static and prioritise any red job. Open questions: none.
+
