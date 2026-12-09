@@ -734,6 +734,37 @@ describe('drop overlay', () => {
         expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenCalledWith([file]);
     });
 
+    it('inherits editable state through invalid contenteditable values', () => {
+        const list = document.getElementById('file-list')!;
+        const nonEditable = document.createElement('div');
+        nonEditable.setAttribute('contenteditable', 'false');
+        const invalidInsideNonEditable = document.createElement('div');
+        invalidInsideNonEditable.setAttribute('contenteditable', 'invalid');
+        nonEditable.append(invalidInsideNonEditable);
+
+        const editable = document.createElement('div');
+        editable.setAttribute('contenteditable', 'true');
+        const invalidInsideEditable = document.createElement('div');
+        invalidInsideEditable.setAttribute('contenteditable', 'invalid');
+        editable.append(invalidInsideEditable);
+        list.append(nonEditable, editable);
+
+        state.dragState = {
+            items: [],
+            parentId: 'source',
+            blocked: new Set(),
+            row: document.createElement('div'),
+        };
+        const allowed = new File(['allowed'], 'outside-editor.png', { type: 'image/png' });
+        invalidInsideNonEditable.dispatchEvent(fileDrag('drop', ['Files'], {}, [allowed]));
+        expect(mocks.captureBrowserFileImport).toHaveBeenCalledWith([allowed]);
+
+        const blocked = new File(['blocked'], 'inside-editor.png', { type: 'image/png' });
+        invalidInsideEditable.dispatchEvent(fileDrag('drop', ['Files'], {}, [blocked]));
+        expect(mocks.captureBrowserFileImport).toHaveBeenCalledOnce();
+        expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalled();
+    });
+
     it('keeps the internal row-move sentinel authoritative when Files is also offered', () => {
         const list = document.getElementById('file-list')!;
         state.dragState = {
