@@ -29,7 +29,7 @@ function fileDrag(type: string, kinds: string[], values: Record<string, string> 
     const event = typeof DragEvent !== 'undefined'
         ? new DragEvent(type, { bubbles: true, cancelable: true, clientX: 240, clientY: 180 })
         : new Event(type, { bubbles: true, cancelable: true });
-    if (typeof DragEvent === 'undefined' || !(event instanceof DragEvent)) {
+    if (!('clientX' in event) || typeof (event as MouseEvent).clientX !== 'number') {
         Object.defineProperties(event, {
             clientX: { value: 240 },
             clientY: { value: 180 },
@@ -196,6 +196,7 @@ describe('drop overlay', () => {
             list.dispatchEvent(fileDrag('drop', ['Files'], {}, [file]));
         }
 
+        expect(mocks.notify).toHaveBeenCalledTimes(1);
         expect(mocks.captureBrowserFileImport).toHaveBeenCalledTimes(10);
         expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
             level: 'warning',
