@@ -1799,6 +1799,15 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - No local Go tests/build/gofmt available in this GitHub-only session. Current next batch count 1/4 after this correction; keep `[skip ci]` for commits 2-3 and let commit 4 trigger the only next run. Open QUESTIONs: none.
 - Exact next step: continue the next open Phase W scenario as code commit 2/4 after reviewing remaining run-417 jobs, then inspect W-23 Windows execution in the next triggered run.
 
+### 2026-12-09 21:13 UTC state
+
+- Parent/head: `8ec93f050d9cca353ef446501eb39ec9feb3753d`; synced clean. Re-read latest REVIEW (21:11 UTC confirms `f03184f` answered the unquoted-cache-path parser finding; no additional parser test requested), DIRECTIVE (GO), START-HERE owner rules, AGENTS Commands/Verification and TESTING.md.
+- W-15/W-16 code commit 2/4 `[skip ci]`: change simulated restart/default-selection transitions to invoke `loadDaemonCacheLocation`, the exact persisted-preference loader called by `daemon.Run`, instead of the lower-level datadir loader. Assert valid custom preference and removed preference produce no daemon startup warning; retain old-root preservation, new-root placement and cleanup assertions.
+- Run 417 `48405066064` on `71712ad`: Linux + Windows Wails failed only W-09 failed-thumbnail path assertions; fixed by `f03184f` (code commit 1/4). Android, Static, Generated bindings passed; Tests/frontend, Browser and race remained active; macOS/iOS/WebKit were queued at last poll. W-23 Windows updater/service tests remain unvalidated until the next CI trigger.
+- No local Go tests/build/gofmt available in this GitHub-only session. Current batch count 2/4 after this commit; next code commit 3/4 uses `[skip ci]`, commit 4/4 triggers the next workflow. Open QUESTIONs: none.
+- Exact next step: continue W-17/W-18 or the next still-open Phase W scenario as code commit 3/4; then trigger the one scheduled CI run and confirm W-23 Windows tests execute and pass.
+
+
 
 
 

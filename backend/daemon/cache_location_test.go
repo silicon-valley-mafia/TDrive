@@ -210,8 +210,14 @@ func TestDaemonRestartSwitchesDefaultCacheToPersistedCustomLocation(t *testing.T
 	// Clear the process-local choice as a restart would. Only the persisted
 	// preference and selected-volume marker survive this transition.
 	datadir.SetCache("")
-	if err := datadir.LoadCustomCacheLocation(); err != nil {
-		t.Fatalf("reload persisted custom location after restart: %v", err)
+	var startupWarning string
+	if err := loadDaemonCacheLocation(func(format string, args ...any) {
+		startupWarning = fmt.Sprintf(format, args...)
+	}); err != nil {
+		t.Fatalf("reload persisted custom location through daemon startup loader: %v", err)
+	}
+	if startupWarning != "" {
+		t.Fatalf("valid persisted custom cache produced a daemon startup warning: %q", startupWarning)
 	}
 	selectedCache, err := datadir.CacheDir()
 	if err != nil {
@@ -344,8 +350,14 @@ func TestDaemonSwitchesCustomCacheBackToDefault(t *testing.T) {
 		t.Fatalf("remove saved custom cache preference: %v", err)
 	}
 	datadir.SetCache("")
-	if err := datadir.LoadCustomCacheLocation(); err != nil {
-		t.Fatalf("load default-cache state after preference removal: %v", err)
+	var startupWarning string
+	if err := loadDaemonCacheLocation(func(format string, args ...any) {
+		startupWarning = fmt.Sprintf(format, args...)
+	}); err != nil {
+		t.Fatalf("load default-cache state through daemon startup loader after preference removal: %v", err)
+	}
+	if startupWarning != "" {
+		t.Fatalf("removed custom preference produced a daemon startup warning: %q", startupWarning)
 	}
 	selectedDefault, err := datadir.CacheDir()
 	if err != nil {
