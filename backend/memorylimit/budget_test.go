@@ -90,13 +90,21 @@ func TestBudgetRejectsImpossibleRequestAndWakesAfterLimitChange(t *testing.T) {
 
 func TestBudgetStressReservationsNeverExceedLimit(t *testing.T) {
 	const (
-		limit      = uint64(256)
+		limit       = uint64(256)
 		reservation = uint64(16)
-		workers    = 96
+		workers     = 96
+		firstWave   = int(limit / reservation)
 	)
 	budget := NewBudget(limit)
 	var peak atomic.Uint64
 	var wg sync.WaitGroup
+	firstWaveAdmitted := make(chan struct{}, firstWave)
+	releaseFirstWave := make(chan struct{})
+	errs := make(chan error, workers)
+	var releaseOnce sync.Once
+	unblockFirstWave := func() { releaseOnce.Do(func() { close(releaseFirstWave) }) }
+	defer unblockFirstWave()
+
 	for i := 0; i < workers; i++ {
 		wg.Add(1)
 		go func() {
@@ -104,18 +112,46 @@ func TestBudgetStressReservationsNeverExceedLimit(t *testing.T) {
 			for j := 0; j < 4; j++ {
 				held, err := budget.Reserve(context.Background(), reservation)
 				if err != nil {
-					t.Errorf("reserve: %v", err)
+					errs <- err
 					return
 				}
 				used := budget.Used()
 				for current := peak.Load(); used > current && !peak.CompareAndSwap(current, used); current = peak.Load() {
 				}
-				time.Sleep(time.Microsecond)
+				if j == 0 {
+					firstWaveAdmitted <- struct{}{}
+					<-releaseFirstWave
+				}
 				held.Release()
 			}
 		}()
 	}
+
+	// Hold exactly one full budget of first-wave reservations. Every remaining
+	// worker is now contending for capacity rather than relying on scheduler
+	// timing to create overlap.
+	for i := 0; i < firstWave; i++ {
+		select {
+		case <-firstWaveAdmitted:
+		case err := <-errs:
+			t.Fatalf("first-wave reserve: %v", err)
+		case <-time.After(time.Second):
+			t.Fatal("first wave did not fill the budget")
+		}
+	}
+	if got := budget.Used(); got != limit {
+		t.Fatalf("used with a full first wave = %d, want exactly %d", got, limit)
+	}
+	if got := peak.Load(); got != limit {
+		t.Fatalf("peak usage before releasing first wave = %d, want exactly %d", got, limit)
+	}
+	unblockFirstWave()
+
 	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Errorf("reserve: %v", err)
+	}
 	if got := peak.Load(); got > limit {
 		t.Fatalf("peak usage = %d, exceeded limit %d", got, limit)
 	}
@@ -123,7 +159,6 @@ func TestBudgetStressReservationsNeverExceedLimit(t *testing.T) {
 		t.Fatalf("reservations leaked: %d bytes remain", got)
 	}
 }
-
 func TestBudgetLimitDecreaseBelowUsageBlocksUntilRelease(t *testing.T) {
 	budget := NewBudget(100)
 	held, err := budget.Reserve(context.Background(), 80)
