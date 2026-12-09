@@ -1968,3 +1968,12 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: add focused source-map capacity/ownership regressions and inspect the remaining jobs of `48321415193`; do not trigger CI until code commit 4 of this batch.
 - Last CI `48321415193`: Tests/frontend failed at TypeScript line 775 (fixed in `953cdaf`); Generated bindings, Android, WebKit media and Static passed; race, Browser contracts, Linux, Windows, Darwin and iOS not yet final at prior check.
 - Open questions: none on C-U3-7 policy; WKWebView/WebKitGTK non-file native delivery still requires owner manual verification. `AGENTS.md` Commands and generated files + Verification checked; directive GO.
+
+
+### C-U3-7 source ownership bound test 2026-12-09 14:22 UTC state
+
+- Code head `1b280eea24f245e3526ab443552cf5ba101ae390`: added a regression that retains at most 20 File review references, rejects the 21st, discards the retained handles, and accepts a later source.
+- The new test intentionally expects the accurate generic message `The review is limited to 20 items.`; current production wording still says 20 URLs, so the next code commit will make that correction. Current batch is code commit 3/4 after run `48321415193`.
+- Exact next step: change the browser review source-cap message to the generic wording, record it in Strings to localize, and include the state entry in that fourth code commit so CI runs on the completed batch.
+- Last CI `48321415193`: Tests/frontend failed on the known progress event `unknown` type (fixed in `953cdaf`); Generated bindings, Android, WebKit media and Static passed; race, Browser contracts, Linux, Windows, Darwin and iOS still require final result inspection.
+- Open questions: none on owner policy; manual WebKitGTK/WKWebView non-file drop delivery remains unverified. `AGENTS.md` Commands and generated files + Verification reread; State: GO.
