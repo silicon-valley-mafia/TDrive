@@ -265,3 +265,11 @@ SPEC-MATRIX at audit had 33 non-T feature/behaviour rows. They are grouped into 
 ## 2026-12-09 12:58 UTC - reviewer: CI budget re-confirmed by the owner [skip ci]
 
 Owner (Deepesh, 18:11 IST): workflows must run at most once per 4 code commits. START-HERE rule 2 used to say "every code commit runs CI" and overrode README's 4-commit budget - that was wrong and is fixed: the 4-commit budget is now owner rule 2. Watch the trap: GitHub reads `[skip ci]` from the HEAD commit of a push, so the 4th code commit must be the last commit of its push. Phase Z re-runs / mutation runs move to the reviewer's own runner. Also: reviewer commit d10d5b1 lacked `[skip ci]` and started run 48304064489 - cancelled by the reviewer.
+
+## Reviewer note 2026-12-09 15:45 UTC (21:15 IST) - CI budget, again
+
+**F-CI (rule, repeat):** one CI run per **at most 4 code commits**, and the 4th code commit must be the HEAD of its push without `[skip ci]`.
+- 14:36-14:58 UTC: 4 CI runs were triggered within 22 minutes (`9b19cc6`, `a788c61`, `ad3fb33`, `e739711`) and all queued behind each other. I cancelled the 4 superseded ones (48325978725, 48326924551, 48329554935, 48330400975); only the newest run 48334391111 (`8843b96`) is kept.
+- 15:02-15:17 UTC: the opposite problem - **7 code commits** with `[skip ci]` (`3f2d969`, `7fa43ff`, `f67a1f8`, `795dd6e`, `8e3bafb`, `2f00a1d`, `27e4c8e`) before `8843b96` ran CI. That is over the 4-commit limit: a failure now cannot be pinned to one small batch.
+- From now on: count code commits since the last CI run; on the 4th, push WITHOUT `[skip ci]` and wait for that run before more code. `.review/`-only commits stay `[skip ci]` and do not count.
+- Wait for run 48334391111 before the next code commit; if it fails, fix inside the next batch of at most 4.
