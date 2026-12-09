@@ -823,3 +823,13 @@ Run URL: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48255519885
 - Left: CI for this R2(d) commit; determine whether Windows mountfs timeout repeats, collect remaining run 342 platform results, continue Phase R bug hunt then Phase A whole-PR sweep and Phase C matrix/PR-body proposal.
 - Exact next step: push this six-file R2(d) batch, inspect its Go and Windows nativeplayer/app test results plus race; continue independent Phase A sweep while CI executes.
 - Last CI: run `48269004944` on code head `12ae5e3`; `Tests and frontend build` PASS, targeted race PASS, browser PASS, generated bindings PASS, static/vulnerability PASS, Android PASS, Wails Windows FAIL in the unrelated mountfs timeout test, Wails Linux `in_progress`, WebKit/iOS/darwin queued. (Job snapshot at state capture: Wails build (windows/amd64): completed/failure; Wails build (darwin/arm64): queued; Targeted race detector: completed/success; WebKit media contracts: queued; Browser frontend contracts: completed/success; Tests and frontend build: completed/success; Generated bindings: completed/success; Static and vulnerability analysis: completed/success; Wails build (linux/amd64): in_progress; iOS build (simulator bundle + device archive): queued; Android build (arm64-v8a): completed/success.)
+
+
+### 2026-12-09 09:26 UTC state
+
+- Code head: `151143f228135305c000b4f5fe032cf6bf17510a`; current branch `feature/configurable-cache-location`. The R2(d) code push is recorded in the preceding entry; this is a log-only handover commit.
+- Item: R2(d) native seek-overlay pixel/decode guard.
+- Done: base64 cap checked before decoding; native JPEG/PNG dimensions checked before decode; source surface, output DIB and compressed bytes reserve the process budget; regression tests and media architecture note included. No API signature or binding changes.
+- Left: run 344 CI verification (especially Windows nativeplayer/app packages), complete remaining R2 memory-budget paths and Phase A whole-PR sweep, then Phase C matrix and PR-body handover.
+- Exact next step: inspect run `48270779018` as soon as its jobs become available; continue the remaining Phase A sweep while CI runs.
+- Last CI: run `48269004944` on `12ae5e3` — Tests/frontend PASS, race PASS, browser PASS, bindings PASS, static/vulnerability PASS, Android PASS; Windows job failed only in unrelated mountfs timed test while changed media and nativeplayer packages passed; Linux Wails was still running, WebKit/iOS/macOS queued. Run 344 `48270779018` was queued on code head `151143f` at 09:26:42 UTC.
