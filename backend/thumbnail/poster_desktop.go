@@ -73,19 +73,25 @@ func generateVideoPoster(ctx context.Context, path string, maxEdge int) ([]byte,
 		return nil, fmt.Errorf("%w: %v", ErrPosterUnsupported, err)
 	}
 
-	frame, err := readSinglePosterFrame(outDir)
+	frame, err := openSinglePosterFrame(outDir)
 	if err != nil {
 		return nil, err
 	}
-	// Reuse the image pipeline for the resize and re-encode, so a poster is
-	// bounded and oriented by exactly the same code as every other rendition.
-	return Generate(frame, maxEdge)
+	defer frame.Close()
+	info, err := frame.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("thumbnail: inspect poster frame: %w", err)
+	}
+	datadir.LogStagingWrite("video-poster-frame", frame.Name(), info.Size(), nil)
+	// Keep the frame on disk until the local decoder has checked its compressed
+	// size and reserved the source and pixel working sets.
+	return generateLocalUnderSlot(ctx, frame, maxEdge)
 }
 
-// readSinglePosterFrame returns the one file mpv wrote, refusing anything else.
-// An empty directory means mpv exited cleanly without decoding anything, which
-// happens with a file that has no video stream at all.
-func readSinglePosterFrame(dir string) ([]byte, error) {
+// openSinglePosterFrame opens the one regular, non-empty file mpv wrote.
+// Keeping it as a file lets the local decoder check its size and reserve memory
+// before copying or decoding frame bytes.
+func openSinglePosterFrame(dir string) (*os.File, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("thumbnail: read poster frame: %w", err)
@@ -94,14 +100,27 @@ func readSinglePosterFrame(dir string) ([]byte, error) {
 		if entry.IsDir() {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		path := filepath.Join(dir, entry.Name())
+		info, err := os.Lstat(path)
 		if err != nil {
-			return nil, fmt.Errorf("thumbnail: read poster frame: %w", err)
+			return nil, fmt.Errorf("thumbnail: inspect poster frame: %w", err)
 		}
-		if len(raw) > 0 {
-			datadir.LogStagingWrite("video-poster-frame", filepath.Join(dir, entry.Name()), int64(len(raw)), nil)
-			return raw, nil
+		if !info.Mode().IsRegular() || info.Size() <= 0 {
+			continue
 		}
+		frame, err := os.Open(path)
+		if err != nil {
+			return nil, fmt.Errorf("thumbnail: open poster frame: %w", err)
+		}
+		openedInfo, statErr := frame.Stat()
+		if statErr != nil || !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) {
+			_ = frame.Close()
+			if statErr != nil {
+				return nil, fmt.Errorf("thumbnail: inspect opened poster frame: %w", statErr)
+			}
+			return nil, fmt.Errorf("thumbnail: poster frame changed while opening")
+		}
+		return frame, nil
 	}
 	return nil, fmt.Errorf("%w: no frame decoded", ErrPosterUnsupported)
 }

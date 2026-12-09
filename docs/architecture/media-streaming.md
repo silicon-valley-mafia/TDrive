@@ -564,6 +564,11 @@ files, not in the persistent thumbnail cache. Session close removes them, and
 startup sweeps abandoned directories. This differs from encrypted photo
 rendition caches, which store ciphertext. Do not collapse those two policies.
 
+Desktop video-poster extraction keeps the mpv frame file-backed until it enters
+the shared local-image decoder. That path checks the compressed-source limit and
+reserves its decoded pixel surface before reading or decoding the frame; poster
+extraction shares the single local-decode slot.
+
 ## Local access boundary and validation
 
 The media HTTP server binds `127.0.0.1` on an ephemeral port. Random-token URLs

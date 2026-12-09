@@ -17,10 +17,16 @@ import (
 	"sync"
 
 	tdcrypto "TDrive/backend/crypto"
+	"TDrive/backend/memorylimit"
 	"TDrive/backend/mountscratch"
 )
 
-const stagingBufferSize = 256 * 1024
+const (
+	stagingBufferSize = 256 * 1024
+	// TDE1 encryption retains one plaintext chunk and one ciphertext output
+	// chunk; reserve both before the stream starts reading its source.
+	encryptedStagingWorkingSetBytes = 2 * (64*1024 + 16)
+)
 
 type DiskStagingConfig struct {
 	Root              string
@@ -37,6 +43,7 @@ type DiskStagingStore struct {
 	maxAggregateBytes int64
 	slots             chan struct{}
 	scratch           *mountscratch.Store
+	memoryBudget      *memorylimit.Budget
 
 	legacyMu    sync.Mutex
 	legacyRoots []string
@@ -66,6 +73,7 @@ func NewDiskStagingStore(config DiskStagingConfig) (*DiskStagingStore, error) {
 		maxAggregateBytes: config.MaxAggregateBytes,
 		slots:             make(chan struct{}, config.MaxConcurrent),
 		scratch:           scratch,
+		memoryBudget:      memorylimit.ProcessBudget(),
 		legacyRoots:       legacyRoots,
 		legacyFiles:       legacyFiles,
 		legacyBytes:       legacyBytes,
@@ -183,6 +191,12 @@ func (s *DiskStagingStore) copyPlaintextToStage(
 	contentLength, objectLimit int64,
 	source io.Reader,
 ) (StagedObject, int64, error) {
+	bufferReservation, err := s.memoryBudget.Reserve(ctx, uint64(stagingBufferSize))
+	if err != nil {
+		return StagedObject{}, 0, err
+	}
+	defer bufferReservation.Release()
+
 	hasher := sha256.New()
 	buffer := make([]byte, stagingBufferSize)
 	var size int64
@@ -260,6 +274,11 @@ func (s *DiskStagingStore) copyEncryptedToStage(
 	if err := s.reserveBytes(storedSize); err != nil {
 		return StagedObject{}, 0, err
 	}
+	memoryReservation, err := s.memoryBudget.Reserve(ctx, encryptedStagingWorkingSetBytes)
+	if err != nil {
+		return StagedObject{}, storedSize, err
+	}
+	defer memoryReservation.Release()
 
 	privateKey := append([]byte(nil), request.MasterKey...)
 	defer clearBytes(privateKey)
@@ -336,14 +355,14 @@ func (s *DiskStagingStore) Open(staged StagedObject) (ReadSeekCloser, error) {
 			return nil, fmt.Errorf("open staged file: %w", err)
 		}
 	}
-	if err := verifyOpenedStagedFile(file, staged); err != nil {
+	if err := verifyOpenedStagedFile(file, staged, s.memoryBudget); err != nil {
 		_ = file.Close()
 		return nil, err
 	}
 	return file, nil
 }
 
-func verifyOpenedStagedFile(file *os.File, staged StagedObject) error {
+func verifyOpenedStagedFile(file *os.File, staged StagedObject, budget *memorylimit.Budget) error {
 	info, err := file.Stat()
 	if err != nil {
 		return fmt.Errorf("inspect staged file: %w", err)
@@ -353,6 +372,14 @@ func verifyOpenedStagedFile(file *os.File, staged StagedObject) error {
 		return ErrInvalidRequest
 	}
 	if staged.StoredSHA256 != ([sha256.Size]byte{}) {
+		if budget == nil {
+			budget = memorylimit.ProcessBudget()
+		}
+		reservation, err := budget.Reserve(context.Background(), uint64(stagingBufferSize))
+		if err != nil {
+			return err
+		}
+		defer reservation.Release()
 		hasher := sha256.New()
 		if _, err := io.CopyBuffer(hasher, file, make([]byte, stagingBufferSize)); err != nil {
 			return fmt.Errorf("verify staged file: %w", err)

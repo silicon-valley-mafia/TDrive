@@ -519,6 +519,17 @@ This mechanism is independent of the large-upload journal above. Downloads and
 uploads outside that journal's eligibility retain transport retries without
 persisted restart continuation. Range reads for media are a separate read path.
 
+## Transfer working-set admission
+
+Each active resumable-download worker reserves its 1 MiB buffer before
+allocation. Recovery reserves the same bounded buffer while re-hashing
+checkpoint blocks; both reservations end with the worker or caller context.
+Mounted plaintext staging reserves one 256 KiB copy buffer before reading.
+Encrypted TDE1 staging reserves the bounded plaintext and ciphertext chunk
+surfaces before reading, and staged-file hash verification reserves its copy
+buffer before scanning. File contents remain file-backed; these reservations
+cover the bounded working buffers, not whole-file contents.
+
 ## Source and regression map
 
 - Upload outcomes: [retry tests](../../backend/services/file/upload_retry_test.go)

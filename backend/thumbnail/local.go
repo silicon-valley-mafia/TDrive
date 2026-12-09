@@ -43,6 +43,22 @@ func GenerateLocal(ctx context.Context, source io.ReadSeeker, maxEdge int) ([]by
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	return generateLocalUnderSlot(ctx, source, maxEdge)
+}
+
+// generateLocalUnderSlot runs the bounded local-file decoder for a caller that
+// already owns localDecodeSlot. Desktop video-poster extraction shares that
+// slot across mpv decoding and the rendered-frame read.
+func generateLocalUnderSlot(ctx context.Context, source io.ReadSeeker, maxEdge int) ([]byte, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("thumbnail: context required")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if source == nil || maxEdge < 1 || maxEdge > 1600 {
+		return nil, fmt.Errorf("thumbnail: invalid local rendition size")
+	}
 	position, err := source.Seek(0, io.SeekCurrent)
 	if err != nil {
 		return nil, err
