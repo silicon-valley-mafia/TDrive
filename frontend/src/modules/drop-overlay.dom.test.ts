@@ -557,6 +557,47 @@ describe('drop overlay', () => {
         expect(mocks.importURLsForCurrentFolder).not.toHaveBeenCalled();
     });
 
+    it('keeps stale browser File drops bounded to the active real file list', () => {
+        const list = document.getElementById('file-list')!;
+        const target = document.createElement('div');
+        list.append(target);
+        state.dragState = {
+            items: [],
+            parentId: 'source',
+            blocked: new Set(),
+            row: document.createElement('div'),
+        };
+
+        const file = new File(['image bytes'], 'nested-photo.png', { type: 'image/png' });
+        const dragover = fileDrag('dragover', ['Files'], {}, [file]);
+        target.dispatchEvent(dragover);
+        expect(dragover.defaultPrevented).toBe(true);
+
+        const dropped = fileDrag('drop', ['Files'], {}, [file]);
+        target.dispatchEvent(dropped);
+        expect(dropped.defaultPrevented).toBe(true);
+        expect(mocks.captureBrowserFileImport).toHaveBeenCalledOnce();
+        vi.advanceTimersByTime(250);
+        expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenCalledWith([file]);
+
+        state.activeChannel = null;
+        const noDrive = fileDrag('drop', ['Files'], {}, [
+            new File(['ignored'], 'no-drive.png', { type: 'image/png' }),
+        ]);
+        target.dispatchEvent(noDrive);
+        expect(noDrive.defaultPrevented).toBe(false);
+
+        state.activeChannel = { id: 1, title: 'Personal', kind: 'personal' };
+        state.virtualView = 'photos';
+        const virtual = fileDrag('drop', ['Files'], {}, [
+            new File(['ignored'], 'virtual-view.png', { type: 'image/png' }),
+        ]);
+        target.dispatchEvent(virtual);
+        expect(virtual.defaultPrevented).toBe(false);
+        expect(mocks.captureBrowserFileImport).toHaveBeenCalledOnce();
+        expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenCalledOnce();
+    });
+
     it('imports Mozilla URL drops while an internal drag state is stale', () => {
         const list = document.getElementById('file-list')!;
         state.dragState = {
