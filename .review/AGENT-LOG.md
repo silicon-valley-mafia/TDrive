@@ -1689,3 +1689,32 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Left: finish recording all jobs in 48283898153; complete D-U3-5 bug-hunt note, then D-U3-6 Windows filename regression test-first. C-U3-7 owner ruling is now BOTH modes with Settings choice (default review), queued after D6; X mixed-public/private DNS test remains.
 - Exact next step: inspect final Linux/Darwin/iOS/WebKit outcomes, then begin D-U3-6 with a test-only commit for `NUL.tar.gz` and invalid Windows filename characters.
 - `AGENTS.md checked: all; Commands and generated files + Verification re-read. Reviewer DIRECTIVE: GO.`
+
+### Bug hunt D-U3-5 2026-12-09 10:55 UTC
+
+- The batch mutex now covers only admission and each quota update; the 100 ms replacement-under-acquire regression passed in main Go and targeted race CI. The regression originally failed on `3262b4b` in both jobs (run `48275889883`).
+- Replacing an active renderer batch cancels the captured context; old `consume`, browser `charge` and `reserveItem` callbacks reject the old token rather than modifying the replacement budget. `TestURLImportBatchBudgetReplaceCancelsOldBatchAndRejectsStaleCallbacks` passed in run `48283898153`.
+- A stale `EndURLImportBatch(oldID)` only clears a matching active batch; the old renderer cannot end the replacement. `TestURLImportBatchBudgetEndIgnoresReplacedBatchID` passed in run `48283898153`.
+- Renderer reset synchronously aborts incomplete browser-file stages; stage context cancellation also removes the directory and releases its transfer owner. Covered by `TestBeginURLImportBatchReplacesAbandonedRendererBatchAndAbortsItsBrowserStages`, `TestEndURLImportBatchAbortsOnlyItsBrowserFileStages` and `TestBrowserFileImportStageCleansWhenTransferContextIsCanceled`.
+- Direct URL acquisition/upload and browser-file staging/upload are parented to the batch context. A taken-complete browser stage is no longer in the store map, but remains owned by its transfer context and its upload cleanup path; cancellation is observed by the uploader and the defer checks persisted staged-source ownership before deleting.
+- Byte and item limits remain enforced under the short mutex. No network, file transfer or upload work executes while the budget mutex is held. No additional D-U3-5 issue found in this focused review; full frontend/manual WKWebView and WebKitGTK drop delivery remains outside this backend regression.
+ 
+## D-U3-5: DONE 2026-12-09 10:55 UTC 0cea51f16ed9e16a2f2cc6447f8c900a0f9916f8
+
+- Both test-first regressions passed on the fix head: `TestURLImportBatchReplaceDoesNotWaitForInFlightAttempt` and `TestBeginURLImportBatchReplacesAbandonedRendererBatchAndAbortsItsBrowserStages` in main Go tests (CI run `48283898153`); the targeted race detector also passed on that exact head.
+- CI run `48283898153` on `0cea51f`: Tests/frontend, targeted race, Static/vulnerability, Generated bindings, Browser contracts, Android, iOS, Linux, Darwin and Windows all green. WebKit media contracts remained queued; Windows Store sideload was skipped. No code-caused failures remain for D-U3-5.
+ 
+### D-U3-6 test-first 2026-12-09 10:55 UTC
+
+- Added `TestSafeURLDownloadFilenamePrefixesWindowsDeviceNamesBeforeFirstDot` for `NUL.tar.gz` -> `_NUL.tar.gz` and `CON.a.b` -> `_CON.a.b`.
+- Added `TestSafeURLDownloadFilenameReplacesWindowsInvalidCharacters` for the exact replacements `a<b>|c?.mp4` -> `a_b__c_.mp4` and `a"b*c.mp4` -> `a_b_c.mp4`.
+- Test-first basis on parent `af1667d72032332dee4c0be239f2c32846269a6f`: the sanitizer strips only `filepath.Ext(name)` (the last extension), so `NUL.tar.gz` is checked as `NUL.tar` and is not prefixed; its rune filter removes controls/separators but returns `< > " | ? *` unchanged. The new expectations therefore reject the current implementation. CI is required to confirm the baseline; no local Go execution is claimed.
+- Next: inspect the D6 test-first CI result on this parent; require both new tests to fail for the two named reasons before changing the sanitizer. Then compare reserved stem before the first dot and replace all six Windows-invalid filename characters with underscores.
+ 
+### 2026-12-09 10:55 UTC state
+
+- Branch `feature/url-import`; parent head `af1667d72032332dee4c0be239f2c32846269a6f`; D-U3-5 closed with run `48283898153` on `0cea51f` (main Go, race, Static, bindings, Browser and platform builds green; WebKit queued).
+- Done: D5 lock-scope, stale-token replacement, context cancellation and browser-stage cleanup; D6 test-only regression additions are staged for their first CI baseline.
+- Left: confirm both D6 tests fail on this parent; then implement the filename sanitizer. C-U3-7 owner ruling (both modes; default review in Settings) follows D6. X, T, V, U3 and wrap-up remain.
+- Exact next step: run CI for this test-only head; inspect the main Go and Windows jobs for both named test failures, then implement D6 with one focused code change.
+- Open questions: C-U3-7 is no longer open; user-selected Settings choice required. X mixed-public/private DNS test remains. WKWebView/WebKitGTK manual drop delivery remains a platform check. `AGENTS.md checked: Commands and generated files + Verification; TESTING.md and Transfers/mounted-writes guide read.`

@@ -503,6 +503,38 @@ func TestSafeURLDownloadFilenameCapsLongExtensions(t *testing.T) {
 	}
 }
 
+
+func TestSafeURLDownloadFilenamePrefixesWindowsDeviceNamesBeforeFirstDot(t *testing.T) {
+	source, _ := url.Parse("https://example.test/fallback.mp4")
+	for _, name := range []string{"NUL.tar.gz", "CON.a.b"} {
+		t.Run(name, func(t *testing.T) {
+			disposition := fmt.Sprintf("attachment; filename=%q", name)
+			got, want := safeURLDownloadFilename(disposition, source), "_"+name
+			if got != want {
+				t.Fatalf("safeURLDownloadFilename(%q) = %q, want %q", name, got, want)
+			}
+		})
+	}
+}
+
+func TestSafeURLDownloadFilenameReplacesWindowsInvalidCharacters(t *testing.T) {
+	source, _ := url.Parse("https://example.test/fallback.mp4")
+	for _, tc := range []struct {
+		name string
+		want string
+	}{
+		{name: "a<b>|c?.mp4", want: "a_b__c_.mp4"},
+		{name: "a\"b*c.mp4", want: "a_b_c.mp4"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			disposition := fmt.Sprintf("attachment; filename=%q", tc.name)
+			if got := safeURLDownloadFilename(disposition, source); got != tc.want {
+				t.Fatalf("safeURLDownloadFilename(%q) = %q, want %q", tc.name, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPublicInternetIPPolicy(t *testing.T) {
 	for _, raw := range []string{
 		"0.0.0.0", "127.0.0.1", "10.0.0.1", "100.64.0.1", "169.254.1.1",
