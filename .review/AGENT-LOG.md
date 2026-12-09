@@ -1306,3 +1306,12 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - W-B4 code commit 3/4; no CI triggered. W-00 is T by run 385 Tests/frontend (`backend/datadir` PASS). W-B3 run 385 (`48341846881` on `3c4e710`): Tests/Static/Linux/Android/Browser/Bindings PASS, Windows FAIL due POSIX-mode test, fix `673607e` pending batch CI; race and queued Darwin/iOS/WebKit not confirmed yet.
 - Exact next step: inspect reusable file-service upload fixture and implement W-01 small-upload write-path scenario; include formatter NIT in `backend/datadir/datadir.go` on commit 4/4 as reviewer requested.
 
+
+### 2026-12-09 16:10 UTC state
+
+- Head before this push: `b5ea06bd58dcd4955733fda3c7bb3404ae3e19f1`; DIRECTIVE/REVIEW re-read (GO, no newer DEFECT); AGENTS Commands and Verification + TESTING.md re-read. Current `RemoveCacheDirIfSame` / `removeCacheDirOnRoot` boundary already has one blank line; N-W-B1-1 formatting nit is absent on this checked head, and run 385 Static passed.
+- W-01 batch commit 4/4 adds `TestWritePathHarnessMeasuresSmallUploadDefaultAndCustom`: a real `filesvc.Service.Upload` over `tgclient.Fake` and in-memory SQLite, with a source created outside tracked roots; runs under default and custom cache; validates metadata size and asserts no new/removed/unknown files or cache/staging events. This closes the small plaintext single-document no-spill scenario only, not W-02..W-24.
+- Batch code commits: `673607e` Windows POSIX-mode assertion guard; `6b60eaf` W-B4 source-local trigger/size/default/custom tests + docs; `b5ea06b` missing-source-directory cache fallback regression; this W-01 test is the 4th commit and intentionally has no `[skip ci]`.
+- Last CI run 385 `48341846881` on `3c4e710`: Tests/frontend PASS, Static PASS, Browser PASS, Android PASS, Generated bindings PASS, Linux PASS, targeted race PASS; Windows FAIL only on `TestResumeStoreInCacheUsesSelectedCacheRootAndCleansOnClose` POSIX 0700 assertion (guard is in `673607e`); Darwin/iOS/WebKit remained queued at last poll. New batch CI must validate the guard and W-01/W-B4 changes.
+- Exact next step: inspect the new exact-head CI run, prioritize any red Windows failure, then continue W-02 multi-part upload and W-03 encrypted/plain staging scenarios. No generated bindings changed; no workflow run was manually triggered.
+

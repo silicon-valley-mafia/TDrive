@@ -2,6 +2,8 @@ package datadir_test
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -16,6 +18,11 @@ import (
 	"time"
 
 	"TDrive/backend/datadir"
+	"TDrive/backend/projection"
+	filesvc "TDrive/backend/services/file"
+	"TDrive/backend/tgclient"
+
+	_ "modernc.org/sqlite"
 )
 
 type writePathRoot struct {
@@ -536,3 +543,103 @@ func TestWritePathHarnessRestoresDatadirOverrides(t *testing.T) {
 		t.Fatalf("cache base after scenario = %q, want %q", got, wantCacheBase)
 	}
 }
+
+const writePathUploadChannelID int64 = 818181
+
+type writePathUploadPeerResolver struct {
+	peer tgclient.InputPeer
+}
+
+func (resolver writePathUploadPeerResolver) ResolvePeer(context.Context, int64) (tgclient.InputPeer, error) {
+	return resolver.peer, nil
+}
+
+func newWritePathUploadService(t *testing.T) *filesvc.Service {
+	t.Helper()
+
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatalf("open write-path upload database: %v", err)
+	}
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = db.Close() })
+	if err := projection.MigratePersonalChannel(db, writePathUploadChannelID); err != nil {
+		t.Fatalf("migrate write-path upload database: %v", err)
+	}
+
+	peer := tgclient.InputPeer{ChannelID: writePathUploadChannelID, AccessHash: 99}
+	fake := tgclient.NewFake(7)
+	fake.SeedChannel(peer, "Personal")
+	const actorID int64 = 7
+	var messageID int64 = 1000
+
+	return &filesvc.Service{
+		DB:    db,
+		TG:    fake,
+		Peers: writePathUploadPeerResolver{peer: peer},
+		EmitOp: func(channelID int64, op projection.Op) (int64, error) {
+			messageID++
+			header := projection.Format(op)
+			_, err := projection.ProjectFromOp(db, channelID, messageID, op, actorID, header)
+			return messageID, err
+		},
+		ActorID: func(context.Context) (int64, error) {
+			return actorID, nil
+		},
+		Now: func() time.Time {
+			return time.Unix(1234, 0)
+		},
+	}
+}
+
+func TestWritePathHarnessMeasuresSmallUploadDefaultAndCustom(t *testing.T) {
+	sourcePath := filepath.Join(t.TempDir(), "small-upload.txt")
+	payload := []byte("small plaintext upload; no scratch file should be needed")
+	if err := os.WriteFile(sourcePath, payload, 0o600); err != nil {
+		t.Fatalf("create small upload source: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		custom bool
+	}{
+		{name: "default cache"},
+		{name: "custom cache", custom: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			report, err := runWritePathScenario(t, tc.custom, func(*writePathHarness) error {
+				service := newWritePathUploadService(t)
+				uploaded, err := service.Upload(
+					context.Background(),
+					writePathUploadChannelID,
+					[]string{sourcePath},
+					[]string{""},
+					false,
+				)
+				if err != nil {
+					return fmt.Errorf("upload small plaintext source: %w", err)
+				}
+				if len(uploaded) != 1 || uploaded[0].Size != int64(len(payload)) {
+					return fmt.Errorf("uploaded metadata = %+v; want one %d-byte file", uploaded, len(payload))
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(report.unknown) != 0 {
+				t.Fatalf("unclassified write paths: %v", report.unknown)
+			}
+			if len(report.deltas) != 0 {
+				t.Fatalf("small upload created or changed temporary/cache files: %+v", report.deltas)
+			}
+			if len(report.removed) != 0 {
+				t.Fatalf("small upload removed pre-existing files: %+v", report.removed)
+			}
+			if len(report.events) != 0 {
+				t.Fatalf("small plaintext upload emitted staging/cache write events: %+v", report.events)
+			}
+		})
+	}
+}
+

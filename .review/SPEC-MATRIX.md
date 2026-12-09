@@ -79,7 +79,7 @@ Each W row = one harness subtest asserting where every write lands (default vs c
 | ID | Scenario | Status | Evidence | Gap |
 |---|---|---|---|---|
 | W-00 | harness: env-isolated roots, before/after diff, category attribution, unknown category fails | T | `backend/datadir/writepaths_test.go`; `TestWritePathHarnessMeasuresDefaultAndCustomCacheTemp`; `TestWritePathHarnessRestoresDatadirOverrides`; run 385 Tests/frontend PASS (`backend/datadir` ok) | - |
-| W-01 | small upload (default + custom) | M | - | - |
+| W-01 | small upload (default + custom) | P | `backend/datadir/writepaths_test.go`; `TestWritePathHarnessMeasuresSmallUploadDefaultAndCustom` runs `Service.Upload` with plaintext and asserts no unclassified, leftover, removed or logged staging/cache files in default and custom scenarios | exact-head CI pending |
 | W-02 | multi-part upload | M | - | - |
 | W-03 | encrypted vs plain upload (ciphertext temp only in cache root) | M | - | - |
 | W-04 | upload under Low memory profile: no extra spill files | M | - | - |
