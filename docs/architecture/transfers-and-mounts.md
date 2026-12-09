@@ -497,9 +497,12 @@ system-managed `/Volumes` mount had not fixed the original numeric sidebar label
 The [WebDAV Content-Range handler](../../backend/mountdav/writes.go) implements a
 specific macOS client behavior: follow-up PUTs send
 `Content-Range: bytes start-end/total`. The
-[resume store](../../backend/mountdav/resume.go) accumulates these chunks in
-private temporary files keyed by resource path. It can seed a new sequence from
-already committed content when that content's size exactly matches `start`.
+[resume store](../../backend/mountdav/resume.go) accumulates these chunks in a
+private 0700 workspace under the selected TDrive cache root, keyed by resource
+path. It opens that child relative to a validated cache-root handle and retains
+the pinned directory handle for all chunk creation and cleanup. It can seed a
+new sequence from already committed content when that content's size exactly
+matches `start`.
 
 Non-final chunks return 204 after buffering and never reach the coordinator.
 The final chunk passes the assembled source through the ordinary mounted `Put`
@@ -509,9 +512,13 @@ from committed content. Invalid syntax returns 400, an offset
 conflict 409, and size/quota rejection 413.
 
 Defaults are an 8 GiB per-object cap, 16 GiB aggregate reservations and two minutes
-of idle retention. Idle cleanup runs lazily on later access; server stop removes
-the scratch root. The entry map is process-local, so this is transient chunk
-assembly, not durable upload continuation after restart. It is also distinct
+of idle retention. Idle cleanup runs lazily on later access. Server stop closes
+the pinned scratch handle and removes only the original workspace identity;
+when the selected cache volume is unavailable or its path has been replaced,
+the old or replacement directory is left untouched. Writable mountdav startup
+fails closed if the selected cache cannot be validated. The entry map is
+process-local, so this is transient chunk assembly, not durable upload
+continuation after restart. It is also distinct
 from mount-journal recovery, which aborts unfinished precommit uploads.
 
 Encrypted coordinator staging stores ciphertext and excludes transient master

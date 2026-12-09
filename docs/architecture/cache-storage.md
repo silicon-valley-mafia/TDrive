@@ -96,6 +96,17 @@ workspace creation fails instead of falling back to the OS temporary directory.
 The mpv IPC socket is a session endpoint in this workspace, not a persistent
 media cache.
 
+Writable mountdav resume chunks are stored in a randomized 0700 workspace
+created under the selected TDrive cache root. The mountdav resume store opens
+that child relative to a validated cache-root handle and pins its own directory
+handle through `mountscratch.Store`; chunk creation, intermediate deletion and
+assembled-file cleanup remain relative to that handle. On server stop, the
+pinned handle is closed and only the original workspace identity is removed
+through `datadir.RemoveCacheDirIfSame`. If the selected volume is missing or
+the workspace path has been replaced, cleanup leaves the old/replacement
+directory untouched. Writable mountdav startup fails closed when the selected
+cache root cannot be validated; it does not fall back to OS temp.
+
 Archive imports allocate one randomized 0700 workspace per archive through
 `datadir.CreateCacheDir`. Extracted entries remain plaintext there until the
 existing upload pipeline consumes them. Each workspace is retained until the

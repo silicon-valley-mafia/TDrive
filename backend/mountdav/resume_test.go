@@ -438,4 +438,135 @@ func TestResumeStoreInCacheCloseLeavesWorkspaceWhenVolumeDisappears(t *testing.T
 	}
 }
 
+func TestResumeStoreInCacheIntermediateFileRemovalUsesPinnedRoot(t *testing.T) {
+	cacheBase := t.TempDir()
+	datadir.SetCache(cacheBase)
+	datadir.Set("")
+	t.Cleanup(func() {
+		datadir.SetCache("")
+		datadir.Set("")
+	})
+
+	store, err := newResumeStoreInCache()
+	if err != nil {
+		t.Fatalf("create cache-backed resume store: %v", err)
+	}
+	closed := false
+	t.Cleanup(func() {
+		if !closed {
+			_ = store.Close()
+		}
+	})
+	root := store.scratch.Root()
+	file, err := store.scratch.CreateExclusive("chunk.resume", os.O_RDWR)
+	if err != nil {
+		t.Fatalf("create intermediate resume file: %v", err)
+	}
+	if _, err := file.Write([]byte("original")); err != nil {
+		t.Fatalf("write intermediate resume file: %v", err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatalf("close intermediate resume file: %v", err)
+	}
+
+	detached := root + "-detached"
+	if err := os.Rename(root, detached); err != nil {
+		t.Fatalf("detach original resume workspace: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = os.RemoveAll(detached)
+		_ = os.RemoveAll(root)
+	})
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatalf("create replacement resume workspace: %v", err)
+	}
+	replacementPath := filepath.Join(root, "chunk.resume")
+	if err := os.WriteFile(replacementPath, []byte("replacement"), 0o600); err != nil {
+		t.Fatalf("write replacement chunk: %v", err)
+	}
+
+	if err := store.removeResumeScratchFile(filepath.Join(root, "chunk.resume")); err != nil {
+		t.Fatalf("remove intermediate file through pinned root: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(detached, "chunk.resume")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("intermediate cleanup did not remove file from pinned workspace: %v", err)
+	}
+	if got, err := os.ReadFile(replacementPath); err != nil || string(got) != "replacement" {
+		t.Fatalf("intermediate cleanup followed replacement path: content=%q err=%v", got, err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close store after workspace replacement: %v", err)
+	}
+	closed = true
+	if got, err := os.ReadFile(replacementPath); err != nil || string(got) != "replacement" {
+		t.Fatalf("store close removed or changed replacement workspace: content=%q err=%v", got, err)
+	}
+}
+
+func TestResumeStoreInCacheFinalFileRemovalUsesPinnedRoot(t *testing.T) {
+	cacheBase := t.TempDir()
+	datadir.SetCache(cacheBase)
+	datadir.Set("")
+	t.Cleanup(func() {
+		datadir.SetCache("")
+		datadir.Set("")
+	})
+
+	store, err := newResumeStoreInCache()
+	if err != nil {
+		t.Fatalf("create cache-backed resume store: %v", err)
+	}
+	closed := false
+	t.Cleanup(func() {
+		if !closed {
+			_ = store.Close()
+		}
+	})
+	root := store.scratch.Root()
+	file, err := store.scratch.CreateExclusive("assembled.resume", os.O_RDWR)
+	if err != nil {
+		t.Fatalf("create assembled resume file: %v", err)
+	}
+	if _, err := file.Write([]byte("original")); err != nil {
+		t.Fatalf("write assembled resume file: %v", err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatalf("close assembled resume file: %v", err)
+	}
+
+	detached := root + "-detached"
+	if err := os.Rename(root, detached); err != nil {
+		t.Fatalf("detach original resume workspace: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = os.RemoveAll(detached)
+		_ = os.RemoveAll(root)
+	})
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatalf("create replacement resume workspace: %v", err)
+	}
+	replacementPath := filepath.Join(root, "assembled.resume")
+	if err := os.WriteFile(replacementPath, []byte("replacement"), 0o600); err != nil {
+		t.Fatalf("write replacement assembled file: %v", err)
+	}
+	assembled, err := os.OpenFile(filepath.Join(detached, "assembled.resume"), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatalf("reopen assembled file from pinned workspace: %v", err)
+	}
+
+	store.closeAndRemoveResumeFile(assembled)
+	if _, err := os.Lstat(filepath.Join(detached, "assembled.resume")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("final cleanup did not remove file from pinned workspace: %v", err)
+	}
+	if got, err := os.ReadFile(replacementPath); err != nil || string(got) != "replacement" {
+		t.Fatalf("final cleanup followed replacement path: content=%q err=%v", got, err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close store after workspace replacement: %v", err)
+	}
+	closed = true
+	if got, err := os.ReadFile(replacementPath); err != nil || string(got) != "replacement" {
+		t.Fatalf("store close removed or changed replacement workspace: content=%q err=%v", got, err)
+	}
+}
 
