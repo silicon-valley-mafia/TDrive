@@ -607,6 +607,27 @@ describe('drop overlay', () => {
         expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenCalledOnce();
     });
 
+    it('does not import browser File drops outside the file list while drag state is stale', () => {
+        const outside = document.createElement('div');
+        document.body.append(outside);
+        state.dragState = {
+            items: [],
+            parentId: 'source',
+            blocked: new Set(),
+            row: document.createElement('div'),
+        };
+        const file = new File(['image bytes'], 'outside-photo.png', { type: 'image/png' });
+        const dragover = fileDrag('dragover', ['Files'], {}, [file]);
+        outside.dispatchEvent(dragover);
+        expect(dragover.defaultPrevented).toBe(false);
+
+        const dropped = fileDrag('drop', ['Files'], {}, [file]);
+        outside.dispatchEvent(dropped);
+        expect(dropped.defaultPrevented).toBe(false);
+        expect(mocks.captureBrowserFileImport).not.toHaveBeenCalled();
+        expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalled();
+    });
+
     it('imports Mozilla URL drops while an internal drag state is stale', () => {
         const list = document.getElementById('file-list')!;
         state.dragState = {
