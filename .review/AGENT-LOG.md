@@ -2034,6 +2034,16 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Open questions: no C-U3-7 policy questions; staged File/dataURI sources remain references until confirm/cancel, without duplicate payload copies. Manual WKWebView/WebKitGTK non-file delivery remains unverified.
 - `AGENTS.md` Upload/retry task row, Commands and generated files, Verification, TESTING.md and transfers-and-mounts guide checked; directive GO.
 
+### 2026-12-09 14:50 UTC state
+
+- Branch `feature/url-import`; current remote code head `b172d2a38c17e3b492dec18231afc31e84a2fb9f`. This is code commit 3/4 since the latest CI run on `a788c61`; this push carries `[skip ci]`.
+- Done: the four legacy transfer DOM tests now explicitly select `immediate`, preserving the historical direct-upload scenarios while the new C-U3-7 tests continue to verify default `review`.
+- New change: removing a staged File/data-URI row now discards its retained source-map handle immediately, not only after Confirm/Cancel. A mounted-modal regression checks the handle is no longer retrievable after Remove.
+- Last CI `48326924551` on `a788c61`: TypeScript/lint passed; Vitest 2,532/2,536 passed with four legacy-mode failures fixed in `b172d2a`. Browser, Static, bindings, targeted race, Android and Linux passed; Windows remained in progress; Darwin/iOS/WebKit queued.
+- Exact next step: complete the C-U3-7 change set with one final focused regression/cleanup commit (still `[skip ci]` only if needed), then run the next budgeted CI after four code commits since `a788c61`; inspect the complete matrix before advancing the queue.
+- Open questions: no policy questions. Browser data sources remain reference-held, not byte-copied, until confirm/cancel/removal; native WKWebView/WebKitGTK delivery remains unverified. Directive GO; AGENTS commands and verification reread.
+
+
 
 ### 2026-12-09 14:44 UTC state
 

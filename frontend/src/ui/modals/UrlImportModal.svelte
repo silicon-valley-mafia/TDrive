@@ -3,6 +3,7 @@
     import { onDestroy } from 'svelte';
     import { desktopCopy, desktopLocale } from '../i18n/desktop-copy';
     import { urlImportModal } from './url-import-modal-store';
+    import { removeURLImportReviewItem } from '../../modules/modals/url-import';
     import { MAX_URL_IMPORT_ITEMS, parseURLImportList, type URLImportReviewItem } from '../../modules/url-import-model';
 
     interface Props {
@@ -30,12 +31,7 @@
     });
 
     function removeItem(id: string): void {
-        const payload = $view.payload;
-        const staged = payload?.items ?? [];
-        if (staged.some((item) => item.id === id)) {
-            if (payload) urlImportModal.setPayload({ ...payload, items: staged.filter((item) => item.id !== id) });
-            return;
-        }
+        if (removeURLImportReviewItem(id)) return;
         const remaining = parsed.items.filter((item) => item.id !== id);
         value = remaining.map((item) => item.url).join('\n');
     }

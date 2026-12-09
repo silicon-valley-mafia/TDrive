@@ -3,6 +3,7 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 import UrlImportModal from './UrlImportModal.svelte';
 import { appendURLImportReviewItems } from '../../modules/modals/url-import';
 import { urlImportModal } from './url-import-modal-store';
+import { stageBrowserFileForReview, takeBrowserFileReviewStage } from '../../modules/browser-file-import';
 
 let host: HTMLElement;
 let component: ReturnType<typeof mount> | null;
@@ -76,6 +77,27 @@ describe('mixed URL import review modal', () => {
         expect(confirm?.disabled).toBe(false);
         confirm?.click();
         expect(onConfirm).toHaveBeenCalledWith([fileItem, dataItem]);
+    });
+
+    it('releases a staged File source as soon as its review row is removed', async () => {
+        const file = new File(['photo'], 'release-me.png', { type: 'image/png' });
+        const stage = await stageBrowserFileForReview(file);
+        const fileItem = {
+            id: stage.id,
+            sourceKind: 'file' as const,
+            stage,
+            displayName: stage.name,
+            size: stage.size,
+        };
+        urlImportModal.open({ destination: 'Personal', personal: false, items: [fileItem] });
+        await settle();
+
+        const removeFile = host.querySelector<HTMLButtonElement>('[aria-label="Remove release-me.png"]');
+        expect(removeFile).not.toBeNull();
+        removeFile?.click();
+        await settle();
+
+        expect(takeBrowserFileReviewStage(stage)).toBeNull();
     });
 
     it('removes a staged File row from the modal payload before confirmation', async () => {
