@@ -368,6 +368,24 @@ func (a *App) EndURLImportBatch(batchID string) {
 	a.urlImportBatchBudget.end(batchID)
 }
 
+// ResolveURLImports inspects direct HTTP(S) URL metadata for the current review.
+// It shares the review batch context, but does not reserve item or byte quota;
+// EndURLImportBatch cancels outstanding requests when the review is dismissed.
+func (a *App) ResolveURLImports(rawURLs []string, expectedChannelID int64, batchID string) ([]fileservice.URLImportPreflightResult, error) {
+	if len(rawURLs) > urlImportBatchMaxItems {
+		return nil, errURLImportBatchItemsLimit
+	}
+	if expectedChannelID == 0 || a.ActiveChannelID() != expectedChannelID {
+		return nil, errors.New("upload destination changed")
+	}
+	batchCtx, err := a.urlImportBatchBudget.contextFor(batchID)
+	if err != nil {
+		return nil, err
+	}
+	downloader := fileservice.NewURLDownloader()
+	return downloader.ResolveMany(batchCtx, rawURLs), nil
+}
+
 // ImportURLToDriveFS acquires one direct HTTP(S) resource and sends it through
 // the same upload service as a locally selected file. The upload cancellation
 // slot covers acquisition and Telegram transfer so CancelUpload stops either.
