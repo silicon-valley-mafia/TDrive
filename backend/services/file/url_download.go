@@ -111,7 +111,224 @@ func (d *URLDownloader) ResolveMany(ctx context.Context, rawURLs []string) []URL
 
 // Resolve performs a metadata-only preflight without staging or uploading the resource.
 func (d *URLDownloader) Resolve(ctx context.Context, rawURL string) URLImportPreflightResult {
-	return URLImportPreflightResult{URL: strings.TrimSpace(rawURL), State: URLImportPreflightInvalid, Size: -1}
+	result := URLImportPreflightResult{
+		URL: strings.TrimSpace(rawURL),
+		State: URLImportPreflightInvalid,
+		Size: -1,
+	}
+	if d == nil || len(rawURL) > urlDownloadMaxURLBytes || result.URL == "" {
+		return result
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		result.State = URLImportPreflightInaccessible
+		return result
+	}
+
+	source, parseErr := url.Parse(result.URL)
+	if parseErr != nil || source == nil {
+		return result
+	}
+	source.Scheme = strings.ToLower(source.Scheme)
+	if source.Scheme != "http" && source.Scheme != "https" {
+		if source.Scheme != "" {
+			result.State = URLImportPreflightUnsupportedScheme
+		}
+		return result
+	}
+	if source.User != nil || source.Opaque != "" || source.Hostname() == "" {
+		return result
+	}
+	if ip, err := netip.ParseAddr(strings.Trim(source.Hostname(), "[]")); err == nil && !publicInternetIP(ip) {
+		result.State = URLImportPreflightUnsafe
+		return result
+	}
+	if !validDirectURL(source) {
+		return result
+	}
+
+	preflightCtx, cancel := context.WithTimeout(ctx, durationOr(d.PreflightTimeout, urlDownloadPreflightTimeout))
+	defer cancel()
+	connectTimeout := durationOr(d.ConnectTimeout, urlDownloadConnectTimeout)
+	headerTimeout := durationOr(d.HeaderTimeout, urlDownloadHeaderTimeout)
+	client, closeClient := d.newHTTPClient(connectTimeout, headerTimeout)
+	defer closeClient()
+
+	request, err := http.NewRequestWithContext(preflightCtx, http.MethodHead, source.String(), nil)
+	if err != nil {
+		return result
+	}
+	request.Header.Set("Accept", "*/*")
+	response, err := client.Do(request)
+	if err != nil {
+		result.State = urlImportPreflightErrorState(err)
+		return result
+	}
+	if response.StatusCode == http.StatusMethodNotAllowed || response.StatusCode == http.StatusNotImplemented {
+		_ = response.Body.Close()
+		request, err = http.NewRequestWithContext(preflightCtx, http.MethodGet, source.String(), nil)
+		if err != nil {
+			return result
+		}
+		request.Header.Set("Accept", "*/*")
+		request.Header.Set("Range", "bytes=0-0")
+		response, err = client.Do(request)
+		if err != nil {
+			result.State = urlImportPreflightErrorState(err)
+			return result
+		}
+	}
+	defer response.Body.Close()
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		result.State = URLImportPreflightInaccessible
+		return result
+	}
+
+	size, sizeKnown := urlImportPreflightResponseSize(response)
+	if !sizeKnown {
+		result.State = URLImportPreflightInaccessible
+		return result
+	}
+	maxBytes := d.MaxBytes
+	if maxBytes <= 0 {
+		maxBytes = URLDownloadMaxBytes
+	}
+	if size >= 0 && size > maxBytes {
+		result.State = URLImportPreflightTooLarge
+		result.Size = size
+		return result
+	}
+	finalURL := source
+	if response.Request != nil && response.Request.URL != nil {
+		finalURL = response.Request.URL
+	}
+	name := safeURLDownloadFilename(response.Header.Get("Content-Disposition"), finalURL)
+	if name == "" {
+		result.State = URLImportPreflightInaccessible
+		return result
+	}
+
+	result.Name = name
+	result.ContentType = response.Header.Get("Content-Type")
+	result.Size = size
+	if size < 0 {
+		result.State = URLImportPreflightUnknownSize
+	} else {
+		result.State = URLImportPreflightValid
+	}
+	return result
+}
+
+func urlImportPreflightErrorState(err error) URLImportPreflightState {
+	if errors.Is(err, ErrURLDownloadBlocked) || errors.Is(err, ErrURLDownloadTooManyRedirects) {
+		return URLImportPreflightUnsafe
+	}
+	return URLImportPreflightInaccessible
+}
+
+// A ranged GET advertises the complete representation size in Content-Range,
+// while Content-Length describes only the one-byte response body.
+func urlImportPreflightResponseSize(response *http.Response) (int64, bool) {
+	if response == nil {
+		return -1, false
+	}
+	if response.StatusCode != http.StatusPartialContent {
+		return response.ContentLength, true
+	}
+	unit, value, ok := strings.Cut(strings.TrimSpace(response.Header.Get("Content-Range")), " ")
+	if !ok || !strings.EqualFold(unit, "bytes") {
+		return -1, false
+	}
+	_, total, ok := strings.Cut(value, "/")
+	if !ok || total == "" {
+		return -1, false
+	}
+	if total == "*" {
+		return -1, true
+	}
+	size, err := strconv.ParseInt(total, 10, 64)
+	if err != nil || size < 0 {
+		return -1, false
+	}
+	return size, true
+}
+
+// newHTTPClient is the single network path for URL acquisition and metadata preflight.
+// It pins every connection to DNS answers that pass the public-IP policy, and
+// revalidates each redirect before the next connection is made.
+func (d *URLDownloader) newHTTPClient(connectTimeout, headerTimeout time.Duration) (*http.Client, func()) {
+	resolver := d.Resolver
+	if resolver == nil {
+		resolver = net.DefaultResolver
+	}
+	transport := &http.Transport{
+		Proxy:                 nil,
+		DisableCompression:    true,
+		DisableKeepAlives:     true,
+		ForceAttemptHTTP2:     true,
+		TLSHandshakeTimeout:   connectTimeout,
+		ResponseHeaderTimeout: headerTimeout,
+		DialContext: func(dialCtx context.Context, network, address string) (net.Conn, error) {
+			host, port, splitErr := net.SplitHostPort(address)
+			if splitErr != nil {
+				return nil, splitErr
+			}
+			n, portErr := strconv.Atoi(port)
+			if portErr != nil || n < 1 || n > 65535 {
+				return nil, ErrURLDownloadBlocked
+			}
+			host = strings.TrimSuffix(strings.Trim(host, "[]"), ".")
+			resolveCtx, resolveCancel := context.WithTimeout(dialCtx, connectTimeout)
+			defer resolveCancel()
+			ips, resolveErr := resolver.LookupNetIP(resolveCtx, "ip", host)
+			if resolveErr != nil {
+				return nil, resolveErr
+			}
+			if len(ips) == 0 {
+				return nil, ErrURLDownloadBlocked
+			}
+			for _, ip := range ips {
+				if !publicInternetIP(ip) {
+					return nil, ErrURLDownloadBlocked
+				}
+			}
+			dialer := net.Dialer{Timeout: connectTimeout, KeepAlive: -1}
+			var last error
+			for _, ip := range ips {
+				target := net.JoinHostPort(ip.String(), port)
+				var conn net.Conn
+				var dialErr error
+				if d.dialOverride != nil {
+					conn, dialErr = d.dialOverride(dialCtx, "tcp", target)
+				} else {
+					conn, dialErr = dialer.DialContext(dialCtx, "tcp", target)
+				}
+				if dialErr == nil {
+					return conn, nil
+				}
+				last = dialErr
+			}
+			return nil, last
+		},
+	}
+	client := &http.Client{
+		Transport: transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) > urlDownloadMaxRedirects {
+				return ErrURLDownloadTooManyRedirects
+			}
+			if !validDirectURL(req.URL) {
+				return ErrURLDownloadBlocked
+			}
+			if len(via) > 0 {
+				stripRedirectCredentials(req, via[len(via)-1].URL)
+			}
+			return nil
+		},
+	}
+	return client, transport.CloseIdleConnections
 }
 
 func NewURLDownloader() *URLDownloader {
@@ -146,55 +363,9 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	dirInfo, statErr := os.Stat(stagingDir)
 	if statErr != nil || !dirInfo.IsDir() { return result, errors.New("URL download staging directory is unavailable") }
 
-	resolver := d.Resolver
-	if resolver == nil { resolver = net.DefaultResolver }
-	transport := &http.Transport{
-		Proxy: nil,
-		DisableCompression: true,
-		DisableKeepAlives: true,
-		ForceAttemptHTTP2: true,
-		TLSHandshakeTimeout: connectTimeout,
-		ResponseHeaderTimeout: headerTimeout,
-		DialContext: func(dialCtx context.Context, network, address string) (net.Conn, error) {
-			host, port, splitErr := net.SplitHostPort(address)
-			if splitErr != nil { return nil, splitErr }
-			n, portErr := strconv.Atoi(port)
-			if portErr != nil || n < 1 || n > 65535 { return nil, ErrURLDownloadBlocked }
-			host = strings.TrimSuffix(strings.Trim(host, "[]"), ".")
-			resolveCtx, resolveCancel := context.WithTimeout(dialCtx, connectTimeout)
-			defer resolveCancel()
-			ips, resolveErr := resolver.LookupNetIP(resolveCtx, "ip", host)
-			if resolveErr != nil { return nil, resolveErr }
-			if len(ips) == 0 { return nil, ErrURLDownloadBlocked }
-			for _, ip := range ips {
-				if !publicInternetIP(ip) { return nil, ErrURLDownloadBlocked }
-			}
-			dialer := net.Dialer{Timeout: connectTimeout, KeepAlive: -1}
-			var last error
-			for _, ip := range ips {
-				target := net.JoinHostPort(ip.String(), port)
-				var conn net.Conn
-				var dialErr error
-				if d.dialOverride != nil { conn, dialErr = d.dialOverride(dialCtx, "tcp", target) } else { conn, dialErr = dialer.DialContext(dialCtx, "tcp", target) }
-				if dialErr == nil { return conn, nil }
-				last = dialErr
-			}
-			return nil, last
-		},
-	}
-	defer transport.CloseIdleConnections()
+	client, closeClient := d.newHTTPClient(connectTimeout, headerTimeout)
+	defer closeClient()
 
-	client := &http.Client{
-		Transport: transport,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) > urlDownloadMaxRedirects { return ErrURLDownloadTooManyRedirects }
-			if !validDirectURL(req.URL) { return ErrURLDownloadBlocked }
-			if len(via) > 0 {
-				stripRedirectCredentials(req, via[len(via)-1].URL)
-			}
-			return nil
-		},
-	}
 	request, requestErr := http.NewRequestWithContext(ctx, http.MethodGet, source.String(), nil)
 	if requestErr != nil { return result, ErrURLDownloadInvalid }
 	request.Header.Set("Accept", "*/*")
