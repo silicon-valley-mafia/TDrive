@@ -426,3 +426,65 @@ func TestStageUploadPartUsesConfiguredCacheInsteadOfSourceDirectory(t *testing.T
 	}
 }
 
+type namedUploadReadSeeker struct {
+	*bytes.Reader
+	name string
+}
+
+func (source *namedUploadReadSeeker) Name() string {
+	return source.name
+}
+
+func TestStageUploadPartFallsBackToCacheWhenSourceDirectoryIsUnavailable(t *testing.T) {
+	datadir.Set("")
+	datadir.SetCache("")
+	t.Cleanup(func() {
+		datadir.Set("")
+		datadir.SetCache("")
+	})
+
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve default cache directory: %v", err)
+	}
+	missingSourceDir := filepath.Join(t.TempDir(), "removed-source-directory")
+	payload := []byte("encrypted part after source directory disappeared")
+	source := &namedUploadReadSeeker{
+		Reader: bytes.NewReader(payload),
+		name:   filepath.Join(missingSourceDir, "source.bin"),
+	}
+	staged, err := stageUploadPart(
+		context.Background(),
+		uploadSourceTempDir(source),
+		bytes.NewReader(payload),
+		int64(len(payload)),
+	)
+	if err != nil {
+		t.Fatalf("stage upload part after source directory disappeared: %v", err)
+	}
+	stagedPath := staged.Name()
+	if got := filepath.Clean(filepath.Dir(stagedPath)); got != filepath.Clean(cacheDir) {
+		_ = discardStagedTemp(staged)
+		t.Fatalf("fallback staged-part directory = %q, want default cache %q", got, cacheDir)
+	}
+	info, err := staged.Stat()
+	if err != nil || info.Size() != int64(len(payload)) {
+		_ = discardStagedTemp(staged)
+		t.Fatalf("fallback staged part info = %v, err=%v; want size %d", info, err, len(payload))
+	}
+	got, err := io.ReadAll(staged)
+	if err != nil || !bytes.Equal(got, payload) {
+		_ = discardStagedTemp(staged)
+		t.Fatalf("fallback staged part bytes = %q, err=%v; want %q", got, err, payload)
+	}
+	if err := discardStagedTemp(staged); err != nil {
+		t.Fatalf("remove cache fallback staged part: %v", err)
+	}
+	if _, err := os.Lstat(stagedPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("cache fallback staged part remains after cleanup: %v", err)
+	}
+	if _, err := os.Lstat(missingSourceDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("fallback created missing source directory: %v", err)
+	}
+}
+

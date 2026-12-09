@@ -1297,3 +1297,12 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - W-B3 exact run 385 `48341846881`: Tests/frontend PASS (includes backend/mountdav and datadir), Static PASS, Linux PASS, Android PASS, Generated bindings PASS, Browser contracts PASS; Windows FAIL only on POSIX directory-mode assertion in old test; fixed test guard pushed as `673607e`. Race still in progress; Darwin/iOS/WebKit queued at last poll. This run is on `3c4e710`, not validation for `673607e`.
 - Exact next step: bug-hunt source-local fallback and max-size boundary; then continue W-01 small upload scenario. CI batch 2/4; no workflow triggered by this commit.
 
+
+### 2026-12-09 16:05 UTC state
+
+- Head before this push: `6b60eafd3018e515b807471fb9948419b043a2d2`; re-read DIRECTIVE/REVIEW; State GO, no new DEFECT. AGENTS uploads/data safety, TESTING.md, service.go contract, limits.go and transfer architecture rechecked before this test change.
+- W-B4 bug hunt: default named-source desktop path writes next to source; selected custom cache overrides source-local staging; if source parent is missing, `os.CreateTemp` fails and the part falls back to default TDrive cache without creating the missing source directory. Added `TestStageUploadPartFallsBackToCacheWhenSourceDirectoryIsUnavailable` with a named `io.ReadSeeker` fixture. This rejects accidental OS-temp fallback and directory creation.
+- Existing W-B4 tests check per-part bytes and deletion after cleanup. `uploadMultipart` only creates this temp in the encrypted branch, calls `cleanupPart` after each send and on pre-send failures, and `partLen` is bounded by the active part plan (`MaxPartBytes` default 1,900 MiB). Read-only source directory is not reliably testable because privileged CI users may still write there.
+- W-B4 code commit 3/4; no CI triggered. W-00 is T by run 385 Tests/frontend (`backend/datadir` PASS). W-B3 run 385 (`48341846881` on `3c4e710`): Tests/Static/Linux/Android/Browser/Bindings PASS, Windows FAIL due POSIX-mode test, fix `673607e` pending batch CI; race and queued Darwin/iOS/WebKit not confirmed yet.
+- Exact next step: inspect reusable file-service upload fixture and implement W-01 small-upload write-path scenario; include formatter NIT in `backend/datadir/datadir.go` on commit 4/4 as reviewer requested.
+
