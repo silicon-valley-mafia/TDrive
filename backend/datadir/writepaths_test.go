@@ -3411,18 +3411,31 @@ func TestWritePathHarnessMeasuresArchiveImportDefaultAndCustom(t *testing.T) {
 		wantTotal += size
 	}
 
-	for _, cacheCase := range []struct {
-		name   string
-		custom bool
-	}{
-		{name: "default cache"},
-		{name: "custom cache", custom: true},
-	} {
-		t.Run(cacheCase.name, func(t *testing.T) {
+	for _, encrypted := range []bool{false, true} {
+		kind := "plain"
+		if encrypted {
+			kind = "encrypted"
+		}
+		for _, cacheCase := range []struct {
+			name   string
+			custom bool
+		}{
+			{name: "default cache"},
+			{name: "custom cache", custom: true},
+		} {
+			t.Run(cacheCase.name+"/"+kind, func(t *testing.T) {
 			selectedCache := ""
 			report, err := runWritePathScenario(t, cacheCase.custom, func(h *writePathHarness) error {
 				selectedCache = h.selectedCache
 				service := newWritePathUploadService(t)
+				if encrypted {
+					service.MasterKeyForUpload = func(_ int64, wantEncrypted bool) ([]byte, error) {
+						if !wantEncrypted {
+							return nil, nil
+						}
+						return bytes.Repeat([]byte{0x6b}, 32), nil
+					}
+				}
 				var folderSequence int64
 				service.CreateFolder = func(ctx context.Context, channelID int64, name, parentID string) (string, error) {
 					if err := ctx.Err(); err != nil {
@@ -3456,7 +3469,7 @@ func TestWritePathHarnessMeasuresArchiveImportDefaultAndCustom(t *testing.T) {
 					writePathUploadChannelID,
 					[]string{archivePath},
 					"",
-					false,
+					encrypted,
 					true,
 				); err != nil {
 					return fmt.Errorf("RunImport archive: %w", err)
@@ -3469,9 +3482,13 @@ func TestWritePathHarnessMeasuresArchiveImportDefaultAndCustom(t *testing.T) {
 				if len(sent) != len(wantSizes) {
 					return fmt.Errorf("archive sent files = %d, want %d: %+v", len(sent), len(wantSizes), sent)
 				}
-				expectedByName := map[string]int64{
-					filepath.Base(entries[0].name): wantSizes[0],
-					filepath.Base(entries[1].name): wantSizes[1],
+				expectedByName := make(map[string]int64, len(entries))
+				for i, entry := range entries {
+					storedSize := wantSizes[i]
+					if encrypted {
+						storedSize = tdcrypto.CiphertextSize(storedSize)
+					}
+					expectedByName[filepath.Base(entry.name)] = storedSize
 				}
 				for _, sentFile := range sent {
 					expected, ok := expectedByName[sentFile.Name]
@@ -3500,9 +3517,17 @@ func TestWritePathHarnessMeasuresArchiveImportDefaultAndCustom(t *testing.T) {
 			if len(report.removed) != 0 {
 				t.Fatalf("archive import removed pre-existing files: %+v", report.removed)
 			}
-			if len(report.events) != len(wantSizes)+1 {
-				t.Fatalf("archive write events = %d, want workspace + %d extracted files: %+v",
-					len(report.events), len(wantSizes), report.events)
+			wantEventCount := len(wantSizes) + 1
+			if encrypted {
+				wantEventCount += len(wantSizes)
+			}
+			if len(report.events) != wantEventCount {
+				ciphertextCount := 0
+				if encrypted {
+					ciphertextCount = len(wantSizes)
+				}
+				t.Fatalf("archive write events = %d, want workspace + %d extracted files + %d ciphertext temps: %+v",
+					len(report.events), len(wantSizes), ciphertextCount, report.events)
 			}
 			workspace := report.events[0]
 			if workspace.component != "archive-import-workspace" ||
@@ -3512,15 +3537,61 @@ func TestWritePathHarnessMeasuresArchiveImportDefaultAndCustom(t *testing.T) {
 				workspace.bytes != 0 {
 				t.Fatalf("archive workspace event = %+v; want selected cache %q", workspace, selectedCache)
 			}
-			for i, expected := range wantSizes {
-				event := report.events[i+1]
-				if event.component != "archive-import-extraction" ||
-					event.category != "archive-import workspace" ||
-					event.storage != "tdrive_cache" ||
-					filepath.Clean(event.cacheDir) != filepath.Clean(selectedCache) ||
-					event.bytes != expected {
-					t.Fatalf("archive extraction event %d = %+v; want selected cache %q, bytes %d",
-						i, event, selectedCache, expected)
+			extractionSizes := make(map[int64]int, len(wantSizes))
+			ciphertextSizes := make(map[int64]int, len(wantSizes))
+			var largestCiphertext int64
+			for _, size := range wantSizes {
+				extractionSizes[size]++
+				storedSize := tdcrypto.CiphertextSize(size)
+				ciphertextSizes[storedSize]++
+				if storedSize > largestCiphertext {
+					largestCiphertext = storedSize
+				}
+			}
+			extractionEvents, ciphertextEvents := 0, 0
+			for _, event := range report.events[1:] {
+				if event.storage != "tdrive_cache" || filepath.Clean(event.cacheDir) != filepath.Clean(selectedCache) {
+					t.Fatalf("archive import write escaped selected cache %q: %+v", selectedCache, event)
+				}
+				switch event.component {
+				case "archive-import-extraction":
+					if event.category != "archive-import workspace" || extractionSizes[event.bytes] == 0 {
+						t.Fatalf("archive extraction event = %+v; expected plaintext sizes %v", event, wantSizes)
+					}
+					extractionSizes[event.bytes]--
+					extractionEvents++
+				case "upload-ciphertext":
+					if !encrypted || event.category != "upload-ciphertext" || ciphertextSizes[event.bytes] == 0 {
+						t.Fatalf("archive ciphertext event = %+v; encrypted=%t expected TDE1 sizes %v", event, encrypted, ciphertextSizes)
+					}
+					ciphertextSizes[event.bytes]--
+					ciphertextEvents++
+				default:
+					t.Fatalf("unexpected write event during archive import: %+v", event)
+				}
+			}
+			remainingExtraction, remainingCiphertext := 0, 0
+			for _, count := range extractionSizes {
+				remainingExtraction += count
+			}
+			for _, count := range ciphertextSizes {
+				remainingCiphertext += count
+			}
+			if extractionEvents != len(wantSizes) || remainingExtraction != 0 {
+				t.Fatalf("archive extraction event count/remaining = %d/%d; want %d exact plaintext entries",
+					extractionEvents, remainingExtraction, len(wantSizes))
+			}
+			wantCiphertextEvents := 0
+			if encrypted {
+				wantCiphertextEvents = len(wantSizes)
+			}
+			if ciphertextEvents != wantCiphertextEvents || (encrypted && remainingCiphertext != 0) {
+				t.Fatalf("archive ciphertext event count/remaining = %d/%d; want %d exact TDE1 entries",
+					ciphertextEvents, remainingCiphertext, wantCiphertextEvents)
+			}
+			if encrypted {
+				if got := report.peakBytes["upload-ciphertext"]; got != largestCiphertext {
+					t.Fatalf("peak archive upload-ciphertext bytes = %d, want largest one-file TDE1 temp %d", got, largestCiphertext)
 				}
 			}
 			if got := report.peakBytes["archive-import workspace"]; got != wantTotal {
@@ -3536,6 +3607,7 @@ func TestWritePathHarnessMeasuresArchiveImportDefaultAndCustom(t *testing.T) {
 				}
 			}
 		})
+		}
 	}
 }
 

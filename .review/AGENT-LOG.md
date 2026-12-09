@@ -1763,6 +1763,16 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - No local Go tests/build/gofmt execution available in this GitHub-only session. Remote CI is the executable test evidence; patch preview verifies edit scope. Current batch: 1/4; next CI trigger remains code commit 4/4, no manual rerun.
 - Exact next step: inspect remaining run 48400399597 jobs; continue W-12/W-13 as code commits 2-3 `[skip ci]`; code commit 4 triggers exact-head CI for corrected W-07/W-09/W-11 tests and accumulated work. Open QUESTIONs: none.
 
+### 2026-12-09 20:56 UTC state
+
+- Parent/head: `58b810645084f89a6c25b2a3cf7dfa04c4f220aa`; synced clean. Re-read latest REVIEW (20:55 UTC: four W-07/W-09/W-11 test reds; W-23 Windows validation still open), DIRECTIVE (GO), START-HERE/README, AGENTS Commands/Verification, CONTRIBUTING, TESTING and transfer/cache architecture.
+- W-12 code commit 2/4 `[skip ci]`: extend `TestWritePathHarnessMeasuresArchiveImportDefaultAndCustom` across plain and encrypted imports under both default and custom cache. Extraction events report plaintext uncompressed entry bytes in the selected cache; encrypted uploads separately report `upload-ciphertext` bytes matching `tdcrypto.CiphertextSize` and Telegram metadata sizes. Keep deterministic simultaneous extracted-byte peak sampling, filename-keyed Telegram assertions and full workspace/temp cleanup.
+- W-11 reviewer question resolved from code contract and contract test: `backend/mountdav/writes.go:523-552` maps `ErrWriteUnavailable` to HTTP 503 and adds `Retry-After`; `backend/mountdav/lock_upload_test.go:36-45` explicitly expects 503 for remote failure. The `346e97a` assertion is contract-based, not merely copied from CI output.
+- The 20:55 REVIEW confirms four run-415 failures and says W-23 remains unvalidated because Windows stopped in the shared harness package before later updater/file-service tests ran. `346e97a` fixes the four assertions; run `48400399597` remains red on parent `bcfa7ff`, so the next scheduled batch CI must validate these changes and W-23.
+- No local Go test/build/gofmt execution available in this GitHub-only session. No production changes or generated bindings in this commit. Current code batch: `346e97a` (1/4), this W-12 encrypted import coverage (2/4); W-13 will be 3/4 and code commit 4/4 triggers CI. Open QUESTIONs: none.
+- Exact next step: add W-13 cancellation-during-copy coverage proving partial photo-backup staging is removed and the original source remains unchanged (3/4 `[skip ci]`); then choose a final Phase W item for commit 4/4 and validate W-23 on Windows in that run.
+
+
 
 
 
