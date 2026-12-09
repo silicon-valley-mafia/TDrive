@@ -24,6 +24,9 @@ let listEl: HTMLElement | null = null;
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
 const browserFileDropTimers = new Set<ReturnType<typeof setTimeout>>();
 const MAX_PENDING_BROWSER_FILE_DROP_TIMERS = 10;
+// These browser-originated payload formats cannot be produced by TDrive's
+// internal row move, which uses only the explicit text/plain sentinel.
+const BROWSER_URL_DRAG_TYPES = new Set(['text/uri-list', 'text/x-moz-url', 'text/html']);
 let fadeTimer: ReturnType<typeof setTimeout> | null = null;
 let layoutFrame: number | null = null;
 let visible = false;
@@ -39,6 +42,11 @@ let sentTitle = '';
 let sentBox: DropOverlayBox | null = null;
 
 function isSupportedDrag(event: DragEvent) {
+    const types = event.dataTransfer?.types;
+    if (!types) return false;
+    return Array.from(types).some((type) => BROWSER_URL_DRAG_TYPES.has(type));
+}
+
     const transfer = event.dataTransfer;
     const types = transfer?.types;
     if (!types) return false;
@@ -261,7 +269,8 @@ export function activateDropOverlay(): () => void {
     if (!listEl) return () => {};
 
     const onDragOver = (event: DragEvent) => {
-        if (!isSupportedDrag(event) || state.dragState || !state.activeChannel || state.virtualView !== null) return;
+        if (!isSupportedDrag(event) || !state.activeChannel || state.virtualView !== null) return;
+        if (state.dragState && !hasBrowserURLDragPayload(event)) return;
         // Accept the drag before drop so browsers keep delivering it to the
         // file list. Native File drops remain with Wails' path-only handler.
         if (isFileListTarget(event.target)) {
