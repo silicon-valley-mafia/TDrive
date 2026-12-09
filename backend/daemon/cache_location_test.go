@@ -716,8 +716,13 @@ func TestDaemonUnavailableCustomCacheDoesNotFallbackOrWriteTemp(t *testing.T) {
 	// The selected volume and marker are readable and valid. On POSIX the
 	// read-only base prevents child creation; on Windows a file occupies the
 	// child path. Both conditions must fail closed rather than fall back.
-	if err := datadir.LoadCustomCacheLocation(); err != nil {
-		t.Fatalf("load selected cache preference: %v", err)
+	loadErr := datadir.LoadCustomCacheLocation()
+	if runtime.GOOS == "windows" {
+		if loadErr == nil || !strings.Contains(loadErr.Error(), "configured cache directory is not a real directory") {
+			t.Fatalf("Windows cache preference load error = %v; want regular-file TDrive child to be rejected", loadErr)
+		}
+	} else if loadErr != nil {
+		t.Fatalf("load readable read-only cache preference: %v", loadErr)
 	}
 	if _, err := datadir.CacheDir(); err == nil {
 		t.Fatal("read-only custom cache unexpectedly created or opened a writable TDrive cache")

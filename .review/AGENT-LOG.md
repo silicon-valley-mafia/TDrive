@@ -1816,6 +1816,16 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - No local Go test/build/gofmt available in this GitHub-only session. This is code commit 4/4 after `f03184f` (1/4), `ee12a73` (2/4), `96617a8` (3/4); it intentionally triggers the next CI workflow. No production changes or generated bindings.
 - Exact next step: inspect every job on the new exact-head workflow; confirm native tests are green and Windows reaches/passes `TestDefaultCacheDirUsesCentralCacheResolver` + `TestCreateTempWithFallbackUsesConfiguredCacheRoot` (W-23). Open QUESTIONs: none.
 
+### 2026-12-09 21:20 UTC state
+
+- Parent/head: `dae27196384a9d5162af8cdbc2c4b857365a0d88`; CI run 419 `48407637262` is in progress on that head. Re-read latest REVIEW (21:11 UTC accepts `f03184f` parser fix), DIRECTIVE (GO), START-HERE/README, AGENTS Commands/Verification and TESTING.md.
+- Next-batch code commit 1/4 `[skip ci]`: correct W-18's Windows branch. A regular file at `base/TDrive` is rejected during `LoadCustomCacheLocation` itself with `configured cache directory is not a real directory`, whereas POSIX 0500 passes preference loading and fails at `CacheDir`. Assert the expected platform-specific rejection point, but require `CacheDir` failure, no fallback, and unchanged sentinel on both.
+- Source audit: `LoadCustomCacheLocation` installs the explicit custom override before inspecting `base/TDrive`; on Windows the file sentinel triggers the non-directory error while preserving the override, so the subsequent cache call also remains fail-closed. No product behavior change is needed.
+- Run 419 `48407637262` is the exact-head workflow on `dae2719`; at this state it is running with Linux native tests in progress, Windows Go setup, and frontend/Static/race/Android/Browser/Bindings jobs active; macOS/iOS/WebKit queued. No outcomes yet.
+- No local Go test/build/gofmt available in this GitHub-only session. Current batch starts with this W-18 cross-platform assertion correction, code commit 1/4 `[skip ci]`; continue with commits 2-3 and commit 4 triggers the next CI run. Open QUESTIONs: none.
+- Exact next step: continue W-19/W-20 or the next Phase W item as code commit 2/4, then trigger one workflow at commit 4/4 and verify W-23 Windows updater/service assertions execute and pass.
+
+
 
 ### 2026-12-09 21:16 UTC state
 
