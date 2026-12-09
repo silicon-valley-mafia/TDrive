@@ -2133,6 +2133,87 @@ func TestCacheDirRejectsCacheRootSymlink(t *testing.T) {
 	}
 }
 
+func TestLoadCustomCacheLocationSupportsUnicodeLongWindowsBase(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows extended-length cache paths are platform-specific")
+	}
+	clearOverride(t)
+	Set(t.TempDir())
+
+	parent := canonicalExistingPathForTest(t, t.TempDir())
+	components := make([]string, 12)
+	for i := range components {
+		components[i] = fmt.Sprintf("資料-%02d-%s", i, strings.Repeat("長", 18))
+	}
+	baseParts := append([]string{parent}, components...)
+	base := filepath.Join(baseParts...)
+	if got := len([]rune(base)); got <= 260 {
+		t.Fatalf("fixture base has %d characters, want more than 260: %q", got, base)
+	}
+	if !strings.Contains(base, "資料") || !strings.Contains(base, "長") {
+		t.Fatalf("fixture base %q does not contain the required non-ASCII components", base)
+	}
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		t.Fatalf("create Unicode long cache base (%d characters): %v", len([]rune(base)), err)
+	}
+
+	marker := "unicode-long-path-volume-token"
+	markerPath := filepath.Join(base, CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatalf("write long-path volume marker: %v", err)
+	}
+	saveCacheLocationPreferenceForTest(t, base, marker)
+	if err := LoadCustomCacheLocation(); err != nil {
+		t.Fatalf("reload Unicode long-path cache preference: %v", err)
+	}
+
+	canonicalBase := canonicalExistingPathForTest(t, base)
+	if got := CacheBase(); got != canonicalBase {
+		t.Fatalf("loaded cache base = %q, want canonical long path %q", got, canonicalBase)
+	}
+	cacheDir, err := CacheDir()
+	if err != nil {
+		t.Fatalf("resolve TDrive cache under Unicode long path: %v", err)
+	}
+	wantCacheDir := filepath.Join(canonicalBase, appDir)
+	if cacheDir != wantCacheDir {
+		t.Fatalf("cache directory = %q, want %q", cacheDir, wantCacheDir)
+	}
+	info, err := os.Stat(cacheDir)
+	if err != nil || !info.IsDir() {
+		t.Fatalf("inspect long-path cache directory: info=%v err=%v", info, err)
+	}
+
+	tmp, err := CreateCacheTemp("tdrive-windows-long-path-*")
+	if err != nil {
+		t.Fatalf("create cache temp under Unicode long path: %v", err)
+	}
+	tmpPath := tmp.Name()
+	removed := false
+	t.Cleanup(func() {
+		if !removed {
+			_ = RemoveCacheTemp(tmp)
+		}
+	})
+	if !SameCacheDirectoryPath(filepath.Dir(tmpPath), cacheDir) {
+		t.Fatalf("long-path temp parent = %q, want selected cache directory %q", filepath.Dir(tmpPath), cacheDir)
+	}
+	if _, err := tmp.Write([]byte("long-path cache temp payload")); err != nil {
+		t.Fatalf("write cache temp under Unicode long path: %v", err)
+	}
+	if err := RemoveCacheTemp(tmp); err != nil {
+		t.Fatalf("remove cache temp under Unicode long path: %v", err)
+	}
+	removed = true
+	if _, err := os.Lstat(tmpPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("cache temp still exists after identity-safe removal: %v", err)
+	}
+	markerBytes, err := os.ReadFile(markerPath)
+	if err != nil || strings.TrimSpace(string(markerBytes)) != marker {
+		t.Fatalf("long-path volume marker = (%q, %v), want %q", markerBytes, err, marker)
+	}
+}
+
 func TestCacheDirAcceptsMatchingVolumeMarker(t *testing.T) {
 	clearOverride(t)
 	base := t.TempDir()
