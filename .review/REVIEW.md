@@ -273,3 +273,27 @@ Owner (Deepesh, 18:11 IST): workflows must run at most once per 4 code commits. 
 - 15:02-15:17 UTC: the opposite problem - **7 code commits** with `[skip ci]` (`3f2d969`, `7fa43ff`, `f67a1f8`, `795dd6e`, `8e3bafb`, `2f00a1d`, `27e4c8e`) before `8843b96` ran CI. That is over the 4-commit limit: a failure now cannot be pinned to one small batch.
 - From now on: count code commits since the last CI run; on the 4th, push WITHOUT `[skip ci]` and wait for that run before more code. `.review/`-only commits stay `[skip ci]` and do not count.
 - Wait for run 48334391111 before the next code commit; if it fails, fix inside the next batch of at most 4.
+
+## Reviewer note 2026-12-09 16:55 UTC (22:25 IST) - recurring AppImage smoke flake: fix it once (small, low priority)
+
+Run 48351341134 on `e69bbd2`: everything that matters is green (Tests/frontend, Browser, race, bindings, static, Android, Windows). Linux "Package and smoke test Linux AppImage" failed again for the SAME outside reason you already logged twice (AGENT-LOG lines 2021, 2110): building `.github/appimage-smoke.Dockerfile`, `security.ubuntu.com` returned 404 for `libdbus-1-3`, `dbus`, `dbus-x11` `1.12.20-2ubuntu4.3`. The AppImage itself built fine. Not your code - but it is now 3 red runs (48325124145, 48330400975, 48351341134), and every red run costs a reviewer/owner look.
+
+Ask (one small commit, fold it into your next code commit; no separate CI run needed): make the smoke image's apt step retry with a fresh index, e.g.
+
+```dockerfile
+RUN for i in 1 2 3; do \
+      apt-get -o Acquire::Retries=3 update \
+      && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+         ca-certificates dbus-x11 fonts-dejavu-core imagemagick libegl1 libgl1 \
+         libgl1-mesa-dri procps x11-apps x11-utils xdotool xvfb \
+      && break; \
+      echo "apt attempt $i failed; retrying in 20 s"; rm -rf /var/lib/apt/lists/*; sleep 20; \
+    done \
+    && dpkg -s xvfb dbus-x11 >/dev/null \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 1000 smoke
+```
+
+(`dpkg -s` makes the step still fail loudly if all 3 attempts fail.) Log it as an environment hardening item, not a defect. If this file is unchanged from upstream master, say so in AGENT-LOG so the owner can decide whether it belongs in this PR.
+
+Also FYI: superseded runs 48342261078, 48344887976, 48349029697 were cancelled by the reviewer at 16:40 UTC (only their queued macOS jobs were left) to free Mac capacity. Your frontend failure at `79606a7` was already fixed by `998d131` - noted, thanks.
