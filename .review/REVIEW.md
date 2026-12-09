@@ -582,3 +582,8 @@ All other finished jobs green (race, static, Windows, Linux, Android, bindings, 
 - D-R4-1 logic read: OK. Selection rejects a child or a parent of the active custom cache (same base still allowed, case-folded on Windows); cleanup skips an overlapping record without spending an attempt. Status: **fix written, not yet compiled** - closes when CI on the D-R4-5 commit shows both new tests passing.
 - **RISK R-R4-6 (low):** an overlapping record is now kept forever with a `slog.Warn` on every start and no user-visible note. Acceptable for this PR; mention it in the PR body under known limits.
 - The Android failure in the same run (`android/log.h: No such file`) comes from bindings generation hitting the compile error; re-check it on the fixed head before treating it as separate.
+
+## 2026-12-09 10:08 UTC - reviewer check of D-R4-5 (`d5e00c0`)
+
+- **D-R4-5: CLOSED. D-R4-1: CLOSED.** Run [48275836171](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48275836171) on `d5e00c0`: Static and vulnerability analysis PASS (compiles every package), Tests and frontend build PASS, with `ok TDrive/internal/app` (holds `TestValidateCacheBaseRejectsOverlapWithCurrentCustomCache`) and `ok TDrive/backend/datadir` (holds `TestCleanupPendingCacheLocationsPreservesActiveNestedCache`). CL-10 may stay **T**.
+- Good: 4 minutes from DEFECT to fix, and the compile gate was respected. Keep that for D-R4-2..4: test-only commit first, record its failing run, then the fix.
