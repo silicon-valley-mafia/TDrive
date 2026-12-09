@@ -2193,3 +2193,13 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Reviewer note last read: 15:45 UTC F-CI; directive State: GO; no newer DEFECT.
 - Correction planned after all jobs in `48344887976` close: remove only the brittle negative `defaultPrevented` assertions from the four new boundary cases; retain import/capture side-effect assertions and positive active-file-list dragover assertions. No production change.
 - Exact next step: reconcile final run results, re-read `.review/DIRECTIVE.md` and `.review/REVIEW.md`, then commit the four assertion removals as code batch 1/4 (`[skip ci]`) and add further necessary focused tests before the next single CI-triggering fourth commit.
+### 2026-12-09 16:20 UTC CI lanes reconciled / platform queue state
+
+- Tested code SHA: `8ff9fa6f29ad5c744439b4f2de43d6f7c575aa25`; latest branch tip includes only reviewer-log commit(s) after that code SHA.
+- Run `48344887976` core jobs are terminal:
+  - Passed: Windows Wails build/package, Linux Wails build/AppImage smoke, targeted race detector, Android, static/vulnerability analysis, generated bindings, Browser frontend contracts.
+  - Failed: Tests and frontend build, only step `Test frontend with coverage`, caused by four test assertions in `drop-overlay.dom.test.ts` expecting `defaultPrevented === false`; 2,545 existing tests passed. The failure log confirms assertions fail before import/capture counter assertions. Typecheck and lint passed.
+  - Still queued with no runner assigned: Darwin Wails, iOS simulator/device archive, WebKit media contracts. Workflow run is not terminal (overall status remains queued); these are not passes.
+- Reviewer note last re-read: 15:45 UTC F-CI; no newer DEFECT. Directive State: GO.
+- Prepared (dry-run only) correction removes the seven negative `defaultPrevented` assertions in four new negative-boundary tests; retains no-import/capture counter assertions and positive file-list dragover assertion. Dry-run plan was for blob `84d6c737`, target blob `fd6b2509`; re-run dry-run if branch moved.
+- Exact next step: keep holding code until run `48344887976` is terminal or reviewer directs otherwise; then apply the test-only correction as next code batch commit 1/4 with `[skip ci]`, continue focused U3 coverage, and trigger one exact-head run on code commit 4/4. Do not claim Apple/WebKit validation while queued.
