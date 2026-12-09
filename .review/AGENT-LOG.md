@@ -1904,3 +1904,12 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Left: run one consolidated C-U3-7 test-first CI after the fourth commit of this batch; then start product implementation in the next four-commit batch.
 - Exact next step: inspect the current test file for duplicate anchors/compilation assumptions, then add any last missing default-review/removal test assertion before triggering CI.
 - `AGENTS.md` Commands and generated files + Verification reread; directive GO.
+
+### 2026-12-09 13:11 UTC state
+
+- Branch `feature/url-import`; parent `9444d5a61a8d8063174339aa64c8538ac85c5c9c`; C-U3-7 test-first batch, code commit 4 of 4 (CI-triggering push).
+- Done: completed the six owner acceptance areas in the transfer/Settings tests: default review/no acquisition, remove-before-confirm selection, Cancel releases the staged browser source, immediate mode bypasses the modal, Settings default/persistence across remount, and second File/URL drops append to one open review. Added a positive confirmation test proving a File is acquired only after the modal resolves with that staged item.
+- Done: existing run `48299674446` already showed the URL-list review test red; run `48307613860` stopped at a test-only TypeScript narrowing error before Vitest. Commit `8e21cc5` fixed that.
+- Left: inspect the new exact-head CI baseline; capture named behavioral failures from Vitest; then start C-U3-7 implementation as the next four-code-commit batch.
+- Exact next step: inspect Tests/frontend typecheck, lint and Vitest for this head; also record platform/race/bindings results without claiming incomplete jobs.
+- `AGENTS.md` Commands and generated files + Verification reread; directive GO. No local Vitest run claimed.

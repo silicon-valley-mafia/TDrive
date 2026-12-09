@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
     stageBrowserFileForReview: vi.fn(),
     stageBrowserDataURIForReview: vi.fn(),
     discardBrowserFileReviewStage: vi.fn(),
+    takeBrowserFileReviewStage: vi.fn(),
     appendURLImportReviewItems: vi.fn(),
 }));
 
@@ -94,6 +95,7 @@ vi.mock('./browser-file-import', () => ({
     stageBrowserFileForReview: mocks.stageBrowserFileForReview,
     stageBrowserDataURIForReview: mocks.stageBrowserDataURIForReview,
     discardBrowserFileReviewStage: mocks.discardBrowserFileReviewStage,
+    takeBrowserFileReviewStage: mocks.takeBrowserFileReviewStage,
 }));
 vi.mock('./modals/import-options', () => ({
     openImportOptionsModal: mocks.openImportOptionsModal, cancelImportOptions: vi.fn(),
@@ -1684,6 +1686,30 @@ describe('review before importing dropped browser files', () => {
         await vi.waitFor(() => expect(mocks.discardBrowserFileReviewStage).toHaveBeenCalledWith(stage));
         expect(app.ImportBrowserFileToDriveFS).not.toHaveBeenCalled();
         expect(app.ImportURLToDriveFS).not.toHaveBeenCalled();
+    });
+
+
+    it('starts acquiring a dropped File only after the review modal confirms it', async () => {
+        window.localStorage.removeItem('tdrive.dropped-paste-mode.v1');
+        const file = new File(['photo'], 'confirmed-photo.png', { type: 'image/png' });
+        const stage = { id: 'review-file-confirmed', token: 'review-file-confirmed-token', name: file.name, size: file.size };
+        let confirmReview: (items: unknown[]) => void = () => {};
+        mocks.stageBrowserFileForReview.mockResolvedValueOnce(stage);
+        mocks.takeBrowserFileReviewStage.mockReturnValueOnce({ kind: 'file', file });
+        mocks.openURLImportModal.mockImplementationOnce(() => new Promise((resolve) => {
+            confirmReview = resolve;
+        }));
+
+        importBrowserFilesForCurrentFolder([file]);
+
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+        expect(mocks.importBrowserFile).not.toHaveBeenCalled();
+        confirmReview([stage]);
+
+        await vi.waitFor(() => expect(mocks.importBrowserFile).toHaveBeenCalledOnce());
+        expect(mocks.importBrowserFile).toHaveBeenCalledWith(
+            file, '', false, 1, 'test-url-batch-id', expect.any(Function),
+        );
     });
 
     it('stages a pasted image data URL for review and removes it when the user cancels', async () => {
