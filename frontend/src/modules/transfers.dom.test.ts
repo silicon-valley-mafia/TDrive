@@ -1861,6 +1861,68 @@ describe('review before importing dropped browser files', () => {
         expect(app.ImportBrowserFileToDriveFS).not.toHaveBeenCalled();
     });
 
+    it('confirms one mixed URL, File, and data-URI review with only selected sources acquired', async () => {
+        let finishReview: (items: URLImportReviewItem[] | null) => void = () => {};
+        let retainedURL: URLImportReviewItem | undefined;
+        mocks.openURLImportModal.mockImplementationOnce((
+            _payload: { destination: string; personal: boolean },
+            initialItems: URLImportReviewItem[],
+        ) => {
+            retainedURL = initialItems[0];
+            return new Promise((resolve) => { finishReview = resolve; });
+        });
+
+        const file = new File(['removed photo'], 'remove-this.png', { type: 'image/png' });
+        const fileStage = {
+            id: 'mixed-file-stage',
+            token: 'mixed-file-token',
+            name: file.name,
+            size: file.size,
+            sourceKind: 'file' as const,
+        };
+        const dataURI = 'data:image/png;base64,SGVsbG8=';
+        const dataStage = {
+            id: 'mixed-data-stage',
+            token: 'mixed-data-token',
+            name: 'Dropped image',
+            size: 5,
+            sourceKind: 'data-uri' as const,
+        };
+        mocks.stageBrowserFileForReview.mockResolvedValueOnce(fileStage);
+        mocks.stageBrowserDataURIForReview.mockResolvedValueOnce(dataStage);
+        mocks.takeBrowserFileReviewStage.mockReturnValueOnce({ kind: 'data-uri', dataURI });
+
+        importURLsForCurrentFolder(['https://cdn.test/keep.mp4']);
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+
+        importBrowserFilesForCurrentFolder([file]);
+        await vi.waitFor(() => expect(mocks.appendURLImportReviewItems).toHaveBeenCalledTimes(1));
+        importDataURLForCurrentFolder(dataURI);
+        await vi.waitFor(() => expect(mocks.appendURLImportReviewItems).toHaveBeenCalledTimes(2));
+
+        const appendedFile = mocks.appendURLImportReviewItems.mock.calls[0]?.[0]?.[0] as URLImportReviewItem | undefined;
+        const appendedData = mocks.appendURLImportReviewItems.mock.calls[1]?.[0]?.[0] as URLImportReviewItem | undefined;
+        expect(appendedFile).toMatchObject({ sourceKind: 'file', stage: fileStage });
+        expect(appendedData).toMatchObject({ sourceKind: 'data-uri', stage: dataStage });
+        expect(mocks.openURLImportModal).toHaveBeenCalledOnce();
+
+        if (!retainedURL || !appendedData) throw new Error('Mixed review did not retain its selected items');
+        finishReview([retainedURL, appendedData]);
+
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(mocks.importBrowserDataURI).toHaveBeenCalledOnce());
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledWith(
+            'https://cdn.test/keep.mp4', '', false, 1, 'test-url-batch-id',
+        );
+        expect(mocks.importBrowserDataURI).toHaveBeenCalledWith(
+            dataURI, '', false, 1, 'test-url-batch-id', expect.any(Function),
+        );
+        expect(mocks.discardBrowserFileReviewStage).toHaveBeenCalledWith(fileStage);
+        expect(mocks.takeBrowserFileReviewStage).toHaveBeenCalledOnce();
+        expect(mocks.takeBrowserFileReviewStage).toHaveBeenCalledWith(dataStage);
+        expect(mocks.importBrowserFile).not.toHaveBeenCalled();
+    });
+
     it('appends a second dropped File to the open review instead of opening another modal', async () => {
         let finishReview: (items: unknown[]) => void = () => {};
         mocks.openURLImportModal.mockImplementationOnce(() => new Promise((resolve) => {
