@@ -254,3 +254,132 @@ func TestDaemonRestartSwitchesDefaultCacheToPersistedCustomLocation(t *testing.T
 	}
 }
 
+func TestDaemonSwitchesCustomCacheBackToDefault(t *testing.T) {
+	parent := isolateDaemonCacheLocationEnvironment(t)
+	dataDir, err := datadir.Dir()
+	if err != nil {
+		t.Fatalf("resolve persistent data directory: %v", err)
+	}
+	defaultCache, err := datadir.DefaultCachePath()
+	if err != nil {
+		t.Fatalf("resolve OS-default cache path: %v", err)
+	}
+
+	customBase := filepath.Join(parent, "custom-volume-before-default")
+	if err := os.MkdirAll(customBase, 0o700); err != nil {
+		t.Fatalf("create custom cache volume: %v", err)
+	}
+	marker := "custom-to-default-restart-volume"
+	if err := os.WriteFile(filepath.Join(customBase, datadir.CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatalf("write custom cache marker: %v", err)
+	}
+	preference, err := json.Marshal(map[string]string{"base": customBase, "marker": marker})
+	if err != nil {
+		t.Fatalf("encode custom cache preference: %v", err)
+	}
+	preferencePath := filepath.Join(dataDir, datadir.CacheLocationConfigName)
+	if err := os.WriteFile(preferencePath, preference, 0o600); err != nil {
+		t.Fatalf("persist custom cache preference: %v", err)
+	}
+	if err := datadir.LoadCustomCacheLocation(); err != nil {
+		t.Fatalf("load custom cache preference: %v", err)
+	}
+	customCache, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve selected custom cache: %v", err)
+	}
+	if want := filepath.Join(customBase, "TDrive"); filepath.Clean(customCache) != filepath.Clean(want) {
+		t.Fatalf("selected custom cache = %q, want %q", customCache, want)
+	}
+
+	oldPayload := []byte("pre-existing custom-cache data must survive switching back")
+	oldTemp, err := datadir.CreateCacheTemp("tdrive-upload-before-default-switch-*")
+	if err != nil {
+		t.Fatalf("create pre-switch custom-cache temp: %v", err)
+	}
+	oldPath := oldTemp.Name()
+	written, err := oldTemp.Write(oldPayload)
+	if err != nil || written != len(oldPayload) {
+		_ = oldTemp.Close()
+		t.Fatalf("write pre-switch custom temp = %d bytes, err=%v; want %d", written, err, len(oldPayload))
+	}
+	if err := oldTemp.Close(); err != nil {
+		t.Fatalf("close pre-switch custom temp: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Remove(oldPath) })
+	customEntriesBefore, err := os.ReadDir(customCache)
+	if err != nil {
+		t.Fatalf("snapshot custom cache before switching: %v", err)
+	}
+	if len(customEntriesBefore) != 1 || customEntriesBefore[0].Name() != filepath.Base(oldPath) {
+		t.Fatalf("custom cache before switch = %v, want only old temp %q", customEntriesBefore, filepath.Base(oldPath))
+	}
+
+	// Removing the preference and clearing the process-local override models
+	// choosing "Use default" and then restarting the daemon.
+	if err := os.Remove(preferencePath); err != nil {
+		t.Fatalf("remove saved custom cache preference: %v", err)
+	}
+	datadir.SetCache("")
+	if err := datadir.LoadCustomCacheLocation(); err != nil {
+		t.Fatalf("load default-cache state after preference removal: %v", err)
+	}
+	selectedDefault, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve default cache after switch: %v", err)
+	}
+	if filepath.Clean(selectedDefault) != filepath.Clean(defaultCache) {
+		t.Fatalf("cache after custom-to-default switch = %q, want OS default %q", selectedDefault, defaultCache)
+	}
+
+	newPayload := []byte("new uploads must use default after preference removal")
+	newTemp, err := datadir.CreateCacheTemp("tdrive-upload-after-default-switch-*")
+	if err != nil {
+		t.Fatalf("create post-switch default-cache temp: %v", err)
+	}
+	newPath := newTemp.Name()
+	if filepath.Clean(filepath.Dir(newPath)) != filepath.Clean(defaultCache) {
+		_ = datadir.RemoveCacheTemp(newTemp)
+		t.Fatalf("new temp = %q, want OS-default cache %q", newPath, defaultCache)
+	}
+	written, err = newTemp.Write(newPayload)
+	if err != nil || written != len(newPayload) {
+		_ = datadir.RemoveCacheTemp(newTemp)
+		t.Fatalf("write post-switch default temp = %d bytes, err=%v; want %d", written, err, len(newPayload))
+	}
+	info, err := newTemp.Stat()
+	if err != nil || info.Size() != int64(len(newPayload)) {
+		_ = datadir.RemoveCacheTemp(newTemp)
+		t.Fatalf("post-switch default temp size = %v, err=%v; want %d", info, err, len(newPayload))
+	}
+	if err := datadir.RemoveCacheTemp(newTemp); err != nil {
+		t.Fatalf("remove post-switch default temp: %v", err)
+	}
+	if _, err := os.Lstat(newPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("post-switch default temp remains after cleanup: %v", err)
+	}
+
+	customEntriesAfter, err := os.ReadDir(customCache)
+	if err != nil {
+		t.Fatalf("read custom cache after switch to default: %v", err)
+	}
+	if len(customEntriesAfter) != len(customEntriesBefore) ||
+		customEntriesAfter[0].Name() != customEntriesBefore[0].Name() {
+		t.Fatalf("custom cache entries changed after switch: before=%v after=%v",
+			customEntriesBefore, customEntriesAfter)
+	}
+	if got, err := os.ReadFile(oldPath); err != nil || !bytes.Equal(got, oldPayload) {
+		t.Fatalf("old custom-cache file changed after switch: bytes=%d err=%v", len(got), err)
+	}
+	defaultEntries, err := os.ReadDir(defaultCache)
+	if err != nil {
+		t.Fatalf("read OS-default cache after switch: %v", err)
+	}
+	if len(defaultEntries) != 0 {
+		t.Fatalf("default-cache staging files leaked after switch: %v", defaultEntries)
+	}
+	if _, err := os.Stat(preferencePath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("custom cache preference remains after Use default: %v", err)
+	}
+}
+

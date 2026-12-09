@@ -1483,3 +1483,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - No production behavior changed. Run 397 exact head `ebc0becb` had the known W-08/W-12 failures; its other completed jobs were Browser, Static, Generated bindings and Android PASS, with Tests/Race/Linux/Windows failing the two known assertions. New CI run for `ef1597ad` has not appeared yet in commit-workflow lookup.
 - Exact next step: add W-16 custom-to-default reload scenario, then W-17 unavailable-volume fail-closed scenario, then use commit 4/4 to trigger CI for W-13..W-17.
 
+
+### 2026-12-09 17:44 UTC state
+
+- Parent/head before push: `1900a07eafee4c349faeb31cde9c5aac8117ee99`; re-read DIRECTIVE/REVIEW: GO, no newer DEFECT; run 398 `48364679105` is queued on `ef1597ad`.
+- W-16 batch commit 2/4 adds custom-to-default daemon transition coverage. It persists/loads a custom volume preference, leaves a named temp under custom cache, removes the preference and process-local override to simulate Use default + restart, then verifies new upload temp lands in OS-default cache and old custom file/content remains untouched.
+- The test asserts the new default temp is removed and custom cache entry set is unchanged. No production code changed; commit carries `[skip ci]`.
+- Exact next step: add W-17 unavailable custom volume startup fail-closed + daemon warning assertion as commit 3/4; W-18 read-only custom-root scenario as commit 4/4 triggering CI for W-13..W-18.
+
