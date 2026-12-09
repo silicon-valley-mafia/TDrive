@@ -1809,3 +1809,26 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: inspect every job on the implementation head; confirm the Unicode, fallback, shared device-name and single-decode regressions pass in race/Linux/Windows.
 - Open questions: the separate C-U3-7 frontend review-modal baseline from run `48294438513`; WKWebKit delivery and remaining V/X/T/sweep work remain.
 - `AGENTS.md checked: Commands and generated files + Verification; reviewer directive GO.`
+
+### Bug hunt D-U3-7 2026-12-09 12:25 UTC
+
+- Verified the server-provided Content-Disposition and URL-path name path, plus the shared exported browser File/data-URI display-name path. The same sanitizer strips Cc/C1 controls and Unicode Bidi_Control runes, normalizes Windows device stems through the shared mountpath predicate, preserves Unicode names, replaces Windows-invalid filename characters, caps names at 180 bytes without splitting UTF-8, and falls back to the URL basename if a Content-Disposition name cleans empty.
+- Shared Windows device-name coverage now includes NFC-normalized COM/LPT numeric/superscript forms, CLOCK$, CONIN$ and CONOUT$; the file service no longer maintains a second reserved-name list.
+- RFC 2231 filename* is decoded by mime.ParseMediaType; URL Path is already decoded by url.Parse. The additional PathUnescape was removed. Behavior to preserve: a plain filename="caf%C3%A9.mp4" stays literal caf%C3%A9.mp4, and a browser File literally named a%20b.txt stays a%20b.txt; neither is an RFC 2231 encoded value.
+- No D7 issue remains from the tested cases. The reviewer read the diff and explicitly closed D-U3-7 in REVIEW at 2026-12-09 12:23 UTC.
+ 
+## D-U3-7: DONE 2026-12-09 12:25 UTC 8d59872037a5bd37a0d0c58ebe6fb3e2c84110e5
+
+- Test-first baseline on b07e168 was red in run 48294438513: bidi/C1, shared device names, empty-cleaning fallback, single-decode and browser/data-URI shared-name tests failed in Go race/Linux/Windows jobs.
+- Fix-head CI run 48299674446 on exact head 8d59872037a5bd37a0d0c58ebe6fb3e2c84110e5: Targeted race detector success; Wails Linux success; Wails Windows success; Static/vulnerability success; Generated bindings success; Browser frontend contracts success (including WebKit gallery contracts); Android success. All code-verification jobs for D7 are green.
+- The Tests and frontend build job failed only at the already-known C-U3-7 frontend regression, opens URL-list drops in the review modal before starting any acquisition (transfers.dom.test.ts:1664): 2,517 tests passed and 1 failed. This is not a D7 backend failure and is the next owner-directed item.
+- Darwin, iOS and the separate WebKit media-contract jobs were still queued; Windows Store sideload remains skipped. Manual native WKWebView/WebKitGTK non-file drop delivery is not claimed.
+ 
+### 2026-12-09 12:25 UTC state
+
+- Branch feature/url-import; base head 99378d805a0faea6d1d163b5a0f43c393db64abf; D-U3-7 closed by reviewer after CI run 48299674446; current next item is C-U3-7 (owner ruling 1b).
+- Done: D-U3-7 implementation, shared Windows-name list, browser/data-URI shared sanitizer, empty-name fallback, R-U3-8 single-decode fix; exact-head race/Linux/Windows/Static/bindings/Browser/Android jobs green.
+- Left: C-U3-7 review-first/immediate behavior with Settings persistence; then U3 finish/R-U3-3 confirmation, V spec matrix, X (starting with R-U3-9), T translations, U1-U3 sweep and Wrap-up.
+- Exact next step: read the frontend task row/Settings and transfer UI guides for C-U3-7; add the six owner-required test-first cases (default review, remove before confirm, Cancel stage cleanup, immediate mode, persistence across restart, second drop joins the open review list), push those tests with the known current failure evidence, then implement.
+- Open questions: none on D7. R-U3-9 is explicitly queued as the first X case: remove Cf/Zl/Zp except preserve ZWNJ/ZWJ, with tests for invisible format/separator names plus emoji-family and Persian names.
+- Last CI 48299674446 on 8d59872: code jobs listed above green; main frontend suite red only on C-U3-7 URL-list review; Darwin/iOS/separate WebKit queued; Windows Store sideload skipped. AGENTS.md checked: Commands and generated files + Verification re-read; directive GO.
