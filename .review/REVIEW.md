@@ -154,3 +154,16 @@ The drop-overlay bounds test passes now, so the happy-dom cause was right. This 
 - Other jobs on that run: race, browser contracts, Android, WebKit, static/vuln, bindings all green; Windows/Linux/darwin/iOS builds were still running at the time of writing.
 
 **Cadence reminder (owner rule):** last code commit was 06:53 UTC; it is now ~07:17 UTC (24 min). Commit at least every 10 minutes, at most one CI-triggering code commit per 10 minutes, never `[skip ci]` on code, and keep working on something else while CI runs - no idle waiting.
+
+### 2026-12-09 08:39 UTC (14:09 IST) - review of `7fb42ab` (U3 bounded URL / HTML): DEFECT D-U3-2, same literal-backslash join as 12:47 IST
+
+- **DEFECT D-U3-2 (test bug, will fail CI run 48261533097):** three NEW test lines join with `'\\r\\n'` (two backslash characters in the file, read from the raw bytes), not a real CRLF:
+  - `frontend/src/modules/drop-payload.test.ts:79` ("normalizes URL fragments before applying the 21-item overflow sentinel")
+  - `frontend/src/modules/drop-payload.test.ts:97` ("skips an overlong URI-list line while retaining later valid links")
+  - `frontend/src/modules/drop-overlay.dom.test.ts:215` ("imports valid URI-list entries and warns when an overlong line is skipped")
+  Line 56 (fixed in `4355625`) is correct and shows the right form. With the literal text the parser sees ONE entry: at :79 it is a valid URL whose `#fragment` swallows everything, so `urls` = that one long string; at :97 and :215 the single entry is over 8 KiB, so the result is `unsupported/url-too-large` instead of the kept link.
+- **Fix:** in those 3 lines, `'\\r\\n'` -> `'\r\n'` (same as line 56).
+- **Check before pushing (AGENTS.md "Verification"):** search `frontend/` for the fixed text `join('` followed by TWO backslash characters; it must find nothing. In bash: `git grep -nF "join('\\\\r" -- frontend` (four backslashes inside the double quotes; the shell turns them into two). Tested by the reviewer on `7fb42ab` (two backslashes passed to git): exactly the 3 lines above, NOT line 56.
+- **Product code looks right:** pre-parse 8 KiB cap, fragment-free dedupe key, 518-byte data: header check, DOMParser only up to 64 KiB, bounded tag scanner (1,024 tags / 21 sources), oversized count carried across sources. No defect found there.
+- **NOTE (not a defect, owner decides):** when some URI-list lines are kept and some skipped, the warning title is `Browser item cannot be imported` while the kept links DO import. Reusing existing strings is right (no new i18n keys); if a better existing title exists, prefer it, otherwise leave it and mention it in Wrap-up.
+- Next for the agent: fix D-U3-2 first (small code push, CI), then continue the `EndURLImportBatch` / `abortBatch` bug hunt you planned.
