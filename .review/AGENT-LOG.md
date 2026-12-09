@@ -1708,5 +1708,15 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Current code batch: 1/4 `3279522` (8.3 expectation fix), 2/4 `dcf2999` (W-07 encrypted/folder cancellation + reviewer assertions), this commit 3/4; next code commit 4/4 triggers exact-head CI for the batch and must include the W-10 harness compile repair. No local Go tests/build/gofmt available in this GitHub-only session.
 - Exact next step: re-read REVIEW/DIRECTIVE, investigate/fix the W-10 exact-head CI failure (run 394 reported a test-format argument mismatch) as code commit 4/4 without `[skip ci]`, then inspect Windows/Linux/Tests/Static/race and all relevant workflow results. Open QUESTIONs: none.
 
+### 2026-12-09 20:28 UTC state
+
+- Parent/head: `eded90404fe3cee0fa63c54d18f1721676c1e3e4`; synced clean after W-B4 test commit 3/4. Re-read latest REVIEW (20:08 UTC only; W-23 input-vs-canonical-base assertion note already applied), DIRECTIVE (GO), AGENTS Commands/Verification, TESTING.md and cache-storage/transfers docs.
+- Code commit 4/4 fixes the malformed import fragment introduced by the previous patch tool insertion in `backend/datadir/writepaths_test.go`; the intended imports are one each of `runtime` and `runtime/debug`. No production code changed.
+- W-B4 new harness test is in `eded904`: `TestWritePathHarnessEncryptedMultipartSourceLocalStagingAndCacheOverride` blocks the first send for a 64 KiB encrypted multipart part and inspects default/source-local versus custom/tdrive_cache placement; it asserts 3 part write events, exact total bytes versus uploaded metadata, one-part peak, and cleanup. W-B4 remains P until exact-head Linux + Windows CI.
+- W-10's run-394 vet/format mismatch is already fixed in `0e2cc24` by removing the unused extra `Fatalf` argument. No additional W-10 code change is needed; its behavior remains P pending exact-head CI.
+- Current code batch: 1/4 `3279522` (Windows 8.3 path expectations), 2/4 `dcf2999` (W-07 encrypted/folder cancellation and canonical-base assertions), 3/4 `eded904` (W-B4 measured source-local staging), this commit 4/4 triggers the combined CI validation. No local Go tests/build/gofmt available in this GitHub-only session; remote diff inspection only.
+- Exact next step: confirm this commit is PR branch head, identify the newly triggered workflow, and inspect Tests/frontend, Windows/Linux native cache suites, Static, race and W-B4/W-07/W-10 exact-head results. Do not push further code until CI and any new REVIEW finding are examined. Open QUESTIONs: none.
+
+
 
 
