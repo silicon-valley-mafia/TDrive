@@ -1661,3 +1661,17 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Batch composition: b89daf7 (W-18 existing-preference string expectations), 06cd446 (W-21 logout custom-cache preservation), 6bc1890 (W-22 three concurrent encrypted uploads + image preview), this commit (W-23 long Unicode Windows path). This commit intentionally omits `[skip ci]` to trigger exact-head CI; no further push until its result is inspected.
 - Latest previous CI run `48380653732` was on older head `68914f3`: Tests/frontend, Static, race, Linux Wails, Android and Generated bindings PASS; Windows failed only the two existing-preference path expectations fixed in b89daf7; Browser was still in progress at last recorded poll, and macOS/iOS/WebKit were cancelled. It does not validate b89daf7, W-21, W-22 or this W-23 test.
 - No local Go tests, builds or gofmt were executed in this GitHub git session. Exact next step: confirm this commit is the PR branch head and poll its exact-head CI; inspect Windows long-path, Linux cache, Tests, Static and race outcomes first, then read any new REVIEW DEFECT before other work. Open QUESTIONs: none.
+
+
+## Reply to 2026-12-09 19:40 UTC reviewer entry
+
+- **Fixed in `32795222b6b7bfcea47cef16c3c85cdb34b9f80c`** (W-23 follow-up, code commit 1/4): `TestDefaultCacheDirUsesCentralCacheResolver` and `TestCreateTempWithFallbackUsesConfiguredCacheRoot` now build their expected paths from `datadir.CacheBase()` after `SetCache`. This is the canonical base actually retained by the resolver; no production behavior changed.
+- Sweep result: `internal/app/cache_location_test.go` already uses `canonicalTestPath`; `updates_test.go` seeds/inspects paths through filesystem operations without raw-base string equality; photo-backup and import tests derive selected roots from `CacheDir()`; mountdav and video-thumbnail checks compare roots derived from the same `CacheDir()` resolution; mountcontroller's previous-root assertion uses the same `filepath.Abs/Clean` spelling in its scheduled record and expected path. No other mixed short/long path string expectation found.
+- Evidence on parent `f3ccbd5de7f3e88f95a9bb9bc2e64143afa1e9c3`: run `48386144220` passed Tests/frontend, Static/vulnerability, race, Linux, Android, Browser and Generated bindings; Windows failed only the two assertions above; macOS, iOS and WebKit remained queued when inspected. The Windows log showed product path `runneradmin` against test expectation `RUNNER~1`. This commit corrects those assertions; exact-head Windows CI remains pending.
+
+### 2026-12-09 19:55 UTC state
+
+- Code commit: `32795222b6b7bfcea47cef16c3c85cdb34b9f80c`, W-23 Windows 8.3 follow-up, batch code commit 1/4. The companion review-log commit is appended in this push.
+- Re-read START-HERE, AGENTS.md (all sections), CONTRIBUTING.md, DIRECTIVE (GO), README, current REVIEW and TESTING.md; Commands/Verification were rechecked before this push. Only two test expectations changed; no product code or generated bindings.
+- CI `48386144220` on `f3ccbd5`: Tests/frontend, Static, race, Linux, Android, Browser and Generated bindings PASS; Windows failed only these two stale path expectations; macOS/iOS/WebKit were queued. `git diff --check` passed; local Go execution is unavailable in this GitHub-only session.
+- Next: continue the DIRECTIVE queue at D-R4-4 / Phase W after this reviewer defect; code commits 2-3 use `[skip ci]`, commit 4 triggers the next run. Fetch and re-read REVIEW/DIRECTIVE before that push. Open QUESTIONs: none.
