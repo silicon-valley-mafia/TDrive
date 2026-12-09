@@ -936,3 +936,12 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Core verification on this exact head: Tests/frontend PASS (frontend typecheck, lint, coverage, build, Go tests, Go vet); Static/vulnerability PASS; targeted race PASS; generated bindings PASS; browser contracts PASS; Android PASS; Linux Wails PASS; Windows Wails PASS; macOS Wails PASS.
 - The D-R4-1 Windows exact-active-cache regression passes in the Windows native cache/auth/media step. The adjusted external-image bounded-preview test passes in the macOS native cache/auth/media step; macOS media cache invalidation and signing-isolation checks also pass.
 - WebKit and iOS remain QUEUED at this snapshot. They are not reported as passes; retain their queued state and allow the reviewer to rerun dropped macOS legs if a new code push supersedes this run.
+
+
+### 2026-12-09 10:38 UTC state
+
+- Test-only code head: `b564daf32b1786a927e05eed9ca2acc44ab48198`; parent `05637594fade54eccbf59718ec6158923546a1f9`.
+- Item: D-R4-2 test-first reproduction. The single code commit changes only `backend/datadir/datadir_test.go`: existing missing-volume test now requires no error and zero attempts; adds six offline-start/remount/staging-root regression; preserves five-attempt expiry for permanent invalid-root failures. No production cleanup changes included.
+- Evidence rationale: without D-R4-2, `removePendingCacheTree` wraps missing-base `os.ErrNotExist`; cleanup currently increments `Attempts`, returns an error and drops the record after five starts. The new test expects six calls to retain a zero-attempt journal, then recover the staged bytes/root after remount. `git diff --check` passed; file size 95,255 bytes; no truncation marker.
+- CI: run for `b564daf` pending Actions indexing. Await both Tests/frontend (expected datadir red) and Static/vulnerability before applying production fix. No other code pushed.
+- Previous run 349 `48280084965` on `4718170`: Tests/frontend, Static, race, bindings, browser, Android, Linux, Windows and macOS Wails PASS; WebKit and iOS were queued and may be cancelled by this test-first push.
