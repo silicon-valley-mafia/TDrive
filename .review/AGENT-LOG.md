@@ -1781,6 +1781,16 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - No local Go test/build/gofmt execution available in this GitHub-only session. This commit is test-only and does not change product behavior or generated bindings. Current code batch: `346e97a` (1/4), `a59dbb5` (2/4), this commit (3/4); next code commit 4/4 must be the last commit of its push and triggers CI.
 - Exact next step: inspect the final Phase W items and add one focused remaining coverage gap as code commit 4/4 (no `[skip ci]`); then inspect the resulting workflow for W-07 through W-23, especially W-23 Windows PASS. Open QUESTIONs: none.
 
+### 2026-12-09 21:05 UTC state
+
+- Parent/head: `df52b82ab3ca0017f5d1e2dd42dec5e75f8c05da`; synced clean. Re-read latest REVIEW (20:55 UTC findings only), DIRECTIVE (GO), START-HERE/README, AGENTS Commands/Verification and TESTING.md.
+- W-12 deterministic measurement fix: set archive fixture `MaxConcurrentUploads=1` and call `h.samplePeakBytes()` while each successfully written TDE1 ciphertext temp still exists. This makes the asserted `upload-ciphertext` peak deterministic and ensures the largest one-file temp is sampled, rather than relying on the periodic scanner to catch a short-lived file.
+- W-14 code commit 4/4: add `TestDaemonMalformedCacheLocationPreferenceFailsClosedWithoutWrites`. A truncated persisted `cache-location.json` must raise the daemon startup warning, retain an explicit fail-closed cache override, make `CacheDir` fail, and leave the OS-default cache, OS temp, persistent-data entry set and preference bytes untouched. This rejects malformed-preference fallback to the default cache.
+- Exact-head run `48400399597` remains red on parent `bcfa7ff`: Windows/Linux/macOS/race/Tests failed in shared harness assertions now corrected by `346e97a`; Android/Browser/WebKit/Bindings/Static passed; iOS queued. W-23 updater/service path assertions were not reached on Windows and still require PASS in this run.
+- No local Go tests/build/gofmt execution available in this GitHub-only session. This is code commit 4/4 of the batch (`346e97a`, `a59dbb5`, `df52b82`, current commit); this final commit intentionally triggers the single CI run for the batch. No production files or generated bindings changed.
+- Exact next step: inspect every job on the new exact-head workflow, confirm W-23 Windows tests execute and PASS, fix any code-caused reds in the next four-commit batch, then continue Phase W. Open QUESTIONs: none.
+
+
 
 
 

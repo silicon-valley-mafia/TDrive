@@ -3428,6 +3428,7 @@ func TestWritePathHarnessMeasuresArchiveImportDefaultAndCustom(t *testing.T) {
 			report, err := runWritePathScenario(t, cacheCase.custom, func(h *writePathHarness) error {
 				selectedCache = h.selectedCache
 				service := newWritePathUploadService(t)
+				service.MaxConcurrentUploads = 1
 				if encrypted {
 					service.MasterKeyForUpload = func(_ int64, wantEncrypted bool) ([]byte, error) {
 						if !wantEncrypted {
@@ -3447,6 +3448,12 @@ func TestWritePathHarnessMeasuresArchiveImportDefaultAndCustom(t *testing.T) {
 							_, writeErr = tmp.Seek(0, io.SeekStart)
 						}
 						datadir.LogTempFileWrite("upload-ciphertext", tmp, writeErr)
+						if writeErr == nil {
+							// The upload is serialized in this fixture, so this
+							// snapshot deterministically captures the one live TDE1
+							// ciphertext temp before the Telegram send completes.
+							h.samplePeakBytes()
+						}
 						if writeErr != nil {
 							return nil, errors.Join(writeErr, datadir.RemoveTempFile(tmp))
 						}

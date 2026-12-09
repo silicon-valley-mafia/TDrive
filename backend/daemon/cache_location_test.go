@@ -487,6 +487,76 @@ func TestDaemonMissingCustomCacheVolumeFailsClosedAndWarnsWithoutWrites(t *testi
 	}
 }
 
+func TestDaemonMalformedCacheLocationPreferenceFailsClosedWithoutWrites(t *testing.T) {
+	parent := isolateDaemonCacheLocationEnvironment(t)
+	dataDir, err := datadir.Dir()
+	if err != nil {
+		t.Fatalf("resolve persistent data directory: %v", err)
+	}
+	defaultCache, err := datadir.DefaultCachePath()
+	if err != nil {
+		t.Fatalf("resolve OS-default cache path: %v", err)
+	}
+
+	preferencePath := filepath.Join(dataDir, datadir.CacheLocationConfigName)
+	malformed := []byte("{\"base\":")
+	if err := os.WriteFile(preferencePath, malformed, 0o600); err != nil {
+		t.Fatalf("write malformed shared cache preference: %v", err)
+	}
+	dataEntriesBefore, err := os.ReadDir(dataDir)
+	if err != nil {
+		t.Fatalf("snapshot persistent data before daemon startup: %v", err)
+	}
+
+	var warning string
+	loadErr := loadDaemonCacheLocation(func(format string, args ...any) {
+		warning = fmt.Sprintf(format, args...)
+	})
+	if loadErr == nil {
+		t.Fatal("daemon accepted a truncated cache location preference")
+	}
+	if !strings.Contains(warning, "configured cache location could not be loaded") ||
+		!strings.Contains(warning, "parse cache location preference") {
+		t.Fatalf("daemon startup warning = %q; want malformed-preference fail-closed notice", warning)
+	}
+	if !datadir.CustomCacheConfigured() {
+		t.Fatal("malformed persisted preference did not retain an explicit fail-closed cache override")
+	}
+	if _, err := datadir.CacheDir(); err == nil {
+		t.Fatal("cache operations succeeded after malformed preference; expected fail-closed behavior")
+	}
+	if _, err := os.Lstat(defaultCache); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("daemon fell back to or created OS-default cache %q: %v", defaultCache, err)
+	}
+
+	tempRoot := filepath.Join(parent, "os-temp")
+	tempEntries, err := os.ReadDir(tempRoot)
+	if err != nil {
+		t.Fatalf("read isolated OS temp directory: %v", err)
+	}
+	if len(tempEntries) != 0 {
+		t.Fatalf("daemon wrote to OS temp after malformed preference: %v", tempEntries)
+	}
+	dataEntriesAfter, err := os.ReadDir(dataDir)
+	if err != nil {
+		t.Fatalf("read persistent data after malformed-preference startup: %v", err)
+	}
+	if len(dataEntriesAfter) != len(dataEntriesBefore) {
+		t.Fatalf("persistent data entries changed after malformed-preference startup: before=%v after=%v",
+			dataEntriesBefore, dataEntriesAfter)
+	}
+	for i := range dataEntriesBefore {
+		if dataEntriesAfter[i].Name() != dataEntriesBefore[i].Name() {
+			t.Fatalf("persistent data changed after malformed-preference startup: before=%v after=%v",
+				dataEntriesBefore, dataEntriesAfter)
+		}
+	}
+	preferenceAfter, err := os.ReadFile(preferencePath)
+	if err != nil || !bytes.Equal(preferenceAfter, malformed) {
+		t.Fatalf("daemon rewrote malformed cache preference: bytes=%d err=%v", len(preferenceAfter), err)
+	}
+}
+
 func TestDaemonReadOnlyCustomCacheDoesNotFallbackOrWriteTemp(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows directory mode bits do not enforce read-only access")
