@@ -7,6 +7,7 @@
 
 import { invalidateFolderIndex, state, setTransferDirectionActive, type DownloadQueueItem, type UploadTransfer } from '../state';
 import { cancelUpload, createFolderForDrive, downloadFile, downloadFolder, endURLImportBatch, beginURLImportBatch, flushRuntimeEvents, isAndroidPlatform, isMobilePlatform, onRuntimeEvent, planImport, pauseUploads, resumeUploads, selectFiles, selectFolder, retryUploadToDriveFs, importURLToDriveFs, retryImportedFilesForDrive, importPathsForDrive, releaseUploadSources, type RuntimeEventMap, type RuntimeUnsubscribe } from '../api';
+import { beginURLImportPreflight, endURLImportPreflight } from '../api/files';
 import { canSaveToDownloads, saveToDownloads } from './android-downloads';
 import { rememberDownloadSharePath } from '../ui/mobile/mobile-shell-store';
 import { get } from 'svelte/store';
@@ -837,9 +838,16 @@ function queueBrowserImportReview(items: URLImportReviewItem[], parentID: string
     const session: BrowserImportReviewSession = { parentID, destination, items: [...items] };
     activeBrowserImportReviewSession = session;
     void withUploadSelection(async () => {
+        let preflightID = '';
         try {
             if (!isCurrentDestination(destination)) return;
-            const payload = { destination: destination.destination, personal: destination.personal };
+            preflightID = await beginURLImportPreflight();
+            const payload = {
+                destination: destination.destination,
+                personal: destination.personal,
+                preflightID,
+                expectedChannelID: destination.driveId,
+            };
             const selected = items.length ? await openURLImportModal(payload, items) : await openURLImportModal(payload);
             if (!selected?.length || !isCurrentDestination(destination)) return;
 
@@ -848,6 +856,15 @@ function queueBrowserImportReview(items: URLImportReviewItem[], parentID: string
             const uploads = selected.map(browserReviewItemToUpload).filter((item): item is BrowserImportItem => item !== null);
             if (uploads.length) enqueueBrowserImportItems(uploads, parentID, destination);
         } finally {
+            if (preflightID) {
+                try {
+                    await endURLImportPreflight(preflightID);
+                } catch (error) {
+                    if (isCurrentDestination(destination)) {
+                        notify({ level: 'warning', title: desktopText('URL preflight could not be closed'), body: backendErrorNotice(error) });
+                    }
+                }
+            }
             discardReviewSources(session.items);
             if (activeBrowserImportReviewSession === session) activeBrowserImportReviewSession = null;
         }

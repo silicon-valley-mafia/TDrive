@@ -46,6 +46,8 @@ const app = vi.hoisted(() => ({
     DownloadFile: vi.fn(),
     ImportPathsWithRetryForDrive: vi.fn(),
     ImportURLToDriveFS: vi.fn(),
+    BeginURLImportPreflight: vi.fn(),
+    EndURLImportPreflight: vi.fn(),
     AbortBrowserFileImport: vi.fn(),
     BeginBrowserFileImport: vi.fn(),
     ImportBrowserFileToDriveFS: vi.fn(),
@@ -161,6 +163,8 @@ beforeEach(() => {
     app.ImportURLToDriveFS.mockResolvedValue({ result: { ok: true }, files: [], failures: [] });
     app.BeginURLImportBatch.mockResolvedValue('test-url-batch-id');
     app.EndURLImportBatch.mockResolvedValue(undefined);
+    app.BeginURLImportPreflight.mockResolvedValue('test-url-preflight-id');
+    app.EndURLImportPreflight.mockResolvedValue(undefined);
     app.CancelUpload.mockResolvedValue(undefined);
     mocks.inspectBrowserDataURI.mockReturnValue({ name: 'Dropped image.png', size: 5 });
     mocks.importBrowserFile.mockImplementation(async (file: File, _parent: string, _encrypt: boolean, _drive: number, _batch: string, progress: (received: number, total: number) => void) => {
@@ -1779,7 +1783,7 @@ describe('review before importing dropped browser files', () => {
         const { urlImportModal } = await import('../ui/modals/url-import-modal-store');
         let finishReview: (items: unknown[] | null) => void = () => {};
         mocks.openURLImportModal.mockImplementationOnce((
-            payload: { destination: string; personal: boolean },
+            payload: { destination: string; personal: boolean; preflightID: string; expectedChannelID: number },
             initialItems: URLImportReviewItem[],
         ) => {
             urlImportModal.open({ ...payload, items: initialItems });
@@ -1982,12 +1986,18 @@ describe('browser drop and paste imports', () => {
 
         await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
         expect(mocks.openURLImportModal).toHaveBeenCalledWith(
-            expect.any(Object),
+            expect.objectContaining({
+                preflightID: 'test-url-preflight-id',
+                expectedChannelID: 1,
+            }),
             expect.arrayContaining([
                 expect.objectContaining({ url: urls[0] }),
                 expect.objectContaining({ url: urls[1] }),
             ]),
         );
+        await vi.waitFor(() => expect(app.EndURLImportPreflight).toHaveBeenCalledWith('test-url-preflight-id'));
+        expect(app.BeginURLImportPreflight).toHaveBeenCalledOnce();
+        expect(app.EndURLImportPreflight).toHaveBeenCalledOnce();
         expect(app.ImportURLToDriveFS).not.toHaveBeenCalled();
         expect(app.BeginURLImportBatch).not.toHaveBeenCalled();
     });
