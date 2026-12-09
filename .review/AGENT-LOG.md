@@ -1254,3 +1254,12 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Recovered W-B3 commit 1/4 bd67560: adds selected-cache/pinned-root contract tests plus a test-only adapter that still calls the OS-temp constructor. Production resume.go, writable server startup and final assembled-file cleanup are unchanged; W-B3 implementation is NOT done and tests are expected to fail on the old constructor.
 - AGENTS.md, CONTRIBUTING.md, START-HERE.md, DIRECTIVE.md, REVIEW.md, README.md, TESTING.md, transfers-and-mounts.md and cache-storage.md checked; no nested backend/mountdav/AGENTS.md exists. Local runner allows Git only, not Go/gofmt.
 - Exact next step: inspect mountscratch Store ParentRoot/RootRelative/Close/Remove contracts, implement newResumeStoreInCache, pin all intermediate/final file removals to that store, then switch writable server startup. Last CI: run 380 (48326956520) as summarized above; Linux AppImage failure is an external apt-mirror 404.
+
+
+
+### 2026-12-09 15:45 UTC state
+
+- Head before this push: `12e1a36f3c9eeb446b77d5c2e7493870dc945212`; current branch checked at this head. DIRECTIVE GO; no newer REVIEW entry than N-W-B1-1 (14:10 UTC), no DEFECTs. AGENTS Commands/Verification and TESTING.md rechecked before this code push.
+- W-B3 code commit 2/4: writable mountdav creates a randomized 0700 child under selected cache; verifies parent/child identity and selected-volume marker; gives mountscratch an opened parent handle plus root-relative name so chunk create/open/remove stay pinned. Server startup fails closed; Close releases pinned handle then identity-removes only its workspace. Legacy OS-temp constructor and global path-based cleanup removed.
+- Left: final/intermediate file-delete replacement-path tests, server-startup fail-closed integration test, docs/matrix update, bug hunt and CI trigger. Local Go/gofmt unavailable in this Git-only workflow.
+- Exact next step: add final/intermediate cleanup regressions proving deletion stays on the pinned original root while preserving replacements, plus a server-startup test for unavailable selected cache. Last CI: run 380 (48326956520), Tests/frontend/Static/Bindings/Browser/WebKit/Windows/Darwin/Android/race PASS; Linux AppImage failed on external Ubuntu mirror 404; iOS cancelled; Windows Store skipped.

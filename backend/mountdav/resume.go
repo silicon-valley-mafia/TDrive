@@ -6,12 +6,14 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"TDrive/backend/datadir"
 	"TDrive/backend/mountscratch"
 )
 
@@ -107,6 +109,7 @@ type resumeStore struct {
 	maxObjectBytes int64
 	serial         uint64
 	now            func() time.Time
+	ownedRootInfo  os.FileInfo
 }
 
 func newResumeStore(root string, idleTimeout time.Duration, maxObjectBytes, maxAggregateBytes int64) (*resumeStore, error) {
@@ -129,26 +132,141 @@ func newResumeStore(root string, idleTimeout time.Duration, maxObjectBytes, maxA
 	}, nil
 }
 
-// newResumeStoreInTemp creates a resumeStore rooted in a fresh, private
-// system-temp-directory scratch space, following this codebase's existing
-// os.MkdirTemp convention for scratch directories (see e.g.
-// backend/services/file/import.go, backend/media/video_thumbnails.go).
-func newResumeStoreInTemp() (*resumeStore, error) {
-	root, err := os.MkdirTemp("", "tdrive-mountdav-resume-*")
+// newResumeStoreInCache creates a private resume workspace directly below the
+// selected TDrive cache root. mountscratch opens the child relative to the
+// validated parent handle so later writes and deletes cannot follow a replaced
+// cache pathname.
+func newResumeStoreInCache() (*resumeStore, error) {
+	rootPath, rootInfo, err := datadir.CreateCacheDir("tdrive-mountdav-resume-*")
 	if err != nil {
-		return nil, fmt.Errorf("mountdav: create resume scratch directory: %w", err)
+		return nil, fmt.Errorf("mountdav: create cache resume workspace: %w", err)
 	}
-	store, err := newResumeStore(root, defaultResumeIdleTimeout, defaultMaxResumeObjectBytes, defaultMaxResumeAggregateBytes)
+	rootName := filepath.Base(rootPath)
+	removeCreatedRoot := func(cause error) (*resumeStore, error) {
+		return nil, errors.Join(cause, datadir.RemoveCacheDirIfSame(rootName, rootInfo))
+	}
+	cacheDir, cacheRoot, err := datadir.OpenCacheDir()
 	if err != nil {
-		_ = os.RemoveAll(root)
-		return nil, err
+		return removeCreatedRoot(fmt.Errorf("mountdav: open selected cache root: %w", err))
 	}
-	return store, nil
+	defer cacheRoot.Close()
+	if filepath.Clean(filepath.Dir(rootPath)) != filepath.Clean(cacheDir) {
+		return removeCreatedRoot(fmt.Errorf("mountdav: resume workspace is not a direct cache-root child"))
+	}
+	parentInfo, err := cacheRoot.Stat(".")
+	if err != nil {
+		return removeCreatedRoot(fmt.Errorf("mountdav: inspect opened cache root: %w", err))
+	}
+	parentPathInfo, err := os.Lstat(cacheDir)
+	if err != nil || !parentPathInfo.IsDir() || parentPathInfo.Mode()&os.ModeSymlink != 0 || !os.SameFile(parentInfo, parentPathInfo) {
+		if err == nil {
+			err = fmt.Errorf("selected cache root path no longer identifies the opened root")
+		}
+		return removeCreatedRoot(fmt.Errorf("mountdav: selected cache root changed: %w", err))
+	}
+	openedInfo, err := cacheRoot.Lstat(rootName)
+	if err != nil || !openedInfo.IsDir() || openedInfo.Mode()&os.ModeSymlink != 0 || !os.SameFile(rootInfo, openedInfo) {
+		if err == nil {
+			err = fmt.Errorf("resume workspace identity changed under selected cache root")
+		}
+		return removeCreatedRoot(fmt.Errorf("mountdav: validate resume workspace: %w", err))
+	}
+	pathInfo, err := os.Lstat(rootPath)
+	if err != nil || !pathInfo.IsDir() || pathInfo.Mode()&os.ModeSymlink != 0 || !os.SameFile(rootInfo, pathInfo) {
+		if err == nil {
+			err = fmt.Errorf("resume workspace path no longer identifies the created directory")
+		}
+		return removeCreatedRoot(fmt.Errorf("mountdav: resume workspace path changed: %w", err))
+	}
+	scratch, err := mountscratch.NewStore(mountscratch.Config{
+		Root:         rootPath,
+		ParentRoot:   cacheRoot,
+		RootRelative: rootName,
+		MaxBytes:     defaultMaxResumeAggregateBytes,
+	})
+	if err != nil {
+		return removeCreatedRoot(fmt.Errorf("mountdav: open pinned cache resume store: %w", err))
+	}
+	removeAfterClose := func(cause error) (*resumeStore, error) {
+		closeErr := scratch.Close()
+		removeErr := datadir.RemoveCacheDirIfSame(rootName, rootInfo)
+		return nil, errors.Join(cause, closeErr, removeErr)
+	}
+	if err := datadir.ValidateCacheVolume(); err != nil {
+		return removeAfterClose(fmt.Errorf("mountdav: selected cache volume became unavailable: %w", err))
+	}
+	selectedCacheDir, err := datadir.CacheDir()
+	if err != nil {
+		return removeAfterClose(fmt.Errorf("mountdav: revalidate selected cache root: %w", err))
+	}
+	if filepath.Clean(selectedCacheDir) != filepath.Clean(cacheDir) {
+		return removeAfterClose(fmt.Errorf("%w: selected cache root changed while opening resume store", datadir.ErrCacheUnavailable))
+	}
+	currentParentInfo, err := cacheRoot.Stat(".")
+	if err != nil {
+		return removeAfterClose(fmt.Errorf("mountdav: recheck opened cache root: %w", err))
+	}
+	currentParentPathInfo, err := os.Lstat(cacheDir)
+	if err != nil || !currentParentPathInfo.IsDir() || currentParentPathInfo.Mode()&os.ModeSymlink != 0 || !os.SameFile(currentParentInfo, currentParentPathInfo) {
+		if err == nil {
+			err = fmt.Errorf("selected cache root path changed while opening resume store")
+		}
+		return removeAfterClose(fmt.Errorf("mountdav: revalidate selected cache root: %w", err))
+	}
+	currentRootInfo, err := cacheRoot.Lstat(rootName)
+	if err != nil || !currentRootInfo.IsDir() || currentRootInfo.Mode()&os.ModeSymlink != 0 || !os.SameFile(rootInfo, currentRootInfo) {
+		if err == nil {
+			err = fmt.Errorf("resume workspace identity changed while opening resume store")
+		}
+		return removeAfterClose(fmt.Errorf("mountdav: revalidate resume workspace: %w", err))
+	}
+	currentPathInfo, err := os.Lstat(rootPath)
+	if err != nil || !currentPathInfo.IsDir() || currentPathInfo.Mode()&os.ModeSymlink != 0 || !os.SameFile(rootInfo, currentPathInfo) {
+		if err == nil {
+			err = fmt.Errorf("resume workspace path changed while opening resume store")
+		}
+		return removeAfterClose(fmt.Errorf("mountdav: revalidate resume workspace path: %w", err))
+	}
+	return &resumeStore{
+		scratch:        scratch,
+		entries:        make(map[string]*resumeEntry),
+		idleTimeout:    defaultResumeIdleTimeout,
+		maxObjectBytes: defaultMaxResumeObjectBytes,
+		now:            time.Now,
+		ownedRootInfo:  rootInfo,
+	}, nil
 }
 
-// Close discards every in-progress sequence and removes the store's on-disk
-// root. Safe to call once, from Server.Stop.
+func (s *resumeStore) removeResumeScratchFile(path string) error {
+	if s == nil || s.scratch == nil || path == "" {
+		return nil
+	}
+	err := s.scratch.Remove(filepath.Base(path))
+	if err == nil || errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	slog.Warn("mountdav: failed to remove resume scratch file", "path", path, "error", err)
+	return err
+}
+
+func (s *resumeStore) closeAndRemoveResumeFile(file *os.File) {
+	if file == nil {
+		return
+	}
+	name := file.Name()
+	if err := file.Close(); err != nil {
+		slog.Warn("mountdav: failed to close assembled resume file", "path", name, "error", err)
+	}
+	_ = s.removeResumeScratchFile(name)
+}
+
+// Close discards every in-progress sequence, releases its pinned scratch
+// handle, and removes only the same owned cache directory. A replaced path or
+// unavailable volume is left untouched. Safe to call from Server.Stop.
 func (s *resumeStore) Close() error {
+	if s == nil || s.scratch == nil {
+		return nil
+	}
 	s.mu.Lock()
 	entries := s.entries
 	s.entries = nil
@@ -156,7 +274,14 @@ func (s *resumeStore) Close() error {
 	for _, entry := range entries {
 		_ = entry.file.Close()
 	}
-	return os.RemoveAll(s.scratch.Root())
+
+	root := s.scratch.Root()
+	closeErr := s.scratch.Close()
+	if s.ownedRootInfo != nil {
+		removeErr := datadir.RemoveCacheDirIfSame(filepath.Base(root), s.ownedRootInfo)
+		return errors.Join(closeErr, removeErr)
+	}
+	return errors.Join(closeErr, os.RemoveAll(root))
 }
 
 // appendResumeChunk validates and applies rng's bytes (read from source) to
@@ -167,7 +292,7 @@ func (s *resumeStore) Close() error {
 //
 // It returns the fully assembled, rewound file once the final chunk
 // completes the sequence (end+1 == total). The caller then owns that file
-// and is responsible for closing and removing it (see closeAndRemoveResumeFile)
+// and is responsible for closing and removing it (see s.closeAndRemoveResumeFile)
 // exactly once, regardless of what it does with the content.
 func (s *resumeStore) appendResumeChunk(
 	path string,
@@ -209,13 +334,13 @@ func (s *resumeStore) appendResumeChunk(
 		// is nothing left to correctly commit.
 		slog.Warn("mountdav: resume sequence superseded by a conflicting claim before its final chunk committed", "path", path, "total", entry.total)
 		_ = entry.file.Close()
-		_ = os.Remove(entry.diskPath)
+		_ = s.removeResumeScratchFile(entry.diskPath)
 		return nil, false, ErrResumeOffsetMismatch
 	}
 	if _, err := entry.file.Seek(0, io.SeekStart); err != nil {
 		slog.Error("mountdav: failed to rewind assembled resume file", "path", path, "total", entry.total, "error", err)
 		_ = entry.file.Close()
-		_ = os.Remove(entry.diskPath)
+		_ = s.removeResumeScratchFile(entry.diskPath)
 		return nil, false, fmt.Errorf("mountdav: rewind assembled resume file: %w", err)
 	}
 	slog.Info("mountdav: resume sequence complete, assembled content ready to commit", "path", path, "total", entry.total)
@@ -313,7 +438,7 @@ func (s *resumeStore) createLocked(path string, total int64, lockTokens []string
 	if seed != nil && seedSize > 0 {
 		if _, err := io.CopyN(file, seed, seedSize); err != nil {
 			_ = file.Close()
-			_ = os.Remove(diskPath)
+			_ = s.removeResumeScratchFile(diskPath)
 			return nil, fmt.Errorf("mountdav: seed resume buffer: %w", err)
 		}
 	}
@@ -355,7 +480,7 @@ func (s *resumeStore) discardLocked(path string, entry *resumeEntry) {
 	slog.Debug("mountdav: discarding resume sequence", "path", path, "accumulated", entry.accumulated, "total", entry.total)
 	s.removeIfCurrentLocked(path, entry)
 	_ = entry.file.Close()
-	_ = os.Remove(entry.diskPath)
+	_ = s.removeResumeScratchFile(entry.diskPath)
 }
 
 // reapLocked drops sequences that have been idle past idleTimeout so an
@@ -374,13 +499,4 @@ func (s *resumeStore) reapLocked() {
 			s.discardLocked(path, entry)
 		}
 	}
-}
-
-func closeAndRemoveResumeFile(file *os.File) {
-	if file == nil {
-		return
-	}
-	name := file.Name()
-	_ = file.Close()
-	_ = os.Remove(name)
 }

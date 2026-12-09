@@ -100,7 +100,7 @@ func TestResumeStoreConflictingTotalCannotCorruptARacingReplacementEntry(t *test
 	if !g2Complete {
 		t.Fatalf("G2 should complete in one shot (its single chunk is the whole 50-byte total)")
 	}
-	closeAndRemoveResumeFile(g2File)
+	store.closeAndRemoveResumeFile(g2File)
 
 	// Release G1: its Read now delivers the remaining bytes, io.Copy writes
 	// them to entry.file -- but G2's claim already closed and removed that
@@ -242,7 +242,7 @@ func TestResumeStoreMapsAggregateQuotaAndReleasesCompletedReservation(t *testing
 	if err != nil || !complete || assembled == nil {
 		t.Fatalf("final chunk = file %v, complete %v, error %v", assembled, complete, err)
 	}
-	closeAndRemoveResumeFile(assembled)
+	store.closeAndRemoveResumeFile(assembled)
 	if got := store.scratch.UsedBytes(); got != 0 {
 		t.Fatalf("completed sequence retained %d bytes", got)
 	}
@@ -272,12 +272,6 @@ func TestResumeStoreRollsBackQuotaWhenExclusiveCreateFails(t *testing.T) {
 	if got := store.scratch.UsedBytes(); got != 0 {
 		t.Fatalf("create failure retained %d reserved bytes", got)
 	}
-}
-
-// Test-only baseline adapter: the current production path still uses OS temp.
-// The selected-cache contract tests below fail until W-B3 replaces it.
-func newResumeStoreInCache() (*resumeStore, error) {
-	return newResumeStoreInTemp()
 }
 
 func TestResumeStoreInCacheUsesSelectedCacheRootAndCleansOnClose(t *testing.T) {

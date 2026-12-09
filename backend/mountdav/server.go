@@ -128,7 +128,7 @@ func (server *Server) Start(ctx context.Context, config StartConfig) (Status, er
 	if active.writable {
 		lockSystem = newBoundedLockSystem(defaultMaxActiveLocks)
 		var resumeErr error
-		resume, resumeErr = newResumeStoreInTemp()
+		resume, resumeErr = newResumeStoreInCache()
 		if resumeErr != nil {
 			_ = listener.Close()
 			return Status{}, resumeErr
