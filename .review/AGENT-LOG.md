@@ -2217,3 +2217,10 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - `drop-payload.ts` inspection confirms FileList and file-kind DataTransfer.items are evaluated before string metadata. New mixed-payload regression verifies File bytes beat a `text/plain` preview and do not call URL import.
 - Reviewer latest remains 15:45 UTC F-CI; no newer DEFECT; directive State: GO. `AGENTS.md`, `CONTRIBUTING.md`, `TESTING.md` and transfers/mounts architecture were reread in this session.
 - Exact next step: add the stale-`dragState` item-only File drop regression (Files type + empty FileList + file-kind DataTransfer.items), then add one final focused boundary case before batch code commit 4/4 triggers CI.
+### 2026-12-09 16:24 UTC state
+
+- Code head `d2234330335221362bce4d2272efb2d498776912`; U3/R-U3-3 recovery batch is 3/4 after run `48344887976`: `6bbeea7` corrected the brittle cancellation-flag oracle, `dc67479` covers Files plus non-sentinel `text/plain` metadata with actual File bytes winning, and `d223433` covers stale-state File-kind `DataTransfer.items` when `DataTransfer.files` is empty.
+- Run `48344887976`: Windows/Linux Wails, Browser contracts, race, Android, static/vulnerability and generated bindings passed; frontend coverage failed only the four now-corrected negative `defaultPrevented` assumptions; typecheck/lint passed. Darwin, iOS and WebKit still queued without runners.
+- `drop-payload.ts` contract: FileList first, then file-kind items, then string payloads. Tests assert the browser byte importer, not incidental DOM event cancellation, on blocked targets.
+- Reviewer latest remains 15:45 UTC F-CI; no newer DEFECT; directive State: GO. `AGENTS.md`, `CONTRIBUTING.md`, `TESTING.md` and transfers/mounts guide checked.
+- Exact next step: add the final contenteditable/other-editor boundary case in code commit 4/4 (without `[skip ci]`); this commit must be the last commit after this log entry so one workflow covers all four code commits. Then reconcile exact-head run for the correction batch; queued Apple/WebKit lanes remain unverified.
