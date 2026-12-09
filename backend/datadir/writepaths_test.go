@@ -1,6 +1,7 @@
 package datadir_test
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -453,7 +454,7 @@ func writePathCategoryForPath(path string, roots []writePathRoot, dataDir string
 	case strings.HasPrefix(name, "tdrive-video-thumb-"), strings.HasPrefix(name, "tdrive-poster-"),
 		strings.HasPrefix(name, "mpv-thumbnail-"):
 		return "video-thumbnail workspace", true
-	case strings.HasPrefix(name, "tdrive-import-"):
+	case strings.HasPrefix(name, "tdrive-import-") || strings.Contains(normalized, "/tdrive-import-"):
 		return "archive-import workspace", true
 	case strings.HasPrefix(name, "tdrive-mountdav-resume-"):
 		return "mountdav-resume", true
@@ -2308,6 +2309,163 @@ func TestWritePathHarnessWebDAVPutAndMountStagingUseSelectedCache(t *testing.T) 
 				event.storage != "tdrive_cache" || filepath.Clean(event.cacheDir) != filepath.Clean(selectedCache) ||
 				event.bytes != payloadBytes {
 				t.Fatalf("WebDAV PUT buffer event = %+v; want selected cache %q and %d bytes", event, selectedCache, payloadBytes)
+			}
+		})
+	}
+}
+
+func TestWritePathHarnessMeasuresArchiveImportDefaultAndCustom(t *testing.T) {
+	archivePath := filepath.Join(t.TempDir(), "write-path-archive.zip")
+	entries := []struct {
+		name string
+		body []byte
+	}{
+		{name: "source/readme.txt", body: []byte("archive-a")},
+		{name: "source/nested/data.bin", body: []byte{0, 1, 2, 3, 4}},
+	}
+	archiveFile, err := os.Create(archivePath)
+	if err != nil {
+		t.Fatalf("create archive fixture: %v", err)
+	}
+	archiveWriter := zip.NewWriter(archiveFile)
+	for _, entry := range entries {
+		writer, err := archiveWriter.Create(entry.name)
+		if err != nil {
+			_ = archiveWriter.Close()
+			_ = archiveFile.Close()
+			t.Fatalf("create archive entry %q: %v", entry.name, err)
+		}
+		if _, err := writer.Write(entry.body); err != nil {
+			_ = archiveWriter.Close()
+			_ = archiveFile.Close()
+			t.Fatalf("write archive entry %q: %v", entry.name, err)
+		}
+	}
+	if err := archiveWriter.Close(); err != nil {
+		_ = archiveFile.Close()
+		t.Fatalf("close archive writer: %v", err)
+	}
+	if err := archiveFile.Close(); err != nil {
+		t.Fatalf("close archive fixture: %v", err)
+	}
+
+	wantSizes := []int64{int64(len(entries[0].body)), int64(len(entries[1].body))}
+	var wantTotal int64
+	for _, size := range wantSizes {
+		wantTotal += size
+	}
+
+	for _, cacheCase := range []struct {
+		name   string
+		custom bool
+	}{
+		{name: "default cache"},
+		{name: "custom cache", custom: true},
+	} {
+		t.Run(cacheCase.name, func(t *testing.T) {
+			selectedCache := ""
+			report, err := runWritePathScenario(t, cacheCase.custom, func(h *writePathHarness) error {
+				selectedCache = h.selectedCache
+				service := newWritePathUploadService(t)
+				var folderSequence int64
+				service.CreateFolder = func(ctx context.Context, channelID int64, name, parentID string) (string, error) {
+					if err := ctx.Err(); err != nil {
+						return "", err
+					}
+					folderSequence++
+					folderID := projection.FolderIDPrefix + fmt.Sprintf("write-path-%d", folderSequence)
+					op := projection.Op{
+						Type: projection.OpMkdir, Obj: folderID, Parent: parentID, Name: name,
+					}
+					tx, err := service.DB.BeginTx(ctx, nil)
+					if err != nil {
+						return "", err
+					}
+					if err := projection.ApplyOp(tx, channelID, 80000+folderSequence, op, 7); err != nil {
+						_ = tx.Rollback()
+						return "", err
+					}
+					if err := tx.Commit(); err != nil {
+						return "", err
+					}
+					// RunImport has completed extraction before it creates the
+					// imported folder. Sample here while all extracted files still
+					// coexist, instead of relying on the ticker to catch a short
+					// archive extraction window.
+					h.samplePeakBytes()
+					return folderID, nil
+				}
+				if err := service.RunImport(
+					context.Background(),
+					writePathUploadChannelID,
+					[]string{archivePath},
+					"",
+					false,
+					true,
+				); err != nil {
+					return fmt.Errorf("RunImport archive: %w", err)
+				}
+				fake, ok := service.TG.(*tgclient.Fake)
+				if !ok {
+					return fmt.Errorf("write-path upload service uses unexpected Telegram client %T", service.TG)
+				}
+				sent := fake.SentFiles()
+				if len(sent) != len(wantSizes) {
+					return fmt.Errorf("archive sent files = %d, want %d: %+v", len(sent), len(wantSizes), sent)
+				}
+				for i, expected := range wantSizes {
+					if sent[i].Size != expected {
+						return fmt.Errorf("sent archive entry %d size = %d, want %d", i, sent[i].Size, expected)
+					}
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(report.unknown) != 0 {
+				t.Fatalf("unclassified write paths: %v", report.unknown)
+			}
+			if len(report.deltas) != 0 {
+				t.Fatalf("archive import left new or changed files: %+v", report.deltas)
+			}
+			if len(report.removed) != 0 {
+				t.Fatalf("archive import removed pre-existing files: %+v", report.removed)
+			}
+			if len(report.events) != len(wantSizes)+1 {
+				t.Fatalf("archive write events = %d, want workspace + %d extracted files: %+v",
+					len(report.events), len(wantSizes), report.events)
+			}
+			workspace := report.events[0]
+			if workspace.component != "archive-import-workspace" ||
+				workspace.category != "archive-import workspace" ||
+				workspace.storage != "tdrive_cache" ||
+				filepath.Clean(workspace.cacheDir) != filepath.Clean(selectedCache) ||
+				workspace.bytes != 0 {
+				t.Fatalf("archive workspace event = %+v; want selected cache %q", workspace, selectedCache)
+			}
+			for i, expected := range wantSizes {
+				event := report.events[i+1]
+				if event.component != "archive-import-extraction" ||
+					event.category != "archive-import workspace" ||
+					event.storage != "tdrive_cache" ||
+					filepath.Clean(event.cacheDir) != filepath.Clean(selectedCache) ||
+					event.bytes != expected {
+					t.Fatalf("archive extraction event %d = %+v; want selected cache %q, bytes %d",
+						i, event, selectedCache, expected)
+				}
+			}
+			if got := report.peakBytes["archive-import workspace"]; got != wantTotal {
+				t.Fatalf("peak extracted archive bytes = %d, want simultaneous %d-byte workspace", got, wantTotal)
+			}
+			cacheEntries, err := os.ReadDir(selectedCache)
+			if err != nil {
+				t.Fatalf("read selected cache after archive import: %v", err)
+			}
+			for _, entry := range cacheEntries {
+				if strings.HasPrefix(entry.Name(), "tdrive-import-") {
+					t.Fatalf("archive workspace %q remains after import", entry.Name())
+				}
 			}
 		})
 	}

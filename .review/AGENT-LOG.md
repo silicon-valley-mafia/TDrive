@@ -1437,3 +1437,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - W-11 bug hunt: code review found its comment claimed deterministic peak sampling but the callback only recalculated the test payload hash. Added a remote-wrapper sample hook invoked after both staging files are verified live; the harness injects `h.samplePeakBytes` there. Also replaced redundant payload hashing with an assertion that the staged request digest equals the expected payload digest.
 - This is batch commit 3/4 (`[skip ci]`); W-11 still awaits exact-head CI validation. Exact next step: add W-12 archive-import measurement as commit 4/4 (no `[skip ci]`) and run the combined batch.
 
+
+### 2026-12-09 17:28 UTC state
+
+- Parent/head before push: `825b19035e5c2cb9c142a4b0f024092407444996`; latest DIRECTIVE/REVIEW re-read immediately before push: GO, no newer DEFECT; START-HERE four-commit budget followed.
+- W-12 batch commit 4/4 adds real ZIP `Service.RunImport` measurement under default and custom cache. It checks the workspace and each extracted file's `archive-import-*` write event, exact byte counts/cache_dir, simultaneous extracted-file peak (sampled deterministically during first folder creation after extraction), no unknown or residual files, and two uploaded entry sizes.
+- The write-path classifier now recognizes files nested below `tdrive-import-*` directories, not only the top directory entry, so peak sampling attributes extracted file bytes to `archive-import workspace`. No production code/bindings changed.
+- Prior CI run 394 `48356654073` on `5de8b69`: Tests/frontend, Linux, Windows and race failed at the same vet `Fatalf` format mismatch (`writepaths_test.go:1968`, fixed by `0e2cc24a`); Static, Browser, bindings and Android passed; Darwin/iOS/WebKit were queued. This fourth code commit has no `[skip ci]` and triggers exact-head validation of the fix plus W-11/W-12.
+
