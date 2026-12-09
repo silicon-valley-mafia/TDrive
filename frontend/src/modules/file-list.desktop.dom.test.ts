@@ -79,6 +79,16 @@ function press(target: Element, key: string): void {
     target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 }
 
+function dragWithPayload(target: Element, type: string, types: string[], values: Record<string, string> = {}): Event {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'dataTransfer', { value: {
+        types,
+        getData: (format: string) => values[format] ?? '',
+    } });
+    target.dispatchEvent(event);
+    return event;
+}
+
 function drag(target: Element, type: string): void {
     target.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
 }
@@ -239,7 +249,7 @@ describe('dragging a row', () => {
     it('moves into the folder the drop landed on', async () => {
         state.dragState = { items: [], parentId: '', blocked: new Set(), row: row('file:41') };
 
-        drag(row('folder:design'), 'drop');
+        dragWithPayload(row('folder:design'), 'drop', ['text/plain'], { 'text/plain': 'tdrive-move' });
         await Promise.resolve();
 
         expect(dragDrop.performDropMove).toHaveBeenCalledWith('design');
@@ -514,7 +524,7 @@ describe('desktop drag target safety', () => {
         state.dragState = { items: [], parentId: '', blocked: new Set(), row: row('file:41') };
         dragDrop.canDropOnFolder.mockReturnValue(false);
         drag(row('folder:design'), 'dragover');
-        drag(row('folder:design'), 'drop');
+        dragWithPayload(row('folder:design'), 'drop', ['text/plain'], { 'text/plain': 'tdrive-move' });
         expect(dragDrop.setDropHighlight).toHaveBeenCalledWith(row('folder:design'), false);
         expect(dragDrop.performDropMove).not.toHaveBeenCalled();
     });
@@ -606,6 +616,25 @@ it('opens the row menu from the three-dot button', () => {
     expect(listener).toHaveBeenCalledTimes(1);
 });
 
+it('does not consume external File drops on folder rows when internal drag state is stale', () => {
+    const folder = row('folder:design');
+    state.dragState = { items: [], parentId: 'source', blocked: new Set(), row: row('file:41') };
+    const bubbledDrop = vi.fn();
+    window.addEventListener('drop', bubbledDrop);
+    try {
+        const dropped = dragWithPayload(folder, 'drop', ['Files', 'text/plain'], {
+            'text/plain': 'https://cdn.test/preview.png',
+        });
+
+        expect(dropped.defaultPrevented).toBe(false);
+        expect(dragDrop.canDropOnFolder).not.toHaveBeenCalled();
+        expect(dragDrop.performDropMove).not.toHaveBeenCalled();
+        expect(bubbledDrop).toHaveBeenCalledOnce();
+    } finally {
+        window.removeEventListener('drop', bubbledDrop);
+    }
+});
+
 it('uses native drag feedback and clears highlight when a drop is committed', () => {
     const source = row('file:41');
     const folder = row('folder:design');
@@ -626,7 +655,7 @@ it('uses native drag feedback and clears highlight when a drop is committed', ()
     }
     folder.classList.add('drop-target');
     state.dragOverEl = folder;
-    drag(folder, 'drop');
+    dragWithPayload(folder, 'drop', ['text/plain'], { 'text/plain': 'tdrive-move' });
     expect(state.dragOverEl).toBeNull();
     expect(folder.classList.contains('drop-target')).toBe(false);
     expect(dragDrop.performDropMove).toHaveBeenCalledWith('design');
