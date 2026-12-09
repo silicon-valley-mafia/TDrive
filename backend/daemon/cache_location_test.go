@@ -669,10 +669,7 @@ func TestDaemonReplacementCacheVolumeFailsClosedWithoutWrites(t *testing.T) {
 	}
 }
 
-func TestDaemonReadOnlyCustomCacheDoesNotFallbackOrWriteTemp(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows directory mode bits do not enforce read-only access")
-	}
+func TestDaemonUnavailableCustomCacheDoesNotFallbackOrWriteTemp(t *testing.T) {
 	parent := isolateDaemonCacheLocationEnvironment(t)
 	dataDir, err := datadir.Dir()
 	if err != nil {
@@ -699,21 +696,38 @@ func TestDaemonReadOnlyCustomCacheDoesNotFallbackOrWriteTemp(t *testing.T) {
 	if err := os.WriteFile(preferencePath, preference, 0o600); err != nil {
 		t.Fatalf("persist read-only cache preference: %v", err)
 	}
-	if err := os.Chmod(selectedBase, 0o500); err != nil {
-		t.Fatalf("make selected cache root read-only: %v", err)
+	cacheChild := filepath.Join(selectedBase, "TDrive")
+	var windowsSentinel []byte
+	if runtime.GOOS == "windows" {
+		// chmod does not make Windows directories read-only. A regular file
+		// at the cache-child path deterministically makes that selected child
+		// unusable while preserving the real selected-volume marker.
+		windowsSentinel = []byte("not a cache directory")
+		if err := os.WriteFile(cacheChild, windowsSentinel, 0o600); err != nil {
+			t.Fatalf("create unusable Windows cache-child sentinel: %v", err)
+		}
+	} else {
+		if err := os.Chmod(selectedBase, 0o500); err != nil {
+			t.Fatalf("make selected cache root read-only: %v", err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(selectedBase, 0o700) })
 	}
-	t.Cleanup(func() { _ = os.Chmod(selectedBase, 0o700) })
 
-	// The selected volume itself is readable and its marker is valid. The
-	// TDrive child is absent, so the first cache write must fail to create it.
+	// The selected volume and marker are readable and valid. On POSIX the
+	// read-only base prevents child creation; on Windows a file occupies the
+	// child path. Both conditions must fail closed rather than fall back.
 	if err := datadir.LoadCustomCacheLocation(); err != nil {
-		t.Fatalf("load readable read-only cache preference: %v", err)
+		t.Fatalf("load selected cache preference: %v", err)
 	}
 	if _, err := datadir.CacheDir(); err == nil {
 		t.Fatal("read-only custom cache unexpectedly created or opened a writable TDrive cache")
 	}
-	cacheChild := filepath.Join(selectedBase, "TDrive")
-	if _, err := os.Lstat(cacheChild); !errors.Is(err, os.ErrNotExist) {
+	if runtime.GOOS == "windows" {
+		got, err := os.ReadFile(cacheChild)
+		if err != nil || !bytes.Equal(got, windowsSentinel) {
+			t.Fatalf("cache failure changed Windows sentinel child: bytes=%q err=%v", got, err)
+		}
+	} else if _, err := os.Lstat(cacheChild); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("read-only custom volume gained a TDrive cache child: %v", err)
 	}
 	if _, err := os.Lstat(defaultCache); !errors.Is(err, os.ErrNotExist) {
@@ -724,8 +738,17 @@ func TestDaemonReadOnlyCustomCacheDoesNotFallbackOrWriteTemp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read read-only custom root: %v", err)
 	}
-	if len(customEntries) != 1 || customEntries[0].Name() != datadir.CacheVolumeMarkerName {
-		t.Fatalf("read-only custom root entries = %v, want only volume marker", customEntries)
+	wantEntries := map[string]bool{datadir.CacheVolumeMarkerName: true}
+	if runtime.GOOS == "windows" {
+		wantEntries["TDrive"] = true
+	}
+	if len(customEntries) != len(wantEntries) {
+		t.Fatalf("unusable custom root entries = %v, want exactly %v", customEntries, wantEntries)
+	}
+	for _, entry := range customEntries {
+		if !wantEntries[entry.Name()] {
+			t.Fatalf("unexpected entry in unusable custom cache root: %q", entry.Name())
+		}
 	}
 	tempRoot := filepath.Join(parent, "os-temp")
 	tempEntries, err := os.ReadDir(tempRoot)

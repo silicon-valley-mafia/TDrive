@@ -1807,6 +1807,16 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - No local Go tests/build/gofmt available in this GitHub-only session. Current batch count 2/4 after this commit; next code commit 3/4 uses `[skip ci]`, commit 4/4 triggers the next workflow. Open QUESTIONs: none.
 - Exact next step: continue W-17/W-18 or the next still-open Phase W scenario as code commit 3/4; then trigger the one scheduled CI run and confirm W-23 Windows tests execute and pass.
 
+### 2026-12-09 21:18 UTC state
+
+- Parent/head: `96617a8f8d93af74e9ec6981744944f5031f6936`; synced clean. Re-read latest REVIEW (21:11 UTC parser note answered by `f03184f`), DIRECTIVE (GO), START-HERE/README, AGENTS Commands/Verification and TESTING.md.
+- W-18 code commit 4/4: replace the Windows skip in the selected-cache no-fallback test with a deterministic platform-specific failure fixture. POSIX still makes the selected base 0500; Windows places a regular-file sentinel at the expected `TDrive` child path (directory creation/open must fail). Both prove cache access fails closed, OS-default and OS-temp remain untouched, and preference/marker/sentinel remains unchanged.
+- The Windows sentinel is intentionally described as an unusable/non-directory selected cache child, not a true ACL-based read-only volume. This exercises the no-fallback invariant without relying on Windows chmod semantics. W-18 remains P until exact-head Windows/Linux CI.
+- Prior run 417 `48405066064` on `71712ad`: Linux + Windows native tests and Tests/frontend Go tests failed on old W-09 parser implementation; Static/Android/Browser/Bindings passed; targeted race still active; macOS/iOS/WebKit queued. `f03184f` fixes parser. W-23 still unvalidated because native-test failure prevented later Windows updater/service step.
+- No local Go test/build/gofmt available in this GitHub-only session. This is code commit 4/4 after `f03184f` (1/4), `ee12a73` (2/4), `96617a8` (3/4); it intentionally triggers the next CI workflow. No production changes or generated bindings.
+- Exact next step: inspect every job on the new exact-head workflow; confirm native tests are green and Windows reaches/passes `TestDefaultCacheDirUsesCentralCacheResolver` + `TestCreateTempWithFallbackUsesConfiguredCacheRoot` (W-23). Open QUESTIONs: none.
+
+
 ### 2026-12-09 21:16 UTC state
 
 - Parent/head: `ee12a73cbbc6fe6d34a0fd8e7e3f7e95432a78ce`; synced clean. Re-read latest REVIEW (21:11 UTC confirms `f03184f` answers parser note and accepts it), DIRECTIVE (GO), START-HERE/README, AGENTS Commands/Verification and TESTING.md.
