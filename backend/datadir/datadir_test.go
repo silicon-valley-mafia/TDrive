@@ -1107,6 +1107,59 @@ func TestLoadCustomCacheLocationRejectsSymlinkedBase(t *testing.T) {
 	}
 }
 
+func TestSetCacheCanonicalizesMissingLeafWithoutCreatingIt(t *testing.T) {
+	clearOverride(t)
+	parent := t.TempDir()
+	base := filepath.Join(parent, "missing-cache-base")
+	want := canonicalPathWithMissingLeafForTest(t, base)
+
+	SetCache(base)
+	if got := CacheBase(); got != want {
+		t.Fatalf("CacheBase = %q, want canonical missing path %q", got, want)
+	}
+	if _, err := os.Lstat(base); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("SetCache created its missing base: %v", err)
+	}
+}
+
+func TestCacheSettersPreserveSymlinkBaseForFailClosedValidation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating directory symlinks may require elevated privileges on Windows")
+	}
+	parent := t.TempDir()
+	target := filepath.Join(parent, "physical-cache")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	marker := "selected-volume-token"
+	if err := os.WriteFile(filepath.Join(target, CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(parent, "cache-link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("create directory symlink: %v", err)
+	}
+
+	for _, test := range []struct {
+		name string
+		set  func()
+	}{
+		{name: "platform override", set: func() { SetCache(link) }},
+		{name: "custom volume override", set: func() { SetCustomCache(link, marker) }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			clearOverride(t)
+			test.set()
+			if got := CacheBase(); got != link {
+				t.Fatalf("selected cache base = %q, want preserved symlink spelling %q", got, link)
+			}
+			if _, err := CacheDir(); err == nil {
+				t.Fatal("CacheDir accepted an existing symlink as the configured cache base")
+			}
+		})
+	}
+}
+
 func TestDirDefaultsToUserConfigDir(t *testing.T) {
 	clearOverride(t)
 	home := t.TempDir()
