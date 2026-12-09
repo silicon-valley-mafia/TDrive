@@ -98,6 +98,19 @@ func (b *urlImportBatchBudget) end(id string) {
 	}
 }
 
+// contextFor returns the live batch context without reserving an item or bytes.
+// Metadata preflight is cancellable with the review session but does not spend
+// the acquisition budget before the user confirms an item.
+func (b *urlImportBatchBudget) contextFor(id string) (context.Context, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	batch, err := b.activeLocked(id)
+	if err != nil {
+		return nil, err
+	}
+	return batch.ctx, nil
+}
+
 // acquire reserves one item and returns its remaining byte budget, a callback
 // charged before every bounded staging write, and the batch-scoped context.
 // It never keeps b.mu locked during download or upload.

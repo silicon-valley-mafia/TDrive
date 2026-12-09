@@ -63,6 +63,33 @@ func TestURLImportBatchBudgetAccountsCumulativeBytes(t *testing.T) {
 	}
 }
 
+func TestURLImportBatchBudgetContextForDoesNotReserveQuota(t *testing.T) {
+	var budget urlImportBatchBudget
+	id := startTestURLImportBatch(t, &budget)
+
+	ctx, err := budget.contextFor(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ctx == nil || ctx.Err() != nil {
+		t.Fatal("preflight context must be live")
+	}
+	budget.mu.Lock()
+	items, used := budget.active.items, budget.active.used
+	budget.mu.Unlock()
+	if items != 0 || used != 0 {
+		t.Fatalf("preflight reserved acquisition quota: items=%d used=%d", items, used)
+	}
+
+	budget.end(id)
+	if err := ctx.Err(); !errors.Is(err, context.Canceled) {
+		t.Fatalf("ended preflight context error = %v, want context.Canceled", err)
+	}
+	if _, err := budget.contextFor(id); !errors.Is(err, errURLImportBatchUnavailable) {
+		t.Fatalf("ended preflight context lookup error = %v, want unavailable", err)
+	}
+}
+
 func TestURLImportBatchBudgetEndIgnoresReplacedBatchID(t *testing.T) {
 	var budget urlImportBatchBudget
 	first := startTestURLImportBatch(t, &budget)
