@@ -527,3 +527,169 @@ func TestPhotoBackupRunLogsUnavailableStatusWithoutZeroCounts(t *testing.T) {
 		})
 	}
 }
+
+func configurePhotoBackupWriteScenario(t *testing.T, custom bool) (selectedCache, defaultCache, tempRoot string) {
+	t.Helper()
+
+	parent := t.TempDir()
+	home := filepath.Join(parent, "home")
+	cacheBase := filepath.Join(parent, "os-cache")
+	configBase := filepath.Join(parent, "os-config")
+	tempRoot = filepath.Join(parent, "os-temp")
+	for _, dir := range []string{home, cacheBase, configBase, tempRoot} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatalf("create isolated %s: %v", dir, err)
+		}
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", cacheBase)
+	t.Setenv("XDG_CONFIG_HOME", configBase)
+	t.Setenv("TMPDIR", tempRoot)
+	t.Setenv("TEMP", tempRoot)
+	t.Setenv("TMP", tempRoot)
+	if runtime.GOOS == "windows" {
+		localAppData := filepath.Join(parent, "local-app-data")
+		appData := filepath.Join(parent, "app-data")
+		for _, dir := range []string{localAppData, appData} {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatalf("create isolated Windows profile directory: %v", err)
+			}
+		}
+		t.Setenv("LOCALAPPDATA", localAppData)
+		t.Setenv("APPDATA", appData)
+		t.Setenv("USERPROFILE", home)
+	}
+
+	datadir.Set(filepath.Join(parent, "persistent-data"))
+	datadir.SetCache("")
+	t.Cleanup(func() {
+		datadir.Set("")
+		datadir.SetCache("")
+	})
+	var err error
+	defaultCache, err = datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve isolated default cache: %v", err)
+	}
+	if custom {
+		customBase := filepath.Join(parent, "custom-cache")
+		if err := os.MkdirAll(customBase, 0o700); err != nil {
+			t.Fatalf("create isolated custom cache base: %v", err)
+		}
+		datadir.SetCache(customBase)
+	}
+	selectedCache, err = datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve selected cache: %v", err)
+	}
+	return selectedCache, defaultCache, tempRoot
+}
+
+func TestStagePhotoBackupFileMeasuresSelectedCacheAndCleanupDefaultAndCustom(t *testing.T) {
+	payload := bytes.Repeat([]byte("photo-backup-stage"), (1<<20)/len("photo-backup-stage")+17)
+	for _, cacheCase := range []struct {
+		name   string
+		custom bool
+	}{
+		{name: "default cache"},
+		{name: "custom cache", custom: true},
+	} {
+		t.Run(cacheCase.name, func(t *testing.T) {
+			selectedCache, defaultCache, tempRoot := configurePhotoBackupWriteScenario(t, cacheCase.custom)
+			t.Setenv("TDRIVE_CACHE_TRACE", "1")
+
+			sourcePath := filepath.Join(t.TempDir(), "holiday.jpg")
+			if err := os.WriteFile(sourcePath, payload, 0o600); err != nil {
+				t.Fatalf("create photo-backup source: %v", err)
+			}
+			sourceInfo, err := os.Stat(sourcePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			asset := photobackup.Asset{
+				Name:    "holiday.jpg",
+				Version: fmt.Sprintf("%d:%d", sourceInfo.ModTime().UnixNano(), sourceInfo.Size()),
+				Size:    sourceInfo.Size(),
+			}
+
+			var trace bytes.Buffer
+			previousLogger := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&trace, &slog.HandlerOptions{Level: slog.LevelDebug})))
+			defer slog.SetDefault(previousLogger)
+
+			staged, cleanup, err := stagePhotoBackupFile(context.Background(), sourcePath, asset)
+			if err != nil {
+				t.Fatalf("stage photo-backup source: %v", err)
+			}
+			stageRoot := filepath.Join(selectedCache, photoBackupCacheRootName)
+			resourceDir := filepath.Dir(staged)
+			if filepath.Base(resourceDir) == "" || !strings.HasPrefix(filepath.Base(resourceDir), "resource-") {
+				cleanup()
+				t.Fatalf("staging directory = %q, want private resource-* child", resourceDir)
+			}
+			relative, err := filepath.Rel(stageRoot, staged)
+			if err != nil || filepath.IsAbs(relative) || relative == ".." ||
+				strings.HasPrefix(relative, ".."+string(os.PathSeparator)) ||
+				filepath.ToSlash(relative) != filepath.ToSlash(filepath.Join(filepath.Base(resourceDir), asset.Name)) {
+				cleanup()
+				t.Fatalf("staged path %q is not an asset below selected cache root %q (relative=%q, err=%v)",
+					staged, stageRoot, relative, err)
+			}
+			stagedInfo, err := os.Stat(staged)
+			if err != nil {
+				cleanup()
+				t.Fatalf("stat staged photo: %v", err)
+			}
+			if stagedInfo.Size() != int64(len(payload)) || stagedInfo.Mode().Perm() != 0o600 {
+				cleanup()
+				t.Fatalf("staged photo size/mode = %d/%04o, want %d/0600",
+					stagedInfo.Size(), stagedInfo.Mode().Perm(), len(payload))
+			}
+			got, err := os.ReadFile(staged)
+			if err != nil || !bytes.Equal(got, payload) {
+				cleanup()
+				t.Fatalf("staged photo bytes mismatch: got=%d err=%v want=%d", len(got), err, len(payload))
+			}
+			logged := trace.String()
+			if !strings.Contains(logged, "component=photo-backup-stage") ||
+				!strings.Contains(logged, fmt.Sprintf("bytes=%d", len(payload))) ||
+				!strings.Contains(logged, "cache_dir="+selectedCache) {
+				cleanup()
+				t.Fatalf("photo-backup write was not traced with selected cache and exact bytes %d: %s", len(payload), logged)
+			}
+			if cacheCase.custom {
+				defaultStageRoot := filepath.Join(defaultCache, photoBackupCacheRootName)
+				if _, err := os.Lstat(defaultStageRoot); !errors.Is(err, os.ErrNotExist) {
+					cleanup()
+					t.Fatalf("photo-backup staging touched unselected default cache %q: %v", defaultStageRoot, err)
+				}
+			}
+			tempEntries, err := os.ReadDir(tempRoot)
+			if err != nil {
+				cleanup()
+				t.Fatalf("read isolated OS temp directory: %v", err)
+			}
+			if len(tempEntries) != 0 {
+				cleanup()
+				t.Fatalf("photo-backup staging wrote to OS temp: %v", tempEntries)
+			}
+
+			cleanup()
+			if _, err := os.Lstat(resourceDir); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("photo-backup resource directory remains after cleanup: %v", err)
+			}
+			remaining, err := os.ReadDir(stageRoot)
+			if err != nil {
+				t.Fatalf("read photo-backup staging root after cleanup: %v", err)
+			}
+			if len(remaining) != 0 {
+				t.Fatalf("photo-backup resource staging leaked after cleanup: %v", remaining)
+			}
+			sourceAfter, err := os.ReadFile(sourcePath)
+			if err != nil || !bytes.Equal(sourceAfter, payload) {
+				t.Fatalf("cleanup changed original photo source: bytes=%d err=%v", len(sourceAfter), err)
+			}
+		})
+	}
+}
+

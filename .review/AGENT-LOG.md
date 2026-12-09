@@ -1452,3 +1452,10 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Batch fix 1/4: video range harness now asserts the documented first-read behavior (two network reads: 256 KiB opening prefix + 1 MiB aligned cache block = 1.25 MiB; repeat read remains cached). Archive upload verification now matches each sent Telegram file by basename and expected byte count instead of assuming filesystem walk order equals ZIP entry order.
 - Both are test-only corrections; no production path or cache behavior changed. Commit ends `[skip ci]`; exact next step is inspect remaining run 397 checks and continue W-13 desktop photo-backup stage measurement.
 
+
+### 2026-12-09 17:35 UTC state
+
+- Parent/head before push: `0bf0153a4cf6491d233d0df47a36a34fd25683ae`; re-read DIRECTIVE/REVIEW: GO, no new DEFECT.
+- W-13 batch commit 2/4 adds a desktop photo-backup staging scenario around the exact `stagePhotoBackupFile` path called by `uploadPhotoBackupWithRenditions`. It runs with default and custom cache bases, checks the per-resource location under `photo-backup-desktop/resource-*`, exact copied bytes, private 0600 file mode, `photo-backup-stage` log/cache_dir, no OS-temp write, no unselected default-cache stage root, cleanup and source preservation.
+- Run 397 `48362189885` on `ebc0becb`: Linux failed `TestWritePathHarnessImagePreviewAndVideoRangeCacheDoNotWriteDisk` (expected one 1 MiB range, actual intended 256 KiB prefix + 1 MiB block) and W-12 upload order assertion (ZIP entry order vs tree-walk send order); Windows failed only the range expectation. Fixes pushed in `0bf0153a` (1/4); exact-head CI still pending. Generated bindings, Android and Static PASS; Browser, Tests, Race still running; Darwin/iOS/WebKit queued at last poll.
+
