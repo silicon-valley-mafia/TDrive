@@ -130,6 +130,29 @@ export interface SourceCopyResult {
     "message": string;
 }
 
+export interface URLImportPreflightResult {
+    "url": string;
+    "state": URLImportPreflightState;
+    "name": string;
+    "content_type": string;
+    "size": number;
+}
+
+export enum URLImportPreflightState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    URLImportPreflightValid = "valid",
+    URLImportPreflightUnknownSize = "unknown-size",
+    URLImportPreflightInvalid = "invalid",
+    URLImportPreflightUnsupportedScheme = "unsupported-scheme",
+    URLImportPreflightUnsafe = "unsafe",
+    URLImportPreflightInaccessible = "inaccessible",
+    URLImportPreflightTooLarge = "too-large",
+};
+
 /**
  * UploadFailure identifies one input in a batch, even when names repeat.
  * Retryable permits a new upload only when no visible send remains unresolved.

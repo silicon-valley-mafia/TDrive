@@ -60,6 +60,14 @@ export function BeginURLImportBatch(): $CancellablePromise<string> {
 }
 
 /**
+ * BeginURLImportPreflight creates a cancellable review session without
+ * replacing or consuming the separate URL acquisition budget.
+ */
+export function BeginURLImportPreflight(): $CancellablePromise<string> {
+    return $Call.ByID(2619438062);
+}
+
+/**
  * CancelDownload cancels the active download.
  */
 export function CancelDownload(): $CancellablePromise<void> {
@@ -183,6 +191,13 @@ export function EmptyTrash(): $CancellablePromise<$models.OperationResult> {
  */
 export function EndURLImportBatch(batchID: string): $CancellablePromise<void> {
     return $Call.ByID(933438785, batchID);
+}
+
+/**
+ * EndURLImportPreflight cancels only the specified review's outstanding metadata requests.
+ */
+export function EndURLImportPreflight(preflightID: string): $CancellablePromise<void> {
+    return $Call.ByID(1624386718, preflightID);
 }
 
 export function EnqueuePhotoBackupAssets(sourceID: string, values: $models.PhotoBackupAsset[] | null): $CancellablePromise<number> {
@@ -543,6 +558,14 @@ export function ResetPhotoBackupScan(sourceID: string): $CancellablePromise<void
 
 export function ResolvePhotoBackupResource(token: string, path: string, errorMessage: string): $CancellablePromise<void> {
     return $Call.ByID(1166114682, token, path, errorMessage);
+}
+
+/**
+ * ResolveURLImports inspects direct HTTP(S) URL metadata for the current review.
+ * The preflight session owns cancellation but never reserves upload quota.
+ */
+export function ResolveURLImports(rawURLs: string[] | null, expectedChannelID: number, preflightID: string): $CancellablePromise<file$0.URLImportPreflightResult[] | null> {
+    return $Call.ByID(1216898121, rawURLs, expectedChannelID, preflightID);
 }
 
 /**

@@ -1,6 +1,7 @@
 <script lang="ts">
     import ModalShell from './ModalShell.svelte';
     import { onDestroy } from 'svelte';
+    import { SvelteSet } from 'svelte/reactivity';
     import { desktopCopy, desktopLocale } from '../i18n/desktop-copy';
     import { urlImportModal } from './url-import-modal-store';
     import { removeURLImportReviewItem } from '../../modules/modals/url-import';
@@ -17,7 +18,7 @@
     let value = $state('');
     let preflightResults = $state<Record<string, URLImportPreflightResult>>({});
     let preflightPending = $state<Record<string, boolean>>({});
-    const requestedURLs = new Set<string>();
+    const requestedURLs = new SvelteSet<string>();
     let activePreflightID: string | null = null;
     let preflightGeneration = 0;
     let preflightQueue: Promise<void> = Promise.resolve();
