@@ -1747,3 +1747,18 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Left: complete the remaining platform jobs; then C-U3-7 owner-ruling implementation in Settings, with test-first modal/import/cleanup/persistence coverage. V, X, T, U3 sweep and wrap-up remain.
 - Exact next step: check Darwin/iOS/WebKit outcomes, read Settings architecture and current import/drop modal flow, then add the first C-U3-7 failing test only.
 - Open questions: none on C-U3-7 behavior; implementation must preserve pasted URL-list review in both modes. X mixed-public/private DNS and the other adversarial cases remain. `AGENTS.md checked: Commands and generated files + Verification; current directive GO.`
+
+### C-U3-7 test-first 2026-12-09 11:33 UTC
+
+- Added `opens URL-list drops in the review modal before starting any acquisition` in `frontend/src/modules/transfers.dom.test.ts`.
+- It asserts a URL drop is handed to the shared review modal with both parsed URLs, and that closing the modal starts neither a URL upload nor a backend batch. This specifically protects the owner requirement that URL-list drops remain reviewable in both Settings modes.
+- Test-first basis on parent `12a915e3171b0c454d9cdc48d78b7b35e4780b76`: `importURLsForCurrentFolder` currently bypasses `openURLImportModal` and calls `enqueueURLImportItems` immediately, so the review-modal assertion fails on the current code. No implementation has changed in this commit.
+- Next: inspect the CI failure for this test-only head, then implement URL-list modal seeding / append semantics before adding browser and native staged items.
+ 
+### 2026-12-09 11:33 UTC state
+
+- Branch `feature/url-import`; parent `12a915e3171b0c454d9cdc48d78b7b35e4780b76`; C-U3-7 owner ruling understood: review mode default, immediate mode selectable in Settings, URL-list drops always reviewed, staged data removed on cancel, and later drops append into an open review modal.
+- Done: source trace completed for browser byte, native path, data URI and URL-list routes; first URL-list review regression added test-first only.
+- Left: baseline CI for `opens URL-list drops in the review modal before starting any acquisition`; then add persisted Settings preference and generalized mixed-item modal/staging flow with six required tests.
+- Exact next step: run CI on this test-only head, verify the named test fails, then build a small persisted preference module and Settings section.
+- Open questions: none on behavior; browser/data-URI staged file ownership needs a backend context-lifetime adjustment so review time does not hold an active transfer slot; preserve destination identity across modal additions. `AGENTS.md checked: Commands and generated files + Verification; Settings and Svelte UI foundation read; TESTING.md read.`

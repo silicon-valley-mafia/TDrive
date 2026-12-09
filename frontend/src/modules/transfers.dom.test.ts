@@ -99,6 +99,7 @@ import {
     captureBrowserFileImport,
     importBrowserFilesForCurrentFolder,
     importDataURLForCurrentFolder,
+    importURLsForCurrentFolder,
     importFolderWithParentID,
     importURLForCurrentFolder,
     uploadWithParentID,
@@ -1654,6 +1655,24 @@ describe('URL import item cancellation and upload event identity', () => {
 
 
 describe('browser drop and paste imports', () => {
+    it('opens URL-list drops in the review modal before starting any acquisition', async () => {
+        const urls = ['https://cdn.test/lecture.mp4', 'https://cdn.test/slides.pdf'];
+        mocks.openURLImportModal.mockResolvedValueOnce(null);
+
+        importURLsForCurrentFolder(urls);
+
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+        expect(mocks.openURLImportModal).toHaveBeenCalledWith(
+            expect.any(Object),
+            expect.arrayContaining([
+                expect.objectContaining({ url: urls[0] }),
+                expect.objectContaining({ url: urls[1] }),
+            ]),
+        );
+        expect(app.ImportURLToDriveFS).not.toHaveBeenCalled();
+        expect(app.BeginURLImportBatch).not.toHaveBeenCalled();
+    });
+
     it('uploads dropped File bytes through the shared upload queue and Activity row', async () => {
         const file = new File(['photo'], 'browser-photo.png', { type: 'image/png' });
         const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
