@@ -1387,3 +1387,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Fix: add standard-library `io` import only; W-05/W-07 test bodies unchanged. Run 389 `48347480564` on `c44a359` validated W-01..W-04: Tests/frontend, Static, targeted race, Windows, Android, Generated bindings PASS; Browser/WebKit/Darwin/Linux/iOS were cancelled when the next head triggered.
 - Exact next step: inspect run 391 after import fix in the next four-commit batch; perform W-05/W-06/W-07 bug hunt and add W-08 preview/range-cache coverage. This is batch code commit 1/4, `[skip ci]`.
 
+
+### 2026-12-09 16:50 UTC state
+
+- Head before this push: `e142e5f87696c5664637fd34c05337dc901b4ba6`; DIRECTIVE/REVIEW re-read: GO, no new DEFECT; AGENTS Verification + TESTING.md checked.
+- W-05/W-06 bug hunt: encrypted single-file upload completes cache ciphertext staging before the send; cancellation at 0/50/99 and definitive Telegram send failure both return before a positive receipt, with `discardStagedTemp` deferred around the send. The wrappers use 32 KiB reads for upload and the download wrapper writes exactly `floor(total*percent/100)` bytes into the destination-local temp before cancellation; the download path logs that open temp before its deferred removal. W-B5 same-directory atomic rename rationale documented. No additional code defect found in these tests.
+- W-08 batch commit 2/4 adds image `PreviewFile` and video `media.Service.Open` range-cache scenarios under default/custom cache roots. It verifies exact PNG payload/MIME, reads a full 1 MiB video range twice, asserts the second read makes no new Telegram range call, and asserts zero disk deltas/unknown paths/write events. Video thumbnail generation is explicitly disabled to isolate the range-cache contract.
+- Run 391 `48349600678` red on `a10c30c`: missing `io` import caused Static/Tests/race/Linux/Windows compile failures; Browser/Bindings/Android passed. Import fix is pushed as `e142e5f`. Exact-head retest remains pending the next four-commit trigger.
+

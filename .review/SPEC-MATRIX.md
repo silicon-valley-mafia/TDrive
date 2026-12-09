@@ -86,7 +86,7 @@ Each W row = one harness subtest asserting where every write lands (default vs c
 | W-05 | upload cancelled at 0/50/99% - nothing left | P | `TestWritePathHarnessCanceledEncryptedUploadCleansCiphertextTemp`; default/custom cache x 0/50/99% encrypted-send cancellation; confirms selected-cache ciphertext temp byte count/event and no residual files or accepted Telegram messages | exact-head CI pending |
 | W-06 | upload failing on Telegram side - nothing left | P | `TestWritePathHarnessTelegramFailureCleansEncryptedCiphertextTemp`; injects a definitive Telegram send failure after ciphertext staging under default + custom cache; verifies selected-cache path/bytes, no accepted send and no residual files | exact-head CI pending |
 | W-07 | download file / encrypted file / folder (+ cancel leaves no .tdrive-download-*) | P | TestWritePathHarnessCanceledDownloadRemovesDestinationLocalTemp; plain single-file cancellation at 0/50/99% with default/custom cache, destination-local event byte count + no leftover temp; encrypted/folder scenarios remain | exact-head CI pending |
-| W-08 | image preview + video range cache | M | - | - |
+| W-08 | image preview + video range cache | P | `TestWritePathHarnessImagePreviewAndVideoRangeCacheDoNotWriteDisk`; real `PreviewFile` decodes the exact PNG bytes; 1 MiB video range streamed twice with the second response served from the shared in-memory range cache (no extra Telegram reads); default/custom roots have zero disk deltas/events | exact-head CI pending |
 | W-09 | image + video thumbnails | M | - | W-B1 |
 | W-10 | rendition prepare | M | - | - |
 | W-11 | mount copy-in 64 MiB incl. WebDAV PUT buffer (T5 in CI size) | M | - | W-B3 |

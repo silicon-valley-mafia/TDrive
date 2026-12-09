@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -20,6 +22,7 @@ import (
 	"time"
 
 	"TDrive/backend/datadir"
+	"TDrive/backend/media"
 	"TDrive/backend/memorylimit"
 	"TDrive/backend/projection"
 	filesvc "TDrive/backend/services/file"
@@ -1281,6 +1284,172 @@ func TestWritePathHarnessCanceledDownloadRemovesDestinationLocalTemp(t *testing.
 				}
 			})
 		}
+	}
+}
+
+type writePathCountingRangeClient struct {
+	tgclient.RangeClient
+	mu    sync.Mutex
+	calls int
+	bytes int64
+}
+
+func (client *writePathCountingRangeClient) ReadDocumentRange(
+	ctx context.Context,
+	ref tgclient.DocumentRef,
+	offset int64,
+	dst []byte,
+) (int, error) {
+	n, err := client.RangeClient.ReadDocumentRange(ctx, ref, offset, dst)
+	if err == nil {
+		client.mu.Lock()
+		client.calls++
+		client.bytes += int64(n)
+		client.mu.Unlock()
+	}
+	return n, err
+}
+
+func (client *writePathCountingRangeClient) snapshot() (int, int64) {
+	client.mu.Lock()
+	defer client.mu.Unlock()
+	return client.calls, client.bytes
+}
+
+type writePathDisabledVideoThumbnailer struct{}
+
+func (writePathDisabledVideoThumbnailer) Available() bool { return false }
+
+func (writePathDisabledVideoThumbnailer) GenerateVideoThumbnail(context.Context, string, string, int) error {
+	return errors.New("video thumbnail generation disabled in write-path test")
+}
+
+func TestWritePathHarnessImagePreviewAndVideoRangeCacheDoNotWriteDisk(t *testing.T) {
+	imageBytes := []byte{
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+		0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+		0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+		0x89,
+	}
+	imagePath := filepath.Join(t.TempDir(), "preview.png")
+	if err := os.WriteFile(imagePath, imageBytes, 0o600); err != nil {
+		t.Fatalf("create image preview source: %v", err)
+	}
+	videoBytes := bytes.Repeat([]byte{0x37}, int(tgclient.RangeReadMaxBytes))
+	videoPath := filepath.Join(t.TempDir(), "range-cache.mp4")
+	if err := os.WriteFile(videoPath, videoBytes, 0o600); err != nil {
+		t.Fatalf("create video range source: %v", err)
+	}
+
+	for _, cacheCase := range []struct {
+		name   string
+		custom bool
+	}{
+		{name: "default cache"},
+		{name: "custom cache", custom: true},
+	} {
+		t.Run(cacheCase.name, func(t *testing.T) {
+			report, err := runWritePathScenario(t, cacheCase.custom, func(*writePathHarness) error {
+				service := newWritePathUploadService(t)
+				imageUpload, err := service.Upload(
+					context.Background(), writePathUploadChannelID,
+					[]string{imagePath}, []string{""}, false,
+				)
+				if err != nil {
+					return fmt.Errorf("upload image preview fixture: %w", err)
+				}
+				videoUpload, err := service.Upload(
+					context.Background(), writePathUploadChannelID,
+					[]string{videoPath}, []string{""}, false,
+				)
+				if err != nil {
+					return fmt.Errorf("upload video range fixture: %w", err)
+				}
+
+				preview, err := service.PreviewFile(context.Background(), writePathUploadChannelID, imageUpload[0].MsgID)
+				if err != nil {
+					return fmt.Errorf("preview image file: %w", err)
+				}
+				decodedPreview, err := base64.StdEncoding.DecodeString(preview.DataBase64)
+				if err != nil || !bytes.Equal(decodedPreview, imageBytes) || preview.MimeType != "image/png" {
+					return fmt.Errorf("image preview mime=%q bytes=%d err=%v; want exact %d-byte PNG",
+						preview.MimeType, len(decodedPreview), err, len(imageBytes))
+				}
+
+				fake := service.TG.(*tgclient.Fake)
+				ranges := &writePathCountingRangeClient{RangeClient: fake}
+				videoService := media.NewService(media.Config{
+					DB:             service.DB,
+					Peers:          writePathUploadPeerResolver{peer: tgclient.InputPeer{ChannelID: writePathUploadChannelID, AccessHash: 99}},
+					Ranges:         ranges,
+					ThumbGenerator: writePathDisabledVideoThumbnailer{},
+				})
+				defer videoService.Close()
+
+				opened, err := videoService.Open(context.Background(), writePathUploadChannelID, int64(videoUpload[0].MsgID))
+				if err != nil {
+					return fmt.Errorf("open video stream: %w", err)
+				}
+				defer videoService.CloseSession(opened.Token)
+
+				readRange := func() ([]byte, error) {
+					req, err := http.NewRequestWithContext(
+						context.Background(), http.MethodGet, opened.URL, nil,
+					)
+					if err != nil {
+						return nil, err
+					}
+					req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", len(videoBytes)-1))
+					resp, err := http.DefaultClient.Do(req)
+					if err != nil {
+						return nil, err
+					}
+					defer resp.Body.Close()
+					if resp.StatusCode != http.StatusPartialContent {
+						return nil, fmt.Errorf("video range status = %d, want 206", resp.StatusCode)
+					}
+					if got, want := resp.Header.Get("Content-Range"), fmt.Sprintf("bytes 0-%d/%d", len(videoBytes)-1, len(videoBytes)); got != want {
+						return nil, fmt.Errorf("video Content-Range = %q, want %q", got, want)
+					}
+					return io.ReadAll(resp.Body)
+				}
+				first, err := readRange()
+				if err != nil || !bytes.Equal(first, videoBytes) {
+					return fmt.Errorf("first video range bytes=%d err=%v; want %d bytes", len(first), err, len(videoBytes))
+				}
+				firstCalls, firstBytes := ranges.snapshot()
+				if firstCalls == 0 || firstBytes != int64(len(videoBytes)) {
+					return fmt.Errorf("first video range fetched calls=%d bytes=%d; want positive calls and %d bytes",
+						firstCalls, firstBytes, len(videoBytes))
+				}
+				second, err := readRange()
+				if err != nil || !bytes.Equal(second, videoBytes) {
+					return fmt.Errorf("cached video range bytes=%d err=%v; want %d bytes", len(second), err, len(videoBytes))
+				}
+				secondCalls, secondBytes := ranges.snapshot()
+				if secondCalls != firstCalls || secondBytes != firstBytes {
+					return fmt.Errorf("second identical range performed extra Telegram reads: before=%d/%d after=%d/%d",
+						firstCalls, firstBytes, secondCalls, secondBytes)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(report.unknown) != 0 {
+				t.Fatalf("unclassified preview/range writes: %v", report.unknown)
+			}
+			if len(report.deltas) != 0 {
+				t.Fatalf("image preview or video range cache created/changed disk files: %+v", report.deltas)
+			}
+			if len(report.removed) != 0 {
+				t.Fatalf("preview/range cache removed pre-existing files: %+v", report.removed)
+			}
+			if len(report.events) != 0 {
+				t.Fatalf("image preview or video range cache emitted disk-write events: %+v", report.events)
+			}
+		})
 	}
 }
 
