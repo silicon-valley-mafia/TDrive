@@ -2162,3 +2162,11 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Last CI `48334391111` on `8843b96`: eight jobs green; iOS, Darwin and WebKit queued, no failures at last poll. No local test run claimed.
 - Directive GO; no newer reviewer DEFECT. Internal row-move `text/plain` sentinel remains excluded from the external type set and checked at drop.
 - Exact next step: add file-payload boundary coverage for no active drive and virtual view; code commit 4/4 will trigger the next CI batch and validate all three stale-File tests.
+### 2026-12-09 15:54 UTC state
+
+- Branch `feature/url-import`; code head `79606a7a2b9e90ff464896f94d4e7a570b4589f7`. Four-code-commit batch since run `48334391111` is complete: `2b3150b` stale Files test, `6be9a8c` production fix, `0a6abae` native-path precedence regression, `79606a7` active-drive / virtual-view / descendant-target boundary test. The fourth commit intentionally omits `[skip ci]`.
+- U3/R-U3-3 change: browser `Files` drags now bypass stale internal drag state, but still require an active real drive, non-virtual view and file-list target; the internal `text/plain` `tdrive-move` sentinel remains separate.
+- Reviewer 15:45 UTC hold was satisfied before code commit 4: run `48334391111` is complete with eight core jobs success, iOS/Darwin/WebKit cancelled before running, optional Windows Store sideload package skipped, no failed jobs.
+- No local frontend runtime/test execution is claimed. The test-first red condition is tied to the old stale guard; new code is awaiting exact-head CI.
+- `AGENTS.md`, `CONTRIBUTING.md`, `.review/README.md`, `TESTING.md`, and transfers-and-mounts architecture guide checked this session. Directive State: GO; latest reviewer note remains 15:45 UTC; no DEFECT.
+- Exact next step: identify and inspect the CI run for `79606a7` on its exact SHA; record every job including cancelled/queued platform lanes, and do not add code until this batch is reconciled. Native WKWebView/WebKitGTK delivery remains owner-manual.
