@@ -1106,3 +1106,13 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Active: D-R4-4, test-first. Current implementation re-checks `bytes > b.limit` on each wake, so a request admitted to wait at limit 100 returns `ErrReservationTooLarge` after `SetLimit(50)`. Proposed test keeps the original 60-byte waiter pending, confirms a new 51-byte request at limit 50 is still rejected, then raises the limit and releases the existing 80-byte hold to admit the old waiter.
 - Left: run this test-only commit through exact-head CI and verify it fails for the described reason while Static/vulnerability passes; do not change `budget.go` until the failing test result is recorded.
 - Exact next step: inspect the new run for `TestBudgetWaiterSurvivesLimitDecreaseWithinStartingLimit`; after the failure and Static compile gate are recorded, make the smallest production fix and run the same test green. No owner question; no PR-level action.
+
+
+### 2026-12-09 12:44 UTC state
+
+- Head: `e45aef9a5daa63952d3adfa0c229f471c4419ff8` on `feature/configurable-cache-location`; clean/rebased. AGENTS.md: all; START-HERE, CONTRIBUTING, DIRECTIVE, README, REVIEW and TESTING read; D-R4-4 task row and memory-budget/transfer architecture rechecked.
+- D-R4-4 test-only commit `113581c8cf5b068e19fe45a6c209ebb490654190` is included in current head `e45aef9a5daa63952d3adfa0c229f471c4419ff8`; current directive GO.
+- Run 368 `48303540066` cancelled wholesale when reviewer commit superseded it. Run 369 `48303828901` also cancelled at 12:43:04 UTC: Tests/frontend had just started `go test` while downloading `golang.org/x/term`; Static had begun `staticcheck`. Neither produced a test result or compile-gate result; no failure/pass is claimed.
+- Done: deterministic regression is pushed; it asserts existing waiter stays pending after 100→50 limit reduction, a new 51-byte request still fails at 50, and the old waiter succeeds after capacity/limit recover.
+- Left: get reviewer/owner to permit a CI execution that is not cancelled, or another supported way to run the exact Go test + Static compile gate; do not change `budget.go` until the expected failure and compile gate are evidenced. Phase W remains next, per directive.
+- Exact next step: inspect for a reviewer-scheduled workflow run on this same code tree; otherwise append a QUESTION about repeated cancellation and continue independent read-only analysis. Open question: who/what cancelled run 369? No PR-level actions taken.
