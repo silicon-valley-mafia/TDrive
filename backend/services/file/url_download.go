@@ -30,6 +30,7 @@ const (
 	urlDownloadOverallTimeout = 30 * time.Minute
 	urlDownloadConnectTimeout = 10 * time.Second
 	urlDownloadHeaderTimeout = 20 * time.Second
+	urlDownloadPreflightTimeout = 10 * time.Second
 	urlDownloadIdleTimeout = 45 * time.Second
 	urlDownloadMaxRedirects = 5
 	urlDownloadMinFreeBytes uint64 = 1 << 30
@@ -96,6 +97,7 @@ type URLDownloader struct {
 	HeaderTimeout time.Duration
 	IdleTimeout time.Duration
 	OverallTimeout time.Duration
+	PreflightTimeout time.Duration
 }
 
 // Resolve performs a metadata-only preflight without staging or uploading the resource.
