@@ -1445,3 +1445,10 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - The write-path classifier now recognizes files nested below `tdrive-import-*` directories, not only the top directory entry, so peak sampling attributes extracted file bytes to `archive-import workspace`. No production code/bindings changed.
 - Prior CI run 394 `48356654073` on `5de8b69`: Tests/frontend, Linux, Windows and race failed at the same vet `Fatalf` format mismatch (`writepaths_test.go:1968`, fixed by `0e2cc24a`); Static, Browser, bindings and Android passed; Darwin/iOS/WebKit were queued. This fourth code commit has no `[skip ci]` and triggers exact-head validation of the fix plus W-11/W-12.
 
+
+### 2026-12-09 17:33 UTC state
+
+- Parent/head: `ebc0becb6be219351b0f961346aa47d12911d62c`; DIRECTIVE/REVIEW re-read: GO, no new DEFECT. Run 397 `48362189885` Linux and Windows failed in write-path tests; Generated bindings PASS; Browser/Android/Static/Race/Tests were still running at last poll.
+- Batch fix 1/4: video range harness now asserts the documented first-read behavior (two network reads: 256 KiB opening prefix + 1 MiB aligned cache block = 1.25 MiB; repeat read remains cached). Archive upload verification now matches each sent Telegram file by basename and expected byte count instead of assuming filesystem walk order equals ZIP entry order.
+- Both are test-only corrections; no production path or cache behavior changed. Commit ends `[skip ci]`; exact next step is inspect remaining run 397 checks and continue W-13 desktop photo-backup stage measurement.
+

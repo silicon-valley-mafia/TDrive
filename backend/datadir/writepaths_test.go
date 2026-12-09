@@ -1432,9 +1432,14 @@ func TestWritePathHarnessImagePreviewAndVideoRangeCacheDoNotWriteDisk(t *testing
 					return fmt.Errorf("first video range bytes=%d err=%v; want %d bytes", len(first), err, len(videoBytes))
 				}
 				firstCalls, firstBytes := ranges.snapshot()
-				if firstCalls == 0 || firstBytes != int64(len(videoBytes)) {
-					return fmt.Errorf("first video range fetched calls=%d bytes=%d; want positive calls and %d bytes",
-						firstCalls, firstBytes, len(videoBytes))
+				// The first foreground read deliberately fetches a 256 KiB
+				// startup prefix before filling the full 1 MiB aligned cache
+				// block. Those bytes overlap, but both reads are required by
+				// RangeReader's startup-latency contract.
+				wantFirstFetchBytes := int64(len(videoBytes)) + 256*1024
+				if firstCalls != 2 || firstBytes != wantFirstFetchBytes {
+					return fmt.Errorf("first video range fetched calls=%d bytes=%d; want 2 reads (256 KiB prefix + 1 MiB cache block), %d bytes",
+						firstCalls, firstBytes, wantFirstFetchBytes)
 				}
 				second, err := readRange()
 				if err != nil || !bytes.Equal(second, videoBytes) {
@@ -2413,10 +2418,22 @@ func TestWritePathHarnessMeasuresArchiveImportDefaultAndCustom(t *testing.T) {
 				if len(sent) != len(wantSizes) {
 					return fmt.Errorf("archive sent files = %d, want %d: %+v", len(sent), len(wantSizes), sent)
 				}
-				for i, expected := range wantSizes {
-					if sent[i].Size != expected {
-						return fmt.Errorf("sent archive entry %d size = %d, want %d", i, sent[i].Size, expected)
+				expectedByName := map[string]int64{
+					filepath.Base(entries[0].name): wantSizes[0],
+					filepath.Base(entries[1].name): wantSizes[1],
+				}
+				for _, sentFile := range sent {
+					expected, ok := expectedByName[sentFile.Name]
+					if !ok {
+						return fmt.Errorf("unexpected uploaded archive entry %q (size %d)", sentFile.Name, sentFile.Size)
 					}
+					if sentFile.Size != expected {
+						return fmt.Errorf("uploaded archive entry %q size = %d, want %d", sentFile.Name, sentFile.Size, expected)
+					}
+					delete(expectedByName, sentFile.Name)
+				}
+				if len(expectedByName) != 0 {
+					return fmt.Errorf("archive entries not uploaded: %v", expectedByName)
 				}
 				return nil
 			})
