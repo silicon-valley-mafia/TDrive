@@ -1762,3 +1762,24 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Left: baseline CI for `opens URL-list drops in the review modal before starting any acquisition`; then add persisted Settings preference and generalized mixed-item modal/staging flow with six required tests.
 - Exact next step: run CI on this test-only head, verify the named test fails, then build a small persisted preference module and Settings section.
 - Open questions: none on behavior; browser/data-URI staged file ownership needs a backend context-lifetime adjustment so review time does not hold an active transfer slot; preserve destination identity across modal additions. `AGENTS.md checked: Commands and generated files + Verification; Settings and Svelte UI foundation read; TESTING.md read.`
+
+### C-U3-7 test-first baseline 2026-12-09 11:40 UTC
+
+- CI run `48292688134` on exact head `a51c7015d3d8ab7961594650f097ca9c411cf3ce`: main Tests/frontend job `148263980792` failed only `opens URL-list drops in the review modal before starting any acquisition`; the failure says `openURLImportModal` was called zero times. Typecheck passed; 2,517 other tests passed. The new test proves the current URL-list drop route bypasses review.
+- The newer reviewer directive supersedes the C-U3-7 queue position; D-U3-7 is now first. The C-U3-7 red baseline remains preserved for resumption after D7.
+
+### D-U3-7 test-first 2026-12-09 11:40 UTC
+
+- Added URL-name regressions for RLO, isolate controls, C1 NEXT LINE, empty-after-cleaning fallback, shared Windows `CLOCK$` / `CONIN$` / `CONOUT$` aliases, and one-pass RFC 2231 decoding (`100%2525.txt` remains `100%25.txt`).
+- Added browser staging-name and data-URI staging-name tests against the shared `SafeURLImportDisplayName` path; the data-URI test supplies an untrusted C1-containing name directly to the same backend stage boundary.
+- Extended `mountpath.IsWindowsReservedComponent` tests with `CONIN$` / `CONOUT$` aliases. This package is standalone and does not import the file service, so reuse from the file sanitizer cannot create a package cycle.
+- Test-first basis on current implementation head `805ee0857552d5f41c3063a92a24c814b18f6d34`: URL sanitizer only strips C0/DEL and maintains a separate reserved-device switch without CLOCK$; bidi/C1 runes remain. `mountpath.IsWindowsReservedComponent` does not yet recognize CONIN$/CONOUT$. The URL filename parser runs PathUnescape after ParseMediaType, causing a second percent decode of filename*. Each new expectation therefore rejects an identified current-code behavior. CI confirmation is pending; no local Go execution is claimed.
+- Exact next step: run the D7 test-only head and inspect Linux + Windows Go test failures for the named cases before changing sanitizer code.
+
+### 2026-12-09 11:40 UTC state
+
+- Branch `feature/url-import`; parent `fd5f34caab24307f2b3d9af4bebbd61e2cf4e043`; C-U3-7 URL-list review test baseline is red as expected on run `48292688134`. Latest reviewer directive: GO, D-U3-7 first, C-U3-7 moved to 1b.
+- Done: D-U3-7 URL/mountpath/browser-stage tests added test-first only, including optional R-U3-8 double-decoding coverage.
+- Left: confirm D7 baseline failures in CI, then update shared Windows aliases, rune filtering, fallback and RFC 2231 decode handling in one small implementation push.
+- Exact next step: push test-only D7 commit with this log, then inspect main Go/Windows logs and correct any test-assumption error before the code fix.
+- Open questions: none on D7; C-U3-7 remains queued behind it. `AGENTS.md checked: Commands and generated files + Verification; reviewer directive re-read.`

@@ -171,6 +171,34 @@ func TestBrowserFileImportStageCleansWhenTransferContextIsCanceled(t *testing.T)
 }
 
 
+
+func TestBrowserFileImportStageSanitizesBrowserAndDataURINames(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		dataURI bool
+		want    string
+	}{
+		{name: "invoice\u202Egpj.exe", dataURI: false, want: "invoicegpj.exe"},
+		{name: "a\u0085b.mp4", dataURI: true, want: "ab.mp4"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var store browserFileImportStore
+			token, err := store.begin(t.TempDir(), tc.name, 4, tc.dataURI, "batch", 12, context.Background(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stage, ok := store.lookup(token)
+			if !ok {
+				t.Fatal("browser import stage was not registered")
+			}
+			if stage.name != tc.want {
+				t.Fatalf("staged display name = %q, want %q", stage.name, tc.want)
+			}
+			store.abort(token)
+		})
+	}
+}
+
 func TestEndURLImportBatchAbortsOnlyItsBrowserFileStages(t *testing.T) {
 	app := &App{}
 	batchID, previousID, err := app.urlImportBatchBudget.replace(context.Background())

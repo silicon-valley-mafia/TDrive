@@ -535,6 +535,69 @@ func TestSafeURLDownloadFilenameReplacesWindowsInvalidCharacters(t *testing.T) {
 	}
 }
 
+
+func TestSafeURLDownloadFilenameStripsBidiAndC1Controls(t *testing.T) {
+	source, _ := url.Parse("https://example.test/fallback.mp4")
+	for _, tc := range []struct {
+		name        string
+		disposition string
+		want        string
+	}{
+		{name: "right-to-left override", disposition: "attachment; filename*=UTF-8''invoice%E2%80%AEgpj.exe", want: "invoicegpj.exe"},
+		{name: "isolates", disposition: "attachment; filename*=UTF-8''a%E2%81%A6b%E2%81%A9.mp4", want: "ab.mp4"},
+		{name: "C1 next-line control", disposition: "attachment; filename*=UTF-8''a%C2%85b.mp4", want: "ab.mp4"},
+		{name: "empty after cleaning falls back to URL name", disposition: "attachment; filename*=UTF-8''%E2%80%AE", want: "fallback.mp4"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := safeURLDownloadFilename(tc.disposition, source); got != tc.want {
+				t.Fatalf("safeURLDownloadFilename(%q) = %q, want %q", tc.disposition, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSafeURLDownloadFilenameUsesSharedWindowsReservedNames(t *testing.T) {
+	source, _ := url.Parse("https://example.test/fallback.mp4")
+	for _, tc := range []struct {
+		name string
+		want string
+	}{
+		{name: "CLOCK$.txt", want: "_CLOCK$.txt"},
+		{name: "clock$", want: "_clock$"},
+		{name: "CONIN$.txt", want: "_CONIN$.txt"},
+		{name: "CONOUT$", want: "_CONOUT$"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			disposition := fmt.Sprintf("attachment; filename=%q", tc.name)
+			if got := safeURLDownloadFilename(disposition, source); got != tc.want {
+				t.Fatalf("safeURLDownloadFilename(%q) = %q, want %q", tc.name, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSafeURLDownloadFilenameDoesNotDecodeExtendedFilenameTwice(t *testing.T) {
+	source, _ := url.Parse("https://example.test/fallback.mp4")
+	disposition := "attachment; filename*=UTF-8''100%2525.txt"
+	if got, want := safeURLDownloadFilename(disposition, source), "100%25.txt"; got != want {
+		t.Fatalf("safeURLDownloadFilename(%q) = %q, want %q", disposition, got, want)
+	}
+}
+
+func TestSafeURLImportDisplayNameStripsBidiAndC1Controls(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want string
+	}{
+		{name: "invoice\u202Egpj.exe", want: "invoicegpj.exe"},
+		{name: "a\u0085b.mp4", want: "ab.mp4"},
+	} {
+		if got := safeURLImportDisplayName(tc.name); got != tc.want {
+			t.Errorf("safeURLImportDisplayName(%q) = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestPublicInternetIPPolicy(t *testing.T) {
 	for _, raw := range []string{
 		"0.0.0.0", "127.0.0.1", "10.0.0.1", "100.64.0.1", "169.254.1.1",
