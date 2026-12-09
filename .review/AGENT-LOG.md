@@ -1783,3 +1783,12 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Left: confirm D7 baseline failures in CI, then update shared Windows aliases, rune filtering, fallback and RFC 2231 decode handling in one small implementation push.
 - Exact next step: push test-only D7 commit with this log, then inspect main Go/Windows logs and correct any test-assumption error before the code fix.
 - Open questions: none on D7; C-U3-7 remains queued behind it. `AGENTS.md checked: Commands and generated files + Verification; reviewer directive re-read.`
+
+### 2026-12-09 12:09 UTC state
+
+- Branch `feature/url-import`; recovered head `b07e168c4794640127f787b1277c1e1442a3e090`; active item D-U3-7 test-first baseline, with R-U3-8 included because the same parser path makes the fix trivial.
+- Done: session checklist completed; read START-HERE, full AGENTS/CONTRIBUTING/DIRECTIVE/README, last 20 commits and new REVIEW findings. Latest baseline run `48294438513`: D7 tests fail in Linux, Windows and race; Static, bindings, Browser and Android green; frontend coverage has the separate C-U3-7 modal assertion failure; Darwin, iOS and WebKit cancelled; Windows Store sideload skipped.
+- Left: inspect every failing assertion and update the URL sanitizer to strip Unicode control/bidi runes, use the shared mountpath device list, preserve a fallback after cleaning, and avoid double-decoding RFC 2231 filenames. D7 code push only after test-first baseline is captured.
+- Exact next step: patch `backend/services/file/url_download.go` and `backend/mountpath/path.go` with the existing test expectations; run focused Go tests per TESTING/AGENTS and inspect the full diff before commit.
+- Open questions: none for D7. C-U3-7 remains next (Settings default review; immediate mode selectable); main frontend test failure from run `48294438513` is that independent review-modal regression. 
+- `AGENTS.md checked: all; Transfers and mounted-writes architecture, file service package contract, and TESTING.md read.`
