@@ -665,6 +665,30 @@ describe('drop overlay', () => {
         expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalled();
     });
 
+    it('imports stale browser File bytes when text/plain also carries preview metadata', () => {
+        const list = document.getElementById('file-list')!;
+        state.dragState = {
+            items: [],
+            parentId: 'source',
+            blocked: new Set(),
+            row: document.createElement('div'),
+        };
+        const file = new File(['actual image bytes'], 'browser-photo.png', { type: 'image/png' });
+        const values = { 'text/plain': 'https://cdn.test/preview-metadata.png' };
+        const types = ['Files', 'text/plain'];
+
+        const dragover = fileDrag('dragover', types, values, [file]);
+        list.dispatchEvent(dragover);
+        expect(dragover.defaultPrevented).toBe(true);
+
+        const dropped = fileDrag('drop', types, values, [file]);
+        list.dispatchEvent(dropped);
+        expect(mocks.captureBrowserFileImport).toHaveBeenCalledOnce();
+        vi.advanceTimersByTime(250);
+        expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenCalledWith([file]);
+        expect(mocks.importURLsForCurrentFolder).not.toHaveBeenCalled();
+    });
+
     it('imports Mozilla URL drops while an internal drag state is stale', () => {
         const list = document.getElementById('file-list')!;
         state.dragState = {
