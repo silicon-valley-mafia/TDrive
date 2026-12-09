@@ -188,7 +188,6 @@ func LoadCustomCacheLocation() error {
 	return nil
 }
 
-
 // failClosedCacheLocationPreference installs an override that cannot be used
 // as a cache root. It is used when a preference file exists but cannot be
 // trusted or read, preventing startup from silently falling back to the
@@ -312,7 +311,7 @@ func relativePathByIdentity(root, path string) (string, bool) {
 			if err != nil || relative == "." || relative == ".." ||
 				filepath.IsAbs(relative) ||
 				strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-					continue
+				continue
 			}
 			return filepath.Clean(relative), true
 		}

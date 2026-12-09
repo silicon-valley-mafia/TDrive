@@ -22,9 +22,9 @@ const (
 )
 
 var (
-	errPendingMountStaging = errors.New("datadir: previous cache has staged mount writes awaiting recovery")
+	errPendingMountStaging         = errors.New("datadir: previous cache has staged mount writes awaiting recovery")
 	errUnavailableCacheCleanupBase = errors.New("datadir: previous cache cleanup base is unavailable")
-	errInvalidPendingCacheCleanup = errors.New("datadir: invalid pending cache cleanup journal")
+	errInvalidPendingCacheCleanup  = errors.New("datadir: invalid pending cache cleanup journal")
 
 	// The GUI and CLI daemon cannot own this data directory simultaneously.
 	// This mutex also serializes concurrent Settings actions within the GUI.

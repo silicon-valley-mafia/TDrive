@@ -125,12 +125,12 @@ func Calculate(preference Preference, physicalBytes uint64, mobile bool) (Effect
 	}
 
 	effective := Effective{
-		Preference:      preference,
-		PhysicalMiB:     physicalMiB,
-		MaxMiB:          maxMiB,
+		Preference:       preference,
+		PhysicalMiB:      physicalMiB,
+		MaxMiB:           maxMiB,
 		MinimumCustomMiB: minCustom,
-		Mobile:          mobile,
-		RAMKnown:        ramKnown,
+		Mobile:           mobile,
+		RAMKnown:         ramKnown,
 	}
 
 	switch mode {
@@ -196,7 +196,6 @@ func modeLabel(mode Mode) string {
 		return string(mode)
 	}
 }
-
 
 // Apply sets the Go runtime's soft memory target and TDrive's transient
 // reservation budget from the validated effective limit. The 30% unreserved

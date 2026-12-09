@@ -443,8 +443,12 @@ func stageUploadPart(ctx context.Context, dir string, source io.Reader, size int
 		discardStagedTemp(tmp)
 	}
 	written, copyErr := io.CopyN(tmp, &contextReader{ctx: ctx, source: source}, size)
-	if copyErr == nil && written != size { copyErr = io.ErrUnexpectedEOF }
-	if copyErr == nil { _, copyErr = tmp.Seek(0, io.SeekStart) }
+	if copyErr == nil && written != size {
+		copyErr = io.ErrUnexpectedEOF
+	}
+	if copyErr == nil {
+		_, copyErr = tmp.Seek(0, io.SeekStart)
+	}
 	datadir.LogTempFileWrite("upload-part", tmp, copyErr)
 	if copyErr != nil {
 		remove()

@@ -622,7 +622,6 @@ func saveCacheLocation(base, marker string) error {
 	return nil
 }
 
-
 // scheduleCacheCleanupBeforePreferenceChange records both the cache root
 // captured by this process and a distinct previously persisted custom root.
 // Preference changes take effect after restart, so neither root is deleted
