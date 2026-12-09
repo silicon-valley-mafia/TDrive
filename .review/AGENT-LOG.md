@@ -1913,3 +1913,13 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Left: inspect the new exact-head CI baseline; capture named behavioral failures from Vitest; then start C-U3-7 implementation as the next four-code-commit batch.
 - Exact next step: inspect Tests/frontend typecheck, lint and Vitest for this head; also record platform/race/bindings results without claiming incomplete jobs.
 - `AGENTS.md` Commands and generated files + Verification reread; directive GO. No local Vitest run claimed.
+
+### 2026-12-09 13:16 UTC state
+
+- Branch `feature/url-import`; parent `f7e4cd8785004bb9c3892027eb87b8d74a3fa802`; C-U3-7 implementation batch, code commit 1 of 4 (skip CI).
+- Test-first evidence: run `48309172243` on `f7e4cd8` passed frontend typecheck/lint and Vitest ran 2,528 tests: 2,519 passed, 9 failed. The nine failures are the expected missing C-U3-7 behaviors: default File drop review/Cancel, confirmation gating, data-URI review/Cancel, URL-list review in immediate mode, URL/File second-drop append, removed URL selection, and the Settings select/persistence control. Other jobs at checkpoint: Generated bindings, Static, Android passed; Linux, Windows, Browser and targeted race still running; iOS/Darwin/WebKit queued.
+- Implemented the persisted preference store at `frontend/src/modules/drop-import-preferences.ts`: safe `localStorage` read with default `review`, explicit `review|immediate` type, setter persists while remaining usable if storage throws. Added the Settings selector with the owner-specified label and exact option text; no transfer behavior changed in this commit.
+- `## Strings to localize` additions: `Dropped and pasted files`; `Choose whether browser files start importing immediately or wait for your review.`; `Review before importing`; `Import immediately`.
+- Left: browser source staging handles, one shared modal session with append/remove/cancel cleanup, transfer routing and queue confirmation; then CI on code commit 4 of this implementation batch.
+- Exact next step: implement owned browser File/data-URI review stage handles that retain source objects without copying their payloads, and make discard/take explicit so Cancel releases all pending source references.
+- `AGENTS.md` Upload/retry task row, Commands and generated files, Verification reread; directive GO.

@@ -23,6 +23,7 @@
     import { checkForUpdates } from '../../modules/updates';
     import { openAnalyticsPrivacyNotice } from '../../modules/analytics-privacy';
     import { encryptUploads, setEncryptUploads } from '../../modules/upload-preferences';
+    import { droppedPasteMode, setDroppedPasteMode } from '../../modules/drop-import-preferences';
     import { closeSettings, openSettings, settingsView, showSettingsSection, type SettingsSection } from './settings-store';
     import { locale, localePreference, setLocalePreference } from '../i18n/locale-store';
     import { isLocale, localeDirection, localeOptions, translate, type MessageKey } from '../i18n/messages';
@@ -186,6 +187,32 @@
                                 <div class="settings-row-title">Usage privacy</div>
                             </div>
                             <button class="secondary-btn" type="button" onclick={openAnalyticsPrivacyNotice}>Privacy details</button>
+                        </div>
+                    </div>
+                    <div class="settings-group">
+                        <div class="settings-row">
+                            <div class="settings-row-copy">
+                                <label class="settings-row-title" for="dropped-paste-mode">Dropped and pasted files</label>
+                                <div id="dropped-paste-mode-description" class="settings-row-description">Choose whether browser files start importing immediately or wait for your review.</div>
+                            </div>
+                            <div class="settings-language-field">
+                                <select
+                                    id="dropped-paste-mode"
+                                    class="settings-language-select"
+                                    value={$droppedPasteMode}
+                                    aria-describedby="dropped-paste-mode-description"
+                                    onchange={(event) => {
+                                        const value = event.currentTarget.value;
+                                        if (value === 'review' || value === 'immediate') setDroppedPasteMode(value);
+                                    }}
+                                >
+                                    <option value="review">Review before importing</option>
+                                    <option value="immediate">Import immediately</option>
+                                </select>
+                                <span class="settings-language-chevron" aria-hidden="true">
+                                    <ChevronDownIcon size={16} />
+                                </span>
+                            </div>
                         </div>
                     </div>
                 {:else if current.id === 'appearance'}
