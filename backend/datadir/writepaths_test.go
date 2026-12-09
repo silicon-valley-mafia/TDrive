@@ -892,10 +892,8 @@ func TestWritePathHarnessEncryptedMultipartSourceLocalStagingAndCacheOverride(t 
 				h.samplePeakBytes()
 
 				stagingDir := sourceDir
-				wantStorage := "source_local"
 				if cacheCase.custom {
 					stagingDir = selectedCache
-					wantStorage = "tdrive_cache"
 				}
 				stagingEntries, err := os.ReadDir(stagingDir)
 				if err != nil {

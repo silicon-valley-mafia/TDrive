@@ -1717,6 +1717,15 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Current code batch: 1/4 `3279522` (Windows 8.3 path expectations), 2/4 `dcf2999` (W-07 encrypted/folder cancellation and canonical-base assertions), 3/4 `eded904` (W-B4 measured source-local staging), this commit 4/4 triggers the combined CI validation. No local Go tests/build/gofmt available in this GitHub-only session; remote diff inspection only.
 - Exact next step: confirm this commit is PR branch head, identify the newly triggered workflow, and inspect Tests/frontend, Windows/Linux native cache suites, Static, race and W-B4/W-07/W-10 exact-head results. Do not push further code until CI and any new REVIEW finding are examined. Open QUESTIONs: none.
 
+### 2026-12-09 20:32 UTC state
+
+- Parent/head: `4a51cc5eea4a2de5c6b8932649532f017a1a57c7`; re-read latest REVIEW (20:08 UTC note only), DIRECTIVE (GO), START-HERE owner rules, and README. Branch is clean.
+- Next-batch code commit 1/4 `[skip ci]`: fix W-B4 test compilation by removing the unused `wantStorage` local and its assignment in the `TestWritePathHarnessEncryptedMultipartSourceLocalStagingAndCacheOverride` callback. The test already derives `expectedStorage` outside the callback and checks every write event against it, so behavior/assertions are unchanged.
+- Exact-head run `48397290508` on `4a51cc5`: Linux and Windows Wails jobs both fail at compile step `Run native cache, auth logout, and media workspace tests` with `backend/datadir/writepaths_test.go:895:5: declared and not used: wantStorage`. The package fails to build, so none of W-B4/W-07/W-10 runtime assertions executed in those jobs. Generated bindings PASS; Tests/frontend, Static, race, Browser and Android still in progress at last poll; Darwin/iOS/WebKit queued.
+- No local Go tests/build/gofmt available in this GitHub-only session. No production changes or bindings in this fix. The next three code commits will continue the Phase W queue before the next CI trigger, per the four-code-commit owner budget.
+- Exact next step: proceed to the next open Phase W scenario after checking the remaining `48397290508` jobs; batch commit 4/4 triggers the next CI run. Open QUESTIONs: none.
+
+
 
 
 
