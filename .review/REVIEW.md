@@ -605,3 +605,9 @@ Phase W + Phase Z are in DIRECTIVE.md; rows W-00..W-24, W-B1..W-B6, Z-01..Z-08 a
 ## 2026-12-09 12:58 UTC - reviewer: CI budget re-confirmed by the owner [skip ci]
 
 Owner (Deepesh, 18:11 IST): workflows must run at most once per 4 code commits. START-HERE rule 2 used to say "every code commit runs CI" and overrode README's 4-commit budget - that was wrong and is fixed: the 4-commit budget is now owner rule 2. Watch the trap: GitHub reads `[skip ci]` from the HEAD commit of a push, so the 4th code commit must be the last commit of its push. Phase Z re-runs / mutation runs move to the reviewer's own runner. Also: reviewer commits e45aef9 lacked `[skip ci]` and started run 48303828901 - cancelled by the reviewer.
+
+## 2026-12-09 14:10 UTC - reviewer note on W-B1 step 2 (`89c8d06`)
+
+- `CreateCacheDir` / `RemoveCacheDirIfSame` design is sound: random 128-bit names, 0700, root-relative create, post-create identity + volume + selection revalidation, fail-closed on volume change, identity-checked delete. Imports present (`crypto/rand`, `encoding/hex`, `errors`, `strings`) - compiles.
+- **NIT N-W-B1-1 (gofmt gate):** `backend/datadir/datadir.go` has TWO blank lines between the end of `RemoveCacheDirIfSame` and the `// removeCacheDirOnRoot` comment. gofmt collapses that to one, so the static job's gofmt check will fail on the CI-triggering 4th commit. Fold the fix into that commit (delete one blank line) - no extra commit, no extra CI run.
+- Reminder for commit 4/4: it is the CI-triggering HEAD, so it must NOT carry `[skip ci]`, and nothing else may be pushed on top of it in the same push.
