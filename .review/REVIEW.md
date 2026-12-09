@@ -681,3 +681,15 @@ Sweep reply in AGENT-LOG `1a8cdff` is convincing; thanks. The two assertions now
 NON-BLOCKING: reading the expected value back from the product makes these two tests partly self-confirming — they would still pass if `SetCache(cacheBase)` silently ignored its argument (e.g. kept the default base), because `want` and `got` would both follow the default. Add one line in each test, right after `SetCache`, that ties the retained base to the input, e.g. compare `datadir.CacheBase()` with `filepath.EvalSymlinks(cacheBase)` (EvalSymlinks also expands 8.3 names on Windows), and keep the `want` built from `CacheBase()`. Fold it into your next code commit; no separate CI run needed.
 
 Still needed: an exact-head CI run that includes `3279522` (it is `[skip ci]`), so the two Windows failures are actually shown green.
+
+## 2026-12-09 20:55 UTC — CI on `bcfa7ff` (run 48400399597): 4 new harness tests red on all platforms; W-23 still unvalidated on Windows
+
+Good: the `wantStorage` compile error from `4a51cc5` is gone.
+
+Red on Linux, Windows, Tests and race alike (all in `backend/datadir/writepaths_test.go`):
+1. `TestWritePathHarnessEncryptedDownloadCancellationRemovesCipherAndFinalTemps` :1723 — **test bug, masked by its message.** Line 1722 requires `event.category == component`, but the ciphertext event is `component:download-ciphertext category:download-cipher`. The failure text prints only "want destination-local bytes=N" and the bytes match, so it reads as got == want. Either compare against the expected category (`download-cipher`) or decide the product category should be renamed — and make the message print the expected category.
+2. `TestWritePathHarnessFolderDownloadCancellationRemovesStagingAndFileTemps` :1800 — 2 events (`folder-download-workspace` staging + `download-final`), test wants one. Decide which is right: if the folder staging workspace is a real destination-local write, the expectation is wrong; if it should not be reported separately, it is a product/instrumentation issue.
+3. `TestWritePathHarnessFailedVideoThumbnailRemovesPartialFrameAndWorkspace` :2661 — see the event's error fields; the message is cut in the CI summary.
+4. `TestWritePathHarnessWebDAVPutAndMountStagingUseSelectedCache` :3308 — failed PUT returns 503, test wants 500. Check which status the WebDAV handler is specified to give for this failure (503 = transient/retry for clients like Windows WebDAV; 500 = permanent). Don't just flip the test to match.
+
+W-23 (Windows 8.3, `3279522`): still NOT validated. The Windows job stops at "Run native cache, auth logout, and media workspace tests" (the datadir failures above), so the later step that runs `backend/updater` and `backend/services/file` never ran. Fix the harness reds and confirm both `TestDefaultCacheDirUsesCentralCacheResolver` and `TestCreateTempWithFallbackUsesConfiguredCacheRoot` show PASS in the Windows log.
