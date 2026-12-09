@@ -989,3 +989,24 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Local checks: `git diff --check` PASS; diff 5 files, 14 insertions / 13 deletions. No local gofmt/Go toolchain available; no compile claim.
 - Previous run 351 `48284494808` on `68f3a74`: Tests/frontend, Static/vulnerability, race, Linux, Windows, Android, bindings, browser and iOS PASS; macOS Wails was building and WebKit queued when this formatting push was prepared.
 - Exact next step: inspect the workflow run for the D-R4-3 branch tip; wait for Static/vulnerability and Tests/frontend on that code-containing head, then inspect the static log for any gofmt diffs. Only after that gate proceed to D-R4-4.
+
+
+### 2026-12-09 11:18:06.356 UTC state
+
+- Code head `518578054d8cb93c743c8c199a42636b88669efc` (`D-R4-3: guard reviewed files against gofmt drift`); exact CI run: `48289539830`.
+- Item: D-R4-3. Added `gofmt_test.go` with `TestReviewedGoFilesRemainGofmtClean`, comparing each reviewed file with `go/format.Source`. Formatting-only corrections are in the preceding `96bdf0e` commit; this code commit provides an executable CI guard. This test would reject the pre-format contents of the five files.
+- Done so far on run 352: Generated bindings PASS; Linux and Windows native cache/auth/media test steps PASS. Other jobs are still in progress/queued; main Go tests have not started yet. Exact current job ledger:
+
+| Tests and frontend build | IN_PROGRESS |
+| WebKit media contracts | QUEUED |
+| Generated bindings | success |
+| Targeted race detector | IN_PROGRESS |
+| Android build (arm64-v8a) | IN_PROGRESS |
+| Wails build (darwin/arm64) | QUEUED |
+| Wails build (linux/amd64) | IN_PROGRESS |
+| Static and vulnerability analysis | IN_PROGRESS |
+| Browser frontend contracts | IN_PROGRESS |
+| iOS build (simulator bundle + device archive) | QUEUED |
+| Wails build (windows/amd64) | IN_PROGRESS |
+- Left: wait for Tests/frontend (including `TestReviewedGoFilesRemainGofmtClean`) and Static/vulnerability on this exact head. Inspect the Static job log for formatter output. RV-31 stays U until the exact-head gate passes.
+- Exact next step: keep polling run `48289539830`; after required gates pass, append final RV-31 evidence and then start D-R4-4 test-first. No further code push before both compile gates pass.
