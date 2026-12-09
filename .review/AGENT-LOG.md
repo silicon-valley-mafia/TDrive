@@ -2138,3 +2138,11 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - CI run `48334391111` on `8843b96`: eight jobs green (bindings, race, browser contracts, static/vulnerability, Android, Linux, frontend/Go, Windows); iOS, Darwin and WebKit remain queued, not passed. No failures at this poll.
 - `AGENTS.md`, `CONTRIBUTING.md`, `.review/README.md`, `TESTING.md` and `docs/architecture/transfers-and-mounts.md` checked; directive State: GO; REVIEW latest entry 12:58 UTC, no newer DEFECT. Native WKWebView/WebKitGTK non-file drop delivery remains owner-manual.
 - Exact next step: add a stale-`dragState` `Files` dragover/drop regression, then allow external `Files` while retaining the internal `text/plain` sentinel guard; re-check directive before push.
+### 2026-12-09 15:47 UTC state
+
+- Current code head `2b3150b0d6c672e35add00968d3ff101cb25abca` (code commit 1/4 after run `48334391111`); branch fetched and no competing update observed.
+- U3/R-U3-3 test-first: added a mounted DOM case that sets stale `state.dragState`, dispatches a real `Files` dragover and drop, and asserts chunked browser-file import.
+- Expected failure on prior production code: `isSupportedDrag` accepts `Files`, but `hasBrowserURLDragPayload` excludes it; stale-state guard returns before `preventDefault()`, so the browser will not dispatch the drop. CI will exercise this with the batch's fourth code commit; no local frontend runtime was claimed.
+- Last run `48334391111` on code SHA `8843b96`: eight jobs green; iOS, Darwin and WebKit queued, no failures at last poll.
+- Directive remains GO; no later reviewer DEFECT. Internal `text/plain` `tdrive-move` remains protected by the drop sentinel check; native WKWebView/WebKitGTK delivery still needs owner-manual verification.
+- Exact next step: update the shared external-payload predicate to include `Files`, preserving the internal row-move path; then add the stale-file native-path and target-boundary regressions.
