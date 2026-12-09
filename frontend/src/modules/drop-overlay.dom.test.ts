@@ -45,10 +45,11 @@ function fileDrag(type: string, kinds: string[], values: Record<string, string> 
     return event;
 }
 
-function clipboardPaste(values: Record<string, string>) {
+function clipboardPaste(values: Record<string, string>, files: File[] = [], itemFiles: File[] = files) {
     const event = new Event('paste', { bubbles: true, cancelable: true });
     Object.defineProperty(event, 'clipboardData', { value: {
-        files: [],
+        files,
+        items: itemFiles.map((file) => ({ kind: 'file', getAsFile: () => file })),
         getData: (format: string) => values[format] ?? '',
     } });
     return event;
@@ -104,6 +105,21 @@ describe('drop overlay', () => {
         vi.useRealTimers();
         state.activeChannel = null;
         state.folderPath = [];
+    });
+
+    it('routes clipboard File bytes and item-only File pastes through the shared importer', () => {
+        const list = document.getElementById('file-list')!;
+        const clipboardFile = new File(['clipboard image bytes'], 'clipboard-photo.png', { type: 'image/png' });
+        const filePaste = clipboardPaste({}, [clipboardFile]);
+        list.dispatchEvent(filePaste);
+        expect(mocks.captureBrowserFileImport).toHaveBeenCalledWith([clipboardFile]);
+
+        const itemOnlyFile = new File(['clipboard item bytes'], 'clipboard-item-photo.png', { type: 'image/png' });
+        const itemPaste = clipboardPaste({}, [], [itemOnlyFile]);
+        list.dispatchEvent(itemPaste);
+        expect(mocks.captureBrowserFileImport).toHaveBeenNthCalledWith(2, [itemOnlyFile]);
+        expect(mocks.importURLsForCurrentFolder).not.toHaveBeenCalled();
+        expect(mocks.importDataURLForCurrentFolder).not.toHaveBeenCalled();
     });
 
     it('imports URL-list drops only when dropped over the file list', () => {
