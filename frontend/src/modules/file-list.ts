@@ -1318,7 +1318,9 @@ function handleListDragLeave(e: DragEvent) {
 }
 
 async function handleListDrop(e: DragEvent) {
-    if (!state.dragState) return;
+    // A stale row selection must not consume an external browser File/URL drop.
+    // In-app row drags always carry this explicit sentinel in text/plain.
+    if (e.dataTransfer?.getData('text/plain') !== 'tdrive-move' || !state.dragState) return;
     const over = dropTargetFolder(e.target);
     if (!over || !canDropOnFolder(over.folder.id)) return;
     e.preventDefault();
