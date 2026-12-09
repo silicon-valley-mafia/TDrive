@@ -1035,3 +1035,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - A diagnostic test update exists as commit `24e18264797d5930a69d1809903dd1fa7c595e8a`, but its preceding final ref update landed on the `[skip ci]` state commit, so no workflow run was triggered for that intermediate code commit. No verification is claimed for `24e1826`.
 - Left: make a new code push that runs the formatter diagnostic on its exact head. The prepared version logs Go `runtime.Version()` and quoted source/gofmt line context. Then apply only the remaining internal/app formatting correction; RV-31 remains U.
 - Exact next step: push diagnostic test commit `9b09b6a9595027e51a31cbfad00a2c5a1b802dd5` (rebased onto any newer branch head if needed), confirm Actions run for that exact SHA, append its run ID and continue.
+
+
+### 2026-12-09 11:54:53.863 UTC state
+
+- D-R4-3 diagnostic code commit: `762d71dbec58bbd8d419c20724eeea03034e6593`, parent `a7c6630a93a03e847dec11c97fc77b5fb1f1cefa`. It adds `runtime.Version()` and byte-quoted source/gofmt mismatch output to `TestReviewedGoFilesRemainGofmtClean`; strict comparison remains unchanged and no production code or generated bindings are changed.
+- This handover is the next commit in the same branch push; code diff is `gofmt_test.go` only. The diagnostic exists because run 354 `48291966039` on `0722aa3` failed Tests/frontend and race solely for `internal/app/cache_location.go`; other four files passed. Static/vulnerability, bindings, browser, WebKit, Android, Linux, Windows and iOS passed; macOS Wails was still running at last check.
+- Left: inspect the exact-head Actions run, read the quoted Go 1.26 mismatch, apply only the remaining formatting correction, then require Tests/frontend and Static PASS before RV-31 becomes T. D-R4-4 stays queued.
+- Exact next step: finish this push with the append-only handover and inspect the new run ID. State GO; AGENTS.md and CONTRIBUTING.md, START-HERE, README and DIRECTIVE checked.
