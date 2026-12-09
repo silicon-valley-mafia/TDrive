@@ -688,3 +688,29 @@ All 11 executed validation jobs succeeded; the Windows Store package was skipped
 - **Additional R2 guards at c830f92 — implemented and CI-green.** Random-access final-authentication and per-ReadAt buffers; resumable-download worker/checkpoint buffers; mount-staging plaintext/encrypted/hash buffers. These cover concurrent scratch allocations beyond uploader/downloader/range/remux/thumbnail surfaces.
 - **R3 — partial.** Reservation/release and error/cancel coverage exists; R1 low/high RAM and Custom floor/Max tests plus UI Vitest coverage exist. The explicit parallel stress test asserting peak reservations never exceed the 70% transient budget, plus a consolidated limit-change/mobile/32-bit/unknown-RAM bug hunt, still need confirmation.
 - **Bug hunt R — in progress.** Finish tracing every `ProcessBudget`/allocation call site, `testing/synctest` test paths, active-limit changes, low-RAM/unknown-RAM and clone/concurrent-read lifetimes before marking Phase R complete.
+
+
+### R3 deterministic transient-budget stress test — 2026-12-09 07:54 UTC
+
+- Code commit: `5400736b7cb44d1c1c78166051a89c7600a2eed1` (`R3: make transient budget stress deterministic`).
+- Replaced the previous scheduler-dependent 1 microsecond sleep with a deterministic barrier: 96 workers each perform four 16-byte reservations against a 256-byte isolated Budget. The first 16 reservations are held simultaneously; the test asserts both current usage and observed peak are exactly 256 before releasing that wave. The remaining 80 workers are contending while the full transient budget is occupied. All workers then complete, peak must never exceed 256, and final usage must be zero.
+- The test uses `NewBudget`, not `ProcessBudget`; its budget and every waiter/release are owned by this ordinary test goroutine group (not a synctest bubble). Errors are reported through a buffered channel; a deferred `sync.Once` release unblocks the first wave on early test exit. The first-wave wait is bounded to one second.
+- No local Go test/gofmt execution was possible in this GitHub-only runner session. Code CI run 336 (`48255519885`) was automatically created on this exact head and was queued at the time of this entry. Do not mark the test verified until its Tests/frontend and targeted race jobs complete.
+
+### Bug hunt R — ProcessBudget and synctest caller audit (2026-12-09 07:54 UTC)
+
+- `backend/memorylimit/budget_test.go`: the only direct `synctest.Test` inside the memorylimit package creates `NewBudget(128)` within the bubble; its waiter and all releases are bubble-local. Other ProcessBudget mutations in memorylimit tests are ordinary tests, not bubbles.
+- `backend/services/file/upload_concurrency_test.go`: all synctest upload-concurrency cases using `Upload` have ordinary `.txt` sources and a fake Telegram client, so they do not enter the photo-snapshot reservation or gotd multipart transport. The `.jpg` `RunImport` case explicitly injects `svc.photoSnapshotBudget = memorylimit.NewBudget(...)` from inside the bubble before the goroutine starts.
+- `backend/services/file/upload_control_test.go`: synctest cases use fake clients. The image import case also injects its photo snapshot Budget inside the bubble; the other control cases do not invoke a pixel/photo reservation.
+- `backend/mountdav/lock_upload_test.go`: the synctest upload tests use `blockedUploadCoordinator` and `recordingWriteCoordinator` fakes; they do not construct or call the production `DiskStagingStore`, so they do not reach its ProcessBudget-backed reservations.
+- `backend/services/file/backup_rendition_worker_test.go`: synctest coverage exercises the worker's own per-job byte/count budget; it does not use `memorylimit.ProcessBudget`.
+- `internal/app/auth_startup_test.go`: the synctest cases exercise readiness publication, cancellation and shutdown before an engine is constructed; they do not call `ServiceStartup` or the R1 Apply/ProcessBudget path.
+- `backend/crypto/random_access_test.go`: admission tests call `newRandomAccessDecryptorWithBudget` with a local `NewBudget`; there are no synctest random-access tests.
+- `backend/services/file/resumable_download_run.go`: worker and validation paths use ProcessBudget in production, but the existing resumable-download tests are ordinary tests, not synctest bubbles. No hidden synctest call path was found in the current `backend/services/file` tests.
+- `backend/mountwrite/staging.go`: production store construction captures ProcessBudget, but the current mountDAV synctest fakes do not invoke it. New staging memory-budget tests inject a local Budget and are ordinary non-parallel tests.
+- Conclusion for this sweep: no remaining current synctest test path that I traced calls ProcessBudget or signals a process-wide budget from outside its bubble. The rule in `budget.go` is accurate. Re-run this grep/call-path check if future tests add staging, preview, media or gotd behavior inside synctest.
+
+### Run 336 start — 2026-12-09T07:51:06Z
+
+- Workflow `48255519885` was automatically triggered by code commit `5400736b7cb44d1c1c78166051a89c7600a2eed1`; initial status queued. This is not a rerun or manual dispatch.
+- Outstanding R3 closeout after this test-quality change: wait for run 336's Tests/frontend and race results; then finish active-limit and architecture boundary audit before marking Phase R complete.
