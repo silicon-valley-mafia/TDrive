@@ -1124,3 +1124,12 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Added a cancellation regression: an existing 60-byte waiter must remain queued through a 100→50 limit reduction, then settle with context.Canceled when its context is canceled, with no reservation leak.
 - D-R4-4 remains unverified: runs 368/369 were cancelled by newer reviewer commits before Go tests / Static compilation; no test failure or compile pass is claimed. CI batch: code commit 1/4 is `113581c`; this commit is 2/4 and carries [skip ci].
 - Exact next step: add the distinct boundary test for a new request created after the limit reduction, then the fourth code commit in the batch will run CI on all D-R4-4 regression tests. No owner question; no PR-level actions.
+
+
+### 2026-12-09 12:53 UTC state
+
+- Head before this log push: `357809c99301feec761c6a7a3fe5704840fae086`; branch fetched/rebased and clean. AGENTS.md checked: all; START-HERE, README, DIRECTIVE, REVIEW, CONTRIBUTING and TESTING checked.
+- D-R4-4 test-first commit `113581c8cf5b068e19fe45a6c209ebb490654190` remains in history; regression test is pushed but has no execution result. Runs 368 `48303540066` and 369 `48303828901` were reviewer-cancelled before Go tests / Static completed.
+- Owner CI budget confirmed: current code batch is 1/4; next three code commits must end `[skip ci]`; the fourth triggers one workflow run. Reviewer-only commits do not count.
+- Done: D-R4-4 source/test analysis; Phase W write-path inventory read-only review started. Left: minimal Reserve admission-limit fix, then W-harness and W-B1 test-first work.
+- Exact next step: commit D-R4-4 fix as code commit 2/4 with `[skip ci]`; no CI result exists for the test yet. No PR-level actions taken.
