@@ -2635,6 +2635,20 @@ func TestWritePathHarnessCrashRestartCleansOnlyOwnedCacheTemps(t *testing.T) {
 		}
 		h.samplePeakBytes()
 
+		// Preserve a cleanup record that uses the original caller spelling.
+		// Startup must recognize it as the same directory after the persisted
+		// preference canonicalizes the base path.
+		if err := datadir.ScheduleCacheCleanup(datadir.CacheCleanupTarget{
+			Base: h.customCacheBase, Directory: filepath.Base(h.selectedCache),
+			Marker: marker, MarkerRequired: true,
+		}); err != nil {
+			return fmt.Errorf("schedule selected cache as previous before simulated restart: %w", err)
+		}
+		cleanupJournalPath := filepath.Join(h.dataDir, "pending-cache-cleanup.json")
+		if _, err := os.Stat(cleanupJournalPath); err != nil {
+			return fmt.Errorf("inspect pending cache cleanup journal before restart: %w", err)
+		}
+
 		// Reset the process-local selection, then recover it from the same
 		// persisted base/marker a new process reads during startup.
 		datadir.SetCache("")
@@ -2642,13 +2656,12 @@ func TestWritePathHarnessCrashRestartCleansOnlyOwnedCacheTemps(t *testing.T) {
 			return fmt.Errorf("reload cache preference after simulated crash: %w", err)
 		}
 		selectedAfterRestart, err := datadir.CacheDir()
-		selectedInfo, selectedStatErr := os.Stat(selectedAfterRestart)
-		expectedInfo, expectedStatErr := os.Stat(h.selectedCache)
-		sameCacheDirectory := selectedStatErr == nil && expectedStatErr == nil &&
-			selectedInfo.IsDir() && expectedInfo.IsDir() && os.SameFile(selectedInfo, expectedInfo)
-		if err != nil || !sameCacheDirectory {
-			return fmt.Errorf("selected cache after restart = %q (stat err=%v), err=%v; want same directory as %q (stat err=%v)",
-				selectedAfterRestart, selectedStatErr, err, h.selectedCache, expectedStatErr)
+		if err != nil || filepath.Clean(selectedAfterRestart) != filepath.Clean(h.selectedCache) {
+			return fmt.Errorf("selected cache after restart = %q, err=%v; want stable spelling %q",
+				selectedAfterRestart, err, h.selectedCache)
+		}
+		if _, err := os.Lstat(cleanupJournalPath); !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("cleanup journal still retains a record for the active cache alias: %v", err)
 		}
 
 		// core.New runs this same orphan cleanup before constructing the engine.
