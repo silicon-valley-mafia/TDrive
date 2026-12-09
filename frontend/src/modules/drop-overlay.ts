@@ -42,20 +42,23 @@ let sentVisible = false;
 let sentTitle = '';
 let sentBox: DropOverlayBox | null = null;
 
+function hasInternalRowDragMarker(event: DragEvent): boolean {
+    const types = event.dataTransfer?.types;
+    return Boolean(types && Array.from(types, (type) => type.toLowerCase()).includes(INTERNAL_ROW_DRAG_TYPE));
+}
+
 function hasExternalDropPayload(event: DragEvent): boolean {
     const types = event.dataTransfer?.types;
-    if (!types) return false;
+    if (!types || hasInternalRowDragMarker(event)) return false;
     const offered = Array.from(types, (type) => type.toLowerCase());
-    if (offered.includes(INTERNAL_ROW_DRAG_TYPE)) return false;
     return offered.some((type) => EXTERNAL_DROP_TYPES.has(type))
         || offered.includes('text/plain');
 }
 
 function isSupportedDrag(event: DragEvent): boolean {
     const types = event.dataTransfer?.types;
-    if (!types) return false;
+    if (!types || hasInternalRowDragMarker(event)) return false;
     const offered = Array.from(types, (type) => type.toLowerCase());
-    if (offered.includes(INTERNAL_ROW_DRAG_TYPE)) return false;
     if (offered.some((type) => EXTERNAL_DROP_TYPES.has(type))) {
         return true;
     }
@@ -305,9 +308,10 @@ export function activateDropOverlay(): () => void {
     };
     const onDrop = (event: DragEvent) => {
         hide();
-        // TDrive's own row-move gesture uses this explicit payload sentinel.
-        // Do not use dragState here: a removed drag source can leave it stale.
-        if (event.dataTransfer?.getData('text/plain') === 'tdrive-move') return;
+        // The private type remains authoritative even if a browser omits or
+        // rewrites the accompanying text/plain sentinel. Do not use dragState:
+        // a removed drag source can leave it stale.
+        if (hasInternalRowDragMarker(event) || event.dataTransfer?.getData('text/plain') === 'tdrive-move') return;
         handleDropPayload(event, event.dataTransfer);
     };
     const onPaste = (event: ClipboardEvent) => handleDropPayload(event, event.clipboardData);
