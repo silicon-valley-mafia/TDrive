@@ -1725,6 +1725,16 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - No local Go tests/build/gofmt available in this GitHub-only session. No production changes or bindings in this fix. The next three code commits will continue the Phase W queue before the next CI trigger, per the four-code-commit owner budget.
 - Exact next step: proceed to the next open Phase W scenario after checking the remaining `48397290508` jobs; batch commit 4/4 triggers the next CI run. Open QUESTIONs: none.
 
+### 2026-12-09 20:36 UTC state
+
+- Parent/head: `3b364b061b432c43f0b84e7547e06440f3af04e6`; branch clean after code commit 1/4 removing W-B4's unused `wantStorage` variable. Re-read latest REVIEW (20:08 UTC note only), DIRECTIVE (GO), and W-08 row.
+- W-08 code commit 2/4 `[skip ci]`: extend `TestWritePathHarnessImagePreviewAndVideoRangeCacheDoNotWriteDisk` with a second encrypted PNG fixture seeded directly into the projection + fake Telegram store. Create the TDE1 ciphertext in memory, set `RequireEncryptionKey`, call `PreviewFile`, and assert exact decoded PNG/MIME plus key zeroing. The existing plain PreviewFile and repeated 1 MiB video range checks remain.
+- This extends W-08 from plaintext-only image preview to both plaintext and encrypted image preview while keeping the same default/custom roots and write-path harness. It asserts the complete scenario still has zero disk deltas, removals or write events; fixture encryption stays in a `bytes.Buffer` and does not contaminate filesystem measurement.
+- Previous run `48397290508` on `4a51cc5` failed Windows/Linux native cache/auth/media compile and Static compile because of the now-fixed unused local `wantStorage`; Tests/frontend Go tests remained in progress and Android + Generated bindings passed. It predates `3b364b0` and this W-08 extension.
+- No production changes or generated bindings. No local Go tests/build/gofmt available in this GitHub-only session. W-08 remains P pending exact-head CI.
+- Exact next step: continue W-09 adversarial thumbnail workspace/cache-hit/cleanup coverage as code commit 3/4 `[skip ci]`; code commit 4/4 triggers the next CI run. Open QUESTIONs: none.
+
+
 
 
 

@@ -1902,6 +1902,35 @@ func TestWritePathHarnessImagePreviewAndVideoRangeCacheDoNotWriteDisk(t *testing
 				}
 
 				fake := service.TG.(*tgclient.Fake)
+				previewKey := bytes.Repeat([]byte{0x2a}, 32)
+				var encryptedImage bytes.Buffer
+				if err := tdcrypto.EncryptStream(bytes.NewReader(imageBytes), &encryptedImage, previewKey, int64(len(imageBytes))); err != nil {
+					return fmt.Errorf("encrypt in-memory image preview fixture: %w", err)
+				}
+				encryptedMsgID := seedWritePathDownloadRecord(
+					t, service, fake, "", "encrypted-preview.png", encryptedImage.Bytes(), true, int64(len(imageBytes)),
+				)
+				var suppliedPreviewKey []byte
+				service.RequireEncryptionKey = func(encrypted bool) ([]byte, error) {
+					if !encrypted {
+						return nil, nil
+					}
+					suppliedPreviewKey = bytes.Clone(previewKey)
+					return suppliedPreviewKey, nil
+				}
+				encryptedPreview, err := service.PreviewFile(context.Background(), writePathUploadChannelID, encryptedMsgID)
+				if err != nil {
+					return fmt.Errorf("preview encrypted image file: %w", err)
+				}
+				decodedEncryptedPreview, err := base64.StdEncoding.DecodeString(encryptedPreview.DataBase64)
+				if err != nil || !bytes.Equal(decodedEncryptedPreview, imageBytes) || encryptedPreview.MimeType != "image/png" {
+					return fmt.Errorf("encrypted image preview mime=%q bytes=%d err=%v; want exact %d-byte PNG",
+						encryptedPreview.MimeType, len(decodedEncryptedPreview), err, len(imageBytes))
+				}
+				if !bytes.Equal(suppliedPreviewKey, make([]byte, len(suppliedPreviewKey))) {
+					return fmt.Errorf("encrypted preview key was not zeroed")
+				}
+
 				ranges := &writePathCountingRangeClient{RangeClient: fake}
 				videoService := media.NewService(media.Config{
 					DB:             service.DB,
