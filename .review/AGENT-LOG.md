@@ -2013,3 +2013,14 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 
 
 
+
+
+### 2026-12-09 14:43 UTC state
+
+- Branch `feature/url-import`; remote head `a788c61ddf0a2506a653b3a6334e8bb6e05e8950`. CI budget deviation: commits `9b19cc6` and `a788c61` were pushed without the required `[skip ci]`, so runs `48325978725` and `48326924551` were both queued within two code commits. This is an owner-rule violation; no further workflow-triggering commit will be made until four additional code commits have accrued after this point.
+- Run `48325124145` on `4761c5c`: frontend TypeScript/lint passed; Vitest 2,532/2,535 passed with 3 failures. The URL-only summary and leaked persisted preference failures are corrected in `a788c61`. Browser, Generated bindings, Static, Android and race passed; Windows passed; Linux AppImage smoke failed because the Ubuntu security mirror returned 404 for three dbus packages; Darwin/iOS/WebKit remained queued.
+- Run `48325978725` on `9b19cc6`: same pre-fix Vitest failures; Generated bindings, Static and Android passed; race/Browser/Linux/Windows still running at last poll; Apple/WebKit queued.
+- Run `48326924551` on `a788c61` (contains both Vitest fixes): workflow is still in progress; all jobs currently in progress/queued at last poll, with no failures reported.
+- Exact next step: poll run `48326924551` for frontend typecheck/lint/Vitest/build/Go results; then add the Svelte destroy-callback closure fix and any focused regression coverage using `[skip ci]`.
+- Open questions: no C-U3-7 policy questions; physical cache staging interpretation remains as implemented (retained source references, no duplicate in-memory payload); WKWebView/WebKitGTK non-file delivery is still unverified.
+- `AGENTS.md` Upload/retry task row, Commands and generated files, Verification, TESTING.md and transfers-and-mounts guide checked. Reviewer directive remains State: GO.
