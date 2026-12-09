@@ -2512,6 +2512,166 @@ func TestWritePathHarnessImageAndVideoThumbnailCachesUseSelectedCache(t *testing
 	}
 }
 
+type writePathFailingVideoThumbnailGenerator struct {
+	mu      sync.Mutex
+	calls   int
+	outPath string
+}
+
+func (*writePathFailingVideoThumbnailGenerator) Available() bool { return true }
+
+func (generator *writePathFailingVideoThumbnailGenerator) GenerateVideoThumbnail(
+	_ context.Context,
+	_ string,
+	outPath string,
+	_ int,
+) error {
+	generator.mu.Lock()
+	generator.calls++
+	generator.outPath = outPath
+	generator.mu.Unlock()
+	if err := os.WriteFile(outPath, []byte("partial video thumbnail"), 0o600); err != nil {
+		return err
+	}
+	return errors.New("injected video thumbnail generation failure after partial output")
+}
+
+func (generator *writePathFailingVideoThumbnailGenerator) snapshot() (int, string) {
+	generator.mu.Lock()
+	defer generator.mu.Unlock()
+	return generator.calls, generator.outPath
+}
+
+func TestWritePathHarnessFailedVideoThumbnailRemovesPartialFrameAndWorkspace(t *testing.T) {
+	videoSource := filepath.Join(t.TempDir(), "failed-thumbnail.mp4")
+	videoBody := bytes.Repeat([]byte{0x6d}, 4096)
+	if err := os.WriteFile(videoSource, videoBody, 0o600); err != nil {
+		t.Fatalf("create failing video source: %v", err)
+	}
+
+	for _, cacheCase := range []struct {
+		name   string
+		custom bool
+	}{
+		{name: "default cache"},
+		{name: "custom cache", custom: true},
+	} {
+		t.Run(cacheCase.name, func(t *testing.T) {
+			selectedCache := ""
+			report, err := runWritePathScenario(t, cacheCase.custom, func(h *writePathHarness) error {
+				selectedCache = h.selectedCache
+				service := newWritePathUploadService(t)
+				uploaded, err := service.Upload(
+					context.Background(), writePathUploadChannelID,
+					[]string{videoSource}, []string{""}, false,
+				)
+				if err != nil {
+					return fmt.Errorf("upload failing video thumbnail fixture: %w", err)
+				}
+				if len(uploaded) != 1 {
+					return fmt.Errorf("video fixture upload count = %d, want 1", len(uploaded))
+				}
+
+				generator := &writePathFailingVideoThumbnailGenerator{}
+				thumbnailDir := filepath.Join(selectedCache, "thumbnails")
+				videoService := media.NewService(media.Config{
+					DB:             service.DB,
+					Peers:          writePathUploadPeerResolver{peer: tgclient.InputPeer{ChannelID: writePathUploadChannelID, AccessHash: 99}},
+					Ranges:         service.TG.(*tgclient.Fake),
+					Thumbs:         thumbnail.NewCache(thumbnailDir, 8<<20),
+					ThumbGenerator: generator,
+				})
+				closed := false
+				defer func() {
+					if !closed {
+						_ = videoService.Close()
+					}
+				}()
+				opened, err := videoService.Open(
+					context.Background(), writePathUploadChannelID, int64(uploaded[0].MsgID),
+				)
+				if err != nil {
+					return fmt.Errorf("open video thumbnail failure session: %w", err)
+				}
+				_, requestErr := readWritePathVideoThumbnail(opened.ThumbnailURL + "?t=14")
+				if requestErr == nil {
+					return fmt.Errorf("thumbnail request succeeded despite injected partial-frame generation failure")
+				}
+
+				calls, outPath := generator.snapshot()
+				if calls != 1 || outPath == "" {
+					return fmt.Errorf("failing thumbnail generator calls/path = %d/%q; want one call with an output path", calls, outPath)
+				}
+				workspace := filepath.Dir(outPath)
+				if !writePathWithin(selectedCache, workspace) {
+					return fmt.Errorf("video thumbnail workspace %q escaped selected cache %q", workspace, selectedCache)
+				}
+				workspaceInfo, err := os.Lstat(workspace)
+				if err != nil || !workspaceInfo.IsDir() {
+					return fmt.Errorf("failed thumbnail workspace info=%v err=%v; want workspace retained until session close", workspaceInfo, err)
+				}
+				if _, err := os.Lstat(outPath); !errors.Is(err, os.ErrNotExist) {
+					return fmt.Errorf("partial frame still exists after generator error: %v", err)
+				}
+				workspaceEntries, err := os.ReadDir(workspace)
+				if err != nil {
+					return fmt.Errorf("read failed thumbnail workspace: %w", err)
+				}
+				if len(workspaceEntries) != 0 {
+					return fmt.Errorf("failed thumbnail workspace contains leftover files: %v", workspaceEntries)
+				}
+				if err := videoService.Close(); err != nil {
+					return fmt.Errorf("close failed video thumbnail session: %w", err)
+				}
+				closed = true
+				if _, err := os.Lstat(workspace); !errors.Is(err, os.ErrNotExist) {
+					return fmt.Errorf("failed thumbnail workspace survived session close: %v", err)
+				}
+				if _, err := os.Stat(thumbnailDir); err == nil {
+					entries, readErr := os.ReadDir(thumbnailDir)
+					if readErr != nil {
+						return fmt.Errorf("read thumbnail cache after failed generation: %w", readErr)
+					}
+					if len(entries) != 0 {
+						return fmt.Errorf("failed frame was published to persistent thumbnail cache: %v", entries)
+					}
+				} else if !errors.Is(err, os.ErrNotExist) {
+					return fmt.Errorf("inspect thumbnail cache after failure: %w", err)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(report.unknown) != 0 {
+				t.Fatalf("unclassified failed-thumbnail writes: %v", report.unknown)
+			}
+			if len(report.deltas) != 0 || len(report.removed) != 0 {
+				t.Fatalf("failed thumbnail left or removed files: created/changed=%+v removed=%+v",
+					report.deltas, report.removed)
+			}
+			if len(report.events) != 2 {
+				t.Fatalf("failed thumbnail emitted %d events, want workspace and failed frame writes: %+v",
+					len(report.events), report.events)
+			}
+			seen := make(map[string]bool, len(report.events))
+			for _, event := range report.events {
+				if event.storage != "tdrive_cache" || filepath.Clean(event.cacheDir) != filepath.Clean(selectedCache) ||
+					event.category != "video-thumbnail workspace" || event.bytes != 0 {
+					t.Fatalf("failed video thumbnail event = %+v; want selected-cache workspace category with zero committed bytes", event)
+				}
+				if seen[event.component] {
+					t.Fatalf("duplicate failed thumbnail event component %q: %+v", event.component, report.events)
+				}
+				seen[event.component] = true
+			}
+			if !seen["video-thumbnail-workspace"] || !seen["video-thumbnail-frame"] {
+				t.Fatalf("failed thumbnail events missing workspace/frame pair: %+v", report.events)
+			}
+		})
+	}
+}
+
 type writePathCountingWriter struct {
 	dst     io.Writer
 	written int64

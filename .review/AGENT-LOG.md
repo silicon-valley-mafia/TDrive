@@ -1734,6 +1734,17 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - No production changes or generated bindings. No local Go tests/build/gofmt available in this GitHub-only session. W-08 remains P pending exact-head CI.
 - Exact next step: continue W-09 adversarial thumbnail workspace/cache-hit/cleanup coverage as code commit 3/4 `[skip ci]`; code commit 4/4 triggers the next CI run. Open QUESTIONs: none.
 
+### 2026-12-09 20:34 UTC state
+
+- Parent/head: `ec977665768ed49859567d60ee3f75aa37357c34`; synced clean. Re-read latest REVIEW (20:08 UTC note only), DIRECTIVE (GO), and W-09 matrix row.
+- W-09 code commit 3/4 `[skip ci]`: add `TestWritePathHarnessFailedVideoThumbnailRemovesPartialFrameAndWorkspace` for default and custom cache. A deterministic failing generator writes a partial frame file to its workspace and then returns an injected error. The test verifies the HTTP thumbnail request fails, the partial frame is removed immediately, the workspace is under the selected TDrive cache, and `videoService.Close()` removes the now-empty workspace.
+- The test also verifies no published thumbnail-cache entry, no final filesystem delta/leftover, and exactly the two expected write events (`video-thumbnail-workspace`, `video-thumbnail-frame`) are classified as `tdrive_cache` under the selected cache root with zero committed bytes.
+- W-09 remains P pending exact-head CI. Existing success test still checks image thumbnail bytes + cache hit, video frame generation + cache hit, exact selected thumbnail cache paths, and workspace frame accounting.
+- Previous run `48397290508` was on `4a51cc5`; Linux and Windows failed at compile because W-B4 had an unused `wantStorage`, fixed on new head `3b364b0`. Static failed due the same compile problem; Android and Generated bindings passed. That run predates `3b364b0`, `ec97766`, and this W-09 extension.
+- Current code-batch count: `3b364b0` (compile fix, 1/4), `ec97766` (encrypted preview extension, 2/4), this W-09 failure-cleanup test (3/4). Next code commit 4/4 will trigger CI. No local Go tests/build/gofmt available in this GitHub-only session; no production code or bindings changed.
+- Exact next step: continue the next Phase W scenario as commit 4/4 without `[skip ci]`, then inspect exact-head Windows/Linux/Tests/Static/race and W-07..W-10 tests. Open QUESTIONs: none.
+
+
 
 
 
