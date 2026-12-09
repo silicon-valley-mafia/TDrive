@@ -1395,3 +1395,12 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - W-08 batch commit 2/4 adds image `PreviewFile` and video `media.Service.Open` range-cache scenarios under default/custom cache roots. It verifies exact PNG payload/MIME, reads a full 1 MiB video range twice, asserts the second read makes no new Telegram range call, and asserts zero disk deltas/unknown paths/write events. Video thumbnail generation is explicitly disabled to isolate the range-cache contract.
 - Run 391 `48349600678` red on `a10c30c`: missing `io` import caused Static/Tests/race/Linux/Windows compile failures; Browser/Bindings/Android passed. Import fix is pushed as `e142e5f`. Exact-head retest remains pending the next four-commit trigger.
 
+
+### 2026-12-09 16:57 UTC state
+
+- Head before this push: `a3ab948984604029d7272099e1eee0953b3c65a4`; DIRECTIVE/REVIEW re-read: GO, no new DEFECT; START-HERE four-code-commit budget and AGENTS Verification/TESTING.md checked.
+- W-09 batch commit 3/4 adds image + video thumbnail write-path coverage under both default/custom cache roots. It drives `filesvc.Service.Thumbnail` from Telegram's native image thumb and `media.Service` video-frame generation; verifies one cache fill and cache-hit reuse for each, exact persisted image/frame file byte counts under `<selected-cache>/thumbnails`, peak bytes, and exact `thumbnail` / `video-thumbnail-frame` telemetry. Video's temporary frame workspace is created under the selected cache and closed/removed before the post-snapshot.
+- Harness bug fix: classify `thumbnail` cache telemetry and the `thumbnails` directory root itself (along with descendants) instead of falsely marking them unknown. No production behavior changed.
+- Latest CI: run 391 `48349600678` on `a10c30c` failed Static/Tests/race/Linux/Windows for missing `io` import; fix `e142e5f` and W-08 are not yet validated by CI. Browser/Bindings/Android passed on old run. Current batch: e142e5f commit 1/4; a3ab948 commit 2/4; this W-09 commit 3/4.
+- Exact next step: perform W-09 bug hunt for thumbnail-cache overflow/corrupt-hit and frame-workspace teardown; then implement W-10 rendition preparation (or another independent Phase W item) as commit 4/4, no `[skip ci]`, with the next state entry.
+

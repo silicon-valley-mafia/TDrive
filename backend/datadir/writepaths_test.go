@@ -27,6 +27,7 @@ import (
 	"TDrive/backend/projection"
 	filesvc "TDrive/backend/services/file"
 	"TDrive/backend/tgclient"
+	"TDrive/backend/thumbnail"
 
 	_ "modernc.org/sqlite"
 )
@@ -386,6 +387,8 @@ func writePathCategoryForComponent(component string) string {
 	switch component {
 	case "upload-ciphertext":
 		return "upload-ciphertext"
+	case "thumbnail":
+		return "thumbnails"
 	case "upload-part":
 		return "upload-part"
 	case "encryption-ciphertext":
@@ -453,7 +456,7 @@ func writePathCategoryForPath(path string, roots []writePathRoot, dataDir string
 		return "other", true
 	case strings.Contains(normalized, "/mount-staging/"):
 		return "mount-staging", true
-	case strings.Contains(normalized, "/thumbnails/"):
+	case name == "thumbnails", strings.Contains(normalized, "/thumbnails/"):
 		return "thumbnails", true
 	case name == datadir.CacheLocationConfigName, name == "memory-limit.json":
 		return "preference", true
@@ -1448,6 +1451,308 @@ func TestWritePathHarnessImagePreviewAndVideoRangeCacheDoNotWriteDisk(t *testing
 			}
 			if len(report.events) != 0 {
 				t.Fatalf("image preview or video range cache emitted disk-write events: %+v", report.events)
+			}
+		})
+	}
+}
+
+type writePathThumbnailTelegram struct {
+	*tgclient.Fake
+	imageThumb []byte
+
+	mu             sync.Mutex
+	thumbnailCalls int
+}
+
+func (client *writePathThumbnailTelegram) GetFileDocument(
+	ctx context.Context,
+	peer tgclient.InputPeer,
+	msgID int64,
+) (tgclient.FileDocument, error) {
+	doc, err := client.Fake.GetFileDocument(ctx, peer, msgID)
+	if err != nil {
+		return tgclient.FileDocument{}, err
+	}
+	doc.Thumbs = []tgclient.FileThumb{{
+		Type: "m", Width: 1, Height: 1, Size: len(client.imageThumb),
+	}}
+	return doc, nil
+}
+
+func (client *writePathThumbnailTelegram) DownloadFileThumbnail(
+	ctx context.Context,
+	peer tgclient.InputPeer,
+	msgID int64,
+	thumbType string,
+	dst io.Writer,
+) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	client.mu.Lock()
+	client.thumbnailCalls++
+	client.mu.Unlock()
+	_, err := dst.Write(client.imageThumb)
+	return err
+}
+
+func (client *writePathThumbnailTelegram) thumbnailCallCount() int {
+	client.mu.Lock()
+	defer client.mu.Unlock()
+	return client.thumbnailCalls
+}
+
+type writePathVideoThumbnailGenerator struct {
+	mu    sync.Mutex
+	calls int
+	frame []byte
+}
+
+func (*writePathVideoThumbnailGenerator) Available() bool { return true }
+
+func (generator *writePathVideoThumbnailGenerator) GenerateVideoThumbnail(
+	ctx context.Context,
+	sourceURL string,
+	outPath string,
+	seconds int,
+) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Range", "bytes=0-7")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return err
+	}
+	source, readErr := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	if readErr != nil {
+		return readErr
+	}
+	if response.StatusCode != http.StatusPartialContent || len(source) != 8 {
+		return fmt.Errorf("video thumbnail source status/bytes = %d/%d, want 206/8", response.StatusCode, len(source))
+	}
+	frame := []byte(fmt.Sprintf("generated-video-thumbnail-frame-%d-%x", seconds, source))
+	if err := os.WriteFile(outPath, frame, 0o600); err != nil {
+		return err
+	}
+	generator.mu.Lock()
+	generator.calls++
+	generator.frame = bytes.Clone(frame)
+	generator.mu.Unlock()
+	return nil
+}
+
+func (generator *writePathVideoThumbnailGenerator) snapshot() (int, []byte) {
+	generator.mu.Lock()
+	defer generator.mu.Unlock()
+	return generator.calls, bytes.Clone(generator.frame)
+}
+
+func readWritePathVideoThumbnail(url string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	client := &http.Client{Timeout: time.Second}
+	for {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return nil, err
+		}
+		response, err := client.Do(request)
+		if err != nil {
+			return nil, err
+		}
+		if response.StatusCode == http.StatusOK {
+			body, readErr := io.ReadAll(response.Body)
+			_ = response.Body.Close()
+			return body, readErr
+		}
+		status := response.StatusCode
+		_, _ = io.Copy(io.Discard, response.Body)
+		_ = response.Body.Close()
+		if status != http.StatusAccepted {
+			return nil, fmt.Errorf("video thumbnail HTTP status = %d, want pending or 200", status)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("video thumbnail generation did not finish: %w", ctx.Err())
+		case <-ticker.C:
+		}
+	}
+}
+
+func TestWritePathHarnessImageAndVideoThumbnailCachesUseSelectedCache(t *testing.T) {
+	imageSource := filepath.Join(t.TempDir(), "still.png")
+	imageBody := []byte{
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+		0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+		0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+		0x89,
+	}
+	if err := os.WriteFile(imageSource, imageBody, 0o600); err != nil {
+		t.Fatalf("create image source: %v", err)
+	}
+	videoSource := filepath.Join(t.TempDir(), "clip.mp4")
+	videoBody := bytes.Repeat([]byte{0x4a}, 4096)
+	if err := os.WriteFile(videoSource, videoBody, 0o600); err != nil {
+		t.Fatalf("create video source: %v", err)
+	}
+	imageThumb := bytes.Clone(imageBody)
+	cacheMaxBytes := int64(8 << 20)
+
+	for _, cacheCase := range []struct {
+		name   string
+		custom bool
+	}{
+		{name: "default cache"},
+		{name: "custom cache", custom: true},
+	} {
+		t.Run(cacheCase.name, func(t *testing.T) {
+			selectedCache := ""
+			thumbnailDir := ""
+			var videoFrame []byte
+			report, err := runWritePathScenario(t, cacheCase.custom, func(h *writePathHarness) error {
+				selectedCache = h.selectedCache
+				thumbnailDir = filepath.Join(selectedCache, "thumbnails")
+				thumbCache := thumbnail.NewCache(thumbnailDir, cacheMaxBytes)
+
+				service := newWritePathUploadService(t)
+				service.Thumbs = thumbCache
+				service.CacheNamespace = "write-path-thumbnail-account"
+				uploadedImage, err := service.Upload(
+					context.Background(), writePathUploadChannelID,
+					[]string{imageSource}, []string{""}, false,
+				)
+				if err != nil {
+					return fmt.Errorf("upload image thumbnail fixture: %w", err)
+				}
+				uploadedVideo, err := service.Upload(
+					context.Background(), writePathUploadChannelID,
+					[]string{videoSource}, []string{""}, false,
+				)
+				if err != nil {
+					return fmt.Errorf("upload video thumbnail fixture: %w", err)
+				}
+
+				fake := service.TG.(*tgclient.Fake)
+				thumbTelegram := &writePathThumbnailTelegram{Fake: fake, imageThumb: imageThumb}
+				service.TG = thumbTelegram
+				firstImage, err := service.Thumbnail(context.Background(), writePathUploadChannelID, uploadedImage[0].MsgID)
+				if err != nil {
+					return fmt.Errorf("fetch image thumbnail: %w", err)
+				}
+				decoded, err := base64.StdEncoding.DecodeString(firstImage.DataBase64)
+				if err != nil || firstImage.MimeType != "image/png" || !bytes.Equal(decoded, imageThumb) {
+					return fmt.Errorf("image thumbnail mime=%q bytes=%d err=%v", firstImage.MimeType, len(decoded), err)
+				}
+				firstImageCalls := thumbTelegram.thumbnailCallCount()
+				if firstImageCalls != 1 {
+					return fmt.Errorf("native image thumbnail calls = %d, want 1 cache fill", firstImageCalls)
+				}
+				secondImage, err := service.Thumbnail(context.Background(), writePathUploadChannelID, uploadedImage[0].MsgID)
+				if err != nil || secondImage != firstImage {
+					return fmt.Errorf("image thumbnail cache hit = %+v, %v; want first payload %+v", secondImage, err, firstImage)
+				}
+				if got := thumbTelegram.thumbnailCallCount(); got != firstImageCalls {
+					return fmt.Errorf("image cache hit made another Telegram thumbnail request: %d -> %d", firstImageCalls, got)
+				}
+
+				videoGenerator := &writePathVideoThumbnailGenerator{}
+				videoService := media.NewService(media.Config{
+					DB:             service.DB,
+					Peers:          writePathUploadPeerResolver{peer: tgclient.InputPeer{ChannelID: writePathUploadChannelID, AccessHash: 99}},
+					Ranges:         thumbTelegram,
+					Thumbs:         thumbCache,
+					ThumbGenerator: videoGenerator,
+				})
+				opened, err := videoService.Open(
+					context.Background(), writePathUploadChannelID, int64(uploadedVideo[0].MsgID),
+				)
+				if err != nil {
+					_ = videoService.Close()
+					return fmt.Errorf("open video thumbnail session: %w", err)
+				}
+				videoURL := opened.ThumbnailURL + "?t=14"
+				videoFrame, err = readWritePathVideoThumbnail(videoURL)
+				if err != nil {
+					_ = videoService.Close()
+					return fmt.Errorf("generate video thumbnail: %w", err)
+				}
+				calls, generatedFrame := videoGenerator.snapshot()
+				if calls != 1 || !bytes.Equal(videoFrame, generatedFrame) {
+					_ = videoService.Close()
+					return fmt.Errorf("video thumbnail calls=%d served=%d generated=%d", calls, len(videoFrame), len(generatedFrame))
+				}
+				secondVideoFrame, err := readWritePathVideoThumbnail(videoURL)
+				if err != nil || !bytes.Equal(secondVideoFrame, videoFrame) {
+					_ = videoService.Close()
+					return fmt.Errorf("video thumbnail cache hit bytes=%d err=%v", len(secondVideoFrame), err)
+				}
+				if callsAfterHit, _ := videoGenerator.snapshot(); callsAfterHit != calls {
+					_ = videoService.Close()
+					return fmt.Errorf("video thumbnail cache hit regenerated the frame: %d -> %d", calls, callsAfterHit)
+				}
+				if err := videoService.Close(); err != nil {
+					return fmt.Errorf("close video thumbnail session: %w", err)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(report.unknown) != 0 {
+				t.Fatalf("unclassified image/video thumbnail writes: %v", report.unknown)
+			}
+			if len(report.removed) != 0 {
+				t.Fatalf("thumbnail caching removed pre-existing files: %+v", report.removed)
+			}
+
+			regularFiles := make(map[int64]int)
+			for _, delta := range report.deltas {
+				if !writePathWithin(thumbnailDir, delta.path) || delta.category != "thumbnails" {
+					t.Fatalf("thumbnail cache write escaped selected cache classification: %+v", delta)
+				}
+				info, err := os.Lstat(delta.path)
+				if err != nil {
+					t.Fatalf("stat thumbnail cache delta %q: %v", delta.path, err)
+				}
+				if info.Mode().IsRegular() {
+					regularFiles[info.Size()]++
+				}
+			}
+			if regularFiles[int64(len(imageThumb))] != 1 || regularFiles[int64(len(videoFrame))] != 1 || len(regularFiles) != 2 {
+				t.Fatalf("persisted thumbnail file sizes = %v, want one %d-byte image and one %d-byte video frame",
+					regularFiles, len(imageThumb), len(videoFrame))
+			}
+			if report.peakBytes["thumbnails"] < int64(len(imageThumb)+len(videoFrame)) {
+				t.Fatalf("peak thumbnail cache bytes = %d, want at least %d",
+					report.peakBytes["thumbnails"], len(imageThumb)+len(videoFrame))
+			}
+			cacheWrites, videoFrameWrites := 0, 0
+			for _, event := range report.events {
+				switch event.component {
+				case "thumbnail":
+					cacheWrites++
+					if event.category != "thumbnails" || filepath.Clean(event.cacheDir) != filepath.Clean(thumbnailDir) ||
+						(event.bytes != int64(len(imageThumb)) && event.bytes != int64(len(videoFrame))) {
+						t.Fatalf("thumbnail cache write event = %+v", event)
+					}
+				case "video-thumbnail-frame":
+					videoFrameWrites++
+					if event.category != "video-thumbnail workspace" || event.storage != "tdrive_cache" ||
+						filepath.Clean(event.cacheDir) != filepath.Clean(selectedCache) || event.bytes != int64(len(videoFrame)) {
+						t.Fatalf("video thumbnail workspace frame event = %+v", event)
+					}
+				default:
+					t.Fatalf("unexpected write event during thumbnail generation: %+v", event)
+				}
+			}
+			if cacheWrites != 2 || videoFrameWrites != 1 {
+				t.Fatalf("thumbnail cache/frame write events = %d/%d, want 2/1: %+v", cacheWrites, videoFrameWrites, report.events)
 			}
 		})
 	}
