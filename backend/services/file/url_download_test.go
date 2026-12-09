@@ -1,6 +1,8 @@
 package file
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -120,6 +122,50 @@ func TestURLDownloaderStreamsAndSanitizesFilename(t *testing.T) {
 	}
 	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("staged file permissions = %o, want 600", info.Mode().Perm())
+	}
+}
+
+func TestURLDownloaderPreservesEncodedGzipDownloadBytes(t *testing.T) {
+	var encoded bytes.Buffer
+	gzipWriter := gzip.NewWriter(&encoded)
+	if _, err := gzipWriter.Write([]byte("archive payload that must remain compressed")); err != nil {
+		t.Fatal(err)
+	}
+	if err := gzipWriter.Close(); err != nil {
+		t.Fatal(err)
+	}
+	want := append([]byte(nil), encoded.Bytes()...)
+
+	requestEncoding := make(chan string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestEncoding <- r.Header.Get("Accept-Encoding")
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", "a.tar.gz"))
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Content-Length", fmt.Sprint(len(want)))
+		_, _ = w.Write(want)
+	}))
+	defer server.Close()
+
+	d := testURLDownloader()
+	d.dialOverride = localURLDialer(t, server.Listener)
+	result, err := d.Download(context.Background(), testServerURL(t, server, "archive.test")+"/a.tar.gz", t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(filepath.Dir(result.Path))
+
+	got, err := os.ReadFile(result.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("staged bytes differ from the gzip-encoded response: got %d bytes, want %d", len(got), len(want))
+	}
+	if gotEncoding := <-requestEncoding; strings.Contains(strings.ToLower(gotEncoding), "gzip") {
+		t.Errorf("request Accept-Encoding = %q, want gzip not requested", gotEncoding)
+	}
+	if result.Name != "a.tar.gz" {
+		t.Errorf("staged display name = %q, want a.tar.gz", result.Name)
 	}
 }
 

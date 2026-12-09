@@ -1571,3 +1571,18 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: inspect all jobs for the new CI run; fix any code-caused red job before continuing. Then verify duplicate same-URL imports across independent batches and finish the U3 bug-hunt matrix. Open QUESTION: WKWebView and WebKitGTK non-file URL/HTML drops require manual platform checks.
 - Last CI: `48267102181`, seven jobs green (core frontend/Go/vet, Browser, Android, Static, Generated bindings, race, Linux); Windows/iOS in progress; WebKit/macOS queued. New code CI result: pending at commit creation.
 - `AGENTS.md checked: Commands and generated files + Verification`.
+
+### D-U3-4 gzip-preservation test-first 2026-12-09 09:29 UTC
+
+- Added `TestURLDownloaderPreservesEncodedGzipDownloadBytes` in `backend/services/file/url_download_test.go`. Its test server serves a gzipped byte sequence with `Content-Encoding: gzip` and the filename `a.tar.gz`; the test checks byte-for-byte staged payload equality, that the client did not request gzip transfer decoding, and that the display name remains intact.
+- This is deliberately test-first: the current parent `73d194c1408d9a42312826449e709b47eb2e39b2` leaves `http.Transport.DisableCompression` at its false zero value. Go's transport therefore auto-negotiates gzip and transparently decompresses this response. Expected failing assertions are the payload equality and `Accept-Encoding` check. This repository session cannot execute Go tests locally; run `48269313295` covers the preceding head `c3d4440`, not this test. The new test-only CI run is the executable baseline; no failure is claimed until the job reports it.
+- Next fix is only `DisableCompression: true` in the URL transport, with the regression retained. No generated bindings or public API changed.
+
+### 2026-12-09 09:29 UTC state
+
+- Branch `feature/url-import`; parent head `73d194c1408d9a42312826449e709b47eb2e39b2`; D-U3-4 test-first only.
+- Done: read new 09:25 reviewer DEFECTs and queue; added the gzip byte-integrity regression before changing transport behavior.
+- Left: obtain CI evidence that the new test fails on the unfixed parent; then apply `DisableCompression: true`, retain the test, and add its code/test evidence to SPEC-MATRIX.
+- Exact next step: inspect the new CI run for this test-only commit and confirm the named test fails for the expected decompression/request-header reason; patch D-U3-4 in the next allowed code-push window.
+- Open questions: D-U3-5 batch-lock/reload recovery and D-U3-6 Windows filename sanitization remain in the reviewer queue; C-U3-7 requires an owner decision, not unilateral implementation. Last CI `48269313295` on `c3d4440`: Generated bindings, Browser frontend, Android, Static/vulnerability, Tests/frontend build, and targeted race success; Windows and Linux in progress; iOS, WebKit, macOS queued. New test-only commit CI: pending.
+- `AGENTS.md checked: Upload/retry task row, Transfers and mounted writes guide, package contract, Commands and generated files, Verification`.
