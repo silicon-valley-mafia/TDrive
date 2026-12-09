@@ -1685,6 +1685,34 @@ describe('review before importing dropped browser files', () => {
         expect(app.ImportBrowserFileToDriveFS).not.toHaveBeenCalled();
         expect(app.ImportURLToDriveFS).not.toHaveBeenCalled();
     });
+
+    it('stages a pasted image data URL for review and removes it when the user cancels', async () => {
+        window.localStorage.removeItem('tdrive.dropped-paste-mode.v1');
+        const dataURI = 'data:image/png;base64,SGVsbG8=';
+        const stage = { id: 'review-data-1', token: 'review-data-stage-1', name: 'Dropped image', size: 5 };
+        mocks.inspectBrowserDataURI.mockReturnValueOnce({ name: stage.name, size: stage.size });
+        mocks.stageBrowserDataURIForReview.mockResolvedValueOnce(stage);
+        mocks.openURLImportModal.mockResolvedValueOnce(null);
+
+        importDataURLForCurrentFolder(dataURI);
+
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+        expect(mocks.stageBrowserDataURIForReview).toHaveBeenCalledWith(dataURI, expect.anything());
+        expect(mocks.importBrowserDataURI).not.toHaveBeenCalled();
+        await vi.waitFor(() => expect(mocks.discardBrowserFileReviewStage).toHaveBeenCalledWith(stage));
+    });
+
+    it('keeps the existing immediate File import path when that Settings mode is selected', async () => {
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
+        const file = new File(['photo'], 'immediate-photo.png', { type: 'image/png' });
+
+        importBrowserFilesForCurrentFolder([file]);
+
+        await vi.waitFor(() => expect(mocks.importBrowserFile).toHaveBeenCalledOnce());
+        expect(mocks.openURLImportModal).not.toHaveBeenCalled();
+        expect(mocks.stageBrowserFileForReview).not.toHaveBeenCalled();
+    });
+
 });
 
 describe('browser drop and paste imports', () => {

@@ -1850,3 +1850,12 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: add the data-URI and immediate-mode cases to `transfers.dom.test.ts`; preserve existing immediate behavior by selecting it explicitly in those tests.
 - C-U3-7 owner ruling: both behaviors; preference label `Dropped and pasted files`; `Review before importing` default, `Import immediately` alternate. URL lists remain reviewed in both modes.
 - `AGENTS.md task row Upload/retry/mount writes`, Commands and generated files and Verification were reread; directive remains GO. No local test run is available in this GitHub-only repository session.
+
+### 2026-12-09 13:00 UTC state
+
+- Branch `feature/url-import`; parent `d177b1328a160451728c846a4fc864572125129d`; C-U3-7 test-first batch, code commit 2 of 4 (skip CI).
+- Done: added tests that a pasted image data URL is staged for the same review modal and its stage is discarded on Cancel; added an explicit immediate-mode File-drop test to protect today's direct-import behavior when selected in Settings. Production code remains unchanged.
+- Left: test removal-before-confirm and a second drop joining the already-open review; add Settings mode/default/persistence DOM assertions. The fourth code commit will trigger CI once the whole baseline test set is present.
+- Exact next step: add mixed review selection/removal and append-to-open-review tests; then add the Settings control/persistence acceptance test.
+- C-U3-7 policy remains: both modes; default Review before importing; Import immediately selected in Settings. URL lists always remain reviewable in either mode.
+- `AGENTS.md` Commands and generated files + Verification reread; reviewer directive GO. No local Vitest execution claimed.
