@@ -997,12 +997,9 @@ func TestLoadCustomCacheLocationKeepsUnavailableOverrideFailClosed(t *testing.T)
 	if err := LoadCustomCacheLocation(); err == nil {
 		t.Fatal("expected unavailable selected volume to be reported")
 	}
-	absolute, err := filepath.Abs(base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !CustomCacheConfigured() || CacheBase() != absolute {
-		t.Fatalf("unavailable cache override = (%q, %v), want (%q, true)", CacheBase(), CustomCacheConfigured(), absolute)
+	wantBase := canonicalPathWithMissingLeafForTest(t, base)
+	if !CustomCacheConfigured() || CacheBase() != wantBase {
+		t.Fatalf("unavailable cache override = (%q, %v), want (%q, true)", CacheBase(), CustomCacheConfigured(), wantBase)
 	}
 	if _, err := CacheDir(); err == nil {
 		t.Fatal("cache resolution silently fell back while selected volume was unavailable")
@@ -1861,7 +1858,9 @@ func TestOpenCacheFileTreatsWindowsFileSymlinkToJunctionBackedCacheAsCacheOwned(
 	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	junctionParent := filepath.Join(t.TempDir(), "cache-parent-junction")
+	junctionParentRoot := t.TempDir()
+	canonicalJunctionParentRoot := canonicalExistingPathForTest(t, junctionParentRoot)
+	junctionParent := filepath.Join(junctionParentRoot, "cache-parent-junction")
 	createWindowsDirectoryJunction(t, junctionParent, physicalParent)
 	junctionBase := filepath.Join(junctionParent, "cache-base")
 	SetCustomCache(junctionBase, marker)
@@ -1869,7 +1868,7 @@ func TestOpenCacheFileTreatsWindowsFileSymlinkToJunctionBackedCacheAsCacheOwned(
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(junctionBase, appDir); cacheDir != want {
+	if want := filepath.Join(canonicalJunctionParentRoot, "cache-parent-junction", "cache-base", appDir); cacheDir != want {
 		t.Fatalf("cache directory = %q, want junction-backed path %q", cacheDir, want)
 	}
 	const name = "symlink-cache-source.jpg"
@@ -2084,6 +2083,7 @@ func TestCacheDirRejectsCacheRootSymlink(t *testing.T) {
 func TestCacheDirAcceptsMatchingVolumeMarker(t *testing.T) {
 	clearOverride(t)
 	base := t.TempDir()
+	canonicalBase := canonicalExistingPathForTest(t, base)
 	if err := os.WriteFile(filepath.Join(base, CacheVolumeMarkerName), []byte("selected-volume-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -2093,7 +2093,7 @@ func TestCacheDirAcceptsMatchingVolumeMarker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(base, "TDrive"); got != want {
+	if want := filepath.Join(canonicalBase, "TDrive"); got != want {
 		t.Fatalf("CacheDir = %q, want %q", got, want)
 	}
 }
@@ -2526,6 +2526,7 @@ func TestLoadCustomCacheLocationFailsClosedForMalformedPreference(t *testing.T) 
 		t.Fatal(err)
 	}
 	configPath := filepath.Join(configDir, CacheLocationConfigName)
+	wantConfigPath := canonicalPathWithMissingLeafForTest(t, configPath)
 	if err := os.WriteFile(configPath, []byte(`{"base":`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -2533,8 +2534,8 @@ func TestLoadCustomCacheLocationFailsClosedForMalformedPreference(t *testing.T) 
 	if err := LoadCustomCacheLocation(); err == nil {
 		t.Fatal("expected malformed cache location preference to be rejected")
 	}
-	if !CustomCacheConfigured() || CacheBase() != configPath {
-		t.Fatalf("malformed preference override = (%q, %v), want fail-closed path %q", CacheBase(), CustomCacheConfigured(), configPath)
+	if !CustomCacheConfigured() || CacheBase() != wantConfigPath {
+		t.Fatalf("malformed preference override = (%q, %v), want fail-closed path %q", CacheBase(), CustomCacheConfigured(), wantConfigPath)
 	}
 	if _, err := CacheDir(); err == nil {
 		t.Fatal("malformed preference unexpectedly enabled a cache root")
@@ -2599,12 +2600,13 @@ func TestLoadCustomCacheLocationRejectsRelativeBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	configPath := filepath.Join(configDir, CacheLocationConfigName)
+	wantConfigPath := canonicalPathWithMissingLeafForTest(t, configPath)
 
 	if err := LoadCustomCacheLocation(); err == nil || !strings.Contains(err.Error(), "must be absolute") {
 		t.Fatalf("relative cache preference error = %v, want an absolute-path validation error", err)
 	}
-	if !CustomCacheConfigured() || CacheBase() != configPath {
-		t.Fatalf("relative preference override = (%q, %v), want fail-closed config path %q", CacheBase(), CustomCacheConfigured(), configPath)
+	if !CustomCacheConfigured() || CacheBase() != wantConfigPath {
+		t.Fatalf("relative preference override = (%q, %v), want fail-closed config path %q", CacheBase(), CustomCacheConfigured(), wantConfigPath)
 	}
 	if _, err := CacheDir(); err == nil {
 		t.Fatal("relative preference unexpectedly enabled a cache root")
