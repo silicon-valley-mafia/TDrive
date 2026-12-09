@@ -2130,3 +2130,11 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: inspect each job in `48334391111`, especially frontend typecheck/lint/Vitest/build, Browser contracts, race, and native-platform lanes. Do not make another code commit until this run is reconciled.
 - Previous baseline: run `48330400975` frontend/Go/Browser/Static/bindings/Android/race passed, with unrelated Windows mountwrite 10 s timeout and Linux AppImage Docker apt 404; run `48329554935` corresponding checks passed on Linux/Windows. Apple/iOS/WebKit for those earlier runs remained queued at last poll.
 - Remaining U3 manual limitation: native WKWebView/WebKitGTK non-file URL/file drops have not been physically verified. Reviewer directive State: GO; no new DEFECT.
+### 2026-12-09 15:43 UTC state
+
+- Recovered branch `feature/url-import` at `4fb64ba8443db65264ddac27bbe83d7ab6f45bb2`; fetched origin; checkout clean. Current CI code SHA is `8843b96b8417f9a322c5e665eec5bf0d87a04b52`.
+- Item: U3 / R-U3-3 bug hunt. Existing regressions cover stale URI-list, Mozilla URL, HTML URL/data URI, and preserve the internal `tdrive-move` sentinel.
+- New audit finding: stale `state.dragState` still rejects a `Files` dragover because `hasBrowserURLDragPayload` recognizes only URL MIME types; this can prevent the browser drop event for real HTML5 File bytes.
+- CI run `48334391111` on `8843b96`: eight jobs green (bindings, race, browser contracts, static/vulnerability, Android, Linux, frontend/Go, Windows); iOS, Darwin and WebKit remain queued, not passed. No failures at this poll.
+- `AGENTS.md`, `CONTRIBUTING.md`, `.review/README.md`, `TESTING.md` and `docs/architecture/transfers-and-mounts.md` checked; directive State: GO; REVIEW latest entry 12:58 UTC, no newer DEFECT. Native WKWebView/WebKitGTK non-file drop delivery remains owner-manual.
+- Exact next step: add a stale-`dragState` `Files` dragover/drop regression, then allow external `Files` while retaining the internal `text/plain` sentinel guard; re-check directive before push.
