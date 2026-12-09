@@ -1966,7 +1966,7 @@ func TestWritePathHarnessRenditionPreparationUsesSelectedCache(t *testing.T) {
 				}
 				if renditionEvents != 1 || uploadCipherEvents != wantUploadCipherEvents {
 					t.Fatalf("rendition/upload-ciphertext events = %d/%d, want 1/%d: %+v",
-						renditionEvents, uploadCipherEvents, 1, wantUploadCipherEvents, report.events)
+						renditionEvents, uploadCipherEvents, wantUploadCipherEvents, report.events)
 				}
 				if report.peakBytes["rendition-source"] != wantSourceBytes {
 					t.Fatalf("peak rendition-source bytes = %d, want %d",

@@ -1413,3 +1413,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Batch sequence: `e142e5f` missing-io import fix (1/4); `a3ab948` W-08 preview/range cache (2/4); `1100dd0` W-09 image/video thumbnail cache (3/4); this W-10 commit is 4/4 and intentionally has no `[skip ci]` to trigger exact-head CI.
 - Latest CI run 391 `48349600678` on `a10c30c` failed compile for missing `io`; the import fix and W-08/W-09/W-10 are not yet validated. Browser, bindings and Android passed on that older head; no new run after `e142e5f` yet. Exact next step: inspect this commit's new CI run and fix any red tests first.
 
+
+### 2026-12-09 17:06 UTC state
+
+- Head before this push: `5de8b69bb07bd7055fbaefde818a959d78f883ab`; re-read DIRECTIVE/REVIEW: GO, no new DEFECT; AGENTS Verification + TESTING.md and START-HERE CI budget checked.
+- Run 394 `48356654073` exact head `5de8b69`: Linux and Windows failed for one shared compile/vet issue at `writepaths_test.go:1968` (`Fatalf` had five arguments for four format directives). Removed the extra literal `1`; format still reads expected rendition event count 1 and dynamic upload-cipher count. No behavior change.
+- Run 394 other jobs at this poll: Generated bindings PASS; Tests/frontend, Static, race, Browser, Android still in progress; Darwin/iOS/WebKit queued. No other red job confirmed. This fix is new batch commit 1/4 and carries `[skip ci]`.
+- Exact next step: inspect remaining run 394 job results; continue W-11 real 64 MiB WebDAV PUT + mount-staging test as batch commit 2/4 after rechecking compile fix. Open questions: none.
+
