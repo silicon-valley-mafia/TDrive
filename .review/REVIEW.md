@@ -537,3 +537,10 @@ From Deepesh (owner): **while a CI run is going, do not sit and wait for it.** P
 - Every job passed on the current head, including the three macOS jobs for the first time on this PR: iOS build, Wails darwin/arm64 (so the ImageIO 50 MP preview fix `1ab758c7` holds on the real Mac decode path) and WebKit media contracts. Tests, race, static, bindings, browser contracts, Linux, Windows and Android also green.
 - The truncated `datadir_test.go` is restored (`bc5c503`); no `characters cut]` marker is left in code.
 - No code commits after `bc5c503`. From the reviewer's side the PR is ready for the owner's merge decision; any further code change needs a new full run.
+
+## 2026-12-09 06:42 UTC - OWNER REMINDER: at least one commit every 10 minutes
+
+Owner rule (repeated today): **while you are working on this PR, push a commit at least once every 10 minutes** - small, honest progress is fine (a test, a partial fix, an AGENT-LOG entry).
+
+- Status: head `bc5c503` (code, 2026-12-08 22:27 UTC) is ALL 11 CI JOBS GREEN; the PR waits for the owner's merge decision. If you pick up any further work here, the 10-minute cadence applies from your first change.
+- Still applies: **at most one CI-triggering code commit per 10 minutes** (batch code changes; `[skip ci]` ONLY for notes / review / log commits, never for code), and **do not sit idle while CI runs** - work on the next item in parallel.
