@@ -581,19 +581,28 @@ describe('drop overlay', () => {
         expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenCalledWith([file]);
 
         state.activeChannel = null;
+        const noDriveOver = fileDrag('dragover', ['Files'], {}, [
+            new File(['ignored'], 'no-drive.png', { type: 'image/png' }),
+        ]);
+        target.dispatchEvent(noDriveOver);
+        expect(noDriveOver.defaultPrevented).toBe(false);
         const noDrive = fileDrag('drop', ['Files'], {}, [
             new File(['ignored'], 'no-drive.png', { type: 'image/png' }),
         ]);
         target.dispatchEvent(noDrive);
-        expect(noDrive.defaultPrevented).toBe(false);
+        expect(mocks.captureBrowserFileImport).toHaveBeenCalledOnce();
 
         state.activeChannel = { id: 1, title: 'Personal', kind: 'personal' };
         state.virtualView = 'photos';
+        const virtualOver = fileDrag('dragover', ['Files'], {}, [
+            new File(['ignored'], 'virtual-view.png', { type: 'image/png' }),
+        ]);
+        target.dispatchEvent(virtualOver);
+        expect(virtualOver.defaultPrevented).toBe(false);
         const virtual = fileDrag('drop', ['Files'], {}, [
             new File(['ignored'], 'virtual-view.png', { type: 'image/png' }),
         ]);
         target.dispatchEvent(virtual);
-        expect(virtual.defaultPrevented).toBe(false);
         expect(mocks.captureBrowserFileImport).toHaveBeenCalledOnce();
         expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenCalledOnce();
     });
