@@ -20,6 +20,7 @@ vi.mock('./transfers', () => ({
 vi.mock('./notifications', () => ({ notify: mocks.notify }));
 
 import { activateDropOverlay } from './drop-overlay';
+import { MAX_URL_IMPORT_TEXT_BYTES } from './url-import-model';
 import { resetNativeFileDropState } from './native-file-drop-state';
 
 let disposeDropOverlay: (() => void) | undefined;
@@ -206,6 +207,20 @@ describe('drop overlay', () => {
 
         vi.advanceTimersByTime(250);
         expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenCalledTimes(10);
+    });
+
+    it('reports oversized URI-list drops without attempting URL import', () => {
+        const oversized = '\\n'.repeat(MAX_URL_IMPORT_TEXT_BYTES + 1);
+        const dropped = fileDrag('drop', ['text/uri-list'], { 'text/uri-list': oversized });
+        document.getElementById('file-list')!.dispatchEvent(dropped);
+
+        expect(dropped.defaultPrevented).toBe(true);
+        expect(mocks.importURLsForCurrentFolder).not.toHaveBeenCalled();
+        expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
+            level: 'warning',
+            title: 'URL drop is too large',
+            body: 'The pasted URL list exceeds the text limit.',
+        }));
     });
 
     it('shows unsupported feedback for a blob-only plain-text browser drag', () => {

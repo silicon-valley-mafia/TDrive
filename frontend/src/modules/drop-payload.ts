@@ -1,16 +1,19 @@
 export type DropURLSource = 'text/uri-list' | 'text/x-moz-url' | 'text/html' | 'text/plain';
 
+import { MAX_URL_IMPORT_ITEMS, MAX_URL_IMPORT_TEXT_BYTES } from './url-import-model';
+
 export type DropPayload =
     | { kind: 'files'; files: File[] }
     | { kind: 'urls'; urls: string[]; source: DropURLSource }
     | { kind: 'data-uri'; uri: string; source: DropURLSource }
-    | { kind: 'unsupported'; reason: 'blob' | 'empty' };
+    | { kind: 'unsupported'; reason: 'blob' | 'empty' | 'too-large' };
 
 type TransferLike = Pick<DataTransfer, 'files' | 'items' | 'getData'>;
 
 // Keep one sentinel beyond the accepted 20-item batch so the importer can
 // report an over-limit drop without retaining an unbounded FileList.
 const MAX_BROWSER_DROP_FILES = 21;
+const MAX_BROWSER_DROP_URLS = MAX_URL_IMPORT_ITEMS + 1;
 
 function filesFromList(transfer: TransferLike): File[] {
     const files: File[] = [];
@@ -83,7 +86,43 @@ function safeGetData(transfer: TransferLike, format: string): string {
     }
 }
 
-function fromCandidates(values: string[], source: DropURLSource): DropPayload | null {
+function exceedsUTF8ByteLimit(value: string, limit: number): boolean {
+    let bytes = 0;
+    for (let index = 0; index < value.length; index += 1) {
+        const code = value.charCodeAt(index);
+        if (code <= 0x7f) {
+            bytes += 1;
+        } else if (code <= 0x7ff) {
+            bytes += 2;
+        } else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) {
+            const next = value.charCodeAt(index + 1);
+            if (next >= 0xdc00 && next <= 0xdfff) {
+                bytes += 4;
+                index += 1;
+            } else {
+                bytes += 3;
+            }
+        } else {
+            bytes += 3;
+        }
+        if (bytes > limit) return true;
+    }
+    return false;
+}
+
+function* uriListValues(value: string): Generator<string> {
+    let lineStart = 0;
+    for (let index = 0; index <= value.length; index += 1) {
+        if (index < value.length && value[index] !== '\n') continue;
+        const lineEnd = index > lineStart && value.charCodeAt(index - 1) === 13 ? index - 1 : index;
+        const line = value.slice(lineStart, lineEnd);
+        lineStart = index + 1;
+        if (!line.trim() || line.trimStart().startsWith('#')) continue;
+        yield line;
+    }
+}
+
+function fromCandidates(values: Iterable<string>, source: DropURLSource): DropPayload | null {
     const urls: string[] = [];
     const seen = new Set<string>();
     let dataURI = '';
@@ -98,6 +137,7 @@ function fromCandidates(values: string[], source: DropURLSource): DropPayload | 
         } else if (!seen.has(item.value)) {
             seen.add(item.value);
             urls.push(item.value);
+            if (urls.length >= MAX_BROWSER_DROP_URLS) break;
         }
     }
     if (urls.length) return { kind: 'urls', urls, source };
@@ -158,10 +198,10 @@ export function readDropPayload(transfer: TransferLike): DropPayload {
 
     const uriList = safeGetData(transfer, 'text/uri-list');
     if (uriList) {
-        const payload = fromCandidates(
-            uriList.split(/\r?\n/).filter((line) => line.trim() && !line.trimStart().startsWith('#')),
-            'text/uri-list'
-        );
+        if (exceedsUTF8ByteLimit(uriList, MAX_URL_IMPORT_TEXT_BYTES)) {
+            return { kind: 'unsupported', reason: 'too-large' };
+        }
+        const payload = fromCandidates(uriListValues(uriList), 'text/uri-list');
         if (payload) return payload;
     }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readDropPayload } from './drop-payload';
+import { MAX_URL_IMPORT_ITEMS, MAX_URL_IMPORT_TEXT_BYTES } from './url-import-model';
 
 function transfer(values: Record<string, string>, files: File[] = [], items: DataTransferItem[] = []) {
     return {
@@ -45,6 +46,26 @@ describe('browser drop payload classifier', () => {
             urls: ['https://cdn.test/a.mp4', 'https://cdn.test/b.jpg'],
             source: 'text/uri-list',
         });
+    });
+
+    it('retains only one overflow sentinel when a URI list contains too many unique URLs', () => {
+        const urls = Array.from({ length: MAX_URL_IMPORT_ITEMS + 5 }, (_, index) =>
+            `https://cdn.test/${index}.mp4`,
+        );
+        expect(readDropPayload(transfer({
+            'text/uri-list': urls.join('\\r\\n'),
+        }))).toEqual({
+            kind: 'urls',
+            urls: urls.slice(0, MAX_URL_IMPORT_ITEMS + 1),
+            source: 'text/uri-list',
+        });
+    });
+
+    it('rejects an oversized URI list before splitting or retaining its entries', () => {
+        const oversized = '\\n'.repeat(MAX_URL_IMPORT_TEXT_BYTES + 1);
+        expect(readDropPayload(transfer({
+            'text/uri-list': oversized,
+        }))).toEqual({ kind: 'unsupported', reason: 'too-large' });
     });
 
     it('accepts a plain-text HTTP(S) URL when richer URL formats are absent', () => {
