@@ -63,11 +63,21 @@ function isSupportedDrag(event: DragEvent) {
 
 function isEditableSurface(target: Element): boolean {
     if (target.closest('input, textarea, select')) return true;
-    const editable = target.closest('[contenteditable]');
-    if (!editable) return false;
-    // contenteditable is enumerated: the empty value, "true" and "plaintext-only"
-    // enable editing; "false" creates a non-editable island inside an editor.
-    return (editable.getAttribute('contenteditable') ?? '').toLowerCase() !== 'false';
+    // Invalid contenteditable values inherit, so walk until the nearest valid
+    // enumerated state rather than treating every attribute as an editing host.
+    for (let element: Element | null = target; element; element = element.parentElement) {
+        const value = element.getAttribute('contenteditable');
+        if (value === null) continue;
+        switch (value.toLowerCase()) {
+            case 'false':
+                return false;
+            case '':
+            case 'true':
+            case 'plaintext-only':
+                return true;
+        }
+    }
+    return false;
 }
 
 function isFileListTarget(target: EventTarget | null): boolean {
