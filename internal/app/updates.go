@@ -111,7 +111,7 @@ func (s *UpdateService) initUpdater() {
 				return err
 			}
 			want := filepath.Join(datadir.CacheBase(), "TDrive", "updates")
-			if filepath.Clean(cacheDir) != filepath.Clean(want) {
+			if !datadir.SameCacheDirectoryPath(cacheDir, want) {
 				return fmt.Errorf("configured update cache directory changed from %q to %q", cacheDir, want)
 			}
 			if info, err := os.Lstat(cacheDir); err == nil && !info.IsDir() {

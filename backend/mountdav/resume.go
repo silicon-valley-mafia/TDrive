@@ -150,7 +150,7 @@ func newResumeStoreInCache() (*resumeStore, error) {
 		return removeCreatedRoot(fmt.Errorf("mountdav: open selected cache root: %w", err))
 	}
 	defer cacheRoot.Close()
-	if filepath.Clean(filepath.Dir(rootPath)) != filepath.Clean(cacheDir) {
+	if !datadir.SameCacheDirectoryPath(filepath.Dir(rootPath), cacheDir) {
 		return removeCreatedRoot(fmt.Errorf("mountdav: resume workspace is not a direct cache-root child"))
 	}
 	parentInfo, err := cacheRoot.Stat(".")
@@ -199,7 +199,7 @@ func newResumeStoreInCache() (*resumeStore, error) {
 	if err != nil {
 		return removeAfterClose(fmt.Errorf("mountdav: revalidate selected cache root: %w", err))
 	}
-	if filepath.Clean(selectedCacheDir) != filepath.Clean(cacheDir) {
+	if !datadir.SameCacheDirectoryPath(selectedCacheDir, cacheDir) {
 		return removeAfterClose(fmt.Errorf("%w: selected cache root changed while opening resume store", datadir.ErrCacheUnavailable))
 	}
 	currentParentInfo, err := cacheRoot.Stat(".")

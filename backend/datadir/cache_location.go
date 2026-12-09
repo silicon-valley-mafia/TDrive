@@ -274,6 +274,13 @@ func samePathSpelling(a, b string) bool {
 	return a == b
 }
 
+// SameCacheDirectoryPath reports whether two cache-directory paths identify
+// the same directory. It recognizes filesystem aliases (including Windows
+// short names and junctions) while preserving distinct missing suffixes.
+func SameCacheDirectoryPath(a, b string) bool {
+	return sameDirectoryPath(a, b)
+}
+
 
 type existingPathIdentity struct {
 	info   os.FileInfo

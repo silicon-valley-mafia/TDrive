@@ -55,8 +55,14 @@ directory picker accepts a writable directory and stores its canonical path in
 cache-location.json under TDrive's persistent data directory. Both the GUI
 backend and the standalone CLI daemon load this shared preference, so cache
 owned upload and mount-write staging use the selected volume in either desktop
-mode. TDrive creates a private TDrive child beneath that directory. Existing
-cache files are not migrated and remain at their old location; new cache entries
+mode. Process-local selections and persisted reloads canonicalize the base
+through the same longest-existing-prefix resolution, keeping `CacheDir()`
+spelling stable across a restart without creating a missing directory. Cache
+path equality used by cleanup, thumbnail workspaces, mountdav and updater
+validation also recognizes existing directory identity (including Windows
+8.3 aliases and junctions) while retaining distinct missing path suffixes.
+TDrive creates a private TDrive child beneath that directory. Existing cache
+files are not migrated and remain at their old location; new cache entries
 are created in the selected location after the user restarts the application.
 Settings also provides an explicit **Use default** action and an **Open folder**
 action.

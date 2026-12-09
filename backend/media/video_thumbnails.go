@@ -775,7 +775,7 @@ func (t *videoThumbnailer) ensureDir() (string, error) {
 			if cacheErr == nil {
 				rootInfo, rootErr := cacheRoot.Lstat(filepath.Base(existing))
 				pathInfo, pathErr := os.Lstat(existing)
-				valid := filepath.Clean(filepath.Dir(existing)) == filepath.Clean(cacheDir) &&
+				valid := datadir.SameCacheDirectoryPath(filepath.Dir(existing), cacheDir) &&
 					expectedInfo != nil &&
 					rootErr == nil && pathErr == nil &&
 					rootInfo.IsDir() && rootInfo.Mode()&os.ModeSymlink == 0 &&

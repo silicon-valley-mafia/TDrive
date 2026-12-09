@@ -27,6 +27,27 @@ func clearOverride(t *testing.T) {
 	})
 }
 
+func TestSameCacheDirectoryPathRecognizesDirectoryAliases(t *testing.T) {
+	parent := t.TempDir()
+	physical := filepath.Join(parent, "physical-cache")
+	if err := os.Mkdir(physical, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(parent, "cache-alias")
+	if err := os.Symlink(physical, alias); err != nil {
+		t.Skipf("create directory alias: %v", err)
+	}
+	if !SameCacheDirectoryPath(alias, physical) {
+		t.Fatal("directory alias was not recognized as the same cache directory")
+	}
+	if !SameCacheDirectoryPath(filepath.Join(alias, "not-created", "child"), filepath.Join(physical, "not-created", "child")) {
+		t.Fatal("matching missing suffix below an aliased cache root was not recognized")
+	}
+	if SameCacheDirectoryPath(filepath.Join(alias, "first"), filepath.Join(physical, "second")) {
+		t.Fatal("different children below the same aliased cache root were treated as equal")
+	}
+}
+
 
 func saveCacheLocationPreferenceForTest(t *testing.T, base, marker string) {
 	t.Helper()
