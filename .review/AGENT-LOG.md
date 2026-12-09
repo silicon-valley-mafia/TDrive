@@ -2063,3 +2063,13 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: poll `48326924551` and address any code-caused failures; continue C-U3-7 integration checks with subsequent code commits marked `[skip ci]`.
 - Open questions: staged browser inputs remain references held until confirmation/cancel, without extra byte copies; native WKWebView/WebKitGTK delivery remains unverified. Reviewer directive GO; AGENTS.md Commands and generated files + Verification reread.
 
+
+
+### 2026-12-09 14:55 UTC state
+
+- Branch `feature/url-import`; remote code head `f426c2a90d27a4b84e34a6449eaf4a986a8da528`. This is code commit 3/4 since CI run `48326924551` on `a788c61` (reviewer commits `3d356ab`, `b172d2a`, and `f426c2a` are code commits; prior `779f9d5` is log-only). The next code commit is the fourth and triggers the budgeted CI run.
+- Done: legacy immediate-mode tests pinned; modal destroy callback now cancels only while open; removing a staged File/data-URI row releases its source immediately, with a mounted source-map regression.
+- Remaining C-U3-7 edge: the open transfer session still counts removed rows in `session.items`; after a 20-item review, removing one row and dropping another may still reject the append. Add a 20 -> remove one -> append one regression and prune session tracking to the currently visible modal entries before capacity calculation.
+- CI `48326924551` on `a788c61`: typecheck/lint passed; Vitest failed four legacy immediate-mode tests (now fixed in `b172d2a`, not yet rerun); Browser, Static/vulnerability, Generated bindings, race, Android, Windows and Linux passed; Darwin/iOS/WebKit remain queued.
+- Exact next step: implement the visible-item pruning + regression as code commit 4/4, then inspect the new exact-head CI before closing C-U3-7.
+- Open questions: native WKWebView/WebKitGTK non-file drop delivery remains unverified. No new reviewer DEFECT; directive State: GO.
