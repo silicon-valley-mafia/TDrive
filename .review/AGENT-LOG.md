@@ -1718,3 +1718,10 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Left: confirm both D6 tests fail on this parent; then implement the filename sanitizer. C-U3-7 owner ruling (both modes; default review in Settings) follows D6. X, T, V, U3 and wrap-up remain.
 - Exact next step: run CI for this test-only head; inspect the main Go and Windows jobs for both named test failures, then implement D6 with one focused code change.
 - Open questions: C-U3-7 is no longer open; user-selected Settings choice required. X mixed-public/private DNS test remains. WKWebView/WebKitGTK manual drop delivery remains a platform check. `AGENTS.md checked: Commands and generated files + Verification; TESTING.md and Transfers/mounted-writes guide read.`
+
+### 2026-12-09 11:01 UTC implementation state
+
+- D-U3-6 implementation commit is prepared on the D6 test-first parent `2dd959767ae939ebf00458bcbfca76e1f3ef07bf`. The preceding test-only CI run `48286314402` reproduced both defects in Linux's Go package tests; the main Go and Windows jobs are still running on that baseline.
+- Fix compares the base before the FIRST dot with the Windows device-name list and replaces `< > " | ? *` with underscores. Existing stripping of controls, colon, path separators, extension handling, UTF-8-safe length limiting and other suffix preservation are unchanged.
+- This candidate is based on the actual test-first branch tree `26d2fd2132c2063f51edf4bb46ae8e5d4bc78469`; the two D6 regression tests are preserved. Push after the 10-minute code-push interval, following a fresh fetch/rebase and DIRECTIVE check.
+- Exact next step: push this code + state, then verify the two tests pass in main Go and Windows jobs on the new head. No local Go test execution is claimed.

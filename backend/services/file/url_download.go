@@ -474,12 +474,22 @@ func safeURLDownloadFilename(disposition string, source *url.URL) string {
 	name = strings.ReplaceAll(name, "\\", "/")
 	name = path.Base(name)
 	name = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || r == ':' || r == '/' || r == '\\' { return -1 }
+		switch r {
+		case '<', '>', '"', '|', '?', '*':
+			return '_'
+		}
+		if r < 0x20 || r == 0x7f || r == ':' || r == '/' || r == '\\' {
+			return -1
+		}
 		return r
 	}, name)
 	name = strings.TrimRight(strings.TrimSpace(name), ". ")
 	if name == "" || name == "." || name == ".." { return "" }
-	stem := strings.ToUpper(strings.TrimRight(strings.TrimSpace(strings.TrimSuffix(name, filepath.Ext(name))), ". "))
+	stem := name
+	if firstDot := strings.IndexByte(stem, '.'); firstDot >= 0 {
+		stem = stem[:firstDot]
+	}
+	stem = strings.ToUpper(strings.TrimRight(strings.TrimSpace(stem), ". "))
 	switch stem {
 	case "CON", "PRN", "AUX", "NUL",
 		"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
