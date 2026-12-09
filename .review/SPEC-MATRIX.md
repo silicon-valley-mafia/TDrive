@@ -53,8 +53,8 @@ File keys: UD = `backend/services/file/url_download.go`, UDT = its `_test.go`, A
 | P6-09 | filename/MIME untrusted; validate actual content | ph06 | P | BFI:64 | no content/signature check in Go |
 | P6-10 | URL-only drops go through backend resolver + SSRF | ph06 | T | DO:102 -> TR:1172-1202 -> APP:368 | - |
 | P6-11 | reuse destination, encryption, queue, Activity, uploader, source release | ph06 | T | APP:502-534 | - |
-| P6-12 | user reviews the mixed batch, removes unwanted, confirms | 02-wf/00 | **C** | TR:977-980 "no picker/confirmation phase" | every drop/paste starts at once. Route drops/pastes into the review modal (one confirm), or owner D |
-| P6-13 | clipboard image + exposed file paste | ph06 | U | DO:281 -> DP:222-229 | test: paste ClipboardEvent with a PNG `File` item |
+| P6-12 | user reviews the mixed batch, removes unwanted, confirms | 02-wf/00 | **T** | TR:803-829; url-import.ts:44-53; TRT: `never acquires a staged File removed from a mixed review selection`, `confirms one mixed URL, File, and data-URI review with only selected sources acquired`, `appends a second dropped File`; Settings DOM: default/restart persistence; CI 48386121416 Tests/frontend green on `e8e7530` | - |
+| P6-13 | clipboard image + exposed file paste | ph06 | T | drop-overlay.dom.test.ts:167-180; `routes clipboard File bytes and item-only File pastes`; CI 48386121416 Tests/frontend green on `e8e7530` | - |
 | P6-14 | plain-text paste elsewhere unaffected | ph06 | T | DO:57-62 | - |
 | P6-15 | empty / denied / unsupported clipboard graceful | ph06 | T | DP:20-49,88-94 | - |
 | P6-16 | MIME spoofing, malicious names, oversize, too many items | ph06 | P | size/count/name ok | MIME spoofing not handled in Go |
