@@ -89,9 +89,10 @@ type App struct {
 	fileDropMu      sync.Mutex
 	fileDropEnabled bool
 
-	transfers             transferState
-	urlImportBatchBudget  urlImportBatchBudget
-	browserFileImports    browserFileImportStore
+	transfers                 transferState
+	urlImportBatchBudget      urlImportBatchBudget
+	urlImportPreflightSessions urlImportPreflightSessionManager
+	browserFileImports        browserFileImportStore
 
 	// The domains lifted out of App into their own bound services. They are
 	// built once in initServices; see services.go for the graph and for
@@ -368,22 +369,32 @@ func (a *App) EndURLImportBatch(batchID string) {
 	a.urlImportBatchBudget.end(batchID)
 }
 
+// BeginURLImportPreflight creates a cancellable review session without
+// replacing or consuming the separate URL acquisition budget.
+func (a *App) BeginURLImportPreflight() (string, error) {
+	return a.urlImportPreflightSessions.begin(a.appContext())
+}
+
+// EndURLImportPreflight cancels only the specified review's outstanding metadata requests.
+func (a *App) EndURLImportPreflight(preflightID string) {
+	a.urlImportPreflightSessions.end(preflightID)
+}
+
 // ResolveURLImports inspects direct HTTP(S) URL metadata for the current review.
-// It shares the review batch context, but does not reserve item or byte quota;
-// EndURLImportBatch cancels outstanding requests when the review is dismissed.
-func (a *App) ResolveURLImports(rawURLs []string, expectedChannelID int64, batchID string) ([]fileservice.URLImportPreflightResult, error) {
+// The preflight session owns cancellation but never reserves upload quota.
+func (a *App) ResolveURLImports(rawURLs []string, expectedChannelID int64, preflightID string) ([]fileservice.URLImportPreflightResult, error) {
 	if len(rawURLs) > urlImportBatchMaxItems {
 		return nil, errURLImportBatchItemsLimit
 	}
 	if expectedChannelID == 0 || a.ActiveChannelID() != expectedChannelID {
 		return nil, errors.New("upload destination changed")
 	}
-	batchCtx, err := a.urlImportBatchBudget.contextFor(batchID)
+	preflightCtx, err := a.urlImportPreflightSessions.contextFor(preflightID)
 	if err != nil {
 		return nil, err
 	}
 	downloader := fileservice.NewURLDownloader()
-	return downloader.ResolveMany(batchCtx, rawURLs), nil
+	return downloader.ResolveMany(preflightCtx, rawURLs), nil
 }
 
 // ImportURLToDriveFS acquires one direct HTTP(S) resource and sends it through
