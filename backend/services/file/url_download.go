@@ -55,6 +55,27 @@ type URLDownloadResult struct {
 	ContentType string `json:"content_type"`
 }
 
+type URLImportPreflightState string
+
+const (
+	URLImportPreflightValid URLImportPreflightState = "valid"
+	URLImportPreflightUnknownSize URLImportPreflightState = "unknown-size"
+	URLImportPreflightInvalid URLImportPreflightState = "invalid"
+	URLImportPreflightUnsupportedScheme URLImportPreflightState = "unsupported-scheme"
+	URLImportPreflightUnsafe URLImportPreflightState = "unsafe"
+	URLImportPreflightInaccessible URLImportPreflightState = "inaccessible"
+	URLImportPreflightTooLarge URLImportPreflightState = "too-large"
+)
+
+type URLImportPreflightResult struct {
+	URL string `json:"url"`
+	State URLImportPreflightState `json:"state"`
+	Name string `json:"name"`
+	ContentType string `json:"content_type"`
+	Size int64 `json:"size"`
+}
+
+
 type URLIPResolver interface {
 	LookupNetIP(context.Context, string, string) ([]netip.Addr, error)
 }
@@ -75,6 +96,11 @@ type URLDownloader struct {
 	HeaderTimeout time.Duration
 	IdleTimeout time.Duration
 	OverallTimeout time.Duration
+}
+
+// Resolve performs a metadata-only preflight without staging or uploading the resource.
+func (d *URLDownloader) Resolve(ctx context.Context, rawURL string) URLImportPreflightResult {
+	return URLImportPreflightResult{URL: strings.TrimSpace(rawURL), State: URLImportPreflightInvalid, Size: -1}
 }
 
 func NewURLDownloader() *URLDownloader {

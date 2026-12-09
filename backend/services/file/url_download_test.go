@@ -83,6 +83,168 @@ func testURLDownloader() *URLDownloader {
 	return d
 }
 
+func TestURLDownloaderResolveUsesHEADMetadataWithoutAcquiringBody(t *testing.T) {
+	methods := make(chan string, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		methods <- r.Method
+		w.Header().Set("Content-Disposition", `attachment; filename="lecture.mp4"`)
+		w.Header().Set("Content-Type", "video/mp4")
+		w.Header().Set("Content-Length", "5")
+	}))
+	defer server.Close()
+
+	d := testURLDownloader()
+	d.dialOverride = localURLDialer(t, server.Listener)
+	result := d.Resolve(context.Background(), testServerURL(t, server, "lecture.test"))
+
+	if result.State != URLImportPreflightValid || result.Name != "lecture.mp4" || result.ContentType != "video/mp4" || result.Size != 5 {
+		t.Fatalf("preflight = %+v, want valid lecture.mp4 video/mp4 size 5", result)
+	}
+	if method := <-methods; method != http.MethodHead {
+		t.Fatalf("request method = %q, want HEAD", method)
+	}
+	select {
+	case method := <-methods:
+		t.Fatalf("unexpected follow-up request %q; HEAD should resolve this resource", method)
+	default:
+	}
+}
+
+func TestURLDownloaderResolveFallsBackToRangedGETWhenHEADIsRefused(t *testing.T) {
+	requests := make(chan *http.Request, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests <- r.Clone(context.Background())
+		if r.Method == http.MethodHead {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Disposition", `attachment; filename="range.mp4"`)
+		w.Header().Set("Content-Type", "video/mp4")
+		w.Header().Set("Content-Range", "bytes 0-0/123")
+		w.Header().Set("Content-Length", "1")
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write([]byte("v"))
+	}))
+	defer server.Close()
+
+	d := testURLDownloader()
+	d.dialOverride = localURLDialer(t, server.Listener)
+	result := d.Resolve(context.Background(), testServerURL(t, server, "range.test"))
+
+	if result.State != URLImportPreflightValid || result.Name != "range.mp4" || result.Size != 123 {
+		t.Fatalf("preflight = %+v, want valid range.mp4 size 123", result)
+	}
+	head := <-requests
+	if head.Method != http.MethodHead {
+		t.Fatalf("first request = %q, want HEAD", head.Method)
+	}
+	ranged := <-requests
+	if ranged.Method != http.MethodGet || ranged.Header.Get("Range") != "bytes=0-0" {
+		t.Fatalf("fallback request = %s Range=%q, want GET bytes=0-0", ranged.Method, ranged.Header.Get("Range"))
+	}
+}
+
+func TestURLDownloaderResolveClassifiesUnsupportedAndInvalidURLs(t *testing.T) {
+	d := testURLDownloader()
+	for _, tc := range []struct {
+		name string
+		raw string
+		want URLImportPreflightState
+	}{
+		{name: "unsupported scheme", raw: "ftp://files.example.test/video.mp4", want: URLImportPreflightUnsupportedScheme},
+		{name: "credentials", raw: "https://user:secret@files.example.test/video.mp4", want: URLImportPreflightInvalid},
+		{name: "malformed", raw: "http://[::1", want: URLImportPreflightInvalid},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := d.Resolve(context.Background(), tc.raw)
+			if got.State != tc.want {
+				t.Fatalf("state = %q, want %q (result %+v)", got.State, tc.want, got)
+			}
+		})
+	}
+}
+
+func TestURLDownloaderResolveClassifiesPrivateDNSAsUnsafeWithoutDialing(t *testing.T) {
+	handlerCalled := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handlerCalled <- struct{}{}
+	}))
+	defer server.Close()
+
+	d := NewURLDownloader()
+	d.Resolver = urlTestResolver{ips: []netip.Addr{netip.MustParseAddr("10.0.0.8")}}
+	dialAttempts := 0
+	d.dialOverride = func(context.Context, string, string) (net.Conn, error) {
+		dialAttempts++
+		return nil, errors.New("private address was dialed")
+	}
+
+	got := d.Resolve(context.Background(), testServerURL(t, server, "private-preflight.test"))
+	if got.State != URLImportPreflightUnsafe {
+		t.Fatalf("state = %q, want unsafe (result %+v)", got.State, got)
+	}
+	if dialAttempts != 0 {
+		t.Fatalf("dial attempts = %d, want zero", dialAttempts)
+	}
+	select {
+	case <-handlerCalled:
+		t.Fatal("private HTTP handler was contacted")
+	default:
+	}
+}
+
+func TestURLDownloaderResolveClassifiesHTTPFailuresAndTooLarge(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		status int
+		contentLength string
+		maxBytes int64
+		want URLImportPreflightState
+	}{
+		{name: "server unavailable", status: http.StatusServiceUnavailable, want: URLImportPreflightInaccessible},
+		{name: "not found", status: http.StatusNotFound, want: URLImportPreflightInaccessible},
+		{name: "known size exceeds cap", status: http.StatusOK, contentLength: "11", maxBytes: 10, want: URLImportPreflightTooLarge},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.contentLength != "" {
+					w.Header().Set("Content-Length", tc.contentLength)
+				}
+				w.WriteHeader(tc.status)
+			}))
+			defer server.Close()
+			d := testURLDownloader()
+			d.dialOverride = localURLDialer(t, server.Listener)
+			if tc.maxBytes > 0 {
+				d.MaxBytes = tc.maxBytes
+			}
+			got := d.Resolve(context.Background(), testServerURL(t, server, "status.test"))
+			if got.State != tc.want {
+				t.Fatalf("state = %q, want %q (result %+v)", got.State, tc.want, got)
+			}
+		})
+	}
+}
+
+func TestURLDownloaderResolveRevalidatesPrivateRedirectBeforeDialing(t *testing.T) {
+	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://private-redirect.test/secret", http.StatusFound)
+	}))
+	defer redirect.Close()
+
+	d := testURLDownloader()
+	d.Resolver = urlTestResolver{
+		ips: []netip.Addr{netip.MustParseAddr("8.8.8.8")},
+		byHost: map[string][]netip.Addr{"private-redirect.test": {netip.MustParseAddr("127.0.0.1")}},
+	}
+	d.dialOverride = localURLDialer(t, redirect.Listener)
+	result := d.Resolve(context.Background(), testServerURL(t, redirect, "preflight-source.test"))
+
+	if result.State != URLImportPreflightUnsafe {
+		t.Fatalf("state = %q, want unsafe (result %+v)", result.State, result)
+	}
+}
+
 func TestURLDownloaderStreamsAndSanitizesFilename(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Disposition", `attachment; filename="../../CON.txt"`)
