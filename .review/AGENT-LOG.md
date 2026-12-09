@@ -1459,3 +1459,22 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Done: read current START-HERE, AGENTS.md, CONTRIBUTING.md, DIRECTIVE, README and full REVIEW; inspected last 20 commits, review chronology and newest state; read transfers-and-mounts architecture and TESTING. `AGENTS.md checked: all`.
 - Left: inspect current U3 source against task requirements; close remaining payload/classification, object-URL lifecycle and Go staging edge coverage; then perform `### Bug hunt U3`. Exact next action: inspect `drop-payload.ts`, `drop-overlay.ts`, `browser-file-import.ts` and Go staging tests from the current head.
 - Open QUESTION: webpage URL/HTML-only drag delivery remains unproven on WKWebView and WebKitGTK; keep per-OS manual checks for Wrap-up. Last CI: `48251548361`, all 11 jobs passed; Windows Store sideload skipped.
+
+
+### U3 bounded URL candidates and large HTML data sources 2026-12-09 08:30 UTC
+
+- Normalized URL duplicate keys by parsed URL with fragments removed, while preserving the first original URL for import; this prevents fragment-only variants consuming the 21-entry overflow sentinel. Enforced the shared 8 KiB UTF-8 URL limit before constructing `URL` objects for URI-list, Firefox and plain-text candidates. Overlong URL-list siblings are skipped and reported; an all-overlong candidate set gets explicit limit feedback.
+- Raised the bounded HTML source ceiling to cover a 32 MiB percent-encoded data URI (plus markup), kept DOMParser for small fragments, and used a 1,024-tag / 21-source bounded scanner for larger fragments so large image/video data-src values can reach the existing chunked importer without materializing a second DOM.
+- Added payload and drop-overlay regression cases for normalized fragment dedupe, overlong plain-text URLs, mixed valid/overlong URI lists, large HTML data URIs and the 21-media overflow sentinel. No new UI string key is introduced: drop warnings reuse existing English strings.
+- The browser intake path does not create object URLs; browser File and data URI payloads stream directly to private Go staging, so there is no object URL to revoke. Paste remains accepted only on the non-editable file-list import surface.
+- Code push parent: `d03cc0d487d7f246b24881b9621fb47bbc89e3bd`. This commit changes code and therefore runs full CI; no local Vitest, Go or Wails execution is claimed. Last CI before this change: `48251548361`, 11/11 jobs green; Windows Store sideload skipped.
+- Next: record this code commit's CI run and inspect cancellation/abort ownership across `EndURLImportBatch`, browser stage `abortBatch`, logout and window teardown; then continue `### Bug hunt U3`.
+
+### 2026-12-09 08:30 UTC state
+
+- Branch: `feature/url-import`; code base before this push: `d03cc0d487d7f246b24881b9621fb47bbc89e3bd`; this rolling state is included with the U3 code commit.
+- Item: U3 payload bound/normalization sub-step; done: fragment-normalized dedupe, pre-parse URL byte cap, bounded large-HTML extraction, partial-overflow warning and frontend regression tests.
+- Left: CI for the new code head, then bug hunt cancellation, stage abort/cleanup, native-path correlation and Go quota enforcement; U3 is not complete.
+- Exact next step: inspect the `EndURLImportBatch` and `browserFileImportStore.abortBatch` call paths, then verify every job in the new CI run. Open QUESTIONs: non-file URL/HTML drop delivery remains unproven on WKWebView and WebKitGTK; retain their manual OS checks for Wrap-up.
+- Last CI: `48251548361`, 11/11 jobs green; Windows Store sideload skipped. New code CI result: pending at commit creation.
+- `AGENTS.md checked: Commands and generated files + Verification`.

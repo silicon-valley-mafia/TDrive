@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readDropPayload } from './drop-payload';
-import { MAX_URL_IMPORT_ITEMS, MAX_URL_IMPORT_TEXT_BYTES } from './url-import-model';
+import { MAX_URL_IMPORT_ITEMS, MAX_URL_IMPORT_TEXT_BYTES, MAX_URL_IMPORT_URL_BYTES } from './url-import-model';
 
 function transfer(values: Record<string, string>, files: File[] = [], items: DataTransferItem[] = []) {
     return {
@@ -66,6 +66,65 @@ describe('browser drop payload classifier', () => {
         expect(readDropPayload(transfer({
             'text/uri-list': oversized,
         }))).toEqual({ kind: 'unsupported', reason: 'too-large' });
+    });
+
+    it('normalizes URL fragments before applying the 21-item overflow sentinel', () => {
+        const fragmentVariants = Array.from({ length: MAX_URL_IMPORT_ITEMS + 5 }, (_, index) =>
+            `https://cdn.test/shared.mp4#variant-${index}`,
+        );
+        const unique = Array.from({ length: MAX_URL_IMPORT_ITEMS + 5 }, (_, index) =>
+            `https://cdn.test/unique-${index}.mp4`,
+        );
+        expect(readDropPayload(transfer({
+            'text/uri-list': [...fragmentVariants, ...unique].join('\\r\\n'),
+        }))).toEqual({
+            kind: 'urls',
+            urls: [fragmentVariants[0], ...unique.slice(0, MAX_URL_IMPORT_ITEMS)],
+            source: 'text/uri-list',
+        });
+    });
+
+    it('rejects an overlong plain-text URL before constructing URL candidates', () => {
+        const oversized = `https://cdn.test/${'a'.repeat(MAX_URL_IMPORT_URL_BYTES)}`;
+        expect(readDropPayload(transfer({
+            'text/plain': oversized,
+        }))).toEqual({ kind: 'unsupported', reason: 'url-too-large' });
+    });
+
+    it('skips an overlong URI-list line while retaining later valid links', () => {
+        const oversized = `https://cdn.test/${'a'.repeat(MAX_URL_IMPORT_URL_BYTES)}`;
+        expect(readDropPayload(transfer({
+            'text/uri-list': [oversized, 'https://cdn.test/kept.mp4'].join('\\r\\n'),
+        }))).toEqual({
+            kind: 'urls',
+            urls: ['https://cdn.test/kept.mp4'],
+            source: 'text/uri-list',
+            oversizedURLs: 1,
+        });
+    });
+
+    it('extracts a large image data URI from HTML without parsing a second DOM', () => {
+        const dataURI = `data:image/png;base64,${'A'.repeat(70 * 1024)}`;
+        expect(readDropPayload(transfer({
+            'text/html': `<div><img src="${dataURI}"></div>`,
+        }))).toEqual({
+            kind: 'data-uri',
+            uri: dataURI,
+            source: 'text/html',
+        });
+    });
+
+    it('retains one HTML media-source overflow sentinel', () => {
+        const sources = Array.from({ length: MAX_URL_IMPORT_ITEMS + 5 }, (_, index) =>
+            `<img src="https://cdn.test/media-${index}.png">`,
+        ).join('');
+        expect(readDropPayload(transfer({ 'text/html': sources }))).toEqual({
+            kind: 'urls',
+            urls: Array.from({ length: MAX_URL_IMPORT_ITEMS + 1 }, (_, index) =>
+                `https://cdn.test/media-${index}.png`,
+            ),
+            source: 'text/html',
+        });
     });
 
     it('accepts a plain-text HTTP(S) URL when richer URL formats are absent', () => {

@@ -20,7 +20,7 @@ vi.mock('./transfers', () => ({
 vi.mock('./notifications', () => ({ notify: mocks.notify }));
 
 import { activateDropOverlay } from './drop-overlay';
-import { MAX_URL_IMPORT_TEXT_BYTES } from './url-import-model';
+import { MAX_URL_IMPORT_TEXT_BYTES, MAX_URL_IMPORT_URL_BYTES } from './url-import-model';
 import { resetNativeFileDropState } from './native-file-drop-state';
 
 let disposeDropOverlay: (() => void) | undefined;
@@ -207,6 +207,47 @@ describe('drop overlay', () => {
 
         vi.advanceTimersByTime(250);
         expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenCalledTimes(10);
+    });
+
+    it('imports valid URI-list entries and warns when an overlong line is skipped', () => {
+        const oversized = `https://cdn.test/${'a'.repeat(MAX_URL_IMPORT_URL_BYTES)}`;
+        const dropped = fileDrag('drop', ['text/uri-list'], {
+            'text/uri-list': [oversized, 'https://cdn.test/kept.mp4'].join('\\r\\n'),
+        });
+        document.getElementById('file-list')!.dispatchEvent(dropped);
+
+        expect(dropped.defaultPrevented).toBe(true);
+        expect(mocks.importURLsForCurrentFolder).toHaveBeenCalledWith(['https://cdn.test/kept.mp4']);
+        expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
+            level: 'warning',
+            title: 'Browser item cannot be imported',
+            body: 'Each URL must be 8 KiB or smaller. Oversized lines will be skipped.',
+        }));
+    });
+
+    it('warns when a plain-text direct URL exceeds the per-URL limit', () => {
+        const oversized = `https://cdn.test/${'a'.repeat(MAX_URL_IMPORT_URL_BYTES)}`;
+        const dropped = fileDrag('drop', ['text/plain'], { 'text/plain': oversized });
+        document.getElementById('file-list')!.dispatchEvent(dropped);
+
+        expect(dropped.defaultPrevented).toBe(true);
+        expect(mocks.importURLsForCurrentFolder).not.toHaveBeenCalled();
+        expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
+            level: 'warning',
+            title: 'URL drop is too large',
+            body: 'Each URL must be 8 KiB or smaller. Oversized lines will be skipped.',
+        }));
+    });
+
+    it('routes a large image data URI from an HTML drag to the chunked data importer', () => {
+        const dataURI = `data:image/png;base64,${'A'.repeat(70 * 1024)}`;
+        const dropped = fileDrag('drop', ['text/html'], {
+            'text/html': `<div><img src="${dataURI}"></div>`,
+        });
+        document.getElementById('file-list')!.dispatchEvent(dropped);
+
+        expect(dropped.defaultPrevented).toBe(true);
+        expect(mocks.importDataURLForCurrentFolder).toHaveBeenCalledWith(dataURI);
     });
 
     it('reports oversized URI-list drops without attempting URL import', () => {

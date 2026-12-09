@@ -92,21 +92,30 @@ function handleDropPayload(event: DragEvent | ClipboardEvent, transfer: DataTran
     if (payload.kind === 'urls') {
         event.preventDefault();
         event.stopPropagation();
+        if (payload.oversizedURLs) {
+            notify({
+                level: 'warning',
+                title: desktopText('Browser item cannot be imported'),
+                body: desktopText('Each URL must be 8 KiB or smaller. Oversized lines will be skipped.'),
+            });
+        }
         importURLsForCurrentFolder(payload.urls);
         return;
     }
     if (payload.kind === 'unsupported') {
         event.preventDefault();
         event.stopPropagation();
-        const tooLarge = payload.reason === 'too-large';
+        const tooLarge = payload.reason === 'too-large' || payload.reason === 'url-too-large';
         notify({
             level: 'warning',
             title: desktopText(tooLarge ? 'URL drop is too large' : 'Browser item cannot be imported'),
-            body: tooLarge
-                ? desktopText('The pasted URL list exceeds the text limit.')
-                : payload.reason === 'blob'
-                    ? desktopText('Save the file first, then drop or paste it into TDrive.')
-                    : desktopText('Drop a direct HTTP or HTTPS file link, or an image or video, into TDrive.'),
+            body: payload.reason === 'url-too-large'
+                ? desktopText('Each URL must be 8 KiB or smaller. Oversized lines will be skipped.')
+                : tooLarge
+                    ? desktopText('The pasted URL list exceeds the text limit.')
+                    : payload.reason === 'blob'
+                        ? desktopText('Save the file first, then drop or paste it into TDrive.')
+                        : desktopText('Drop a direct HTTP or HTTPS file link, or an image or video, into TDrive.'),
         });
         return;
     }
