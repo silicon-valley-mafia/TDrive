@@ -1055,13 +1055,12 @@ func TestNilCoordinatorIsSafelyUnavailable(t *testing.T) {
 }
 
 func TestCoordinatorBoundsAdmittedAndConcurrentOperations(t *testing.T) {
-	// This test already creates deliberate concurrency. Keep it out of the
-	// package-wide parallel pool so filesystem-backed SQLite startup latency on
-	// loaded Windows runners cannot consume the synchronization budget.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	t.Cleanup(cancel)
+	// Keep deliberate concurrency out of the package-wide parallel pool.
+	// File-backed SQLite startup is platform-dependent, so it must not consume
+	// the bounded synchronization timeout used by the concurrency assertions.
+	setupCtx := t.Context()
 	db := openJournalDB(t, filepath.Join(t.TempDir(), "journal.db"))
-	if err := EnsureJournalSchema(ctx, db); err != nil {
+	if err := EnsureJournalSchema(setupCtx, db); err != nil {
 		t.Fatalf("ensure schema: %v", err)
 	}
 	journal, err := NewSQLiteJournal(db)
@@ -1091,6 +1090,10 @@ func TestCoordinatorBoundsAdmittedAndConcurrentOperations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new coordinator: %v", err)
 	}
+
+	// This is a hang guard, not a wall-clock performance assertion.
+	ctx, cancel := context.WithTimeout(setupCtx, 30*time.Second)
+	t.Cleanup(cancel)
 
 	results := make(chan error, 5)
 	var operations sync.WaitGroup
