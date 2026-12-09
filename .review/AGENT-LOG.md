@@ -1923,3 +1923,19 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Left: browser source staging handles, one shared modal session with append/remove/cancel cleanup, transfer routing and queue confirmation; then CI on code commit 4 of this implementation batch.
 - Exact next step: implement owned browser File/data-URI review stage handles that retain source objects without copying their payloads, and make discard/take explicit so Cancel releases all pending source references.
 - `AGENTS.md` Upload/retry task row, Commands and generated files, Verification reread; directive GO.
+
+
+### CI reconciliation 2026-12-09 14:00 UTC
+
+- Run 48307613860 on a06f045: Tests/frontend failed at frontend typecheck; no Vitest run. Generated bindings, Static/vulnerability, Android, Browser contracts, Wails Linux, Wails Windows and Targeted race passed; WebKit media contracts, iOS and Darwin were cancelled; Windows Store sideload was skipped.
+- Run 48309172243 on f7e4cd8 (C-U3-7 test-first batch): frontend typecheck/lint passed; Vitest ran 2,528 tests (2,519 passed, 9 expected C-U3-7 failures); frontend build and Go tests/vet were skipped after that failure. Targeted race, Linux, Windows, Android, Static/vulnerability, Generated bindings and Browser contracts passed; WebKit media contracts, iOS and Darwin were cancelled; Windows Store sideload was skipped.
+- Reviewer-owned run 48304064489 on d10d5b1: Generated bindings passed; Tests/frontend, Browser, race, Android, WebKit media, Static, Darwin, Windows, Linux, iOS and Windows Store were cancelled. No code result is claimed from this run.
+
+### 2026-12-09 14:00 UTC state
+
+- Branch feature/url-import; remote base head c14c9373d7e3b5297c8e9ecac562a6dae64fac35; clean and rebased before handover. The prior session's local-only log commit 017d03d is superseded by this remote file-level handover and must not be replayed.
+- Active item C-U3-7 implementation, code batch commit 1/4: the persisted review|immediate preference and Settings selector are committed; the shared staged-source review session, append/remove/cancel ownership and transfer routing remain.
+- Recovered the newest prior state and the 20-commit history; read all required session-start files and reconciled CI results above. Reviewer directive remains State: GO.
+- Exact next step: implement the staged browser File/data-URI review and one appendable mixed review session, retaining bounded streaming and destination capture; then integrate URL-list drops/pastes with both preference modes.
+- Open questions: none on C-U3-7 owner policy. Manual WKWebView/WebKitGTK non-file drop delivery remains unclaimed.
+- Last CI 48309172243: expected C-U3-7 test-first failure above; one code commit c14c937 in the current four-code-commit batch. AGENTS.md checked: all; START-HERE, CONTRIBUTING, DIRECTIVE, README and TESTING checked.
