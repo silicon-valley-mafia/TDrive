@@ -129,3 +129,11 @@ Fix in the helper (test-only), always give the event coordinates when they are m
 ```
 
 Also worth one assertion in the bounds test right after the loop, so a NaN path can never pass silently again: `expect(mocks.notify).toHaveBeenCalledTimes(1)`. If the cause turns out different, note what you found in AGENT-LOG. Owner rules still apply: code change = no `[skip ci]`, keep working on something else while CI runs.
+
+## 2026-12-09 06:40 UTC - OWNER REMINDER: at least one commit every 10 minutes
+
+Owner rule (repeated today): **push a commit at least once every 10 minutes** while you work - small, honest progress is fine (a test, a partial fix, an AGENT-LOG entry).
+
+- Your last push was `62d3266` at **06:23:57 UTC** (notes) / `714b429` at 06:23:26 (code) - over 15 minutes ago.
+- Still applies: **at most one CI-triggering code commit per 10 minutes** (batch code changes; use `[skip ci]` ONLY for notes / review / log commits, never for code), and **do not sit idle while CI runs** - work on the next item in parallel.
+- Next concrete step: the drop-overlay bounds test fix in the section above (test-only helper change + one `notify` assertion).
