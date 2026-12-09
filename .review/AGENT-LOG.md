@@ -1410,3 +1410,12 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - The drop overlay now reports the existing localized URL-list-too-large copy for this specific case. Regression coverage checks oversized URI-list rejection, the 21-URL sentinel, and the user-visible warning. Existing FileList, URI source priority, blob feedback and clipboard paths remain unchanged.
 - Code commit records this change together with the tests. Run [48245717215](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48245717215) on the previous U3 code head `e5ab9749...` had passed frontend tests/build, Go tests/vet, race detector, generated bindings, static analysis, WebKit/browser contracts, Android and macOS; Windows, Linux and iOS builds were still running when checked. The new code commit will require its own CI run; no test result is claimed for it yet.
 
+
+
+### U3 URI-list test literal correction 2026-12-09 07:19 UTC
+
+- Corrected the URI-list regression fixture in `frontend/src/modules/drop-payload.test.ts` to join URLs with an actual CRLF separator (`'\\r\\n'` source escape), not the four literal characters backslash-r-backslash-n.
+- Corrected the oversized-input fixtures in both `drop-payload.test.ts` and `drop-overlay.dom.test.ts` to generate actual newline characters. This ensures the tests exercise a many-line URI-list as named.
+- Review finding came from the CI test failure in run `48247417007`; this was a test-fixture bug. No product code change is included in this correction commit.
+- Review file was read immediately before this commit; it must be read again immediately after.
+

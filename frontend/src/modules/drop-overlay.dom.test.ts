@@ -210,7 +210,7 @@ describe('drop overlay', () => {
     });
 
     it('reports oversized URI-list drops without attempting URL import', () => {
-        const oversized = '\\n'.repeat(MAX_URL_IMPORT_TEXT_BYTES + 1);
+        const oversized = '\n'.repeat(MAX_URL_IMPORT_TEXT_BYTES + 1);
         const dropped = fileDrag('drop', ['text/uri-list'], { 'text/uri-list': oversized });
         document.getElementById('file-list')!.dispatchEvent(dropped);
 

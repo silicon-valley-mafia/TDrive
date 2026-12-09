@@ -53,7 +53,7 @@ describe('browser drop payload classifier', () => {
             `https://cdn.test/${index}.mp4`,
         );
         expect(readDropPayload(transfer({
-            'text/uri-list': urls.join('\\r\\n'),
+            'text/uri-list': urls.join('\r\n'),
         }))).toEqual({
             kind: 'urls',
             urls: urls.slice(0, MAX_URL_IMPORT_ITEMS + 1),
@@ -62,7 +62,7 @@ describe('browser drop payload classifier', () => {
     });
 
     it('rejects an oversized URI list before splitting or retaining its entries', () => {
-        const oversized = '\\n'.repeat(MAX_URL_IMPORT_TEXT_BYTES + 1);
+        const oversized = '\n'.repeat(MAX_URL_IMPORT_TEXT_BYTES + 1);
         expect(readDropPayload(transfer({
             'text/uri-list': oversized,
         }))).toEqual({ kind: 'unsupported', reason: 'too-large' });
