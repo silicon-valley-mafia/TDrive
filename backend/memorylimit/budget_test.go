@@ -322,3 +322,57 @@ func TestBudgetWaiterSurvivesLimitDecreaseWithinStartingLimit(t *testing.T) {
 		}
 	})
 }
+
+func TestBudgetWaiterCanBeCancelledAfterLimitDecrease(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		budget := NewBudget(100)
+		held, err := budget.Reserve(t.Context(), 80)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer held.Release()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		type reserveResult struct {
+			reservation *Reservation
+			err         error
+		}
+		result := make(chan reserveResult, 1)
+		go func() {
+			reservation, reserveErr := budget.Reserve(ctx, 60)
+			result <- reserveResult{reservation: reservation, err: reserveErr}
+		}()
+		synctest.Wait()
+
+		budget.SetLimit(50)
+		synctest.Wait()
+		select {
+		case got := <-result:
+			if got.reservation != nil {
+				got.reservation.Release()
+			}
+			t.Fatalf("waiter settled on limit decrease before cancellation: reservation=%v error=%v", got.reservation, got.err)
+		default:
+		}
+
+		cancel()
+		synctest.Wait()
+		select {
+		case got := <-result:
+			if got.reservation != nil {
+				got.reservation.Release()
+				t.Fatal("cancelled waiter unexpectedly received a reservation")
+			}
+			if !errors.Is(got.err, context.Canceled) {
+				t.Fatalf("cancelled waiter error = %v, want context.Canceled", got.err)
+			}
+		default:
+			t.Fatal("waiter did not settle after its context was cancelled")
+		}
+		held.Release()
+		if used := budget.Used(); used != 0 {
+			t.Fatalf("budget usage after cancellation = %d, want 0", used)
+		}
+	})
+}

@@ -1116,3 +1116,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Done: deterministic regression is pushed; it asserts existing waiter stays pending after 100→50 limit reduction, a new 51-byte request still fails at 50, and the old waiter succeeds after capacity/limit recover.
 - Left: get reviewer/owner to permit a CI execution that is not cancelled, or another supported way to run the exact Go test + Static compile gate; do not change `budget.go` until the expected failure and compile gate are evidenced. Phase W remains next, per directive.
 - Exact next step: inspect for a reviewer-scheduled workflow run on this same code tree; otherwise append a QUESTION about repeated cancellation and continue independent read-only analysis. Open question: who/what cancelled run 369? No PR-level actions taken.
+
+
+### 2026-12-09 12:52 UTC state
+
+- Head before push: `357809c99301feec761c6a7a3fe5704840fae086`; item D-R4-4, test-first batch commit 2/4. AGENTS.md Commands and generated files + Verification rechecked; current DIRECTIVE remains GO.
+- Added a cancellation regression: an existing 60-byte waiter must remain queued through a 100→50 limit reduction, then settle with context.Canceled when its context is canceled, with no reservation leak.
+- D-R4-4 remains unverified: runs 368/369 were cancelled by newer reviewer commits before Go tests / Static compilation; no test failure or compile pass is claimed. CI batch: code commit 1/4 is `113581c`; this commit is 2/4 and carries [skip ci].
+- Exact next step: add the distinct boundary test for a new request created after the limit reduction, then the fourth code commit in the batch will run CI on all D-R4-4 regression tests. No owner question; no PR-level actions.
