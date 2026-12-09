@@ -2562,3 +2562,26 @@ Next item: Phase F1 backend URL preflight. Read URL downloader service/API owner
 - Prior exact-head CI `48400760419` is still queued/not terminal for manager-only head `4637b875eacede98d82417ef0aec55efa74652b3`: Browser, targeted race, WebKit, Linux, Windows, Android and static/vulnerability PASS; Tests/frontend FAIL (preflight UI assertions were still red and partial Wails mocks lacked ResolveURLImports at that time; lazy getters landed in later commit 6); Generated bindings FAIL (expected binding diff); iOS and Darwin remain queued. This run does not contain commits 5–7. Do not use its generated diff for the new App methods.
 - Reviewer state: DIRECTIVE State GO; latest REVIEW remains 19:16 UTC sign-off, no newer DEFECT. AGENTS task row, generated-file and verification instructions were reread before this code push. No local Go/frontend tests are available in this GitHub-only session; no local pass claimed.
 - Exact next step: cycle 2 code commit 8/8 (fourth commit) updates `UrlImportModal.svelte` to preflight every existing, typed and appended URL in groups of at most 4, display each state/name, allow Queue only for `valid` or `unknown-size`, invalidate stale async results across close/reopen, and update the old file-size hint. Add a DOM test proving a URL appended while the modal is open is preflighted. Update `docs/architecture/transfers-and-mounts.md` and append all new UI copy under the `Strings to localize` section at the end of this file. Re-read AGENTS generated-file/verification rules and reviewer files before the fourth code push; this commit must not use `[skip ci]`.
+
+
+### 2026-12-09 21:15 UTC state
+
+- Cycle 2 code commit 4/4 is pushed as `3dbcf12862d14c84a48f335f1093befa9e4ee11c`; branch and PR #3 head both match. It adds modal preflight states/metadata, a serialized four-URL request queue, stale-session result rejection, valid/unknown-size Queue gating, unsupported-scheme row preservation, append-during-session-start handling, tests, and the transfers architecture note. No generated bindings were hand-edited.
+- Exact-head CI run `48407072354` started at `2026-12-09T21:15:42Z` on `3dbcf128`. At first poll all 11 jobs were queued: Android, race, static/vulnerability, Linux, generated bindings, Tests/frontend, WebKit, iOS, Windows, Darwin and Browser. No results claimed yet.
+- F1 is IMPLEMENTED at the current code layer, but not verified or marked DONE: no local Go/TypeScript/Svelte checks can run in this GitHub-only session; wait for exact-head CI and inspect any failures. Previous run `48400760419` on pre-API test-first head `4637b87` completed: Browser, race, WebKit, Linux, static/vulnerability, Android and Windows PASS; Tests/frontend and generated bindings FAIL; Darwin/iOS CANCELLED; Windows Store sideload SKIPPED. That run does not include the App/API/transfer/modal code.
+- Reviewer latest remains 19:16 UTC sign-off; no newer DEFECT; DIRECTIVE State GO. AGENTS Commands/generated files + Verification reread before this push. Never hand-edit `frontend/bindings`; use CI-generated diff.
+- Exact next step: while run `48407072354` executes, inspect all code4 diffs and tests for race/error/UX edge cases; retrieve exact job results and generated binding diff. Prioritize any code-caused red result. If all applicable jobs pass, perform F1 bug-hunt follow-up, add any required regression fix in the next four-code-commit batch, and continue F2 in DIRECTIVE order only after F1 verification is grounded.
+
+## Strings to localize
+
+- `File name, type and size are checked before you queue.`
+- `Checking`
+- `Waiting for validation`
+- `Ready`
+- `Size unknown`
+- `Invalid URL`
+- `Unsupported URL scheme`
+- `Blocked for safety`
+- `Could not access URL`
+- `File is too large`
+- `Type unknown`
