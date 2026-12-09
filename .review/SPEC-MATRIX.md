@@ -78,7 +78,7 @@ Each W row = one harness subtest asserting where every write lands (default vs c
 
 | ID | Scenario | Status | Evidence | Gap |
 |---|---|---|---|---|
-| W-00 | harness: env-isolated roots, before/after diff, category attribution, unknown category fails | M | - | - |
+| W-00 | harness: env-isolated roots, before/after diff, category attribution, unknown category fails | T | `backend/datadir/writepaths_test.go`; `TestWritePathHarnessMeasuresDefaultAndCustomCacheTemp`; `TestWritePathHarnessRestoresDatadirOverrides`; run 385 Tests/frontend PASS (`backend/datadir` ok) | - |
 | W-01 | small upload (default + custom) | M | - | - |
 | W-02 | multi-part upload | M | - | - |
 | W-03 | encrypted vs plain upload (ciphertext temp only in cache root) | M | - | - |
@@ -105,8 +105,8 @@ Each W row = one harness subtest asserting where every write lands (default vs c
 | W-24 | `docs/architecture/cache-writes.md` table, drift-checked by a test | M | - | closes MEM-01 |
 | W-B1 | video-thumbnail frame + Unix mpv IPC workspaces | P | `datadir.CreateCacheDir`; `TestVideoThumbnailerWorkspaceUsesSelectedCacheDirectory`; `TestMPVThumbnailSessionWorkspaceUsesSelectedCacheDirectory`; stale-sweep profile-isolation test | run 373 focused tests/CI; W-09 write-path harness remains open |
 | W-B2 | per-archive extraction workspace | P | `datadir.CreateCacheDir`; selected-cache + fail-closed + multiple-archive-through-flush + raw-fallback + cancellation cleanup tests | run 376 exact-head CI; bug hunt pending |
-| W-B3 | mountdav resume scratch workspace | P | `newResumeStoreInCache`; selected-cache placement/private mode + unavailable-volume rejection + pinned-root replacement + identity-safe close + final/intermediate deletion through pinned root + writable startup fail-closed regression | run 385: Static PASS; Windows fails because POSIX 0700 mode assertion was not guarded; platform guard added, rerun with batch 2/4 pending |
-| W-B4 | source-local staging next to source (service.go:478) | M | - | document trigger + size, test |
+| W-B3 | mountdav resume scratch workspace | P | `newResumeStoreInCache`; selected-cache placement/private mode + unavailable-volume rejection + pinned-root replacement + identity-safe close + final/intermediate deletion through pinned root + writable startup fail-closed regression; run 385 Tests/Static/Linux/Android/Browser/Bindings PASS | Windows failed only on POSIX 0700 mode assertion; guard added in `673607e`; exact-head validation pending |
+| W-B4 | source-local staging next to source (service.go:478) | P | `createTempWithFallback`; `stageUploadPart`; default MaxPartBytes 1,900 MiB; new default-source and custom-override tests + cache-storage docs | exact-head CI pending; bug hunt source-local fallback edges |
 | W-B5 | download temps next to destination | M | - | D + cancel test |
 | W-B6 | mpv IPC dir, daemon socket | M | - | allow-list with reason |
 

@@ -1288,3 +1288,12 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Fix: make the mountdav 0700 assertion conditional on non-Windows, matching mountscratch. Production creation still requests 0700 and uses root-relative directory chmod; no production behavior changed. The two pinned-root deletion regressions remain in place.
 - Exact next step: inspect remaining run 385 jobs; continue W-harness review (existing `backend/datadir/writepaths_test.go`, introduced before this session) and fix any red Windows test in the next batch. CI run 385 remains open; latest: Static PASS, Generated bindings PASS, Android PASS, Windows FAIL, Tests/race/browser/Linux/iOS/WebKit/darwin still in progress/queued.
 
+
+### 2026-12-09 16:04 UTC state
+
+- Head before this push: `673607e62972f373348dd45229df829ee7a847e4`; re-read DIRECTIVE/REVIEW, State GO and no newer reviewer DEFECT. AGENTS upload/data-safety, Commands/Verification, TESTING.md, service.go contract, limits.go and transfers-and-mounts.md re-read.
+- W-00 harness: mark T based on run 385 `48341846881` Tests/frontend PASS (`backend/datadir` ok), with existing `runWritePathScenario`, environment-isolated roots, before/after snapshots, category attribution, peak sampler, unknown-category collection, and default/custom/override-restoration self-tests.
+- W-B4 commit 2/4: added default desktop source-local encrypted-part staging test and custom-cache-precedence test. Docs now specify trigger (encrypted multipart + named source + no custom override + desktop), one-part-at-a-time lifetime and cleanup, max single staged file `MaxPartBytes` (1,900 MiB default), and fallback to selected cache for custom/mobile/unnamed/unwritable source cases.
+- W-B3 exact run 385 `48341846881`: Tests/frontend PASS (includes backend/mountdav and datadir), Static PASS, Linux PASS, Android PASS, Generated bindings PASS, Browser contracts PASS; Windows FAIL only on POSIX directory-mode assertion in old test; fixed test guard pushed as `673607e`. Race still in progress; Darwin/iOS/WebKit queued at last poll. This run is on `3c4e710`, not validation for `673607e`.
+- Exact next step: bug-hunt source-local fallback and max-size boundary; then continue W-01 small upload scenario. CI batch 2/4; no workflow triggered by this commit.
+

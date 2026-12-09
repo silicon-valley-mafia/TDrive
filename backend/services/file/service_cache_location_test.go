@@ -1,6 +1,8 @@
 package file
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -309,3 +311,118 @@ func TestDiscardStagedTempRemovesFileWhenCacheIsValid(t *testing.T) {
 		t.Fatalf("staged file still exists after safe cleanup: %v", err)
 	}
 }
+
+func TestStageUploadPartUsesSourceDirectoryByDefault(t *testing.T) {
+	if runtime.GOOS == "android" || runtime.GOOS == "ios" {
+		t.Skip("mobile upload staging must stay in app-private cache storage")
+	}
+	datadir.Set("")
+	datadir.SetCache("")
+	t.Cleanup(func() {
+		datadir.Set("")
+		datadir.SetCache("")
+	})
+
+	sourceDir := filepath.Join(t.TempDir(), "external-volume")
+	if err := os.Mkdir(sourceDir, 0o700); err != nil {
+		t.Fatalf("create source directory: %v", err)
+	}
+	source, err := os.CreateTemp(sourceDir, "source-*")
+	if err != nil {
+		t.Fatalf("create named upload source: %v", err)
+	}
+	defer source.Close()
+
+	stagingDir := uploadSourceTempDir(source)
+	if filepath.Clean(stagingDir) != filepath.Clean(sourceDir) {
+		t.Fatalf("upload staging directory = %q, want source parent %q", stagingDir, sourceDir)
+	}
+	payload := []byte("one encrypted multipart part")
+	staged, err := stageUploadPart(context.Background(), stagingDir, bytes.NewReader(payload), int64(len(payload)))
+	if err != nil {
+		t.Fatalf("stage encrypted upload part: %v", err)
+	}
+	stagedPath := staged.Name()
+	if got := filepath.Clean(filepath.Dir(stagedPath)); got != filepath.Clean(sourceDir) {
+		_ = discardStagedTemp(staged)
+		t.Fatalf("staged part directory = %q, want source directory %q", got, sourceDir)
+	}
+	info, err := staged.Stat()
+	if err != nil {
+		_ = discardStagedTemp(staged)
+		t.Fatalf("stat staged part: %v", err)
+	}
+	if info.Size() != int64(len(payload)) {
+		_ = discardStagedTemp(staged)
+		t.Fatalf("staged part size = %d, want %d", info.Size(), len(payload))
+	}
+	got, err := io.ReadAll(staged)
+	if err != nil || !bytes.Equal(got, payload) {
+		_ = discardStagedTemp(staged)
+		t.Fatalf("staged part bytes = %q, err=%v; want %q", got, err, payload)
+	}
+	if err := discardStagedTemp(staged); err != nil {
+		t.Fatalf("remove source-local staged part: %v", err)
+	}
+	if _, err := os.Lstat(stagedPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("source-local staged part remains after send cleanup: %v", err)
+	}
+	entries, err := os.ReadDir(sourceDir)
+	if err != nil {
+		t.Fatalf("read source directory: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Name() != filepath.Base(source.Name()) {
+		t.Fatalf("source directory after staged-part cleanup = %v, want only original source", entries)
+	}
+}
+
+func TestStageUploadPartUsesConfiguredCacheInsteadOfSourceDirectory(t *testing.T) {
+	datadir.Set("")
+	cacheBase := t.TempDir()
+	datadir.SetCache(cacheBase)
+	t.Cleanup(func() {
+		datadir.Set("")
+		datadir.SetCache("")
+	})
+
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve selected cache directory: %v", err)
+	}
+	sourceDir := t.TempDir()
+	source, err := os.CreateTemp(sourceDir, "source-*")
+	if err != nil {
+		t.Fatalf("create named upload source: %v", err)
+	}
+	defer source.Close()
+
+	payload := []byte("one encrypted multipart part")
+	staged, err := stageUploadPart(context.Background(), uploadSourceTempDir(source), bytes.NewReader(payload), int64(len(payload)))
+	if err != nil {
+		t.Fatalf("stage encrypted upload part: %v", err)
+	}
+	stagedPath := staged.Name()
+	if got := filepath.Clean(filepath.Dir(stagedPath)); got != filepath.Clean(cacheDir) {
+		_ = discardStagedTemp(staged)
+		t.Fatalf("staged part directory = %q, want selected cache %q", got, cacheDir)
+	}
+	info, err := staged.Stat()
+	if err != nil || info.Size() != int64(len(payload)) {
+		_ = discardStagedTemp(staged)
+		t.Fatalf("staged part info = %v, err=%v; want size %d", info, err, len(payload))
+	}
+	if err := discardStagedTemp(staged); err != nil {
+		t.Fatalf("remove cache-staged upload part: %v", err)
+	}
+	if _, err := os.Lstat(stagedPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("cache-staged upload part remains after cleanup: %v", err)
+	}
+	entries, err := os.ReadDir(sourceDir)
+	if err != nil {
+		t.Fatalf("read source directory: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Name() != filepath.Base(source.Name()) {
+		t.Fatalf("custom cache override still wrote beside source: %v", entries)
+	}
+}
+

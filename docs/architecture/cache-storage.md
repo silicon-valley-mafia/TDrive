@@ -25,6 +25,19 @@ download files that sit beside the user's selected destination remain there so
 download replacement stays atomic. Durable upload/recovery staging remains in
 persistent application storage.
 
+Encrypted multipart upload has one deliberate source-local exception. On desktop,
+when no custom cache override is configured and the seekable source has a local
+filename, each encrypted part is staged in a `.tdrive-upload-part-*` file beside
+that source. This avoids filling the system temporary volume when the source is
+on another filesystem. The path is used only by the encrypted multipart branch;
+ordinary single-document uploads and unencrypted multipart uploads do not create
+these staged-part files. Parts are staged and sent serially, then removed after
+each send or on failure/cancellation. The maximum staged file is one stored part:
+`MaxPartBytes` (default 1,900 MiB, approximately 1.855 GiB), or the service's
+smaller configured test/runtime override. A selected custom cache always takes
+precedence; unnamed sources, unavailable source directories and Android/iOS use
+the selected TDrive cache instead.
+
 ## Selecting a location
 
 On desktop, **Settings → Storage** exposes **Cache location**. The native
