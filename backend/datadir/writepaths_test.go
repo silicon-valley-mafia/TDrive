@@ -916,3 +916,169 @@ func TestWritePathHarnessLowMemoryUploadDoesNotSpill(t *testing.T) {
 	}
 }
 
+type writePathCancelingTelegram struct {
+	*tgclient.Fake
+	cancel          context.CancelFunc
+	cancelAtPercent int64
+}
+
+func (client *writePathCancelingTelegram) sendUntilCanceled(
+	ctx context.Context,
+	peer tgclient.InputPeer,
+	source io.Reader,
+	name, caption string,
+	totalSize int64,
+	onProgress func(sent, total int64),
+	send func(io.Reader) (tgclient.SendFileResult, error),
+) (tgclient.SendFileResult, error) {
+	if client.cancelAtPercent <= 0 {
+		client.cancel()
+		return tgclient.SendFileResult{}, context.Canceled
+	}
+	targetBytes := (totalSize*client.cancelAtPercent + 99) / 100
+	var body bytes.Buffer
+	buffer := make([]byte, 32*1024)
+	var sent int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return tgclient.SendFileResult{}, err
+		}
+		n, readErr := source.Read(buffer)
+		if n > 0 {
+			_, _ = body.Write(buffer[:n])
+			sent += int64(n)
+			if onProgress != nil {
+				onProgress(sent, totalSize)
+			}
+			if sent >= targetBytes {
+				client.cancel()
+				return tgclient.SendFileResult{}, context.Canceled
+			}
+		}
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return tgclient.SendFileResult{}, readErr
+		}
+	}
+	return send(bytes.NewReader(body.Bytes()))
+}
+
+func (client *writePathCancelingTelegram) SendFile(
+	ctx context.Context,
+	peer tgclient.InputPeer,
+	source io.Reader,
+	name, caption string,
+	totalSize int64,
+	onProgress func(sent, total int64),
+) (tgclient.SendFileResult, error) {
+	return client.sendUntilCanceled(ctx, peer, source, name, caption, totalSize, onProgress,
+		func(body io.Reader) (tgclient.SendFileResult, error) {
+			return client.Fake.SendFile(ctx, peer, body, name, caption, totalSize, nil)
+		})
+}
+
+func (client *writePathCancelingTelegram) SendFileWithRandomID(
+	ctx context.Context,
+	peer tgclient.InputPeer,
+	source io.Reader,
+	name, caption string,
+	totalSize int64,
+	onProgress func(sent, total int64),
+	randomID int64,
+) (tgclient.SendFileResult, error) {
+	return client.sendUntilCanceled(ctx, peer, source, name, caption, totalSize, onProgress,
+		func(body io.Reader) (tgclient.SendFileResult, error) {
+			return client.Fake.SendFileWithRandomID(ctx, peer, body, name, caption, totalSize, nil, randomID)
+		})
+}
+
+func TestWritePathHarnessCanceledEncryptedUploadCleansCiphertextTemp(t *testing.T) {
+	sourcePath := filepath.Join(t.TempDir(), "canceled-encrypted-upload.bin")
+	payload := bytes.Repeat([]byte("c"), (2<<16)+5)
+	if err := os.WriteFile(sourcePath, payload, 0o600); err != nil {
+		t.Fatalf("create cancellation upload source: %v", err)
+	}
+	chunks := int64(len(payload))/(64*1024) + 1
+	wantCipherBytes := int64(50+len(payload)) + 16*chunks
+
+	for _, cacheCase := range []struct {
+		name   string
+		custom bool
+	}{
+		{name: "default cache"},
+		{name: "custom cache", custom: true},
+	} {
+		for _, percent := range []int64{0, 50, 99} {
+			t.Run(fmt.Sprintf("%s/%d-percent", cacheCase.name, percent), func(t *testing.T) {
+				selectedCache := ""
+				report, err := runWritePathScenario(t, cacheCase.custom, func(h *writePathHarness) error {
+					selectedCache = h.selectedCache
+					service := newWritePathUploadService(t)
+					fake := service.TG.(*tgclient.Fake)
+					ctx, cancel := context.WithCancel(context.Background())
+					defer cancel()
+					service.TG = &writePathCancelingTelegram{
+						Fake: fake, cancel: cancel, cancelAtPercent: percent,
+					}
+					service.RequireEncryptionKey = func(encrypted bool) ([]byte, error) {
+						if !encrypted {
+							return nil, nil
+						}
+						return bytes.Repeat([]byte{0x61}, 32), nil
+					}
+					service.MasterKeyForUpload = func(_ int64, encrypted bool) ([]byte, error) {
+						if !encrypted {
+							return nil, nil
+						}
+						return bytes.Repeat([]byte{0x61}, 32), nil
+					}
+
+					uploaded, err := service.Upload(
+						ctx,
+						writePathUploadChannelID,
+						[]string{sourcePath},
+						[]string{""},
+						true,
+					)
+					if !errors.Is(err, context.Canceled) {
+						return fmt.Errorf("encrypted upload error = %v, want context.Canceled", err)
+					}
+					if len(uploaded) != 0 {
+						return fmt.Errorf("canceled encrypted upload returned metadata: %+v", uploaded)
+					}
+					if accepted := len(fake.SentFiles()); accepted != 0 {
+						return fmt.Errorf("fake Telegram accepted %d files before cancellation", accepted)
+					}
+					return nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(report.unknown) != 0 {
+					t.Fatalf("unclassified cancellation writes: %v", report.unknown)
+				}
+				if len(report.deltas) != 0 {
+					t.Fatalf("encrypted ciphertext temp remains after %d%% cancellation: %+v", percent, report.deltas)
+				}
+				if len(report.removed) != 0 {
+					t.Fatalf("canceled upload removed pre-existing files: %+v", report.removed)
+				}
+				if len(report.events) != 1 {
+					t.Fatalf("canceled encrypted upload events = %d, want one ciphertext temp: %+v", len(report.events), report.events)
+				}
+				event := report.events[0]
+				if event.component != "upload-ciphertext" || event.category != "upload-ciphertext" ||
+					event.storage != "tdrive_cache" ||
+					filepath.Clean(event.cacheDir) != filepath.Clean(selectedCache) ||
+					event.bytes != wantCipherBytes ||
+					report.peakBytes["upload-ciphertext"] != wantCipherBytes {
+					t.Fatalf("canceled ciphertext event = %+v, peak=%d; want cache=%q bytes=%d",
+						event, report.peakBytes["upload-ciphertext"], selectedCache, wantCipherBytes)
+				}
+			})
+		}
+	}
+}
+

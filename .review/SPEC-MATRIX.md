@@ -83,7 +83,7 @@ Each W row = one harness subtest asserting where every write lands (default vs c
 | W-02 | multi-part upload | P | `backend/datadir/writepaths_test.go`; `TestWritePathHarnessMeasuresMultipartUploadDefaultAndCustom` uses `Service.Upload`, verifies four durable part sizes via `projection.MultipartParts`, and checks no cache/temp writes under default and custom roots | exact-head CI pending |
 | W-03 | encrypted vs plain upload (ciphertext temp only in cache root) | P | `TestWritePathHarnessMeasuresEncryptedAndPlainUploadDefaultAndCustom`; plaintext writes no temp; encrypted single-part writes one `upload-ciphertext` temp in the selected default/custom cache, event bytes match TDE1 size and are removed after send | exact-head CI pending |
 | W-04 | upload under Low memory profile: no extra spill files | P | `TestWritePathHarnessLowMemoryUploadDoesNotSpill`; applies desktop `ModeLow` at 256 MiB/70% transient budget and runs 1 MiB multipart `Service.Upload` under default + custom cache, asserting exact parts and zero scratch writes | exact-head CI pending |
-| W-05 | upload cancelled at 0/50/99% - nothing left | M | - | - |
+| W-05 | upload cancelled at 0/50/99% - nothing left | P | `TestWritePathHarnessCanceledEncryptedUploadCleansCiphertextTemp`; default/custom cache x 0/50/99% encrypted-send cancellation; confirms selected-cache ciphertext temp byte count/event and no residual files or accepted Telegram messages | exact-head CI pending |
 | W-06 | upload failing on Telegram side - nothing left | M | - | - |
 | W-07 | download file / encrypted file / folder (+ cancel leaves no .tdrive-download-*) | M | - | W-B5 |
 | W-08 | image preview + video range cache | M | - | - |

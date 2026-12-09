@@ -1355,3 +1355,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Run 388 `48345813216` on `c979884`: Tests/frontend, Static, Browser, Generated bindings, Android, Windows PASS; Linux, targeted race, Darwin, WebKit, iOS and Windows Store cancelled when the next head triggered. Run 389 `48347480564` is active on `c44a359e`; its exact-head outcome is not yet known.
 - Exact next step: continue W-05 cancellation cleanup scenarios, then fill the next three `[skip ci]` commits before the next CI trigger. W-01..W-04 remain P until run 389/new exact-head tests validate them.
 
+
+### 2026-12-09 16:24 UTC state
+
+- Head before this push: `77fe7faa73f8e134ff8e714c26dd23003b1c7220`; re-read DIRECTIVE/REVIEW, State GO and no new DEFECT; AGENTS Commands/Verification + TESTING.md reviewed.
+- W-05 batch commit 2/4 adds encrypted-upload cancellation cases at 0/50/99% under default and custom cache. The test-only idempotent fake sender cancels during ciphertext send without accepting a message; assertions verify the cache path, TDE1 bytes, no accepted Telegram messages, and no residual scratch files.
+- Run 389 `48347480564` is active on `c44a359e`; Static PASS, Generated bindings PASS; Tests/frontend, race, Browser, Android, Linux and Windows still running at last poll; Darwin/iOS/WebKit queued. This test is unexecuted pending next CI batch.
+- Exact next step: inspect source cleanup and cancellation semantics once more; add W-06 Telegram failure cleanup then W-07 destination-local download disposition/test within this batch. No production code changed.
+
