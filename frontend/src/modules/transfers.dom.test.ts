@@ -1859,6 +1859,7 @@ describe('browser drop and paste imports', () => {
     });
 
     it('uploads dropped File bytes through the shared upload queue and Activity row', async () => {
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
         const file = new File(['photo'], 'browser-photo.png', { type: 'image/png' });
         const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
         const before = get(uploadActivities).length;
@@ -1879,6 +1880,7 @@ describe('browser drop and paste imports', () => {
     });
 
     it('queues two browser drops captured close together without losing the second batch', async () => {
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
         const first = new File(['first'], 'first.png', { type: 'image/png' });
         const second = new File(['second'], 'second.png', { type: 'image/png' });
 
@@ -1917,6 +1919,7 @@ describe('browser drop and paste imports', () => {
     });
 
     it('uses the bounded browser staging path for a valid pasted image data URL', async () => {
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
         mocks.inspectBrowserDataURI.mockReturnValueOnce({ name: 'clipboard-image.png', size: 5 });
         const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
         const before = get(uploadActivities).length;
@@ -1961,6 +1964,7 @@ describe('browser drop and paste imports', () => {
     });
 
     it('reports a staging failure as a failed browser import and still releases its batch', async () => {
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
         const file = new File(['photo'], 'disk-full.png', { type: 'image/png' });
         mocks.importBrowserFile.mockRejectedValueOnce(new mocks.BrowserFileImportError('staging', 'disk full'));
         const { uploadActivities } = await import('../ui/notifications/upload-activity-store');

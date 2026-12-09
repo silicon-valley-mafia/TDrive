@@ -2025,6 +2025,16 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Open questions: no C-U3-7 policy questions; physical cache staging interpretation remains as implemented (retained source references, no duplicate in-memory payload); WKWebView/WebKitGTK non-file delivery is still unverified.
 - `AGENTS.md` Upload/retry task row, Commands and generated files, Verification, TESTING.md and transfers-and-mounts guide checked. Reviewer directive remains State: GO.
 
+### 2026-12-09 14:46 UTC state
+
+- Branch `feature/url-import`; code head before this push `3d356ab3614754589de5ac206322b1f0b1078f51`. This is code commit 2/4 since the latest CI run on `a788c61`; this push is `[skip ci]`.
+- CI run `48326924551` on `a788c61`: frontend typecheck/lint passed; Vitest ran 2,536 tests (2,532 passed, 4 failed, plus 4 unhandled errors). All four failures were legacy tests that assumed pre-change immediate mode: dropped File upload, two close-together File drops, data-URI paste, and File staging-failure handling. The data-URI review path also threw because the old mock did not return a stage promise. Fix in this push: those four tests set the persisted mode to `immediate` explicitly; review-default tests continue to use the default. Frontend build/Go tests/vet skipped after Vitest failure.
+- Completed jobs at last poll: Generated bindings, Static/vulnerability and Android passed. Windows, Linux, Browser and targeted race were still in progress; Darwin/iOS/WebKit queued.
+- Exact next step: inspect the updated transfer DOM test diff, continue the mixed review/source-lifecycle audit, then use further `[skip ci]` code commits until code commit 4/4 for this window.
+- Open questions: no C-U3-7 policy questions; staged File/dataURI sources remain references until confirm/cancel, without duplicate payload copies. Manual WKWebView/WebKitGTK non-file delivery remains unverified.
+- `AGENTS.md` Upload/retry task row, Commands and generated files, Verification, TESTING.md and transfers-and-mounts guide checked; directive GO.
+
+
 ### 2026-12-09 14:44 UTC state
 
 - Branch `feature/url-import`; current remote head before this code change `779f9d501481fa48436335de2aba72786616ef26`. This is code commit 1/4 in the next four-code-commit window and is explicitly `[skip ci]`.
