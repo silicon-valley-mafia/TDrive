@@ -1280,3 +1280,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - This code commit is the 4th in the W-B3 budget batch and intentionally has NO `[skip ci]`, triggering exact-head run 381. Local Go tests/gofmt unavailable in the Git-only workflow; static, Go, race and platform CI are the verifier. No generated bindings changed.
 - Exact next step: inspect run 381 on this exact head; verify Tests/frontend, Static/vulnerability (including gofmt), targeted race, and Windows/Linux mountdav native tests. Fix any failures before leaving W-B3 or moving to W-B4. Last CI: run 380 `48326956520` (W-B2 head) - Tests/frontend, Static, bindings, browser/WebKit, Windows/Darwin/Android and targeted race PASS; Linux AppImage smoke failed on external Ubuntu security mirror 404 for dbus packages; iOS cancelled; Windows Store skipped.
 
+
+### 2026-12-09 15:59 UTC state
+
+- Head before this push: `3c4e710239779d4cc3a289539e408865cead9377`; reviewer files re-read; DIRECTIVE remains GO, no new DEFECT. AGENTS Commands/Verification and TESTING.md re-read.
+- W-B3 batch 2/4 (first code commit): run 385 `48341846881` on `3c4e710` exposed one Windows-only test failure: `TestResumeStoreInCacheUsesSelectedCacheRootAndCleansOnClose` observed mode 0777 rather than POSIX 0700. Static/vulnerability, Generated bindings and Android jobs passed; Windows job failed. Existing `backend/mountscratch/store_test.go` already guards this POSIX-mode assertion on Windows because that platform does not report Unix permission bits.
+- Fix: make the mountdav 0700 assertion conditional on non-Windows, matching mountscratch. Production creation still requests 0700 and uses root-relative directory chmod; no production behavior changed. The two pinned-root deletion regressions remain in place.
+- Exact next step: inspect remaining run 385 jobs; continue W-harness review (existing `backend/datadir/writepaths_test.go`, introduced before this session) and fix any red Windows test in the next batch. CI run 385 remains open; latest: Static PASS, Generated bindings PASS, Android PASS, Windows FAIL, Tests/race/browser/Linux/iOS/WebKit/darwin still in progress/queued.
+

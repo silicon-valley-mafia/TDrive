@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -299,8 +300,10 @@ func TestResumeStoreInCacheUsesSelectedCacheRootAndCleansOnClose(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat resume root: %v", err)
 	}
-	if got := info.Mode().Perm(); got != 0o700 {
-		t.Fatalf("resume root mode = %04o, want 0700", got)
+	if runtime.GOOS != "windows" {
+		if got := info.Mode().Perm(); got != 0o700 {
+			t.Fatalf("resume root mode = %04o, want 0700", got)
+		}
 	}
 	file, err := store.scratch.CreateExclusive("probe.resume", os.O_RDWR)
 	if err != nil {
