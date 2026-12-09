@@ -1363,6 +1363,22 @@ describe('URL import item cancellation and upload event identity', () => {
         index: 0, name: 'one.mp4', message: 'upload canceled', code: 'canceled', retryable: false,
     };
 
+    it('keeps URL progress subscribed until the runtime event flush completes', async () => {
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        mocks.openURLImportModal.mockResolvedValueOnce([items[0]]);
+        app.FlushEvents.mockImplementationOnce(async (token: string) => {
+            handlers.get('url_import_progress')?.(50, 100);
+            handlers.get('events_flushed')?.(token);
+        });
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(get(uploadActivities)[0]?.status).toBe('done'));
+
+        const updates = mocks.updateTransferProgress.mock.calls.map(([payload]) => payload as { bytes?: number });
+        expect(updates.some((update) => update.bytes === 50)).toBe(true);
+    });
+
     it('warns without adding an Activity when the waiting URL queue is full', async () => {
         let finishFirst = (_result: unknown) => {};
         const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
