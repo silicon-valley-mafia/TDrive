@@ -1339,3 +1339,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - `writePathEvent` now preserves the logged `cache_dir` (including quoted paths with spaces) so the location is asserted, not inferred from the component label. This is test-only; no production code or bindings changed. Commit carries `[skip ci]`.
 - Exact next step: inspect run 388 Tests/Static for W-01/W-02, then add W-04 Low-memory upload no-spill scenario as code commit 4/4 without `[skip ci]` to trigger batch CI.
 
+
+### 2026-12-09 16:18 UTC state
+
+- Head before this push: `c389c08a7da9e1477d3bd92087e35e748fe8768c`; DIRECTIVE/REVIEW re-read: GO, no new DEFECT.
+- W-04 batch commit 4/4 adds `TestWritePathHarnessLowMemoryUploadDoesNotSpill`: uses the actual desktop Low preset calculated from fixed 8 GiB RAM (256 MiB effective, 70% transient budget), restores both global limits after each scenario, and uploads a 1 MiB multipart source with default/custom cache. It verifies part boundaries and no temp/cache write events or residual/unknown files.
+- Batch commit sequence: `44c0630` W-02 multipart scenario; `b09bce1` correct 13-byte fixture/part boundary; `c389c08` W-03 encrypted/plain cache-location+TDE1 byte tests; this is the 4th code commit and has no `[skip ci]`, triggering exact-head CI. No production code or generated bindings changed.
+- Run 388 `48345813216` on W-01 head `c979884`: Static PASS; Generated bindings and Android PASS; Tests/frontend, Browser, Linux, Windows and race in progress; Darwin/iOS/WebKit queued at last poll. New run must validate W-01 through W-04 plus the W-B3 Windows guard.
+

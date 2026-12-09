@@ -13,11 +13,13 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"runtime/debug"
 	"sync"
 	"testing"
 	"time"
 
 	"TDrive/backend/datadir"
+	"TDrive/backend/memorylimit"
 	"TDrive/backend/projection"
 	filesvc "TDrive/backend/services/file"
 	"TDrive/backend/tgclient"
@@ -809,6 +811,108 @@ func TestWritePathHarnessMeasuresEncryptedAndPlainUploadDefaultAndCustom(t *test
 				}
 			})
 		}
+	}
+}
+
+func TestWritePathHarnessLowMemoryUploadDoesNotSpill(t *testing.T) {
+	sourcePath := filepath.Join(t.TempDir(), "low-memory-upload.bin")
+	payload := bytes.Repeat([]byte("m"), (1<<20)+23)
+	if err := os.WriteFile(sourcePath, payload, 0o600); err != nil {
+		t.Fatalf("create low-memory upload source: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		custom bool
+	}{
+		{name: "default cache"},
+		{name: "custom cache", custom: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			report, err := runWritePathScenario(t, tc.custom, func(*writePathHarness) error {
+				previousGoLimit := debug.SetMemoryLimit(-1)
+				previousBudgetLimit := memorylimit.ProcessBudget().Limit()
+				defer func() {
+					debug.SetMemoryLimit(previousGoLimit)
+					memorylimit.ProcessBudget().SetLimit(previousBudgetLimit)
+				}()
+
+				low, err := memorylimit.Calculate(
+					memorylimit.Preference{Mode: memorylimit.ModeLow},
+					8*1024*memorylimit.MiB,
+					false,
+				)
+				if err != nil {
+					return fmt.Errorf("calculate desktop Low memory profile: %w", err)
+				}
+				if low.EffectiveMiB != 256 {
+					return fmt.Errorf("Low profile effective limit = %d MiB, want 256 MiB", low.EffectiveMiB)
+				}
+				memorylimit.Apply(low)
+				actualGoLimit := debug.SetMemoryLimit(-1)
+				debug.SetMemoryLimit(actualGoLimit)
+				wantGoLimit := int64(low.EffectiveMiB * memorylimit.MiB)
+				if actualGoLimit != wantGoLimit {
+					return fmt.Errorf("Go soft memory limit = %d, want %d", actualGoLimit, wantGoLimit)
+				}
+				wantBudget := wantGoLimit * 70 / 100
+				if got := memorylimit.ProcessBudget().Limit(); got != uint64(wantBudget) {
+					return fmt.Errorf("transient budget = %d, want 70%% Low-profile budget %d", got, wantBudget)
+				}
+
+				service := newWritePathUploadService(t)
+				service.MaxUploadBytes = 128 << 10
+				uploaded, err := service.Upload(
+					context.Background(),
+					writePathUploadChannelID,
+					[]string{sourcePath},
+					[]string{""},
+					false,
+				)
+				if err != nil {
+					return fmt.Errorf("upload under Low memory profile: %w", err)
+				}
+				if len(uploaded) != 1 || uploaded[0].Size != int64(len(payload)) {
+					return fmt.Errorf("uploaded metadata = %+v; want one %d-byte file", uploaded, len(payload))
+				}
+				parts, err := projection.MultipartParts(service.DB, writePathUploadChannelID, int64(uploaded[0].MsgID))
+				if err != nil {
+					return fmt.Errorf("resolve Low-profile multipart parts: %w", err)
+				}
+				const partBytes int64 = 128 << 10
+				wantParts := int((int64(len(payload)) + partBytes - 1) / partBytes)
+				if len(parts) != wantParts {
+					return fmt.Errorf("Low-profile multipart parts = %d, want %d", len(parts), wantParts)
+				}
+				var total int64
+				for i, part := range parts {
+					want := min(partBytes, int64(len(payload))-int64(i)*partBytes)
+					if part.Size != want {
+						return fmt.Errorf("Low-profile part %d size = %d, want %d", i, part.Size, want)
+					}
+					total += part.Size
+				}
+				if total != int64(len(payload)) {
+					return fmt.Errorf("Low-profile stored bytes = %d, want %d", total, len(payload))
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(report.unknown) != 0 {
+				t.Fatalf("unclassified write paths: %v", report.unknown)
+			}
+			if len(report.deltas) != 0 {
+				t.Fatalf("Low-profile upload left temporary/cache files: %+v", report.deltas)
+			}
+			if len(report.removed) != 0 {
+				t.Fatalf("Low-profile upload removed pre-existing files: %+v", report.removed)
+			}
+			if len(report.events) != 0 {
+				t.Fatalf("Low-profile plaintext upload emitted staging/cache write events: %+v", report.events)
+			}
+		})
 	}
 }
 
