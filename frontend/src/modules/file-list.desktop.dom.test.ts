@@ -236,6 +236,7 @@ describe('dragging a row', () => {
             { types: ['Files'], values: {} },
             { types: ['text/uri-list'], values: { 'text/uri-list': 'https://cdn.test/lecture.mp4' } },
             { types: ['text/plain'], values: { 'text/plain': 'https://cdn.test/notes.pdf' } },
+            { types: ['text/plain'], values: { 'text/plain': 'tdrive-move' } },
         ];
         for (const payload of payloads) dragWithPayload(folder, 'dragover', payload.types, payload.values);
         expect(dragDrop.canDropOnFolder).not.toHaveBeenCalled();
@@ -635,14 +636,18 @@ it('does not consume external File drops on folder rows when internal drag state
     const bubbledDrop = vi.fn();
     window.addEventListener('drop', bubbledDrop);
     try {
-        const dropped = dragWithPayload(folder, 'drop', ['Files', 'text/plain'], {
-            'text/plain': 'https://cdn.test/preview.png',
-        });
+        const payloads = [
+            { types: ['Files', 'text/plain'], values: { 'text/plain': 'https://cdn.test/preview.png' } },
+            { types: ['Files'], values: {} },
+        ];
+        for (const payload of payloads) {
+            const dropped = dragWithPayload(folder, 'drop', payload.types, payload.values);
+            expect(dropped.defaultPrevented).toBe(false);
+        }
 
-        expect(dropped.defaultPrevented).toBe(false);
         expect(dragDrop.canDropOnFolder).not.toHaveBeenCalled();
         expect(dragDrop.performDropMove).not.toHaveBeenCalled();
-        expect(bubbledDrop).toHaveBeenCalledOnce();
+        expect(bubbledDrop).toHaveBeenCalledTimes(2);
     } finally {
         window.removeEventListener('drop', bubbledDrop);
     }
