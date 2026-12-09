@@ -71,24 +71,30 @@ func Set(dir string) {
 	mu.Unlock()
 }
 
-// canonicalCacheBase gives every cache selection the same stable path spelling
-// across process-local overrides and persisted preference reloads. Resolving
-// the longest existing prefix also handles a missing final component without
-// creating it. If resolution fails, retain an absolute cleaned spelling so the
-// normal cache-open and volume-validation path can report the underlying error.
+// canonicalCacheBase gives every real cache directory a stable path spelling
+// across process-local overrides and persisted preference reloads. Existing
+// symlinks and non-directories retain their original spelling so CacheDir's
+// fail-closed validation can reject them. Missing paths resolve their longest
+// existing prefix without creating the missing component.
 func canonicalCacheBase(base string) string {
 	if base == "" {
 		return ""
 	}
-	canonical, err := resolveExistingPath(base)
+	absolute, err := filepath.Abs(base)
+	if err != nil {
+		return filepath.Clean(base)
+	}
+	absolute = filepath.Clean(absolute)
+	if info, err := os.Lstat(absolute); err == nil {
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			return absolute
+		}
+	}
+	canonical, err := resolveExistingPath(absolute)
 	if err == nil {
 		return canonical
 	}
-	absolute, err := filepath.Abs(base)
-	if err == nil {
-		return filepath.Clean(absolute)
-	}
-	return filepath.Clean(base)
+	return absolute
 }
 
 // SetCache overrides the base CacheDir builds on, replacing the

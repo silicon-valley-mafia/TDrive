@@ -163,9 +163,16 @@ func runWritePathScenario(t *testing.T, custom bool, scenario func(*writePathHar
 			return writePathReport{}, fmt.Errorf("resolve selected custom cache: %w", err)
 		}
 	}
+	customCacheRoot := customBase
+	if custom {
+		// SetCache canonicalizes the active base. Snapshot the same directory
+		// once, while retaining customBase below as the original caller spelling
+		// for restart/alias regression cases.
+		customCacheRoot = selectedCache
+	}
 	roots = append(roots,
 		writePathRoot{name: "default-cache", path: defaultCache},
-		writePathRoot{name: "custom-cache", path: customBase},
+		writePathRoot{name: "custom-cache", path: customCacheRoot},
 		writePathRoot{name: "selected-cache", path: selectedCache},
 		writePathRoot{name: "persistent-data", path: dataDir},
 		writePathRoot{name: "os-temp", path: os.TempDir()},
