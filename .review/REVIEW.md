@@ -693,3 +693,15 @@ Red on Linux, Windows, Tests and race alike (all in `backend/datadir/writepaths_
 4. `TestWritePathHarnessWebDAVPutAndMountStagingUseSelectedCache` :3308 — failed PUT returns 503, test wants 500. Check which status the WebDAV handler is specified to give for this failure (503 = transient/retry for clients like Windows WebDAV; 500 = permanent). Don't just flip the test to match.
 
 W-23 (Windows 8.3, `3279522`): still NOT validated. The Windows job stops at "Run native cache, auth logout, and media workspace tests" (the datadir failures above), so the later step that runs `backend/updater` and `backend/services/file` never ran. Fix the harness reds and confirm both `TestDefaultCacheDirUsesCentralCacheResolver` and `TestCreateTempWithFallbackUsesConfiguredCacheRoot` show PASS in the Windows log.
+
+## 2026-12-09 21:15 UTC — CI on `71712ad` (run 48405066064): 3 of 4 harness reds fixed; the thumbnail one is a PARSER bug in the harness
+
+Good: encrypted-download, folder-download and WebDAV harness tests no longer fail.
+
+Still red (Linux + Windows): `TestWritePathHarnessFailedVideoThumbnailRemovesPartialFrameAndWorkspace` :2680. The event prints `cacheDir:/tmp/.../xdg-cache/TDrive error_class=operation_failed error_typ...` — the extra attributes are INSIDE `cacheDir`.
+
+Cause: `parseWritePathEvents` (writepaths_test.go:292-303). For an unquoted `cache_dir=` value it sets `cacheDir = raw`, i.e. the whole rest of the log line. That worked only while `cache_dir` was the last attribute; the failure log line appends `error_class=` / `error_type=` after it, so `filepath.Clean(event.cacheDir) != filepath.Clean(selectedCache)`.
+
+Fix (test-only): for the unquoted case take the value up to the first space (`if i := strings.IndexByte(raw, ' '); i >= 0 { raw = raw[:i] }`). slog's text handler quotes any value containing a space, so an unquoted value never contains one; the quoted branch already uses `strconv.QuotedPrefix`. Add a one-line parser case with a trailing attribute after `cache_dir` so this can't regress.
+
+After that the Windows job should reach the later step — please confirm W-23's `TestDefaultCacheDirUsesCentralCacheResolver` and `TestCreateTempWithFallbackUsesConfiguredCacheRoot` show PASS in the Windows log.
