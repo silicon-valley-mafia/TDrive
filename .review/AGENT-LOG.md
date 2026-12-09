@@ -855,3 +855,14 @@ Run URL: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48255519885
 - Open question: whether a non-identical junction spelling of the exact same active cache should be accepted; current validation rejects alias-based overlaps unless the canonical base string is identical.
 - Last CI: run `48270779018` on `151143f` — Go/frontend PASS, targeted race PASS, static/vulnerability PASS, generated bindings PASS, browser contracts PASS, Android PASS, Wails Linux PASS, Wails Windows PASS; WebKit/iOS/darwin still queued at the last poll.
 - AGENTS.md checked: Read by task; Where code belongs; Architecture and data safety; Commands and generated files; Verification.
+
+
+### 2026-12-09 09:45 UTC state
+
+- Head SHA: `f8bddb44b5edd082418d0f34738b937869961785`; code item D-R4-1 committed. Run `48273784230` / job batch 347 is pending on this exact head.
+- Item: D-R4-1, validate and clean up cache roots without overlapping the active custom cache.
+- Done: nested and ancestor overlap checks; exact same base stays valid; cleanup retains unsafe overlapping journal records; regression tests and architecture note committed.
+- Left: run 347 verification before marking CL-10 T; D-R4-2 unreachable-volume retry semantics; D-R4-3 formatting gate; D-R4-4 budget waiter after limit decrease; then remaining V/X/A/C matrix rows.
+- Exact next step: inspect `removePendingCacheTree` and its errors, then make an offline-volume regression that runs cleanup six times and verifies marker/staging/root discovery after remount.
+- Last CI: run `48270779018` on `151143f` — Go/frontend, race, static, bindings, browser, Android, Linux and Windows PASS; WebKit/iOS/macOS cancelled by run 347. Run 347 `48273784230` pending.
+- Matrix: CL-10 remains P until the new nested-cache regression passes on CI.
