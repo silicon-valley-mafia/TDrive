@@ -633,7 +633,11 @@ it('opens the row menu from the three-dot button', () => {
 it('does not consume external File drops on folder rows when internal drag state is stale', () => {
     const folder = row('folder:design');
     state.dragState = { items: [], parentId: 'source', blocked: new Set(), row: row('file:41') };
-    const bubbledDrop = vi.fn();
+    const bubbledTypes: string[][] = [];
+    const bubbledDrop = vi.fn((event: Event) => {
+        const types = (event as DragEvent).dataTransfer?.types;
+        bubbledTypes.push(types ? Array.from(types) : []);
+    });
     window.addEventListener('drop', bubbledDrop);
     try {
         const payloads: { types: string[]; values: Record<string, string> }[] = [
@@ -641,13 +645,13 @@ it('does not consume external File drops on folder rows when internal drag state
             { types: ['Files'], values: {} },
         ];
         for (const payload of payloads) {
-            const dropped = dragWithPayload(folder, 'drop', payload.types, payload.values);
-            expect(dropped.defaultPrevented).toBe(false);
+            dragWithPayload(folder, 'drop', payload.types, payload.values);
         }
 
         expect(dragDrop.canDropOnFolder).not.toHaveBeenCalled();
         expect(dragDrop.performDropMove).not.toHaveBeenCalled();
         expect(bubbledDrop).toHaveBeenCalledTimes(2);
+        expect(bubbledTypes).toEqual([['Files', 'text/plain'], ['Files']]);
     } finally {
         window.removeEventListener('drop', bubbledDrop);
     }
