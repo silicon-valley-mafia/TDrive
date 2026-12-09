@@ -2146,3 +2146,11 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Last run `48334391111` on code SHA `8843b96`: eight jobs green; iOS, Darwin and WebKit queued, no failures at last poll.
 - Directive remains GO; no later reviewer DEFECT. Internal `text/plain` `tdrive-move` remains protected by the drop sentinel check; native WKWebView/WebKitGTK delivery still needs owner-manual verification.
 - Exact next step: update the shared external-payload predicate to include `Files`, preserving the internal row-move path; then add the stale-file native-path and target-boundary regressions.
+### 2026-12-09 15:49 UTC state
+
+- Current code head `6be9a8c434f38cbda3d71900ec606721208a4ab5`; code commits 1/4 (`2b3150b`, stale-`Files` regression) and 2/4 (`6be9a8c`, production fix) since run `48334391111`.
+- Production change: `EXTERNAL_DROP_TYPES` is now the shared set for `Files`, URI-list, Mozilla URL and HTML payloads; the stale-`dragState` guard exempts those external types.
+- The internal row-move protocol remains separate: `text/plain` is not in the external set, and the drop handler still returns for the explicit `tdrive-move` sentinel.
+- Run `48334391111` on `8843b96`: eight jobs green; iOS, Darwin and WebKit still queued, no failures at last poll. No test execution is claimed locally.
+- Reviewer directive GO; no newer DEFECT. Native WKWebView/WebKitGTK non-file delivery remains owner-manual; test-first regression is in `drop-overlay.dom.test.ts`.
+- Exact next step: add a stale-`Files` + native-path-precedence regression and verify target boundaries; code commit 4/4 will trigger the next batch CI.
