@@ -1446,3 +1446,16 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Done: fetched/rebased branch; read START-HERE, DIRECTIVE, README, REVIEW, AGENTS.md and CONTRIBUTING.md; inspected last 20 commits and the last Agent-Log handover. `AGENTS.md checked: all`.
 - Left: append timestamp correction from `b2b742c` (commit time 2026-12-09 00:23:50 +05:30 = 2026-12-08 18:53:50 UTC); then read transfer/runtime architecture and TESTING guides before U3 code work.
 - Open QUESTION: URL/HTML-only webpage drop delivery remains unproven on WKWebView and WebKitGTK; keep per-OS manual tests for Wrap-up. Last CI `48251548361` is all-green; next code change must trigger CI.
+
+
+### Timestamp correction - Baseline and Design
+
+- The `### Baseline 2026-12-09 18:52 UTC` and `### Design 2026-12-09 18:52 UTC` entries were both introduced in commit `b2b742cd85f026bfd794145bbaa3693071571112`. `git show --format=fuller b2b742c` reports AuthorDate and CommitDate `2026-12-09T00:23:50+05:30`, which is **2026-12-08 18:53:50 UTC**. The two headings are therefore future-dated by almost a day; use 2026-12-08 18:53:50 UTC as the Git-history timestamp for both entries. The original entries remain unchanged.
+
+### 2026-12-09 08:09 UTC state
+
+- Branch head entering this log-only push: `aa530a163d3fe42ecc11f039f5f8381efe0dfb4b`; branch `feature/url-import`; this push corrects timestamps and records the rolling handover. No product files changed.
+- Queue: D1 is closed by `4355625` + CI `48251548361` (11/11 green; Windows Store sideload skipped). Item 1 timestamp correction is appended above; continuing U3 is next.
+- Done: read current START-HERE, AGENTS.md, CONTRIBUTING.md, DIRECTIVE, README and full REVIEW; inspected last 20 commits, review chronology and newest state; read transfers-and-mounts architecture and TESTING. `AGENTS.md checked: all`.
+- Left: inspect current U3 source against task requirements; close remaining payload/classification, object-URL lifecycle and Go staging edge coverage; then perform `### Bug hunt U3`. Exact next action: inspect `drop-payload.ts`, `drop-overlay.ts`, `browser-file-import.ts` and Go staging tests from the current head.
+- Open QUESTION: webpage URL/HTML-only drag delivery remains unproven on WKWebView and WebKitGTK; keep per-OS manual checks for Wrap-up. Last CI: `48251548361`, all 11 jobs passed; Windows Store sideload skipped.
