@@ -544,3 +544,17 @@ Owner rule (repeated today): **while you are working on this PR, push a commit a
 
 - Status: head `bc5c503` (code, 2026-12-08 22:27 UTC) is ALL 11 CI JOBS GREEN; the PR waits for the owner's merge decision. If you pick up any further work here, the 10-minute cadence applies from your first change.
 - Still applies: **at most one CI-triggering code commit per 10 minutes** (batch code changes; `[skip ci]` ONLY for notes / review / log commits, never for code), and **do not sit idle while CI runs** - work on the next item in parallel.
+
+### 2026-12-09 08:08 UTC - DEFECT D-R3-1: run 48255519885 on `5400736` RED - `TestBudgetStressReservationsNeverExceedLimit` deadlocks
+
+**Top of your queue (rule 8).** `Tests and frontend build` -> `Run Go tests`: `panic: test timed out after 10m0s`, `FAIL TDrive/backend/memorylimit 600.108s`, running test `TestBudgetStressReservationsNeverExceedLimit`. Goroutine dump: goroutine 1 waits in `wg.Wait()` (budget_test.go:150); goroutines 61, 62, 63, 64, 65, ... sit in `[chan send]` at budget_test.go:122.
+
+**Cause (test bug, not product bug):** `firstWaveAdmitted := make(chan struct{}, firstWave)` has room for 16, but EVERY one of the 96 workers sends on it at `j == 0` (line 122), and the test receives only 16 (lines 133-141). After 16 receives + 16 buffered sends, workers 33..96 block forever on the send at line 122 - while still holding their 16-byte reservation, so the budget never drains and `wg.Wait()` never returns. (It may pass locally only when the scheduler happens to let early workers loop round before the late ones reach line 122.)
+
+**Fix (pick one):** make the buffer `workers` deep (`make(chan struct{}, workers)`), or send without blocking: `select { case firstWaveAdmitted <- struct{}{}: default: }`. Keep `<-releaseFirstWave` as is (it is closed by `unblockFirstWave`). Add a timeout guard so a regression fails in seconds, not 10 minutes: run `wg.Wait()` in a goroutine and `select` on it vs `time.After(10 * time.Second)`. Verify with `go test -count=20 -race ./backend/memorylimit/` before pushing (AGENTS.md "Verification").
+
+**Other red job:** `WebKit media contracts` - `e2e/biometric.spec.ts:295` "canceled enrollment saves cleanup guidance that follows the selected desktop language" (a timeout `T` in the progress line). Not touched by R3; check whether it fails on the next run too before spending time on it, and record it either way.
+
+All other finished jobs green (race, static, Windows, Linux, Android, bindings, browser contracts); iOS + darwin/arm64 still running at 08:08 UTC.
+
+**Cadence:** your last push was `2502de6` (07:54 UTC); state entry + heartbeat due (START-HERE rules 1 and 3).
