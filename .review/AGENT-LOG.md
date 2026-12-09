@@ -1939,3 +1939,13 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: implement the staged browser File/data-URI review and one appendable mixed review session, retaining bounded streaming and destination capture; then integrate URL-list drops/pastes with both preference modes.
 - Open questions: none on C-U3-7 owner policy. Manual WKWebView/WebKitGTK non-file drop delivery remains unclaimed.
 - Last CI 48309172243: expected C-U3-7 test-first failure above; one code commit c14c937 in the current four-code-commit batch. AGENTS.md checked: all; START-HERE, CONTRIBUTING, DIRECTIVE, README and TESTING checked.
+
+
+### C-U3-7 implementation checkpoint 2026-12-09 14:15 UTC
+
+- Code commit `fdb187663231b56de3af56487513f0cb91c9efa1` adds a mixed browser review model: File and data-URI source references stay in a bounded in-memory map until confirm; URL/File/data-URI review entries share one appendable modal; selected entries route through the existing browser upload queue and Activity. Immediate mode remains for File/data-URI; URL lists always enter review.
+- Added focused tests for File reference ownership/take-once and data-URI cancellation without backend staging. Existing C-U3-7 DOM tests cover default review, confirmation gate, cancellation, removal, immediate mode, URL-list review, and second-drop append.
+- CI run `48321415193` was queued on the exact code head `fdb187663231b56de3af56487513f0cb91c9efa1`; result not yet available. This was code commit 4/4 after run `48309172243`; no further code commit until the run is inspected.
+- Exact next step: inspect jobs for run `48321415193` and address any code-caused red first; review the new transfer/modal stage ownership paths and confirm C-U3-7 tests pass.
+- Open questions: none on the owner-selected review/immediate policy; no manual WKWebView/WebKitGTK payload-delivery claim.
+- `AGENTS.md checked: Upload/retry task row, Commands and generated files, Verification; TESTING.md and transfers-and-mounts guide read. State: GO.`
