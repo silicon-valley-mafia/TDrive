@@ -1949,3 +1949,13 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: inspect jobs for run `48321415193` and address any code-caused red first; review the new transfer/modal stage ownership paths and confirm C-U3-7 tests pass.
 - Open questions: none on the owner-selected review/immediate policy; no manual WKWebView/WebKitGTK payload-delivery claim.
 - `AGENTS.md checked: Upload/retry task row, Commands and generated files, Verification; TESTING.md and transfers-and-mounts guide read. State: GO.`
+
+
+### CI failure and correction checkpoint 2026-12-09 14:17 UTC
+
+- Run `48321415193` on code head `fdb187663231b56de3af56487513f0cb91c9efa1`: Tests/frontend failed at `transfers.ts:775` because `url_import_progress` payload fields are `unknown`; Typecheck exited 2. Lint, Vitest, frontend build, Go tests and vet were skipped. Generated bindings passed; Android, targeted race, WebKit media, Static/vulnerability, Windows, Browser contracts and Linux were still running; Darwin and iOS were queued at this checkpoint.
+- Corrected the event boundary in `953cdafe981e7b7fc65d28777ec2654253b35cab`: coerce received/total using the existing non-negative numeric conversion before calling the numeric BrowserImportProgress callback. This is code commit 1/4 of the new CI batch and has `[skip ci]`.
+- Active item remains C-U3-7. Mixed review, retained browser source references, confirmation/cancel cleanup and immediate-mode path are implemented; C-U3-7 exact-head CI remains red at the known typecheck diagnostic until the next batch's run.
+- Exact next step: review the rest of run `48321415193` when its jobs finish; add integration assertions for the new shared review-session append/remove/confirm behavior and fix any further C-U3-7 defect before the fourth code commit.
+- Open questions: no policy question; cross-platform manual non-file drop delivery still unverified.
+- Current code head before this log-only handover: `953cdafe981e7b7fc65d28777ec2654253b35cab`. `AGENTS.md` Commands and generated files + Verification reread; reviewer directive GO.
