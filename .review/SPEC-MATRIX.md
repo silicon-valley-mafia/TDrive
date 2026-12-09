@@ -71,3 +71,54 @@ Sources: `silicon-valley-mafia/public-shed-1` -> `jeetrex17/TDrive/Issues/Commun
 | RV-31 | gofmt clean gate | gate | T | Manual gofmt-style corrections in `backend/memorylimit/limit.go`, `backend/datadir/cache_location.go`, `internal/app/cache_location.go`, `backend/datadir/cache_cleanup.go`, and `backend/services/file/service.go` | Run 367 `48301164070` on code SHA `01b2aa1`: Tests and frontend build PASS (Go tests include `TestReviewedGoFilesRemainGofmtClean`); Static and vulnerability analysis PASS; Windows daemon/mount test step PASS. |
 
 Counts at audit: 63 = T 29, U 11, P 13, M 9, C 1.
+
+## Phase W - cache write identification (owner 2026-12-09 18:05 IST; reviewer 12:50 UTC)
+
+Each W row = one harness subtest asserting where every write lands (default vs custom vs temp vs next-to-destination vs data dir), bytes per category, and nothing left behind. Status starts M.
+
+| ID | Scenario | Status | Evidence | Gap |
+|---|---|---|---|---|
+| W-00 | harness: env-isolated roots, before/after diff, category attribution, unknown category fails | M | - | - |
+| W-01 | small upload (default + custom) | M | - | - |
+| W-02 | multi-part upload | M | - | - |
+| W-03 | encrypted vs plain upload (ciphertext temp only in cache root) | M | - | - |
+| W-04 | upload under Low memory profile: no extra spill files | M | - | - |
+| W-05 | upload cancelled at 0/50/99% - nothing left | M | - | - |
+| W-06 | upload failing on Telegram side - nothing left | M | - | - |
+| W-07 | download file / encrypted file / folder (+ cancel leaves no .tdrive-download-*) | M | - | W-B5 |
+| W-08 | image preview + video range cache | M | - | - |
+| W-09 | image + video thumbnails | M | - | W-B1 |
+| W-10 | rendition prepare | M | - | - |
+| W-11 | mount copy-in 64 MiB incl. WebDAV PUT buffer (T5 in CI size) | M | - | W-B3 |
+| W-12 | archive import | M | - | W-B2 |
+| W-13 | desktop photo-backup staging | M | - | - |
+| W-14 | daemon (tdrived) path, same preference (CL-22) | M | - | - |
+| W-15 | default -> custom -> restart: new writes only in new root | M | - | - |
+| W-16 | custom -> default | M | - | - |
+| W-17 | custom root missing at startup: zero writes anywhere + notice | M | - | - |
+| W-18 | custom root read-only | M | - | - |
+| W-19 | custom root full (ENOSPC) | M | - | - |
+| W-20 | crash mid-upload + restart: orphan cleanup removes only owned names | M | - | - |
+| W-21 | logout: cache root emptied, default + foreign files untouched | M | - | - |
+| W-22 | 3 uploads + 1 preview concurrently | M | - | - |
+| W-23 | Windows: non-ASCII + >260-char custom base | M | - | - |
+| W-24 | `docs/architecture/cache-writes.md` table, drift-checked by a test | M | - | closes MEM-01 |
+| W-B1 | video thumbnail workspaces in os.TempDir (video_thumbnails.go:791, mpv_thumbnail_session_unix.go:94) | M | - | fix or D |
+| W-B2 | archive-import workspace in os.TempDir (import.go:514,681) | M | - | fix or D |
+| W-B3 | mountdav resume scratch in os.TempDir (resume.go:137) | M | - | fix or D |
+| W-B4 | source-local staging next to source (service.go:478) | M | - | document trigger + size, test |
+| W-B5 | download temps next to destination | M | - | D + cancel test |
+| W-B6 | mpv IPC dir, daemon socket | M | - | allow-list with reason |
+
+## Phase Z - rigorous final testing
+
+| ID | Check | Status | Evidence |
+|---|---|---|---|
+| Z-01 | fuzz: cache-base validation | M | - |
+| Z-02 | fuzz: cleanup-journal decode never deletes outside owned names | M | - |
+| Z-03 | fuzz: memory-limit Custom parser | M | - |
+| Z-04 | mutation check: 8 critical lines named, >=4 proven on mut/ branches | M | - |
+| Z-05 | 3 consecutive full CI runs green on the final head | M | - |
+| Z-06 | race -count=3 over datadir, memorylimit, mountwrite, mountcontroller, services/file | M | - |
+| Z-07 | manual T1-T5 steps per OS | M | - |
+| Z-08 | reviewer's independent long fuzz + scenario run (reviewer fills in) | M | - |

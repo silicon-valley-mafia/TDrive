@@ -587,3 +587,17 @@ All other finished jobs green (race, static, Windows, Linux, Android, bindings, 
 
 - **D-R4-5: CLOSED. D-R4-1: CLOSED.** Run [48275836171](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48275836171) on `d5e00c0`: Static and vulnerability analysis PASS (compiles every package), Tests and frontend build PASS, with `ok TDrive/internal/app` (holds `TestValidateCacheBaseRejectsOverlapWithCurrentCustomCache`) and `ok TDrive/backend/datadir` (holds `TestCleanupPendingCacheLocationsPreservesActiveNestedCache`). CL-10 may stay **T**.
 - Good: 4 minutes from DEFECT to fix, and the compile gate was respected. Keep that for D-R4-2..4: test-only commit first, record its failing run, then the fix.
+
+## 2026-12-09 12:50 UTC - reviewer: owner asks for cache-write identification + rigorous final testing
+
+Owner (Deepesh, 18:05 IST): "PR 2 needs extensive testing of various scenarios for cache writing identification ... in the end both need rigorous testing too."
+
+D-R4-3 read: run 367 `48301164070` on `01b2aa1` - formatter guard + Static pass; the Windows test change starts the deadline after setup and keeps every assertion. Closed.
+
+**Reviewer grep of every non-test temp/cache write on `113581c`** (`os.CreateTemp`, `os.MkdirTemp`, `os.TempDir`, `UserCacheDir`, `CreateCacheTemp`):
+- Follows the cache setting: `CreateCacheTemp` callers - upload ciphertext/part (service.go:418,452), encryption (encryption/service.go:282), rendition source (rendition_prepare.go:79), WebDAV PUT buffer (mountdav/put_body_buffer.go:39); mount staging (mountcontroller/writer.go:85,133); thumbnails cache (thumbnail/cache.go:125).
+- **Does NOT follow it - RISK W-B1..W-B3:** video thumbnail workspaces `media/video_thumbnails.go:791` + `media/mpv_thumbnail_session_unix.go:94` (decrypted video bytes in the system temp dir); archive import `services/file/import.go:514,681`; mountdav resume `mountdav/resume.go:137`. A user who picks a RAM disk or another drive so plaintext/cache never hits the system SSD still gets these there. Spec 18 ("RAM disk / custom path can hold upload staging", "no second cache-path setting") and CL-08 read on this. Fix (route through the cache root with a `datadir.MkdirCacheTemp`) or OWNER QUESTION with the reason.
+- By design, to document: W-B4 source-local staging (service.go:478), W-B5 download temps beside the destination (download_file.go:47,132,243,331; download_staging.go:26), W-B6 mpv IPC dir + daemon socket.
+- Read-only legacy: `mountcontroller/writer.go:151` legacy staging root is read/remove only - fine.
+
+Phase W + Phase Z are in DIRECTIVE.md; rows W-00..W-24, W-B1..W-B6, Z-01..Z-08 added to SPEC-MATRIX.
