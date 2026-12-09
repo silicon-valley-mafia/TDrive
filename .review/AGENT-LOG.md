@@ -1744,6 +1744,16 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Current code-batch count: `3b364b0` (compile fix, 1/4), `ec97766` (encrypted preview extension, 2/4), this W-09 failure-cleanup test (3/4). Next code commit 4/4 will trigger CI. No local Go tests/build/gofmt available in this GitHub-only session; no production code or bindings changed.
 - Exact next step: continue the next Phase W scenario as commit 4/4 without `[skip ci]`, then inspect exact-head Windows/Linux/Tests/Static/race and W-07..W-10 tests. Open QUESTIONs: none.
 
+### 2026-12-09 20:40 UTC state
+
+- Parent/head: `8a5033e6fe4ef4c95572ce66e2a61280f7bb37f7`; synced clean. Re-read latest REVIEW (20:08 UTC note only), DIRECTIVE (GO), AGENTS Commands/Verification, TESTING.md and mount-write architecture. No newer reviewer defect.
+- W-11 code commit 4/4 (CI trigger): extend `TestWritePathHarnessWebDAVPutAndMountStagingUseSelectedCache` with a second 2 MiB chunked PUT whose remote upload fails after the staged file has been verified. The fake remote recovers a valid hidden-upload receipt, confirms staged bytes/hash, discards the hidden object, and only then removes the pinned stage.
+- The test asserts the failed PUT returns HTTP 500, remote recovery/discard each run exactly once, no second commit occurs, mount-staging contains no leftover operation files, no `tdrive-mountdav-put-*` buffer remains, and the successful 64 MiB PUT's remote bytes/hash remain unchanged. The write-path harness must finish with no deltas/unknowns, peak at exactly 64 MiB WebDAV buffer / at least 64 MiB mount stage, and two selected-cache WebDAV buffer events (64 MiB success + 2 MiB failed request).
+- This is test-only; no production code or bindings. Current four-code batch: `3b364b0` remove unused W-B4 local; `ec97766` W-08 encrypted preview; `8a5033e` W-09 failure cleanup; this W-11 remote-failure recovery/cleanup test. This commit intentionally has no `[skip ci]` to trigger exact-head CI.
+- Previous workflow `48397290508` on `4a51cc5` failed Static, Go tests and Linux/Windows native tests because W-B4 declared unused `wantStorage`; that is removed by `3b364b0`. Android, Browser, WebKit and bindings passed; race/iOS were still in progress and Darwin queued. No local Go tests/build/gofmt available in this GitHub-only session.
+- Exact next step: confirm this commit is PR head, inspect the resulting workflow, and investigate every failed check before further code. Open QUESTIONs: none.
+
+
 
 
 
