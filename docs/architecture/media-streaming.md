@@ -569,6 +569,15 @@ the shared local-image decoder. That path checks the compressed-source limit and
 reserves its decoded pixel surface before reading or decoding the frame; poster
 extraction shares the single local-decode slot.
 
+The Windows native seek-preview overlay also treats the frame as untrusted input
+at the app boundary. Its base64 payload is capped before decoding; the native
+decoder accepts JPEG/PNG only, reads image dimensions before pixel decode, and
+reserves both the source surface and output DIB plus compressed bytes from the
+process budget. Source frames above 24 MP, overlays above 2048 px per side, or
+frames that cannot reserve memory are rejected without affecting playback. The
+overlay is an optional enhancement to scrubbing, not a second unbounded decode
+path.
+
 ## Local access boundary and validation
 
 The media HTTP server binds `127.0.0.1` on an ephemeral port. Random-token URLs

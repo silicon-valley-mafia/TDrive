@@ -2,8 +2,11 @@ package nativeplayer
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
+
+	"TDrive/backend/memorylimit"
 
 	// Register the decoders for the formats the seek-thumbnail generator emits.
 	_ "image/jpeg"
@@ -29,13 +32,24 @@ type overlayBitmap struct {
 // maxOverlayDimension bounds the rendered overlay so a malformed size can never
 // allocate an unreasonable buffer. The seek preview is a small thumbnail; this
 // is purely a safety ceiling, not the expected size.
-const maxOverlayDimension = 2048
+const (
+	maxOverlayDimension    = 2048
+	maxOverlaySourcePixels = 24_000_000
+	// MaxSeekThumbnailBytes bounds the compressed frame accepted from the
+	// frontend bridge before base64 decoding or image metadata inspection.
+	MaxSeekThumbnailBytes = 8 << 20
+)
+
+var errSeekThumbnailMemoryBudget = errors.New("native overlay: thumbnail exceeds the memory budget")
 
 // composeSeekThumbnail decodes a JPEG/PNG seek-thumbnail and renders it into a
-// width×height BGRA buffer. The source thumbnail already carries the video's
-// aspect ratio, so it is scaled directly to the requested preview size with a
-// high-quality kernel. width and height are physical pixels.
+// width×height BGRA buffer. Source and destination surfaces are reserved before
+// image.Decode so an 8K frame cannot bypass the process-wide memory budget.
 func composeSeekThumbnail(data []byte, width, height int) (*overlayBitmap, error) {
+	return composeSeekThumbnailWithBudget(data, width, height, memorylimit.ProcessBudget())
+}
+
+func composeSeekThumbnailWithBudget(data []byte, width, height int, budget *memorylimit.Budget) (*overlayBitmap, error) {
 	if width <= 0 || height <= 0 {
 		return nil, fmt.Errorf("native overlay: invalid size %dx%d", width, height)
 	}
@@ -45,10 +59,39 @@ func composeSeekThumbnail(data []byte, width, height int) (*overlayBitmap, error
 	if len(data) == 0 {
 		return nil, fmt.Errorf("native overlay: empty thumbnail")
 	}
+	if len(data) > MaxSeekThumbnailBytes {
+		return nil, fmt.Errorf("native overlay: compressed thumbnail exceeds limit")
+	}
 
-	src, _, err := image.Decode(bytes.NewReader(data))
+	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || (format != "jpeg" && format != "png") {
+		return nil, fmt.Errorf("native overlay: invalid JPEG/PNG thumbnail")
+	}
+	sourceBytes, ok := overlaySurfaceBytes(config.Width, config.Height, maxOverlaySourcePixels)
+	if !ok {
+		return nil, fmt.Errorf("native overlay: source dimensions exceed limit")
+	}
+	destinationBytes, ok := overlaySurfaceBytes(width, height, int64(maxOverlayDimension*maxOverlayDimension))
+	if !ok || sourceBytes > ^uint64(0)-destinationBytes {
+		return nil, fmt.Errorf("native overlay: invalid surface size")
+	}
+	reservedBytes := sourceBytes + destinationBytes
+	if uint64(len(data)) > ^uint64(0)-reservedBytes {
+		return nil, fmt.Errorf("native overlay: invalid working-set size")
+	}
+	reservedBytes += uint64(len(data))
+	reservation, ok := budget.TryReserve(reservedBytes)
+	if !ok {
+		return nil, fmt.Errorf("%w: need %d bytes", errSeekThumbnailMemoryBudget, reservedBytes)
+	}
+	defer reservation.Release()
+
+	src, decodedFormat, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("native overlay: decode thumbnail: %w", err)
+	}
+	if decodedFormat != format || src.Bounds().Dx() != config.Width || src.Bounds().Dy() != config.Height {
+		return nil, fmt.Errorf("native overlay: decoded thumbnail dimensions changed")
 	}
 
 	dst := image.NewRGBA(image.Rect(0, 0, width, height))
@@ -63,4 +106,15 @@ func composeSeekThumbnail(data []byte, width, height int) (*overlayBitmap, error
 	}
 
 	return &overlayBitmap{Width: width, Height: height, Pixels: pix}, nil
+}
+
+func overlaySurfaceBytes(width, height int, maxPixels int64) (uint64, bool) {
+	if width <= 0 || height <= 0 || int64(width) > maxPixels/int64(height) {
+		return 0, false
+	}
+	pixels := uint64(width) * uint64(height)
+	if pixels > ^uint64(0)/4 {
+		return 0, false
+	}
+	return pixels * 4, true
 }
