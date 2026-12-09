@@ -1371,3 +1371,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - W-05 0/50/99 cancellation tests and W-06 Telegram-failure tests are test-only. Run 389 `48347480564` on `c44a359e`: Static PASS, Tests/frontend PASS, Generated bindings PASS, Android PASS; race/browser/Linux/Windows in progress; Darwin/iOS/WebKit queued at last poll. Batch CI will validate this batch's W-05/W-06 additions plus the earlier import-order fix.
 - Exact next step: bug-hunt W-05/W-06 cleanup assertions, then continue with W-07 download temp disposition and cancellation test or W-08 preview/cache scenario before the fourth commit trigger.
 
+
+### 2026-12-09 16:28 UTC state
+
+- Head before this push: 47d3b04b205d75f7a5c836b544bc5961ad265500; latest DIRECTIVE/REVIEW re-read, State GO and no new DEFECT; AGENTS Verification + TESTING.md checked.
+- W-07 adds TestWritePathHarnessCanceledDownloadRemovesDestinationLocalTemp: real upload+download service, cancels plain single-file download at 0/50/99% under default/custom cache, and asserts the destination is unpublished, destination-local .tdrive-download-* sibling is removed, and the logged final-temp byte count/location is destination-local.
+- W-B5 recorded D in SPEC-MATRIX and documented the same-directory atomic-rename rationale plus cleanup of failed/canceled output, ciphertext and part siblings. W-07 remains P pending encrypted/folder scenarios and exact-head CI.
+- This is code commit 4/4 of the current batch and intentionally has no [skip ci]; it triggers exact-head CI for W-05/W-06/W-07 and the prior import-order fix. Run 389 48347480564 at last poll: Tests/frontend, Static, Generated bindings, Android PASS; race/browser/Linux/Windows in progress; Darwin/iOS/WebKit queued.
+

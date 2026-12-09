@@ -25,6 +25,16 @@ download files that sit beside the user's selected destination remain there so
 download replacement stays atomic. Durable upload/recovery staging remains in
 persistent application storage.
 
+Download final output (.tdrive-download-*), encrypted ciphertext
+(.tdrive-download-cipher-*), multipart pieces (.tdrive-download-part-*)
+and rollback backups are deliberately created beside the selected destination,
+not under the cache root. Publication uses a same-directory rename so an
+existing destination is replaced atomically without a cross-volume copy. These
+files are transient: failed verification, Telegram errors and cancellation
+close and remove the incomplete siblings; only the completed destination (and,
+during a recoverable publish transition, the explicitly journaled backup) is
+retained.
+
 Encrypted multipart upload has one deliberate source-local exception. On desktop,
 when no custom cache override is configured and the seekable source has a local
 filename, each encrypted part is staged in a `.tdrive-upload-part-*` file beside

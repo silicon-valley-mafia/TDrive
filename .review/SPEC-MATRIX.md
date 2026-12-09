@@ -85,7 +85,7 @@ Each W row = one harness subtest asserting where every write lands (default vs c
 | W-04 | upload under Low memory profile: no extra spill files | P | `TestWritePathHarnessLowMemoryUploadDoesNotSpill`; applies desktop `ModeLow` at 256 MiB/70% transient budget and runs 1 MiB multipart `Service.Upload` under default + custom cache, asserting exact parts and zero scratch writes | exact-head CI pending |
 | W-05 | upload cancelled at 0/50/99% - nothing left | P | `TestWritePathHarnessCanceledEncryptedUploadCleansCiphertextTemp`; default/custom cache x 0/50/99% encrypted-send cancellation; confirms selected-cache ciphertext temp byte count/event and no residual files or accepted Telegram messages | exact-head CI pending |
 | W-06 | upload failing on Telegram side - nothing left | P | `TestWritePathHarnessTelegramFailureCleansEncryptedCiphertextTemp`; injects a definitive Telegram send failure after ciphertext staging under default + custom cache; verifies selected-cache path/bytes, no accepted send and no residual files | exact-head CI pending |
-| W-07 | download file / encrypted file / folder (+ cancel leaves no .tdrive-download-*) | M | - | W-B5 |
+| W-07 | download file / encrypted file / folder (+ cancel leaves no .tdrive-download-*) | P | TestWritePathHarnessCanceledDownloadRemovesDestinationLocalTemp; plain single-file cancellation at 0/50/99% with default/custom cache, destination-local event byte count + no leftover temp; encrypted/folder scenarios remain | exact-head CI pending |
 | W-08 | image preview + video range cache | M | - | - |
 | W-09 | image + video thumbnails | M | - | W-B1 |
 | W-10 | rendition prepare | M | - | - |
@@ -107,7 +107,7 @@ Each W row = one harness subtest asserting where every write lands (default vs c
 | W-B2 | per-archive extraction workspace | P | `datadir.CreateCacheDir`; selected-cache + fail-closed + multiple-archive-through-flush + raw-fallback + cancellation cleanup tests | run 376 exact-head CI; bug hunt pending |
 | W-B3 | mountdav resume scratch workspace | P | `newResumeStoreInCache`; selected-cache placement/private mode + unavailable-volume rejection + pinned-root replacement + identity-safe close + final/intermediate deletion through pinned root + writable startup fail-closed regression; run 385 Tests/Static/Linux/Android/Browser/Bindings PASS | Windows failed only on POSIX 0700 mode assertion; guard added in `673607e`; exact-head validation pending |
 | W-B4 | source-local staging next to source (service.go:478) | P | `createTempWithFallback`; `stageUploadPart`; default MaxPartBytes 1,900 MiB; default-source + custom-override + missing-source-dir fallback tests; cache-storage docs | exact-head CI pending; read-only-source-dir case not deterministic on privileged runners |
-| W-B5 | download temps next to destination | M | - | D + cancel test |
+| W-B5 | download temps next to destination | D | docs/architecture/cache-storage.md: same-directory temporary output/parts/ciphertext preserve atomic rename and avoid cross-volume publication; failure/cancellation removes incomplete siblings; TestWritePathHarnessCanceledDownloadRemovesDestinationLocalTemp | owner decision: destination-local by design; only completed destination and journaled recovery backup may remain |
 | W-B6 | mpv IPC dir, daemon socket | M | - | allow-list with reason |
 
 ## Phase Z - rigorous final testing

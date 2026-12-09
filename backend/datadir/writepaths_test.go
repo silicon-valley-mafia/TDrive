@@ -1165,3 +1165,121 @@ func TestWritePathHarnessTelegramFailureCleansEncryptedCiphertextTemp(t *testing
 	}
 }
 
+type writePathCancelingDownloadClient struct {
+	*tgclient.Fake
+	body            []byte
+	cancel          context.CancelFunc
+	cancelAtPercent int64
+}
+
+func (client *writePathCancelingDownloadClient) DownloadFileAt(
+	ctx context.Context,
+	_ tgclient.InputPeer,
+	_ int64,
+	destination io.WriterAt,
+	baseOffset int64,
+	onProgress func(done, total int64),
+) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	bytesToWrite := int64(len(client.body)) * client.cancelAtPercent / 100
+	if bytesToWrite > 0 {
+		n, err := destination.WriteAt(client.body[:bytesToWrite], baseOffset)
+		if err != nil {
+			return err
+		}
+		if int64(n) != bytesToWrite {
+			return io.ErrShortWrite
+		}
+		if onProgress != nil {
+			onProgress(bytesToWrite, int64(len(client.body)))
+		}
+	}
+	client.cancel()
+	return context.Canceled
+}
+
+func TestWritePathHarnessCanceledDownloadRemovesDestinationLocalTemp(t *testing.T) {
+	sourcePath := filepath.Join(t.TempDir(), "download-source.bin")
+	payload := bytes.Repeat([]byte("d"), 1000)
+	if err := os.WriteFile(sourcePath, payload, 0o600); err != nil {
+		t.Fatalf("create upload source for download fixture: %v", err)
+	}
+
+	for _, cacheCase := range []struct {
+		name   string
+		custom bool
+	}{
+		{name: "default cache"},
+		{name: "custom cache", custom: true},
+	} {
+		for _, percent := range []int64{0, 50, 99} {
+			t.Run(fmt.Sprintf("%s/%d-percent", cacheCase.name, percent), func(t *testing.T) {
+				destination := ""
+				report, err := runWritePathScenario(t, cacheCase.custom, func(h *writePathHarness) error {
+					destinationDir := filepath.Join(h.roots[0].path, "downloads")
+					if err := os.MkdirAll(destinationDir, 0o700); err != nil {
+						return fmt.Errorf("create tracked destination directory: %w", err)
+					}
+					destination = filepath.Join(destinationDir, "download.bin")
+
+					service := newWritePathUploadService(t)
+					uploaded, err := service.Upload(
+						context.Background(),
+						writePathUploadChannelID,
+						[]string{sourcePath},
+						[]string{""},
+						false,
+					)
+					if err != nil {
+						return fmt.Errorf("upload download fixture: %w", err)
+					}
+					fake := service.TG.(*tgclient.Fake)
+					ctx, cancel := context.WithCancel(context.Background())
+					defer cancel()
+					service.TG = &writePathCancelingDownloadClient{
+						Fake: fake, body: payload, cancel: cancel, cancelAtPercent: percent,
+					}
+
+					result := service.Download(
+						ctx,
+						writePathUploadChannelID,
+						uploaded[0].MsgID,
+						uploaded[0].MsgID,
+						func(string) (string, error) { return destination, nil },
+					)
+					if result.Status != "canceled" || !errors.Is(result.Err, context.Canceled) {
+						return fmt.Errorf("download result = %+v, want canceled", result)
+					}
+					if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
+						return fmt.Errorf("canceled download published its destination: %v", err)
+					}
+					return nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(report.unknown) != 0 {
+					t.Fatalf("unclassified download writes: %v", report.unknown)
+				}
+				if len(report.deltas) != 0 {
+					t.Fatalf("destination-local download temp remains after %d%% cancellation: %+v", percent, report.deltas)
+				}
+				if len(report.removed) != 0 {
+					t.Fatalf("canceled download removed pre-existing files: %+v", report.removed)
+				}
+				if len(report.events) != 1 {
+					t.Fatalf("canceled download events = %d, want one final temp write: %+v", len(report.events), report.events)
+				}
+				event := report.events[0]
+				wantBytes := int64(len(payload)) * percent / 100
+				if event.component != "download-final" || event.category != "download-final" ||
+					event.storage != "destination_local" || event.cacheDir != "" || event.bytes != wantBytes {
+					t.Fatalf("canceled download event = %+v, want destination-local bytes=%d", event, wantBytes)
+				}
+			})
+		}
+	}
+}
+
