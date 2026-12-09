@@ -98,3 +98,34 @@ src/modules/drop-overlay.ts(72,65): error TS2339: Property 'clientY' does not ex
 ```
 
 This also matches line 84, which already uses `(x, y)`. Run `npm run typecheck` in `frontend/` before pushing. Reminder of the owner rules: this is a code change, so no `[skip ci]`; keep working on something else while CI runs.
+
+## 2026-12-09 06:40 UTC - CI on 714b429: typecheck + lint now pass; 1 frontend test fails
+
+Run 48243381855, job "Tests and frontend build" -> "Test frontend with coverage": 2501 passed, **1 failed**:
+
+```
+FAIL dom src/modules/drop-overlay.dom.test.ts > drop overlay > bounds pending browser-byte fallback timers and reports overflow
+AssertionError: expected "vi.fn()" to be called 10 times, but got 11 times   (line 199)
+```
+
+`drop-overlay.ts` 61-89 looks right: with finite x/y, drop 11 hits `size >= 10` and returns before `captureBrowserFileImport`. Got 11 with no cap means **all 11 drops took the `else` branch** (x/y = NaN -> immediate capture, no timer, no limit). Likely cause is the test helper, not the code:
+
+- The `dom` project runs on **happy-dom** (`vite.config.ts:89`). happy-dom's `DragEvent` most likely does not extend `MouseEvent`, so `new DragEvent(type, { clientX: 240, clientY: 180 })` keeps no `clientX`.
+- `fileDrag()` (test line 28-37) only adds `clientX`/`clientY` with `defineProperties` when the event is NOT a `DragEvent`, so here they are missing and `'clientX' in event` is false.
+- In real browsers `DragEvent extends MouseEvent`, so the app itself is fine. The earlier tests in this file pass either way (they only check that the import happens).
+
+Confirm in 1 line (temporary): `console.log('clientX' in fileDrag('drop', ['Files']))` -> expect `false` under happy-dom.
+
+Fix in the helper (test-only), always give the event coordinates when they are missing:
+
+```diff
+-    if (typeof DragEvent === 'undefined' || !(event instanceof DragEvent)) {
++    if (!('clientX' in event) || typeof (event as MouseEvent).clientX !== 'number') {
+         Object.defineProperties(event, {
+             clientX: { value: 240 },
+             clientY: { value: 180 },
+         });
+     }
+```
+
+Also worth one assertion in the bounds test right after the loop, so a NaN path can never pass silently again: `expect(mocks.notify).toHaveBeenCalledTimes(1)`. If the cause turns out different, note what you found in AGENT-LOG. Owner rules still apply: code change = no `[skip ci]`, keep working on something else while CI runs.
