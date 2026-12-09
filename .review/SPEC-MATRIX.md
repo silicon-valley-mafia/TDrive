@@ -25,7 +25,7 @@ File keys: UD = `backend/services/file/url_download.go`, UDT = its `_test.go`, A
 | P1-09 | streamed to disk, not memory | ph01 | U | UD:239-277 | test with a 64 MiB body and a reader that counts max buffered bytes |
 | P1-10 | existing encryption path | ph01 | U | APP:437 | Go test asserting encrypt=true reaches the uploader |
 | P1-11 | cancel/failure cleans or retains partials by rule | ph01 | T | UD:229-237; APP:421-435 | retain branch (`StagedSourceReferenced`) untested |
-| P1-12 | tests: valid, redirects/SSRF, cancellation, disk failure, upload integration | ph01 | P | UDT | missing: user cancel MID-BODY, write ENOSPC/EACCES, upload integration |
+| P1-12 | tests: valid, redirects/SSRF, cancellation, disk failure, upload integration | ph01 | P | UDT: `TestURLDownloaderPreservesEncodedGzipDownloadBytes` (D-U3-4, CI run 48271435959) | missing: user cancel MID-BODY, write ENOSPC/EACCES, upload integration |
 | P1-13 | Telegram outcome-unknown / projection-pending kept | ph01 | T | `url-import-outcomes.test.ts` | - |
 | P2-01 | multiline / multiple URL input | ph02 | T | url-import-model.ts:59-119 | - |
 | P2-02 | stable ID per URL, never keyed by filename | ph02 | P | url-import-model.ts:113 `url-${n}` | ID = position, renumbered on edit/remove; use a random/monotonic ID kept through queue + Activity |

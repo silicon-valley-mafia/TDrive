@@ -1586,3 +1586,20 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: inspect the new CI run for this test-only commit and confirm the named test fails for the expected decompression/request-header reason; patch D-U3-4 in the next allowed code-push window.
 - Open questions: D-U3-5 batch-lock/reload recovery and D-U3-6 Windows filename sanitization remain in the reviewer queue; C-U3-7 requires an owner decision, not unilateral implementation. Last CI `48269313295` on `c3d4440`: Generated bindings, Browser frontend, Android, Static/vulnerability, Tests/frontend build, and targeted race success; Windows and Linux in progress; iOS, WebKit, macOS queued. New test-only commit CI: pending.
 - `AGENTS.md checked: Upload/retry task row, Transfers and mounted writes guide, package contract, Commands and generated files, Verification`.
+
+### D-U3-4 gzip transport correction 2026-12-09 09:40 UTC
+
+- Test-first baseline confirmed on parent `64f03114c11fa97d7ba30d2f99f684f0f66c74c7` by CI run [48271435959](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48271435959): `TestURLDownloaderPreservesEncodedGzipDownloadBytes` failed with staged bytes `43` vs `67` and request `Accept-Encoding: gzip`. The same two assertions failed in Linux job `148190018742`, Windows job `148190018782` and targeted race job `148190018277`. This reproduces D-U3-4 on three independent jobs/platform contexts.
+- Set `http.Transport.DisableCompression: true` in `backend/services/file/url_download.go`. The downloader now neither advertises gzip as an automatic transfer encoding nor transparently decodes a server's `Content-Encoding: gzip`; it stages the exact representation delivered by the server, including `.tar.gz` content.
+- Kept the regression test and updated SPEC-MATRIX P1-12 evidence. P1-12 remains **P** because user cancellation mid-body, injected ENOSPC/EACCES write errors and a full upload integration test remain absent.
+- CI run `48271435959` at this point: Browser frontend contracts **success**; Static/vulnerability **success**; Android **success**; Generated bindings **success**; Tests/frontend build **failure** at Go tests due the deliberately failing D-U3-4 baseline; Linux and Windows Wails jobs **failure** at the same regression; targeted race **failure** at the same regression; iOS, WebKit and macOS jobs queued. Frontend typecheck, lint, coverage and build all passed in the main job. These are test-first baseline results on `64f0311`, not verification of the fix.
+- `AGENTS.md checked: Commands and generated files + Verification`; no local Go/test execution is claimed.
+
+### 2026-12-09 09:40 UTC state
+
+- Branch `feature/url-import`; parent head `64f03114c11fa97d7ba30d2f99f684f0f66c74c7`; item D-U3-4 fix after a failing test-first baseline.
+- Done: raw gzip-encoded response preservation fix added; regression retained; P1-12 matrix evidence updated without closing remaining partial requirements.
+- Left: CI on the fix commit; then D-U3-5 batch-lock and renderer-reset correction, D-U3-6 Windows filename validation, U3 finish, V spec matrix, X adversarial tests, T translations, combined U1-U3 sweep and Wrap-up. C-U3-7 remains an owner decision.
+- Exact next step: inspect every job for the fix commit's CI run, confirm the gzip regression passes on that exact head, and investigate any code-caused failure before beginning D-U3-5.
+- Open questions: C-U3-7 (review/confirm phase for browser drops and pastes) is not to be resolved without owner direction; WKWebView and WebKitGTK non-file drop delivery still need manual platform checks. Last CI `48271435959` on parent `64f0311`: frontend checks, browser contracts, static analysis, Android and generated bindings green; Go/core tests, Linux/Windows package tests and targeted race failed only on the new gzip regression; iOS, WebKit and macOS queued. New fix commit CI: pending.
+- `AGENTS.md checked: Commands and generated files + Verification`.

@@ -110,6 +110,7 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	if resolver == nil { resolver = net.DefaultResolver }
 	transport := &http.Transport{
 		Proxy: nil,
+		DisableCompression: true,
 		DisableKeepAlives: true,
 		ForceAttemptHTTP2: true,
 		TLSHandshakeTimeout: connectTimeout,
