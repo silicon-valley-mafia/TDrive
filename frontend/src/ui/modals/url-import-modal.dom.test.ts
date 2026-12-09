@@ -5,7 +5,7 @@ import { appendURLImportReviewItems } from '../../modules/modals/url-import';
 import { urlImportModal } from './url-import-modal-store';
 
 let host: HTMLElement;
-let component: ReturnType<typeof mount>;
+let component: ReturnType<typeof mount> | null;
 const onCancel = vi.fn();
 const onConfirm = vi.fn();
 
@@ -27,7 +27,8 @@ beforeEach(() => {
 afterEach(async () => {
     urlImportModal.close();
     flushSync();
-    await unmount(component);
+    if (component) await unmount(component);
+    component = null;
     host.remove();
 });
 
@@ -75,6 +76,19 @@ describe('mixed URL import review modal', () => {
         expect(confirm?.disabled).toBe(false);
         confirm?.click();
         expect(onConfirm).toHaveBeenCalledWith([fileItem, dataItem]);
+    });
+
+    it('cancels a pending review when the dashboard unmounts', async () => {
+        urlImportModal.open({ destination: 'Personal', personal: false, items: [] });
+        await settle();
+
+        const mounted = component;
+        component = null;
+        if (!mounted) throw new Error('URL import modal was not mounted');
+        await unmount(mounted);
+
+        expect(onCancel).toHaveBeenCalledOnce();
+        expect(onConfirm).not.toHaveBeenCalled();
     });
 
     it('hands Cancel to the caller without confirming any selected entries', async () => {
