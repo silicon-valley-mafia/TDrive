@@ -1986,3 +1986,12 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: inspect every job for the CI run created by this push, especially Typecheck, Vitest coverage and Browser contracts; record the final job matrix before another code commit.
 - Last CI `48321415193`: frontend Typecheck failed only at the progress-event `unknown` conversion (fixed in `953cdaf`); Generated bindings, Android, WebKit media, Static, targeted race and Browser contracts passed; Linux and Windows still running, iOS in progress and Darwin queued at last check. State: GO.
 
+### 2026-12-09 14:30 UTC state
+
+- Branch `feature/url-import`; code head before this push: `340164604907e8b29e7161bde207610659d15af3`. This is code commit 4/4 since CI run `48323256095`.
+- Done: added teardown cancellation regression and `onDestroy(onCancel)` cleanup; added URL progress-through-flush regression; this commit keeps the progress subscription alive until `withEventsDelivered` finishes and removes the now-unused legacy URL-only queue runner.
+- Last CI `48323256095` on `720406c`: frontend typecheck passed; lint failed because `enqueueURLImportItems` is unused; Vitest, frontend build, Go tests and vet were skipped. Static, Generated bindings and Android passed; Browser, Windows, race and Linux were still running; Darwin, iOS and WebKit were queued at this checkpoint.
+- Exact next step: inspect every job from the run triggered by this fourth code commit; fix any code-caused red first, then complete C-U3-7 and proceed to U3 finish/R-U3-3.
+- Open questions: no C-U3-7 policy questions. Native WKWebView/WebKitGTK non-file drop delivery remains unverified. `AGENTS.md` Commands and generated files + Verification reread; directive GO.
+
+

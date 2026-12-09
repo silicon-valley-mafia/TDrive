@@ -30,7 +30,7 @@ import { appActions } from './app-actions';
 import { loadEncryptionStatus } from './encryption';
 import { openUploadOptionsModal, cancelUploadOptions } from './modals/upload-options';
 import { openURLImportModal, appendURLImportReviewItems } from './modals/url-import';
-import { MAX_URL_IMPORT_ITEMS, parseURLImportList, type URLImportItem, type URLImportReviewItem, type BrowserFileReviewItem } from './url-import-model';
+import { MAX_URL_IMPORT_ITEMS, parseURLImportList, type URLImportReviewItem, type BrowserFileReviewItem } from './url-import-model';
 import { normalizeURLImportFailures } from './url-import-outcomes';
 import { encryptUploads, setEncryptUploads } from './upload-preferences';
 import { activateFileSelectionProgress } from './file-selection';
@@ -740,6 +740,7 @@ interface BrowserImportItem {
         batchID: string,
         progress: (received: number, total: number) => void,
     ) => Promise<BrowserUploadResult>;
+    subscribeProgress?: (progress: (received: number, total: number) => void) => RuntimeUnsubscribe;
 }
 
 interface BrowserImportReviewSession {
@@ -771,12 +772,10 @@ function browserReviewItemToUpload(item: URLImportReviewItem): BrowserImportItem
         return {
             name: item.displayName,
             size: 0,
-            upload: (parent, encrypt, driveId, batchID, progress) => {
-                const offProgress = onRuntimeEvent('url_import_progress', (received, total) => {
-                    progress(Math.max(0, Number(received) || 0), Math.max(0, Number(total) || 0));
-                });
-                return importURLToDriveFs(item.url, parent, encrypt, driveId, batchID).finally(offProgress);
-            },
+            subscribeProgress: (progress) => onRuntimeEvent('url_import_progress', (received, total) => {
+                progress(Math.max(0, Number(received) || 0), Math.max(0, Number(total) || 0));
+            }),
+            upload: (parent, encrypt, driveId, batchID) => importURLToDriveFs(item.url, parent, encrypt, driveId, batchID),
         };
     }
 
@@ -907,21 +906,24 @@ async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, 
             run.activeIndex = index;
             run.activeBytes = 0;
             run.itemProgress = 0;
+            const onProgress = (received: number, total: number) => {
+                const bytes = Math.max(0, Number(received) || 0);
+                const full = Math.max(0, Number(total) || 0);
+                const percent = full > 0 ? Math.max(0, Math.min(100, bytes / full * 100)) : 0;
+                run.activeBytes = Math.max(run.activeBytes, bytes);
+                run.itemProgress = Math.max(run.itemProgress, percent / 2);
+                updateUploadActivityFile(activityId, index, {
+                    status: 'active',
+                    size: full || undefined,
+                    progress: Math.min(49, percent / 2),
+                    message: desktopText('Staging'),
+                });
+                updateURLImportAggregateProgress(run);
+            };
+            let offProgress: RuntimeUnsubscribe | undefined;
             try {
-                const result = await withEventsDelivered(item.upload(parentID, encrypt, driveId, batchID, (received, total) => {
-                    const bytes = Math.max(0, Number(received) || 0);
-                    const full = Math.max(0, Number(total) || 0);
-                    const percent = full > 0 ? Math.max(0, Math.min(100, bytes / full * 100)) : 0;
-                    run.activeBytes = Math.max(run.activeBytes, bytes);
-                    run.itemProgress = Math.max(run.itemProgress, percent / 2);
-                    updateUploadActivityFile(activityId, index, {
-                        status: 'active',
-                        size: full || undefined,
-                        progress: Math.min(49, percent / 2),
-                        message: desktopText('Staging'),
-                    });
-                    updateURLImportAggregateProgress(run);
-                }));
+                offProgress = item.subscribeProgress?.(onProgress);
+                const result = await withEventsDelivered(item.upload(parentID, encrypt, driveId, batchID, onProgress));
                 if (generation !== transferSurfaceGeneration) return;
 
                 const operationCanceled = !result.result.ok && result.result.error.code === 'canceled';
@@ -966,6 +968,9 @@ async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, 
                     });
                 }
             } finally {
+                // URL events are flushed by withEventsDelivered before this
+                // unsubscribe, so the last acquisition bytes reach Activity.
+                offProgress?.();
                 if (run.activeIndex === index) {
                     run.completedBytes += run.activeBytes;
                     run.activeBytes = 0;
@@ -1108,190 +1113,6 @@ export function captureBrowserFileImport(files: File[]): () => void {
 
 export function importBrowserFilesForCurrentFolder(files: File[]): void {
     captureBrowserFileImport(files)();
-}
-
-async function uploadURLBatch(items: URLImportItem[], parentID: string, encrypt: boolean, target: UploadDestination, activityId: string): Promise<void> {
-    const generation = transferSurfaceGeneration;
-    let batchID: string;
-    try {
-        batchID = await beginURLImportBatch();
-    } catch (error) {
-        if (generation === transferSurfaceGeneration) {
-            notify({ level: 'error', title: desktopText('Some URL imports failed'), body: backendErrorNotice(error) });
-        }
-        throw error;
-    }
-    const { driveId } = target;
-    const run: ActiveURLImportRun = {
-        activityId,
-        transferId: UPLOAD_BATCH_TRANSFER_ID,
-        activeIndex: null,
-        canceled: new Set<number>(),
-        cancelRequested: false,
-        itemsDone: 0,
-        itemsTotal: items.length,
-        completedBytes: 0,
-        activeBytes: 0,
-        itemProgress: 0,
-    };
-    activeURLImportRun = run;
-    setTransferDirectionActive('upload', true);
-    state.uploadBatch = { total: items.length, done: 0, failed: 0 };
-    pushTransferStart({ id: UPLOAD_BATCH_TRANSFER_ID, direction: 'up', name: items.length === 1 ? items[0].displayName : `${items.length} URL imports` });
-    let done = 0;
-    let canceled = false;
-    const allFailures: UploadFailure[] = [];
-    const addCanceled = (index: number) => {
-        if (allFailures.some((failure) => failure.index === index)) return;
-        allFailures.push({ index, name: items[index].displayName, message: desktopText('Cancelled'), code: 'canceled', retryable: false });
-    };
-
-    try {
-        for (let index = 0; index < items.length; index += 1) {
-            const item = items[index];
-            if (generation !== transferSurfaceGeneration) return;
-            if (state.cancelingUpload || canceled) {
-                canceled = true;
-                for (let rest = index; rest < items.length; rest += 1) addCanceled(rest);
-                run.itemsDone = items.length;
-                updateURLImportAggregateProgress(run);
-                break;
-            }
-            if (run.canceled.has(index)) {
-                addCanceled(index);
-                run.itemsDone = Math.min(items.length, run.itemsDone + 1);
-                state.uploadBatch = { total: items.length, done, failed: allFailures.filter((failure) => failure.code !== 'canceled').length };
-                updateURLImportAggregateProgress(run);
-                continue;
-            }
-
-            run.activeIndex = index;
-            run.activeBytes = 0;
-            run.itemProgress = 0;
-            const offProgress = onRuntimeEvent('url_import_progress', (received, total) => {
-                const bytes = Math.max(0, Number(received) || 0);
-                const full = Math.max(0, Number(total) || 0);
-                const downloadPercent = full > 0 ? Math.max(0, Math.min(100, bytes / full * 100)) : 0;
-                const filePercent = Math.min(49, downloadPercent / 2);
-                run.activeBytes = Math.max(run.activeBytes, bytes);
-                // Acquisition occupies the first half of this URL's progress;
-                // Telegram upload occupies the second half. This keeps the
-                // batch monotonic when the transfer changes stages.
-                run.itemProgress = Math.max(run.itemProgress, downloadPercent / 2);
-                updateUploadActivityFile(activityId, index, { status: 'active', size: full || undefined, progress: filePercent, message: desktopText('Downloading') });
-                updateURLImportAggregateProgress(run);
-            });
-            try {
-                const result = await withEventsDelivered(importURLToDriveFs(item.url, parentID, encrypt, driveId, batchID));
-                if (generation !== transferSurfaceGeneration) return;
-
-                const operationCanceled = !result.result.ok && result.result.error.code === 'canceled';
-                const itemCanceled = run.canceled.has(index) || operationCanceled;
-                const failures = normalizeURLImportFailures(result.failures ?? [], itemCanceled);
-                if (!result.result.ok || failures.length > 0) {
-                    allFailures.push(...failures.map((failure) => ({ ...failure, index, name: item.displayName })));
-                    if (!failures.length) {
-                        allFailures.push({
-                            index,
-                            name: item.displayName,
-                            message: humanizeBackendError(result.result.ok ? new Error('URL import did not produce an uploaded file') : result.result.error),
-                            code: itemCanceled ? 'canceled' : 'not_sent',
-                            retryable: !itemCanceled,
-                        });
-                    }
-                } else {
-                    done += 1;
-                    const stored = result.files[0];
-                    const name = stored?.name || item.displayName;
-                    updateUploadActivityFile(activityId, index, { name, size: stored?.size, status: 'done', progress: 100, message: undefined });
-                    invalidateFolderIndex(driveId);
-                }
-            } catch (error) {
-                if (generation !== transferSurfaceGeneration) return;
-                // A rejected bridge call does not establish whether Telegram
-                // accepted the document. Keep it non-retryable even after cancel.
-                allFailures.push({ index, name: item.displayName, message: humanizeBackendError(error), code: 'outcome_unknown', retryable: false });
-            } finally {
-                offProgress();
-                if (run.activeIndex === index) {
-                    run.completedBytes += run.activeBytes;
-                    run.activeBytes = 0;
-                    run.itemProgress = 0;
-                    run.activeIndex = null;
-                    run.itemsDone = Math.min(items.length, run.itemsDone + 1);
-                    if (generation === transferSurfaceGeneration) updateURLImportAggregateProgress(run);
-                }
-            }
-
-            if (generation !== transferSurfaceGeneration) return;
-            if (state.cancelingUpload) {
-                canceled = true;
-                for (let rest = index + 1; rest < items.length; rest += 1) addCanceled(rest);
-                run.itemsDone = items.length;
-                updateURLImportAggregateProgress(run);
-                break;
-            }
-            const failed = allFailures.filter((failure) => failure.code !== 'canceled').length;
-            state.uploadBatch = { total: items.length, done, failed };
-        }
-
-        const failuresCount = allFailures.filter((failure) => failure.code !== 'canceled').length;
-        if (generation === transferSurfaceGeneration) {
-            finishUploadActivity(activityId, canceled ? 'canceled' : failuresCount > 0 ? 'failed' : 'done', allFailures);
-            markTransferDone({ id: UPLOAD_BATCH_TRANSFER_ID, direction: 'up', status: canceled ? 'canceled' : failuresCount > 0 ? 'failed' : 'done' });
-            setTransferDirectionActive('upload', false);
-            state.uploadBatch = null;
-            state.cancelingUpload = false;
-            invalidateTransferCaches();
-            if (failuresCount > 0) {
-                notify({ level: 'error', title: desktopText('Some URL imports failed'), body: desktopText('{failed} of {total} URLs could not be imported.', { failed: failuresCount, total: items.length }) });
-            }
-        }
-    } finally {
-        let wakeSessionQueueAfterRelease = false;
-        if (activeURLImportRun === run) {
-            activeURLImportRun = null;
-            if (generation !== transferSurfaceGeneration) {
-                // A dashboard teardown cancels this run and may already have
-                // installed a fresh queue. Release the stale bell row before
-                // waking that queue so old ID-0 events cannot be misattributed.
-                markTransferDone({ id: run.transferId, direction: 'up', status: 'canceled' });
-                setTransferDirectionActive('upload', false);
-                state.uploadBatch = null;
-                state.cancelingUpload = false;
-                wakeSessionQueueAfterRelease = true;
-            }
-        }
-        try {
-            await endURLImportBatch(batchID);
-        } catch (error) {
-            if (generation === transferSurfaceGeneration) {
-                notify({ level: 'error', title: desktopText('Some URL imports failed'), body: backendErrorNotice(error) });
-            }
-        }
-        if (wakeSessionQueueAfterRelease) void sessionUploadQueue.wake();
-    }
-}
-function enqueueURLImportItems(items: URLImportItem[], parentID: string, destination: UploadDestination): void {
-    if (!items.length || !isCurrentDestination(destination)) return;
-    const encrypt = destination.personal ? (get(encryptUploads) ?? false) : false;
-    const activity = uploadActivity(destination, items.map((item) => item.displayName), encrypt, items.length,
-        items.map((item, index) => ({ index, name: item.displayName, status: 'queued' })));
-    const activityId = activity.id;
-    try {
-        enqueueUpload(activity, destination, () => uploadURLBatch(items, parentID, encrypt, destination, activityId));
-    } catch (error) {
-        if (!isCurrentDestination(destination)) return;
-        if (error instanceof UploadQueueFullError) {
-            notify({
-                level: 'warning',
-                title: desktopText('Upload queue is full'),
-                body: desktopText('Finish or remove a waiting batch before adding another.'),
-            });
-            return;
-        }
-        notify({ level: 'error', title: desktopText('Could not queue upload'), body: backendErrorNotice(error) });
-    }
 }
 
 export function importURLsForCurrentFolder(rawURLs: string[]): void {
