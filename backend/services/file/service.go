@@ -141,8 +141,8 @@ type Service struct {
 	// photoSnapshotBudget is an isolated budget seam for package tests. Production
 	// leaves it nil and uses the process-wide memory budget.
 	photoSnapshotBudget *memorylimit.Budget
-	uploadOnce           sync.Once
-	uploadSem            chan struct{}
+	uploadOnce          sync.Once
+	uploadSem           chan struct{}
 	// uploadCancels holds a cancel handle per running upload, keyed by the
 	// upload ID its progress events carry, so one transfer row can be stopped
 	// without taking the rest of the batch with it. Only goroutines that hold

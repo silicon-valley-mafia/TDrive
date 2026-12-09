@@ -284,6 +284,7 @@ func ReadPreference(path string) (Preference, error) {
 	}
 	return preference, nil
 }
+
 // ResolveFromFile uses Auto whenever the saved preference is missing or
 // invalid. A bad file is reported to the caller, but the returned settings
 // are still safe to apply so startup is not blocked by a corrupt preference.

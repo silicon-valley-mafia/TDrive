@@ -1010,3 +1010,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 | Wails build (windows/amd64) | IN_PROGRESS |
 - Left: wait for Tests/frontend (including `TestReviewedGoFilesRemainGofmtClean`) and Static/vulnerability on this exact head. Inspect the Static job log for formatter output. RV-31 stays U until the exact-head gate passes.
 - Exact next step: keep polling run `48289539830`; after required gates pass, append final RV-31 evidence and then start D-R4-4 test-first. No further code push before both compile gates pass.
+
+
+### 2026-12-09 11:29:43.231 UTC state
+
+- D-R4-3 formatting correction code commit is this head; prior head `0590025aa1b5900ca213552c69e19e4dfce89d7e` was tested in run `48289539830` (run 352).
+- Run 352: Static/vulnerability PASS; Generated bindings, browser, Android, Linux Wails and Windows Wails PASS. Tests/frontend FAIL and targeted race FAIL only because `TestReviewedGoFilesRemainGofmtClean` found three remaining gofmt differences: missing top-level blank line before `ResolveFromFile`; unaligned `CacheCleanupTarget` fields; and excess alignment spaces on `Service.uploadOnce` / `Service.uploadSem`. The other two audited Go files passed.
+- This code commit corrects exactly those three formatting differences. The formatter regression remains in `gofmt_test.go`; no behavior or generated bindings changed. AGENTS.md checked: Commands and generated files + Verification.
+- Exact next step: inspect the new CI run on this formatting-fix head; require Tests/frontend (including all five formatter subtests) and Static/vulnerability PASS before marking RV-31 T or starting D-R4-4.
