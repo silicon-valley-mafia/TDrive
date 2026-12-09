@@ -2082,3 +2082,11 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - U3 / R-U3-3: extending stale-`dragState` regression to send a real `text/uri-list` `dragover` before `drop`; current guard returns before `preventDefault`, so the new assertion fails without the fix.
 - Exact next step: commit this test-only change with `[skip ci]`, then adjust `onDragOver` to accept supported external payload types while preserving internal `tdrive-move` handling.
 - Open questions: native WKWebView/WebKitGTK delivery still needs owner manual verification. Directive State: GO.
+
+
+### 2026-12-09 15:03 UTC state
+
+- Branch `feature/url-import`; code head `3f2d969c63b743f5d0aa8baae89133ca2ecce74e`. This is code commit 2/4 since run `48330400975` on `e739711` (the capacity fix is commit 1/4); next production fix remains `[skip ci]`.
+- U3/R-U3-3 test-first: `drop-overlay.dom.test.ts` now dispatches a real `text/uri-list` dragover with stale `state.dragState` and asserts `defaultPrevented` before the drop. This assertion fails without a production change because the current dragover guard returns before calling `preventDefault`.
+- Exact next step: change the overlay guard so external payload types (`Files`, `text/uri-list`, `text/x-moz-url`, `text/html`) are still accepted while an internal row drag is active/stale; keep the internal `tdrive-move` sentinel protected in the drop handler. Add/retain a test that row-move dragovers are not captured.
+- CI runs `48329554935` (head `ad3fb33`) and `48330400975` (head `e739711`) remain under observation; frontend checks on `ad3fb33` passed, and no failures were reported yet on `e739711`. Manual native WKWebView/WebKitGTK delivery remains unverified. Reviewer State: GO.
