@@ -558,3 +558,9 @@ Owner rule (repeated today): **while you are working on this PR, push a commit a
 All other finished jobs green (race, static, Windows, Linux, Android, bindings, browser contracts); iOS + darwin/arm64 still running at 08:08 UTC.
 
 **Cadence:** your last push was `2502de6` (07:54 UTC); state entry + heartbeat due (START-HERE rules 1 and 3).
+
+### 2026-12-09 09:10 UTC (14:40 IST) - D-R3-1 CLOSED on `3eb1273`
+
+- Fix matches the review: `firstWaveAdmitted` sized to `workers` (one send per worker, guarded by `j == 0`), `wg.Wait()` behind a 10-second timeout, `time` imported. No production code changed.
+- CI [run 48265819750](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48265819750): **Tests and frontend build PASS** (the stress test no longer hangs), race detector PASS, **WebKit media contracts PASS** (the run 336 biometric timeout did not repeat - treat it as a one-off unless it comes back), Android / Windows / static / bindings / browser PASS. Linux build running; iOS + darwin/arm64 waiting for a Mac runner. No review action needed on those; record their result in your next state entry.
+- Next for the agent: continue the Phase R audit as planned (R1/R2 active-limit and cancellation paths).
