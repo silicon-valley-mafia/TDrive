@@ -1823,6 +1823,44 @@ describe('review before importing dropped browser files', () => {
         expect(app.ImportURLToDriveFS).not.toHaveBeenCalledWith(urls[1], '', false, 1, 'test-url-batch-id');
     });
 
+    it('never acquires a staged File removed from a mixed review selection', async () => {
+        let finishReview: (items: URLImportReviewItem[] | null) => void = () => {};
+        let retainedURL: URLImportReviewItem | undefined;
+        mocks.openURLImportModal.mockImplementationOnce((
+            _payload: { destination: string; personal: boolean },
+            initialItems: URLImportReviewItem[],
+        ) => {
+            retainedURL = initialItems[0];
+            return new Promise((resolve) => { finishReview = resolve; });
+        });
+
+        const file = new File(['removed photo'], 'removed-from-review.png', { type: 'image/png' });
+        const stage = {
+            id: 'review-file-removed',
+            token: 'review-file-removed-token',
+            name: file.name,
+            size: file.size,
+            sourceKind: 'file' as const,
+        };
+        mocks.stageBrowserFileForReview.mockResolvedValueOnce(stage);
+
+        importURLsForCurrentFolder(['https://cdn.test/keep.mp4']);
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+        importBrowserFilesForCurrentFolder([file]);
+        await vi.waitFor(() => expect(mocks.appendURLImportReviewItems).toHaveBeenCalledOnce());
+        expect(mocks.openURLImportModal).toHaveBeenCalledOnce();
+
+        if (!retainedURL) throw new Error('Initial URL was not added to the mixed review');
+        finishReview([retainedURL]);
+
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledOnce());
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledWith('https://cdn.test/keep.mp4', '', false, 1, 'test-url-batch-id');
+        expect(mocks.discardBrowserFileReviewStage).toHaveBeenCalledWith(stage);
+        expect(mocks.takeBrowserFileReviewStage).not.toHaveBeenCalled();
+        expect(mocks.importBrowserFile).not.toHaveBeenCalled();
+        expect(app.ImportBrowserFileToDriveFS).not.toHaveBeenCalled();
+    });
+
     it('appends a second dropped File to the open review instead of opening another modal', async () => {
         let finishReview: (items: unknown[]) => void = () => {};
         mocks.openURLImportModal.mockImplementationOnce(() => new Promise((resolve) => {
