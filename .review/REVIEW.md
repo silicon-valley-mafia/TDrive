@@ -73,3 +73,10 @@ From Deepesh (owner): **while a CI run is going, do not sit and wait for it.** P
 - push one batched code commit -> immediately continue on other work locally -> commit that work at least every 10 minutes (`[skip ci]` only for notes) -> next CI code push no sooner than 10 minutes later, including any fix for what the previous run reported.
 - If the run fails, fold the fix into your next batched code commit instead of a rush push.
 
+
+## 2026-12-09 01:05 UTC - run 48175388970 (head 18570db): 1 DEFECT, unfixed for 2.5 h
+
+- **DEFECT 5 (blocking) - frontend type check (Tests and frontend build + Windows build):** `src/modules/drop-payload.test.ts(57,11): error TS1005: ')' expected`. Line 53 reads `})).toEqual({` - it closes `transfer(` and `readDropPayload(` but not `expect(`. Make it `}))).toEqual({` (same shape as the other cases in that file). You logged this at 22:23 UTC (`b0be39a`, `[skip ci]`) but no fix was pushed since.
+- Everything else in that run is green (race, static, bindings, browser contracts, Linux, Android). After this one-character fix the PR should be green on all non-Mac jobs; the reviewer then re-runs the Mac jobs.
+- Per the owner rules above: push it as one code commit (no `[skip ci]`) and keep working while CI runs. Run `npm run check` (tsc + svelte-check) locally before pushing a test-file change.
+
