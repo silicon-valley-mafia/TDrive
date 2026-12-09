@@ -1419,3 +1419,12 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Review finding came from the CI test failure in run `48247417007`; this was a test-fixture bug. No product code change is included in this correction commit.
 - Review file was read immediately before this commit; it must be read again immediately after.
 
+
+
+### T queue additions from U3 URI-list handling 2026-12-09 07:26 UTC
+
+- Added the URI-list oversize drop feedback to the translation queue; catalog files remain untouched until item T.
+- New source strings:
+  - `URL drop is too large`
+  - `The pasted URL list exceeds the text limit.`
+- The second string is already used by the URL-import modal; U3 reuses it on the drop path. Both strings should be checked consistently across every desktop catalog during T, with English fallback and any untranslated locale recorded.
