@@ -714,3 +714,32 @@ All 11 executed validation jobs succeeded; the Windows Store package was skipped
 
 - Workflow `48255519885` was automatically triggered by code commit `5400736b7cb44d1c1c78166051a89c7600a2eed1`; initial status queued. This is not a rerun or manual dispatch.
 - Outstanding R3 closeout after this test-quality change: wait for run 336's Tests/frontend and race results; then finish active-limit and architecture boundary audit before marking Phase R complete.
+
+
+### Run 336 (48255519885) — complete ledger, head `5400736b7cb44d1c1c78166051a89c7600a2eed1`
+
+Run URL: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48255519885
+
+| Job | Result |
+|---|---|
+| Tests and frontend build | FAIL — Go tests timed out after 600.108s in `backend/memorylimit/TestBudgetStressReservationsNeverExceedLimit`; the goroutine dump confirms workers blocked sending to `firstWaveAdmitted`. |
+| Targeted race detector | PASS |
+| Static and vulnerability analysis | PASS |
+| Generated bindings | PASS |
+| Browser frontend contracts | PASS |
+| WebKit media contracts | FAIL — 44 passed, 1 failed; existing `e2e/biometric.spec.ts:295` test timed out at `page.reload()` waiting for load (15s). Not the memory-budget test. |
+| Wails build (linux/amd64) | PASS |
+| Wails build (windows/amd64) | PASS |
+| Wails build (darwin/arm64) | PASS |
+| Android build (arm64-v8a) | PASS |
+| iOS build (simulator bundle + device archive) | PASS |
+| Windows Store sideload package | SKIPPED by workflow configuration |
+
+### 2026-12-09 08:54 UTC state
+- Head at session recovery (after fetch/rebase): `d8e52fb35f0fa98c06982f8866b193fe8888b88a`; clean worktree; branch `feature/configurable-cache-location`.
+- Recovered newest work: R3 stress test commit `5400736b7cb44d1c1c78166051a89c7600a2eed1`; newest review entry is DEFECT `D-R3-1` and takes priority.
+- Completed: read START-HERE, AGENTS, CONTRIBUTING, DIRECTIVE, README, TESTING, current REVIEW tail; AGENTS.md checked: all. Recorded run 336's complete job ledger above.
+- CI: run `48255519885` — Go test deadlock FAIL; WebKit one timeout FAIL; race/static/bindings/browser/Linux/Windows/macOS/Android/iOS PASS; Windows Store SKIPPED.
+- Left: repair the test-only channel-capacity deadlock and add a bounded wait; local Go test/gofmt execution unavailable in this GitHub-only session.
+- Exact next step: use a workers-deep notification channel, guard worker completion with a 10-second timeout, re-read current DIRECTIVE/head, then push one code commit that runs CI.
+- Open question: WebKit biometric reload timeout is outside D-R3-1; observe on the next CI run before deciding whether it repeats.
