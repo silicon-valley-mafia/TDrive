@@ -3783,6 +3783,16 @@ func TestWritePathHarnessCrashRestartCleansOnlyOwnedCacheTemps(t *testing.T) {
 		if err := os.WriteFile(foreignPath, foreignPayload, 0o600); err != nil {
 			return fmt.Errorf("create unrelated cache file: %w", err)
 		}
+		// A directory whose name shares an owned temp prefix is not an
+		// interrupted temp file and must never be recursively deleted.
+		foreignOwnedLookingDir := filepath.Join(h.selectedCache, "tdrive-upload-foreign-directory")
+		if err := os.MkdirAll(foreignOwnedLookingDir, 0o700); err != nil {
+			return fmt.Errorf("create foreign directory with owned-looking name: %w", err)
+		}
+		foreignNestedPath := filepath.Join(foreignOwnedLookingDir, "nested.keep")
+		if err := os.WriteFile(foreignNestedPath, foreignPayload, 0o600); err != nil {
+			return fmt.Errorf("create nested foreign directory file: %w", err)
+		}
 		h.samplePeakBytes()
 
 		// Preserve a cleanup record that uses the original caller spelling.
@@ -3826,12 +3836,19 @@ func TestWritePathHarnessCrashRestartCleansOnlyOwnedCacheTemps(t *testing.T) {
 		if got, err := os.ReadFile(foreignPath); err != nil || !bytes.Equal(got, foreignPayload) {
 			return fmt.Errorf("foreign cache file changed during cleanup: bytes=%d err=%v", len(got), err)
 		}
+		if got, err := os.ReadFile(foreignNestedPath); err != nil || !bytes.Equal(got, foreignPayload) {
+			return fmt.Errorf("nested foreign file inside owned-looking directory changed: bytes=%d err=%v", len(got), err)
+		}
 		remaining, err := os.ReadDir(h.selectedCache)
 		if err != nil {
 			return fmt.Errorf("read selected cache after restart cleanup: %w", err)
 		}
-		if len(remaining) != 1 || remaining[0].Name() != filepath.Base(foreignPath) {
-			return fmt.Errorf("selected cache entries after cleanup = %v, want only foreign.keep", remaining)
+		remainingNames := make(map[string]bool, len(remaining))
+		for _, entry := range remaining {
+			remainingNames[entry.Name()] = true
+		}
+		if len(remainingNames) != 2 || !remainingNames[filepath.Base(foreignPath)] || !remainingNames[filepath.Base(foreignOwnedLookingDir)] {
+			return fmt.Errorf("selected cache entries after cleanup = %v, want foreign.keep and owned-looking foreign directory", remaining)
 		}
 		return nil
 	})
@@ -3864,15 +3881,15 @@ func TestWritePathHarnessCrashRestartCleansOnlyOwnedCacheTemps(t *testing.T) {
 	if len(expectedCategories) != 0 {
 		t.Fatalf("missing orphan cache byte events: %v", expectedCategories)
 	}
-	if len(report.deltas) != 3 {
-		t.Fatalf("expected only marker, preference and foreign-cache file to remain; deltas=%+v", report.deltas)
+	if len(report.deltas) != 4 {
+		t.Fatalf("expected only marker, preference, two preserved foreign files to remain; deltas=%+v", report.deltas)
 	}
 	remainingCategories := map[string]int{}
 	for _, delta := range report.deltas {
 		remainingCategories[delta.category]++
 	}
-	if remainingCategories["marker"] != 1 || remainingCategories["preference"] != 1 || remainingCategories["other"] != 1 {
-		t.Fatalf("remaining write categories = %v, want marker/preference/other only", remainingCategories)
+	if remainingCategories["marker"] != 1 || remainingCategories["preference"] != 1 || remainingCategories["other"] != 2 {
+		t.Fatalf("remaining write categories = %v, want marker/preference/two foreign files only", remainingCategories)
 	}
 }
 

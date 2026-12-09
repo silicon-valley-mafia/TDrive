@@ -1816,6 +1816,15 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - No local Go test/build/gofmt available in this GitHub-only session. This is code commit 4/4 after `f03184f` (1/4), `ee12a73` (2/4), `96617a8` (3/4); it intentionally triggers the next CI workflow. No production changes or generated bindings.
 - Exact next step: inspect every job on the new exact-head workflow; confirm native tests are green and Windows reaches/passes `TestDefaultCacheDirUsesCentralCacheResolver` + `TestCreateTempWithFallbackUsesConfiguredCacheRoot` (W-23). Open QUESTIONs: none.
 
+### 2026-12-09 21:21 UTC state
+
+- Parent/head: `16d0b0c23c89daca291ff89dce0875eb9ac4a6dc`; run 419 `48407637262` remains in progress (Linux daemon/mount/folder-download tests, targeted race tests, frontend coverage, Android/Windows/Static/Browser/Bindings). Re-read latest REVIEW (21:11 UTC parser note accepted), DIRECTIVE (GO), START-HERE owner rules, AGENTS Commands/Verification and TESTING.md.
+- W-20 code commit 2/4 `[skip ci]`: extend `TestWritePathHarnessCrashRestartCleansOnlyOwnedCacheTemps` with a directory whose name begins `tdrive-upload-` and a nested `foreign.keep` payload. After restart cleanup, assert the owned temporary files are removed but the owned-looking directory and nested file survive, alongside the existing unrelated root-level foreign file, marker and saved preference.
+- Regression protected: cleanup must only unlink owned regular scratch files; a directory name that happens to share an owned temp prefix must not be recursively removed or traversed. Event accounting remains five owned temp-file events, and the delta categories now include two preserved `other` files.
+- No local Go test/build/gofmt available in this GitHub-only session. Run 419 `48407637262` is still on the earlier batch head `dae2719`, so it does not include W-18 loader-error correction `16d0b0c` or this W-20 test. Current batch count 2/4 (`16d0b0c` 1/4, this commit 2/4); next code commit 3/4 `[skip ci]`, commit 4/4 triggers CI.
+- Exact next step: continue W-21 logout cache-isolation tests or next Phase W item as code commit 3/4; then one CI trigger at commit 4/4 must validate W-18/W-20 and the W-23 Windows tests. Open QUESTIONs: none.
+
+
 ### 2026-12-09 21:20 UTC state
 
 - Parent/head: `dae27196384a9d5162af8cdbc2c4b857365a0d88`; CI run 419 `48407637262` is in progress on that head. Re-read latest REVIEW (21:11 UTC accepts `f03184f` parser fix), DIRECTIVE (GO), START-HERE/README, AGENTS Commands/Verification and TESTING.md.
