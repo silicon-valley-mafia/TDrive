@@ -1689,3 +1689,14 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - No new code or generated bindings in this status update. Current code-batch count remains 1/4 after `32795222b6b7bfcea47cef16c3c85cdb34b9f80c`; exact-head CI still needed for that 8.3 test correction. Previous run 48386144220 on `f3ccbd5` was cancelled after new head; its Tests/Static/race/Linux/Android/Browser/Bindings passed and Windows failed only the two stale expectations now fixed.
 - Exact next step: complete W-07 encrypted-file and folder-download path/byte/cancellation scenarios as code commit 2/4 `[skip ci]`, after re-reading the download callers and transfer contracts. Open QUESTIONs: none.
 
+### 2026-12-09 20:14 UTC state
+
+- Parent/head: `4004fc74ee46aef5913843dab0ff0596ef53ec3f`; fetched and synced clean. Re-read latest REVIEW (20:08 UTC: W-23 test-only follow-up accepted; two non-blocking input-vs-resolved-cache-base assertions requested), DIRECTIVE (GO), AGENTS Commands/Verification, TESTING.md, and transfers-and-mounts architecture.
+- W-07 code commit 2/4 `[skip ci]`: add `TestWritePathHarnessEncryptedDownloadCancellationRemovesCipherAndFinalTemps` and `TestWritePathHarnessFolderDownloadCancellationRemovesStagingAndFileTemps`. Both run against default/custom cache and cancel at 0/50/99 percent, with fixture projection and fake Telegram bodies seeded before measurement.
+- Encrypted cancellation asserts both `.tdrive-download-cipher-*` and `.tdrive-download-*` are removed, no final destination is published, the supplied encryption key is zeroed, and the two destination-local events report exact ciphertext/final-temp bytes. Folder cancellation asserts the final tree remains hidden, folder sibling staging and its nested `.tdrive-download-*` are removed, and the destination-local event reports the correct partial bytes.
+- Also apply reviewer’s 20:08 non-blocking note to `backend/updater/cache_test.go` and `backend/services/file/service_cache_location_test.go`: after `SetCache(cacheBase)`, assert `datadir.CacheBase()` equals `filepath.EvalSymlinks(cacheBase)`, then retain expected-path construction from `datadir.CacheBase()`. This proves the setter retained the requested input and avoids self-confirming expectations.
+- Existing W-07 plain single-file cancellation remains 0/50/99 percent on default/custom cache. W-07 remains P pending exact-head CI. No production changes or generated bindings. No local Go tests/build/gofmt available in this GitHub-only session; `patch_text` preview is the available validation.
+- Previous exact-head run `48386144220` on `f3ccbd5` passed Tests/frontend, Static/vulnerability, race, Linux, Android, Browser and Bindings; Windows failed only the two 8.3 expectation tests fixed by `3279522`; macOS/iOS/WebKit cancelled. It predates this branch batch.
+- Exact next step: continue the next incomplete Phase W scenario as code commit 3/4 `[skip ci]`; code commit 4/4 triggers validation for commits 1–4. Open QUESTIONs: none.
+
+

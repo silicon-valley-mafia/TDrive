@@ -27,6 +27,13 @@ func TestDefaultCacheDirUsesCentralCacheResolver(t *testing.T) {
 	cacheBase := t.TempDir()
 	datadir.Set(dataBase)
 	datadir.SetCache(cacheBase)
+	canonicalBase, err := filepath.EvalSymlinks(cacheBase)
+	if err != nil {
+		t.Fatalf("resolve cache base: %v", err)
+	}
+	if got := datadir.CacheBase(); got != canonicalBase {
+		t.Fatalf("datadir cache base = %q, want canonical configured input %q", got, canonicalBase)
+	}
 	t.Cleanup(func() {
 		datadir.Set("")
 		datadir.SetCache("")

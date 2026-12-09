@@ -1367,6 +1367,245 @@ func TestWritePathHarnessCanceledDownloadRemovesDestinationLocalTemp(t *testing.
 	}
 }
 
+func seedWritePathDownloadRecord(
+	t *testing.T,
+	service *filesvc.Service,
+	fake *tgclient.Fake,
+	parent, name string,
+	body []byte,
+	encrypted bool,
+	plaintextSize int64,
+) int {
+	t.Helper()
+	op := projection.Op{
+		Type:           projection.OpFileUpload,
+		Parent:         parent,
+		Name:           name,
+		FileSize:       int64(len(body)),
+		FileUploadTime: 1234,
+	}
+	if encrypted {
+		op.Encrypted = true
+		op.PlaintextSize = plaintextSize
+		op.EncryptionVersion = 1
+	}
+	msgID, err := service.EmitOp(writePathUploadChannelID, op)
+	if err != nil {
+		t.Fatalf("project download fixture %q: %v", name, err)
+	}
+	fake.SeedHistory(tgclient.HistoryMessage{
+		MsgID:        msgID,
+		Date:         1234,
+		FromID:       7,
+		Outgoing:     true,
+		HasMedia:     true,
+		MediaSize:    int64(len(body)),
+		DocumentName: name,
+	})
+	fake.SeedDocumentBody(msgID, body)
+	return int(msgID)
+}
+
+func assertNoWritePathDownloadTemps(t *testing.T, root string) {
+	t.Helper()
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if strings.HasPrefix(entry.Name(), ".tdrive-download-") ||
+			strings.HasPrefix(entry.Name(), ".tdrive-folder-download-") {
+			return fmt.Errorf("download temp artifact remains: %s", path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWritePathHarnessEncryptedDownloadCancellationRemovesCipherAndFinalTemps(t *testing.T) {
+	ciphertext := bytes.Repeat([]byte{0xa7}, 4096)
+	masterKey := bytes.Repeat([]byte{0x5c}, 32)
+
+	for _, cacheCase := range []struct {
+		name   string
+		custom bool
+	}{
+		{name: "default cache"},
+		{name: "custom cache", custom: true},
+	} {
+		for _, percent := range []int64{0, 50, 99} {
+			t.Run(fmt.Sprintf("%s/%d-percent", cacheCase.name, percent), func(t *testing.T) {
+				report, err := runWritePathScenario(t, cacheCase.custom, func(h *writePathHarness) error {
+					service := newWritePathUploadService(t)
+					fake := service.TG.(*tgclient.Fake)
+					msgID := seedWritePathDownloadRecord(
+						t, service, fake, "", "encrypted-download.bin", ciphertext, true, 2048,
+					)
+					var providedKey []byte
+					keyRequested := false
+					service.RequireEncryptionKey = func(encrypted bool) ([]byte, error) {
+						if !encrypted {
+							return nil, nil
+						}
+						keyRequested = true
+						providedKey = bytes.Clone(masterKey)
+						return providedKey, nil
+					}
+
+					destinationDir := filepath.Join(h.roots[0].path, "encrypted-downloads")
+					if err := os.MkdirAll(destinationDir, 0o700); err != nil {
+						return fmt.Errorf("create encrypted download destination: %w", err)
+					}
+					destination := filepath.Join(destinationDir, "encrypted-download.bin")
+					ctx, cancel := context.WithCancel(context.Background())
+					defer cancel()
+					service.TG = &writePathCancelingDownloadClient{
+						Fake: fake, body: ciphertext, cancel: cancel, cancelAtPercent: percent,
+					}
+
+					result := service.Download(
+						ctx, writePathUploadChannelID, msgID, msgID,
+						func(string) (string, error) { return destination, nil },
+					)
+					if result.Status != "canceled" || !errors.Is(result.Err, context.Canceled) {
+						return fmt.Errorf("encrypted download result = %+v, want canceled", result)
+					}
+					if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
+						return fmt.Errorf("canceled encrypted download published destination: %v", err)
+					}
+					if !keyRequested || len(providedKey) != len(masterKey) {
+						return fmt.Errorf("encrypted download key was not requested (requested=%v, len=%d)",
+							keyRequested, len(providedKey))
+					}
+					if !bytes.Equal(providedKey, make([]byte, len(providedKey))) {
+						return fmt.Errorf("download encryption key was not zeroed")
+					}
+					assertNoWritePathDownloadTemps(t, destinationDir)
+					return nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(report.unknown) != 0 {
+					t.Fatalf("unclassified encrypted-download writes: %v", report.unknown)
+				}
+				if len(report.deltas) != 0 || len(report.removed) != 0 {
+					t.Fatalf("encrypted download left or removed files: created/changed=%+v removed=%+v",
+						report.deltas, report.removed)
+				}
+				if len(report.events) != 2 {
+					t.Fatalf("encrypted cancellation emitted %d events, want ciphertext and final temp: %+v",
+						len(report.events), report.events)
+				}
+				events := make(map[string]writePathEvent, len(report.events))
+				for _, event := range report.events {
+					if event.storage != "destination_local" || event.cacheDir != "" {
+						t.Fatalf("encrypted download temp event = %+v, want destination-local storage", event)
+					}
+					if _, exists := events[event.component]; exists {
+						t.Fatalf("duplicate encrypted download event for %q: %+v", event.component, report.events)
+					}
+					events[event.component] = event
+				}
+				wantCipherBytes := int64(len(ciphertext)) * percent / 100
+				for component, wantBytes := range map[string]int64{
+					"download-ciphertext": wantCipherBytes,
+					"download-final":      0,
+				} {
+					event, ok := events[component]
+					if !ok || event.category != component || event.bytes != wantBytes {
+						t.Fatalf("%s event = (%+v, %v), want destination-local bytes=%d",
+							component, event, ok, wantBytes)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestWritePathHarnessFolderDownloadCancellationRemovesStagingAndFileTemps(t *testing.T) {
+	body := bytes.Repeat([]byte("folder-download"), 256)
+	const folderID = "d:write-path-cancel-folder"
+
+	for _, cacheCase := range []struct {
+		name   string
+		custom bool
+	}{
+		{name: "default cache"},
+		{name: "custom cache", custom: true},
+	} {
+		for _, percent := range []int64{0, 50, 99} {
+			t.Run(fmt.Sprintf("%s/%d-percent", cacheCase.name, percent), func(t *testing.T) {
+				report, err := runWritePathScenario(t, cacheCase.custom, func(h *writePathHarness) error {
+					service := newWritePathUploadService(t)
+					fake := service.TG.(*tgclient.Fake)
+					if _, err := service.EmitOp(writePathUploadChannelID, projection.Op{
+						Type: projection.OpMkdir, Obj: folderID,
+						Parent: projection.RootParent, Name: "CanceledFolder",
+					}); err != nil {
+						return fmt.Errorf("project folder download fixture: %w", err)
+					}
+					msgID := seedWritePathDownloadRecord(
+						t, service, fake, folderID, "inside.bin", body, false, 0,
+					)
+
+					destinationParent := filepath.Join(h.roots[0].path, "folder-download-destinations")
+					if err := os.MkdirAll(destinationParent, 0o700); err != nil {
+						return fmt.Errorf("create folder download destination parent: %w", err)
+					}
+					ctx, cancel := context.WithCancel(context.Background())
+					defer cancel()
+					service.TG = &writePathCancelingDownloadClient{
+						Fake: fake, body: body, cancel: cancel, cancelAtPercent: percent,
+					}
+
+					result := service.DownloadFolder(
+						ctx, writePathUploadChannelID, folderID,
+						func(string) (string, error) { return destinationParent, nil },
+					)
+					if result.Status != "canceled" || !errors.Is(result.Err, context.Canceled) {
+						return fmt.Errorf("folder download result = %+v, want canceled (fixture msg=%d)", result, msgID)
+					}
+					finalPath := filepath.Join(destinationParent, "CanceledFolder")
+					if _, err := os.Lstat(finalPath); !errors.Is(err, os.ErrNotExist) {
+						return fmt.Errorf("canceled folder download published final tree: %v", err)
+					}
+					entries, err := os.ReadDir(destinationParent)
+					if err != nil {
+						return fmt.Errorf("read folder download destination parent: %w", err)
+					}
+					if len(entries) != 0 {
+						return fmt.Errorf("folder staging directory remains after cancellation: %v", entries)
+					}
+					assertNoWritePathDownloadTemps(t, destinationParent)
+					return nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(report.unknown) != 0 {
+					t.Fatalf("unclassified folder-download writes: %v", report.unknown)
+				}
+				if len(report.deltas) != 0 || len(report.removed) != 0 {
+					t.Fatalf("folder download left or removed files: created/changed=%+v removed=%+v",
+						report.deltas, report.removed)
+				}
+				if len(report.events) != 1 {
+					t.Fatalf("folder cancellation emitted %d events, want one nested download temp: %+v",
+						len(report.events), report.events)
+				}
+				event := report.events[0]
+				wantBytes := int64(len(body)) * percent / 100
+				if event.component != "download-final" || event.category != "download-final" ||
+					event.storage != "destination_local" || event.cacheDir != "" || event.bytes != wantBytes {
+					t.Fatalf("folder cancellation event = %+v, want destination-local bytes=%d", event, wantBytes)
+				}
+			})
+		}
+	}
+}
+
 type writePathCountingRangeClient struct {
 	tgclient.RangeClient
 	mu    sync.Mutex

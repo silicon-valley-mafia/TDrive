@@ -219,6 +219,13 @@ func TestOpenUploadSourceFallsBackForExternalPath(t *testing.T) {
 func TestCreateTempWithFallbackUsesConfiguredCacheRoot(t *testing.T) {
 	cacheBase := t.TempDir()
 	datadir.SetCache(cacheBase)
+	canonicalBase, err := filepath.EvalSymlinks(cacheBase)
+	if err != nil {
+		t.Fatalf("resolve cache base: %v", err)
+	}
+	if got := datadir.CacheBase(); got != canonicalBase {
+		t.Fatalf("datadir cache base = %q, want canonical configured input %q", got, canonicalBase)
+	}
 	t.Cleanup(func() { datadir.SetCache("") })
 
 	sourceDir := t.TempDir()
