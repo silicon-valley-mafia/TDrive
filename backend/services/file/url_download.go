@@ -100,6 +100,15 @@ type URLDownloader struct {
 	PreflightTimeout time.Duration
 }
 
+// ResolveMany preserves input order while preflighting a bounded batch of URLs.
+func (d *URLDownloader) ResolveMany(ctx context.Context, rawURLs []string) []URLImportPreflightResult {
+	results := make([]URLImportPreflightResult, len(rawURLs))
+	for index, rawURL := range rawURLs {
+		results[index] = d.Resolve(ctx, rawURL)
+	}
+	return results
+}
+
 // Resolve performs a metadata-only preflight without staging or uploading the resource.
 func (d *URLDownloader) Resolve(ctx context.Context, rawURL string) URLImportPreflightResult {
 	return URLImportPreflightResult{URL: strings.TrimSpace(rawURL), State: URLImportPreflightInvalid, Size: -1}

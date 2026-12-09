@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -293,6 +294,50 @@ func TestURLDownloaderResolveEnforcesPerURLTimeout(t *testing.T) {
 	}
 	if got.State != URLImportPreflightInaccessible {
 		t.Fatalf("state = %q, want inaccessible after timeout (result %+v)", got.State, got)
+	}
+}
+
+func TestURLDownloaderResolveManyCapsParallelismAtFour(t *testing.T) {
+	var active atomic.Int32
+	var maximum atomic.Int32
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		current := active.Add(1)
+		for {
+			previous := maximum.Load()
+			if current <= previous || maximum.CompareAndSwap(previous, current) {
+				break
+			}
+		}
+		requests.Add(1)
+		time.Sleep(25 * time.Millisecond)
+		w.Header().Set("Content-Disposition", `attachment; filename="batch.mp4"`)
+		w.Header().Set("Content-Type", "video/mp4")
+		w.Header().Set("Content-Length", "5")
+		active.Add(-1)
+	}))
+	defer server.Close()
+
+	d := testURLDownloader()
+	d.dialOverride = localURLDialer(t, server.Listener)
+	rawURLs := make([]string, 8)
+	for index := range rawURLs {
+		rawURLs[index] = testServerURL(t, server, fmt.Sprintf("batch-%d.test", index))
+	}
+	results := d.ResolveMany(context.Background(), rawURLs)
+	if requests.Load() != int32(len(rawURLs)) {
+		t.Fatalf("request count = %d, want %d", requests.Load(), len(rawURLs))
+	}
+	if maximum.Load() != 4 {
+		t.Fatalf("maximum concurrent requests = %d, want exactly 4", maximum.Load())
+	}
+	if len(results) != len(rawURLs) {
+		t.Fatalf("result count = %d, want %d", len(results), len(rawURLs))
+	}
+	for index, result := range results {
+		if result.URL != rawURLs[index] {
+			t.Errorf("result[%d].URL = %q, want %q", index, result.URL, rawURLs[index])
+		}
 	}
 }
 
