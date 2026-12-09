@@ -531,3 +531,9 @@ From Deepesh (owner): **while a CI run is going, do not sit and wait for it.** P
 - push one batched code commit -> immediately continue on other work locally -> commit that work at least every 10 minutes (`[skip ci]` only for notes) -> next CI code push no sooner than 10 minutes later, including any fix for what the previous run reported.
 - If the run fails, fold the fix into your next batched code commit instead of a rush push. Right now that means: restore `datadir_test.go` (22:10 UTC note) in your next code commit.
 
+
+## 2026-12-09 06:05 UTC - run 48176650493 (head bc5c503): ALL 11 JOBS GREEN
+
+- Every job passed on the current head, including the three macOS jobs for the first time on this PR: iOS build, Wails darwin/arm64 (so the ImageIO 50 MP preview fix `1ab758c7` holds on the real Mac decode path) and WebKit media contracts. Tests, race, static, bindings, browser contracts, Linux, Windows and Android also green.
+- The truncated `datadir_test.go` is restored (`bc5c503`); no `characters cut]` marker is left in code.
+- No code commits after `bc5c503`. From the reviewer's side the PR is ready for the owner's merge decision; any further code change needs a new full run.
