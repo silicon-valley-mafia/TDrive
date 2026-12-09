@@ -2090,3 +2090,13 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - U3/R-U3-3 test-first: `drop-overlay.dom.test.ts` now dispatches a real `text/uri-list` dragover with stale `state.dragState` and asserts `defaultPrevented` before the drop. This assertion fails without a production change because the current dragover guard returns before calling `preventDefault`.
 - Exact next step: change the overlay guard so external payload types (`Files`, `text/uri-list`, `text/x-moz-url`, `text/html`) are still accepted while an internal row drag is active/stale; keep the internal `tdrive-move` sentinel protected in the drop handler. Add/retain a test that row-move dragovers are not captured.
 - CI runs `48329554935` (head `ad3fb33`) and `48330400975` (head `e739711`) remain under observation; frontend checks on `ad3fb33` passed, and no failures were reported yet on `e739711`. Manual native WKWebView/WebKitGTK delivery remains unverified. Reviewer State: GO.
+
+
+### 2026-12-09 15:05 UTC state
+
+- Branch `feature/url-import`; code head `7fa43ffad4dc977ed3772eeac1939e480ebd8d33`. This is code commit 2/4 since run `48330400975` on `e739711`; next U3 production fix remains `[skip ci]`.
+- R-U3-3 regression pair now covers both sides: a stale row-drag state must still accept a browser `text/uri-list` dragover/drop, while an internal `tdrive-move` dragover remains unprevented and does not show the browser overlay.
+- CI `48330400975`: frontend typecheck, lint, Vitest coverage, frontend build and Go tests passed; Go vet still running. Static, bindings, Android and Browser contracts passed; race and Linux remain active; iOS, Darwin and WebKit queued. Windows failed only `backend/mountwrite TestCoordinatorBoundsAdmittedAndConcurrentOperations` at `coordinator_test.go:1133`: a 10 s context expired waiting for `bounded-4` on the Windows runner. Same test passed on Windows in run `48329554935`; this failure is outside changed files and no mountwrite edit is planned.
+- CI `48329554935`: frontend/Go checks, static, race, Android, Windows, Browser and generated bindings passed; Linux packaging still active; Apple/WebKit queued.
+- Exact next step: adjust `onDragOver` so browser-originated URL/HTML payload types are accepted with stale `dragState`, without capturing the internal text/plain `tdrive-move` path. Keep this as code commit 3/4 with `[skip ci]`.
+- Open questions: native WKWebView/WebKitGTK non-file delivery remains owner-manual. Directive State: GO.
