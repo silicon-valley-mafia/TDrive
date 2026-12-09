@@ -1887,3 +1887,12 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Left: add an actual modal removal DOM integration assertion if useful, then complete the C-U3-7 implementation and run the next budgeted CI at code commit 4.
 - Exact next step: inspect the updated test diff and resume the review-session implementation; do not claim the baseline behavior suite has run until Vitest actually executes.
 - `AGENTS.md` Commands and generated files + Verification reread; directive GO.
+
+### 2026-12-09 13:06 UTC state
+
+- Branch `feature/url-import`; parent `8e21cc5d652b4855d49f0b34bfa27bce733ab61f`; C-U3-7 test-first batch, code commit 2 of the next four-code-commit batch (skip CI).
+- Done: added explicit immediate-mode data-URI paste coverage. The current behavior must continue importing a valid image data URI without opening the review modal when Settings selects `Import immediately`.
+- CI run `48307613860` reached frontend typecheck but failed on the test-only remounted Settings host narrowing; commit `8e21cc5` corrected it. The run did not reach Vitest, so no behavioral baseline red is claimed.
+- Left: assert URL-list paste still enters review in immediate mode and a second URL list appends to an already-open review. Then run the consolidated baseline on code commit 4 of this batch.
+- Exact next step: add the two URL-paste cases; then review CI `48307613860` platform jobs and the next triggered baseline.
+- `AGENTS.md` Commands and generated files + Verification reread; directive GO.

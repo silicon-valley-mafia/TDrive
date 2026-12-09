@@ -1741,6 +1741,19 @@ describe('review before importing dropped browser files', () => {
     });
 
 
+
+    it('keeps the existing immediate data-URI import path when that Settings mode is selected', async () => {
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
+        const dataURI = 'data:image/png;base64,SGVsbG8=';
+        mocks.inspectBrowserDataURI.mockReturnValueOnce({ name: 'Dropped image', size: 5 });
+
+        importDataURLForCurrentFolder(dataURI);
+
+        await vi.waitFor(() => expect(mocks.importBrowserDataURI).toHaveBeenCalledOnce());
+        expect(mocks.openURLImportModal).not.toHaveBeenCalled();
+        expect(mocks.stageBrowserDataURIForReview).not.toHaveBeenCalled();
+    });
+
     it('keeps the existing immediate File import path when that Settings mode is selected', async () => {
         window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
         const file = new File(['photo'], 'immediate-photo.png', { type: 'image/png' });
