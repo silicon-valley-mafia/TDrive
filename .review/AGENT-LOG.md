@@ -1531,3 +1531,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - This is batch code commit 3/4 (`[skip ci]`): W-19 ENOSPC simulation and W-20 crash/restart cleanup are the two preceding code commits; reviewer commit `3c306c2` changes only `.review/*` and does not count. W-18 test fix has known red evidence from run 399 and awaits exact-head CI.
 - Exact next step: W-21 logout cleanup test as code commit 4/4 (trigger CI for W-18..W-21), then inspect Tests + Static and prioritise any red job. Open questions: none.
 
+
+### 2026-12-09 18:12 UTC state
+
+- Parent/head before push: `62054e68d0ffd4bab00a6e5450e919a2aadb173b`; re-read DIRECTIVE/REVIEW: GO, W-18 remains the only new DEFECT; AGENTS Commands/Verification and TESTING.md checked.
+- W-18 follow-up compile fix: post-push inspection found the identity helper returned void while its seven call sites were boolean conditions. Changed it to `sameDirectory(...) bool`, returned `os.SameFile`, and kept the same `Stat`/directory validation. No production code changed.
+- Run 399 `48366084536` proves the original Windows path-name defect (three failures); Tests/frontend, Static, race, Linux, Browser, bindings and Android passed; Windows failed, Darwin/iOS/WebKit queued/cancelled. This is code commit 4/4, with no `[skip ci]`; it triggers exact-head CI for W-18 and prior W-19/W-20 scenarios.
+- Exact next step: inspect the new run's Static and Tests jobs first; when they pass, start W-21 custom-cache logout cleanup and keep the default cache plus foreign base files intact. Open questions: none.
+

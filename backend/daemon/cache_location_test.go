@@ -48,23 +48,24 @@ func isolateDaemonCacheLocationEnvironment(t *testing.T) string {
 	return parent
 }
 
-func assertSameDirectory(t *testing.T, got, want string) {
+func sameDirectory(t *testing.T, got, want string) bool {
 	t.Helper()
 	gotInfo, err := os.Stat(got)
 	if err != nil {
 		t.Fatalf("stat actual directory %q: %v", got, err)
+		return false
 	}
 	wantInfo, err := os.Stat(want)
 	if err != nil {
 		t.Fatalf("stat expected directory %q: %v", want, err)
+		return false
 	}
 	if !gotInfo.IsDir() || !wantInfo.IsDir() {
 		t.Fatalf("directory comparison requires directories: got %q (dir=%t), want %q (dir=%t)",
 			got, gotInfo.IsDir(), want, wantInfo.IsDir())
+		return false
 	}
-	if !os.SameFile(gotInfo, wantInfo) {
-		t.Fatalf("directories are different: got %q, want %q", got, want)
-	}
+	return os.SameFile(gotInfo, wantInfo)
 }
 
 func TestDaemonLoadsSharedCacheLocationPreferenceBeforeWritingCacheFiles(t *testing.T) {
@@ -112,7 +113,7 @@ func TestDaemonLoadsSharedCacheLocationPreferenceBeforeWritingCacheFiles(t *test
 	if err != nil {
 		t.Fatalf("resolve daemon selected cache: %v", err)
 	}
-	if want := filepath.Join(selectedBase, "TDrive"); !assertSameDirectory(t, selectedCache, want) {
+	if want := filepath.Join(selectedBase, "TDrive"); !sameDirectory(t, selectedCache, want) {
 		t.Fatalf("daemon selected cache = %q, want persisted location %q", selectedCache, want)
 	}
 
@@ -122,7 +123,7 @@ func TestDaemonLoadsSharedCacheLocationPreferenceBeforeWritingCacheFiles(t *test
 		t.Fatalf("create daemon upload staging file: %v", err)
 	}
 	tempPath := temp.Name()
-	if !assertSameDirectory(t, filepath.Dir(tempPath), selectedCache) {
+	if !sameDirectory(t, filepath.Dir(tempPath), selectedCache) {
 		_ = datadir.RemoveCacheTemp(temp)
 		t.Fatalf("daemon staging path = %q, want selected cache %q", tempPath, selectedCache)
 	}
@@ -216,7 +217,7 @@ func TestDaemonRestartSwitchesDefaultCacheToPersistedCustomLocation(t *testing.T
 	if err != nil {
 		t.Fatalf("resolve post-restart cache: %v", err)
 	}
-	if want := filepath.Join(selectedBase, "TDrive"); !assertSameDirectory(t, selectedCache, want) {
+	if want := filepath.Join(selectedBase, "TDrive"); !sameDirectory(t, selectedCache, want) {
 		t.Fatalf("post-restart selected cache = %q, want %q", selectedCache, want)
 	}
 
@@ -226,7 +227,7 @@ func TestDaemonRestartSwitchesDefaultCacheToPersistedCustomLocation(t *testing.T
 		t.Fatalf("create post-restart upload temp: %v", err)
 	}
 	newPath := newTemp.Name()
-	if !assertSameDirectory(t, filepath.Dir(newPath), selectedCache) {
+	if !sameDirectory(t, filepath.Dir(newPath), selectedCache) {
 		_ = datadir.RemoveCacheTemp(newTemp)
 		t.Fatalf("post-restart temp = %q, want selected cache %q", newPath, selectedCache)
 	}
@@ -310,7 +311,7 @@ func TestDaemonSwitchesCustomCacheBackToDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve selected custom cache: %v", err)
 	}
-	if want := filepath.Join(customBase, "TDrive"); !assertSameDirectory(t, customCache, want) {
+	if want := filepath.Join(customBase, "TDrive"); !sameDirectory(t, customCache, want) {
 		t.Fatalf("selected custom cache = %q, want %q", customCache, want)
 	}
 
@@ -350,7 +351,7 @@ func TestDaemonSwitchesCustomCacheBackToDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve default cache after switch: %v", err)
 	}
-	if !assertSameDirectory(t, selectedDefault, defaultCache) {
+	if !sameDirectory(t, selectedDefault, defaultCache) {
 		t.Fatalf("cache after custom-to-default switch = %q, want OS default %q", selectedDefault, defaultCache)
 	}
 
@@ -360,7 +361,7 @@ func TestDaemonSwitchesCustomCacheBackToDefault(t *testing.T) {
 		t.Fatalf("create post-switch default-cache temp: %v", err)
 	}
 	newPath := newTemp.Name()
-	if !assertSameDirectory(t, filepath.Dir(newPath), defaultCache) {
+	if !sameDirectory(t, filepath.Dir(newPath), defaultCache) {
 		_ = datadir.RemoveCacheTemp(newTemp)
 		t.Fatalf("new temp = %q, want OS-default cache %q", newPath, defaultCache)
 	}
