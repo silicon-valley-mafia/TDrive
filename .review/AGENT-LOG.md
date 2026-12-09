@@ -945,3 +945,20 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Evidence rationale: without D-R4-2, `removePendingCacheTree` wraps missing-base `os.ErrNotExist`; cleanup currently increments `Attempts`, returns an error and drops the record after five starts. The new test expects six calls to retain a zero-attempt journal, then recover the staged bytes/root after remount. `git diff --check` passed; file size 95,255 bytes; no truncation marker.
 - CI: run for `b564daf` pending Actions indexing. Await both Tests/frontend (expected datadir red) and Static/vulnerability before applying production fix. No other code pushed.
 - Previous run 349 `48280084965` on `4718170`: Tests/frontend, Static, race, bindings, browser, Android, Linux, Windows and macOS Wails PASS; WebKit and iOS were queued and may be cancelled by this test-first push.
+
+
+### D-R4-2 test-first evidence and fix — 2026-12-09 10:48 UTC
+
+- Test-only code head: `b564daf32b1786a927e05eed9ca2acc44ab48198`; CI run: [48282780276](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48282780276).
+- **Observed red is specific to D-R4-2.** Tests/frontend failed `Run Go tests` in `backend/datadir` at `TestCleanupPendingCacheLocationsRetainsUnavailableVolume` and `TestCacheCleanupKeepsMissingVolumeUntilMountRecovery`; both showed cleanup treating missing previous base as attempt 1/5 and returning an error. Targeted race detector failed the same two datadir tests. Linux, Windows and macOS native cache/auth/media steps also failed the same two tests. The permanent-invalid-root retry test passed, confirming five-attempt expiry remains independently covered.
+- **Static and vulnerability analysis: PASS** on the test-only head (staticcheck and govulncheck completed). Generated bindings, browser contracts and Android passed; WebKit and iOS were cancelled/queued when subsequent changes replaced the head.
+- Production fix code commit: `68f3a7430adf74f9d554d18f8340fb1832c01948` (parent `f3e4370cb4383294ba7e6b38afd2f320718c6542`). `removePendingCacheTree` now wraps only `os.OpenRoot(target.Base)` `os.ErrNotExist` with `errUnavailableCacheCleanupBase`; cleanup retains that record with zero retries and logs one warning per cleanup pass. Marker-not-found, marker-mismatch, invalid-child and other errors still take the bounded retry path. This keeps recovery staging discoverable after remount.
+- Supporting docs updated in `docs/architecture/cache-storage.md`. SPEC-MATRIX CL-10 is now T based on run 349; CL-14/CL-15 remain P until the fix is green on its own CI head. Counts now T 27 / U 10 / P 15 / M 9 / C 2.
+- **Run 351:** `48284494808` queued on exact fix code head `68f3a74`. Required next gate: Tests/frontend (both offline-volume tests PASS) and Static/vulnerability PASS. Do not mark CL-14/15 T until these pass.
+
+### 2026-12-09 10:48 UTC state
+
+- Branch head before this log-only append: `68f3a7430adf74f9d554d18f8340fb1832c01948`; D-R4-2 production fix pushed after test-first run 350.
+- Done: isolated regression committed and recorded red on Linux/Windows/macOS, main Go suite and race suite; static compile/analyzers green; production sentinel and zero-attempt retention fix committed with architecture note and CL-10 matrix evidence.
+- Left: run 351 verification on the exact fix head; then mark CL-14/CL-15 T only after both tests pass. D-R4-3 formatting and D-R4-4 limit-decrease waiter remain next in queue.
+- Last CI: run 350 `48282780276` on `b564daf` — Tests/frontend FAIL only in the two new missing-volume tests; Static/vulnerability PASS; race FAIL same two tests; Linux/Windows/macOS native cache suites FAIL same tests; Android, bindings, browser PASS; WebKit/iOS cancelled or queued.
