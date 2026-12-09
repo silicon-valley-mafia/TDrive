@@ -2170,3 +2170,11 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - No local frontend runtime/test execution is claimed. The test-first red condition is tied to the old stale guard; new code is awaiting exact-head CI.
 - `AGENTS.md`, `CONTRIBUTING.md`, `.review/README.md`, `TESTING.md`, and transfers-and-mounts architecture guide checked this session. Directive State: GO; latest reviewer note remains 15:45 UTC; no DEFECT.
 - Exact next step: identify and inspect the CI run for `79606a7` on its exact SHA; record every job including cancelled/queued platform lanes, and do not add code until this batch is reconciled. Native WKWebView/WebKitGTK delivery remains owner-manual.
+### 2026-12-09 16:04 UTC failure triage
+
+- Run `48342261078` targets code SHA `79606a7a2b9e90ff464896f94d4e7a570b4589f7`. Main frontend test job failed one assertion in `drop-overlay.dom.test.ts:588`; typecheck and lint passed, 2,545 tests passed, one failed.
+- Failure was only the new synthetic no-drive drop assertion expecting `defaultPrevented === false`. A synthetic drop may be consumed by list-level drop handling even when import eligibility rejects it. This flag is not the import-eligibility contract.
+- Corrected test in code commit `437cdad7e39f009e0b048d73679d1ecf717c288e` (next code batch 1/4, `[skip ci]`): assert no-drive and virtual-view `Files` dragovers remain unaccepted, and assert the synthetic follow-up drops do not enqueue/capture another file import. No production code changed.
+- Run `48342261078` other current states: generated bindings success, static/vulnerability success, Android success; Browser contracts, race tests, Linux AppImage, Windows package tests active; iOS, Darwin and WebKit queued. No other failures at this poll.
+- Reviewer directive State: GO; latest review note remains 15:45 UTC and CI rule unchanged. The run's failed frontend job has been triaged; do not start a new workflow or change code beyond the next <=4-code-commit batch.
+- Exact next step: complete the focused U3 test hardening batch within the four-commit budget, then trigger one workflow on its fourth code commit and inspect all lanes. Native WKWebView/WebKitGTK delivery remains owner-manual.
