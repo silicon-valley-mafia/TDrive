@@ -291,8 +291,13 @@ func parseWritePathEvents(output string) []writePathEvent {
 		cacheDir := fields["cache_dir"]
 		if index := strings.Index(line, " cache_dir="); index >= 0 {
 			raw := strings.TrimSpace(line[index+len(" cache_dir="):])
-			if unquoted, err := strconv.Unquote(raw); err == nil {
-				cacheDir = unquoted
+			quoted, quoteErr := strconv.QuotedPrefix(raw)
+			if quoteErr == nil {
+				if unquoted, err := strconv.Unquote(quoted); err == nil {
+					cacheDir = unquoted
+				} else {
+					cacheDir = raw
+				}
 			} else {
 				cacheDir = raw
 			}
@@ -1719,9 +1724,10 @@ func TestWritePathHarnessEncryptedDownloadCancellationRemovesCipherAndFinalTemps
 					"download-final":      0,
 				} {
 					event, ok := events[component]
-					if !ok || event.category != component || event.bytes != wantBytes {
-						t.Fatalf("%s event = (%+v, %v), want destination-local bytes=%d",
-							component, event, ok, wantBytes)
+					wantCategory := writePathCategoryForComponent(component)
+					if !ok || event.category != wantCategory || event.bytes != wantBytes {
+						t.Fatalf("%s event = (%+v, %v), want category=%q destination-local bytes=%d",
+							component, event, ok, wantCategory, wantBytes)
 					}
 				}
 			})
@@ -1796,15 +1802,28 @@ func TestWritePathHarnessFolderDownloadCancellationRemovesStagingAndFileTemps(t 
 					t.Fatalf("folder download left or removed files: created/changed=%+v removed=%+v",
 						report.deltas, report.removed)
 				}
-				if len(report.events) != 1 {
-					t.Fatalf("folder cancellation emitted %d events, want one nested download temp: %+v",
+				if len(report.events) != 2 {
+					t.Fatalf("folder cancellation emitted %d events, want folder workspace and nested download temp: %+v",
 						len(report.events), report.events)
 				}
-				event := report.events[0]
 				wantBytes := int64(len(body)) * percent / 100
-				if event.component != "download-final" || event.category != "download-final" ||
-					event.storage != "destination_local" || event.cacheDir != "" || event.bytes != wantBytes {
-					t.Fatalf("folder cancellation event = %+v, want destination-local bytes=%d", event, wantBytes)
+				events := make(map[string]writePathEvent, len(report.events))
+				for _, event := range report.events {
+					if event.storage != "destination_local" || event.cacheDir != "" {
+						t.Fatalf("folder cancellation event = %+v; want destination-local storage", event)
+					}
+					if _, exists := events[event.component]; exists {
+						t.Fatalf("duplicate folder cancellation event %q: %+v", event.component, report.events)
+					}
+					events[event.component] = event
+				}
+				workspace, workspaceOK := events["folder-download-workspace"]
+				if !workspaceOK || workspace.category != "folder-download staging" || workspace.bytes != 0 {
+					t.Fatalf("folder workspace event = (%+v, %v); want zero-byte destination-local staging event", workspace, workspaceOK)
+				}
+				finalTemp, finalOK := events["download-final"]
+				if !finalOK || finalTemp.category != "download-final" || finalTemp.bytes != wantBytes {
+					t.Fatalf("nested final-temp event = (%+v, %v); want destination-local bytes=%d", finalTemp, finalOK, wantBytes)
 				}
 			})
 		}
@@ -3280,8 +3299,8 @@ func TestWritePathHarnessWebDAVPutAndMountStagingUseSelectedCache(t *testing.T) 
 				}
 				failedBody, _ := io.ReadAll(failedResponse.Body)
 				_ = failedResponse.Body.Close()
-				if failedResponse.StatusCode != http.StatusInternalServerError {
-					return fmt.Errorf("failed WebDAV PUT status = %d; want 500; body=%s",
+				if failedResponse.StatusCode != http.StatusServiceUnavailable {
+					return fmt.Errorf("failed WebDAV PUT status = %d; want 503 for ErrWriteUnavailable; body=%s",
 						failedResponse.StatusCode, failedBody)
 				}
 

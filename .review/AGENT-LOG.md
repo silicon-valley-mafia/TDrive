@@ -1753,6 +1753,17 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Previous workflow `48397290508` on `4a51cc5` failed Static, Go tests and Linux/Windows native tests because W-B4 declared unused `wantStorage`; that is removed by `3b364b0`. Android, Browser, WebKit and bindings passed; race/iOS were still in progress and Darwin queued. No local Go tests/build/gofmt available in this GitHub-only session.
 - Exact next step: confirm this commit is PR head, inspect the resulting workflow, and investigate every failed check before further code. Open QUESTIONs: none.
 
+### 2026-12-09 20:50 UTC state
+
+- Parent/head: `bcfa7ff17ec86159e8c0581776f36a01ff12334e`; exact-head run `48400399597` (run 415) exposes shared write-path harness assertion defects, not production cache-routing regressions. Re-read REVIEW (20:08 UTC note only), DIRECTIVE (GO), START-HERE/README, AGENTS Commands/Verification, CONTRIBUTING and TESTING.
+- Next-batch code commit 1/4 `[skip ci]`: fix W-07 encrypted download's event category (`download-ciphertext` maps to `download-cipher`); folder cancellation expects both `folder-download-workspace` and nested `download-final` events. Fix the parser to read only the leading quoted `cache_dir` value when `error_class`/`error_type` follow, so W-09 failure events retain the real cache path. W-11 injected `ErrWriteUnavailable` maps by contract to HTTP 503, not 500.
+- CI evidence: run `48400399597` on `bcfa7ff`: Linux/Windows Wails, targeted race and macOS/arm64 native cache/media tests fail on these assertions; Android, Browser contracts and Generated bindings pass; Tests/frontend + Static remain in progress at last poll; iOS/WebKit queued. The same W-07 category/count failures recur across platforms. No additional product failure observed.
+- W-09 root cause: error logs append `error_class`/`error_type` after the quoted `cache_dir`; parsing the whole remainder with `strconv.Unquote` included those fields in the path. `strconv.QuotedPrefix` + `Unquote` now isolates the value while preserving paths with spaces. The existing failed-thumbnail scenario exercises this regression.
+- W-11 root cause: `serveWriteError` maps typed `ErrWriteUnavailable` to HTTP 503 with Retry-After; the injected failure reached that intended path. The assertion now expects 503. No production code or generated bindings changed.
+- No local Go tests/build/gofmt execution available in this GitHub-only session. Remote CI is the executable test evidence; patch preview verifies edit scope. Current batch: 1/4; next CI trigger remains code commit 4/4, no manual rerun.
+- Exact next step: inspect remaining run 48400399597 jobs; continue W-12/W-13 as code commits 2-3 `[skip ci]`; code commit 4 triggers exact-head CI for corrected W-07/W-09/W-11 tests and accumulated work. Open QUESTIONs: none.
+
+
 
 
 
