@@ -206,6 +206,15 @@ describe('drop overlay', () => {
     it('suppresses the delayed browser-byte fallback when the matching native path event arrives', () => {
         const file = new File(['photo'], 'native-photo.png', { type: 'image/png' });
         const list = document.getElementById('file-list')!;
+        state.dragState = {
+            items: [],
+            parentId: 'source',
+            blocked: new Set(),
+            row: document.createElement('div'),
+        };
+        const dragover = fileDrag('dragover', ['Files'], {}, [file]);
+        list.dispatchEvent(dragover);
+        expect(dragover.defaultPrevented).toBe(true);
         const dropped = fileDrag('drop', ['Files'], {}, [file]);
 
         list.dispatchEvent(dropped);
