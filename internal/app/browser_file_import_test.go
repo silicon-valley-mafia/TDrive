@@ -230,3 +230,99 @@ func TestEndURLImportBatchAbortsOnlyItsBrowserFileStages(t *testing.T) {
 		t.Fatalf("other stage finish callbacks = %d, want 1", finishedOther)
 	}
 }
+
+
+func TestBrowserFileImportStoreCleansWhenSpaceCheckFailsDuringChunking(t *testing.T) {
+	root := t.TempDir()
+	finished := 0
+	var store browserFileImportStore
+	token, err := store.begin(root, "clip.mp4", 8, false, "batch", 12, context.Background(), func() { finished++ })
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage, ok := store.lookup(token)
+	if !ok {
+		t.Fatal("stage was not registered")
+	}
+	if got, err := store.write(token, 0, base64.StdEncoding.EncodeToString([]byte("part")), nil, nil); err != nil || got != 4 {
+		t.Fatalf("first chunk = %d, %v; want 4 bytes", got, err)
+	}
+
+	diskFull := errors.New("disk full")
+	got, err := store.write(token, 4, base64.StdEncoding.EncodeToString([]byte("more")), nil, func(uint64) error {
+		return diskFull
+	})
+	if !errors.Is(err, diskFull) || got != 4 {
+		t.Fatalf("second chunk after disk-full check = %d, %v; want 4 bytes and disk-full error", got, err)
+	}
+	partial, err := os.ReadFile(stage.path)
+	if err != nil || string(partial) != "part" {
+		t.Fatalf("stage bytes after disk-full rejection = %q, %v; want only first chunk", partial, err)
+	}
+
+	store.abort(token)
+	if _, err := os.Stat(stage.dir); !os.IsNotExist(err) {
+		t.Fatalf("partial stage remains after caller abort: %v", err)
+	}
+	if finished != 1 {
+		t.Fatalf("finish callbacks = %d, want 1", finished)
+	}
+}
+
+
+func TestTransferDrainWaitsForBrowserStageCleanup(t *testing.T) {
+	root := t.TempDir()
+	var transfers transferState
+	ctx, finish := transfers.begin(context.Background(), uploadTransfer)
+	finished := make(chan struct{}, 1)
+	var store browserFileImportStore
+	token, err := store.begin(root, "shutdown.png", 8, false, "batch", 12, ctx, func() {
+		finish()
+		finished <- struct{}{}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		store.abort(token)
+		finish()
+	})
+	stage, ok := store.lookup(token)
+	if !ok {
+		t.Fatal("stage was not registered")
+	}
+	if got, err := store.write(token, 0, base64.StdEncoding.EncodeToString([]byte("part")), nil, nil); err != nil || got != 4 {
+		t.Fatalf("partial staging write = %d, %v; want 4 bytes", got, err)
+	}
+
+	drainCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+	resume, err := transfers.stopAndWait(drainCtx)
+	cancel()
+	if err != nil {
+		t.Fatalf("transfer drain returned before browser stage cleanup: %v", err)
+	}
+	if resume == nil {
+		t.Fatal("successful transfer drain did not return its resume function")
+	}
+	if _, err := os.Stat(stage.dir); !os.IsNotExist(err) {
+		t.Fatalf("browser staging directory remains after transfer drain: %v", err)
+	}
+	if _, ok := store.lookup(token); ok {
+		t.Fatal("browser stage remains registered after transfer drain")
+	}
+	select {
+	case <-finished:
+	default:
+		t.Fatal("transfer drain returned before the stage finish callback")
+	}
+
+	resume()
+	transfers.mu.Lock()
+	stopping := transfers.stopping
+	active := transfers.active[uploadTransfer]
+	remaining := len(transfers.runs)
+	transfers.mu.Unlock()
+	if stopping || active != nil || remaining != 0 {
+		t.Fatalf("transfer state after resume = stopping %t, active %v, runs %d; want false, nil, 0", stopping, active, remaining)
+	}
+}

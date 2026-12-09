@@ -467,6 +467,25 @@ describe('drop overlay', () => {
         expect(mocks.notify).not.toHaveBeenCalled();
     });
 
+    it('still imports browser URL drops when an internal drag state is stale', () => {
+        const list = document.getElementById('file-list')!;
+        state.dragState = {
+            items: [],
+            parentId: 'source',
+            blocked: new Set(),
+            row: document.createElement('div'),
+        };
+        const dropped = fileDrag('drop', ['text/uri-list'], {
+            'text/uri-list': 'https://cdn.test/after-stale-drag.mp4',
+        });
+
+        list.dispatchEvent(dropped);
+
+        expect(dropped.defaultPrevented).toBe(true);
+        expect(mocks.importURLsForCurrentFolder).toHaveBeenCalledWith(['https://cdn.test/after-stale-drag.mp4']);
+        expect(mocks.notify).not.toHaveBeenCalled();
+    });
+
     it('ignores in-app row drags and hides immediately on drop', () => {
         window.dispatchEvent(fileDrag('dragover', ['text/plain']));
         expect(overlay().hidden).toBe(true);

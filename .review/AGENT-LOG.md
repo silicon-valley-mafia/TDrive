@@ -1551,3 +1551,23 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: inspect `drop-overlay.ts`, its DOM test helpers, and `file-list.ts` at this rebased head; trace actual row-move payload construction and reproduce R-U3-3 in a failing test before changing code.
 - Open QUESTION: URL/HTML-only drop delivery remains unproven on WKWebView and WebKitGTK; retain manual checks for Wrap-up. Last CI `48267102181`: six jobs green; Linux/Windows/iOS in progress; WebKit/macOS queued.
 - `AGENTS.md checked: all`.
+
+
+### U3 R-U3-3 payload-specific drag guard and staging shutdown tests 2026-12-09 09:17 UTC
+
+- Reviewer head `854d8a3345ac2c0bbc922d74e20f0dfea19aac23` records R-U3-3 and final job reconciliation. Fixed the risk as suggested: the window drop handler now suppresses only the exact `text/plain === 'tdrive-move'` sentinel, never every drop while `state.dragState` is non-null. This avoids the stale-state failure if a row's `dragend` no longer bubbles after its source row is removed. Added a DOM test that sets stale drag state and confirms an ordinary URI-list drop still imports; the existing internal `tdrive-move` test still proves internal drops are not classified as browser imports.
+- Added Go tests for browser staging cleanup after a real partial chunk is canceled, for an injected disk-space failure on a later chunk (the prior bytes remain intact and abort removes the stage), and for `transferState.stopAndWait` draining a partially written browser stage through its cleanup callback before returning.
+- Run `48267102181` on `ab296ed` at this snapshot: Tests/frontend build **success** (typecheck, lint, coverage, frontend build, Go tests and Go vet); Browser frontend contracts **success**; Android **success**; Static/vulnerability analysis **success**; Generated bindings **success**; targeted race detector **success**; Linux Wails **success**; Windows Wails **in progress**; iOS **in progress**; WebKit and macOS **queued**. Workflow overall had not completed.
+- Run `48265440505` on `682a4c7` was cancelled by reviewer after the core test/build, Browser, Android, race, Static, Windows and Generated bindings jobs passed. Linux, WebKit, iOS, macOS and Windows Store jobs were cancelled by the reviewer. D-U3-2 is closed by reviewer confirmation.
+- No exposed Go APIs changed and no generated bindings are expected. No new translation key was added. The code does not create object URLs. WKWebView and WebKitGTK non-file drop delivery remains unproven and requires manual OS checks during Wrap-up.
+- The previous code tree based on `9798f46` was not pushed: the reviewer advanced the branch to `854d8a3` during the final pre-push guard, which correctly refused the stale update. This commit is rebuilt on the current reviewer head and preserves its appended CI/review log reconciliation.
+- Next: verify all jobs for the new code head, then continue the final U3 bug hunt over batch teardown, duplicate imports, cancellation, disk failure and OS drop delivery before writing `### Bug hunt U3`.
+
+### 2026-12-09 09:17 UTC state
+
+- Branch `feature/url-import`; base head: `854d8a3345ac2c0bbc922d74e20f0dfea19aac23` (reviewer CI/R-U3-3 reconciliation); this push changes the broad drag-state guard to the `tdrive-move` payload sentinel and adds the stale-state URI-list test plus browser-stage disk-full and transfer-drain tests.
+- Item: U3 / R-U3-3 recovery and Go staging failure cleanup. Done: normal browser drops still work after stale internal drag state; internal row moves remain excluded; partial-stage cancellation, disk-full rejection, and app/logout transfer-drain cleanup now have Go regressions.
+- Left: CI for this head, then complete U3 bug hunt and document per-case results; afterward T translations, combined U1-U3 Sweep and Wrap-up. U3 is not complete.
+- Exact next step: inspect all jobs for the new CI run; fix any code-caused red job before continuing. Then verify duplicate same-URL imports across independent batches and finish the U3 bug-hunt matrix. Open QUESTION: WKWebView and WebKitGTK non-file URL/HTML drops require manual platform checks.
+- Last CI: `48267102181`, seven jobs green (core frontend/Go/vet, Browser, Android, Static, Generated bindings, race, Linux); Windows/iOS in progress; WebKit/macOS queued. New code CI result: pending at commit creation.
+- `AGENTS.md checked: Commands and generated files + Verification`.
