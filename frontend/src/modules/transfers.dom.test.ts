@@ -1761,6 +1761,35 @@ describe('review before importing dropped browser files', () => {
         expect(app.ImportURLToDriveFS).not.toHaveBeenCalled();
     });
 
+    it('includes a URL appended while the independent preflight session is being created', async () => {
+        let finishPreflight: ((value: string) => void) | undefined;
+        app.BeginURLImportPreflight.mockImplementationOnce(() => new Promise<string>((resolve) => {
+            finishPreflight = resolve;
+        }));
+        mocks.openURLImportModal.mockResolvedValueOnce(null);
+
+        importURLsForCurrentFolder(['https://cdn.test/first-before-open.mp4']);
+        await vi.waitFor(() => expect(app.BeginURLImportPreflight).toHaveBeenCalledOnce());
+
+        importURLsForCurrentFolder(['https://cdn.test/second-before-open.mp4']);
+        expect(mocks.appendURLImportReviewItems).toHaveBeenCalledOnce();
+        if (!finishPreflight) throw new Error('Preflight session creation did not start');
+        finishPreflight('delayed-preflight-session');
+
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+        expect(mocks.openURLImportModal).toHaveBeenCalledWith(
+            expect.objectContaining({
+                preflightID: 'delayed-preflight-session',
+                expectedChannelID: 1,
+            }),
+            expect.arrayContaining([
+                expect.objectContaining({ url: 'https://cdn.test/first-before-open.mp4' }),
+                expect.objectContaining({ url: 'https://cdn.test/second-before-open.mp4' }),
+            ]),
+        );
+        await vi.waitFor(() => expect(app.EndURLImportPreflight).toHaveBeenCalledWith('delayed-preflight-session'));
+    });
+
     it('appends a second pasted URL list to the open review instead of opening another modal', async () => {
         let finishReview: (items: unknown[]) => void = () => {};
         mocks.openURLImportModal.mockImplementationOnce(() => new Promise((resolve) => {

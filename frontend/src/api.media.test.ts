@@ -18,6 +18,9 @@ const bindings = vi.hoisted(() => ({
     WriteBrowserFileImportChunk: vi.fn(),
     BeginURLImportBatch: vi.fn(),
     EndURLImportBatch: vi.fn(),
+    ResolveURLImports: vi.fn(),
+    BeginURLImportPreflight: vi.fn(),
+    EndURLImportPreflight: vi.fn(),
     HideNativeSeekThumbnail: vi.fn(),
     MountDrive: vi.fn(),
     MountDrives: vi.fn(),
@@ -52,6 +55,9 @@ import {
     resizeNativeMedia,
     showNativeSeekThumbnail,
     updateMediaPlayback,
+    beginURLImportPreflight,
+    endURLImportPreflight,
+    resolveURLImports,
 } from "./api";
 import {
     AttachNativeMedia,
@@ -77,6 +83,37 @@ beforeEach(() => {
 function mockBackendResult<T>(mock: { mockResolvedValue(value: T): unknown }, value: unknown): void {
     mock.mockResolvedValue(value as T);
 }
+
+describe("URL import preflight API", () => {
+    it("creates, resolves within, and ends the independent review session", async () => {
+        mockBackendResult(bindings.BeginURLImportPreflight, "review-preflight-1");
+        mockBackendResult(bindings.ResolveURLImports, [{
+            url: "https://cdn.test/clip.mp4",
+            state: "valid",
+            name: "clip.mp4",
+            content_type: "video/mp4",
+            size: 1024,
+        }]);
+        mockBackendResult(bindings.EndURLImportPreflight, undefined);
+
+        await expect(beginURLImportPreflight()).resolves.toBe("review-preflight-1");
+        await expect(resolveURLImports(["https://cdn.test/clip.mp4"], 17, "review-preflight-1"))
+            .resolves.toEqual([{
+                url: "https://cdn.test/clip.mp4",
+                state: "valid",
+                name: "clip.mp4",
+                content_type: "video/mp4",
+                size: 1024,
+            }]);
+        await expect(endURLImportPreflight("review-preflight-1")).resolves.toBeUndefined();
+
+        expect(bindings.BeginURLImportPreflight).toHaveBeenCalledOnce();
+        expect(bindings.ResolveURLImports).toHaveBeenCalledWith(
+            ["https://cdn.test/clip.mp4"], 17, "review-preflight-1",
+        );
+        expect(bindings.EndURLImportPreflight).toHaveBeenCalledWith("review-preflight-1");
+    });
+});
 
 describe("native media API boundary", () => {
     const nativeSessionToken = "native-session-id";

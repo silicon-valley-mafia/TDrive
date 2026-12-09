@@ -842,13 +842,17 @@ function queueBrowserImportReview(items: URLImportReviewItem[], parentID: string
         try {
             if (!isCurrentDestination(destination)) return;
             preflightID = await beginURLImportPreflight();
+            if (!isCurrentDestination(destination)) return;
             const payload = {
                 destination: destination.destination,
                 personal: destination.personal,
                 preflightID,
                 expectedChannelID: destination.driveId,
             };
-            const selected = items.length ? await openURLImportModal(payload, items) : await openURLImportModal(payload);
+            const reviewItems = session.items;
+            const selected = reviewItems.length
+                ? await openURLImportModal(payload, reviewItems)
+                : await openURLImportModal(payload);
             if (!selected?.length || !isCurrentDestination(destination)) return;
 
             const selectedIDs = new Set(selected.map((item) => item.id));

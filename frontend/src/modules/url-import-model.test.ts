@@ -14,10 +14,11 @@ describe('URL import list parser', () => {
         expect(result.invalid).toEqual([]);
     });
 
-    it('rejects non-HTTP schemes, credentials and malformed lines', () => {
+    it('keeps unsupported schemes for preflight while rejecting credentials and malformed lines', () => {
         const result = parseURLImportList('ftp://files.test/a\nhttps://user:pass@example.test/b\nnot a URL');
-        expect(result.items).toHaveLength(0);
-        expect(result.invalid).toHaveLength(3);
+        expect(result.items).toHaveLength(1);
+        expect(result.items[0]).toMatchObject({ url: 'ftp://files.test/a', displayName: 'a' });
+        expect(result.invalid).toHaveLength(2);
     });
 
     it('deduplicates equivalent URLs after dropping fragments', () => {
@@ -26,7 +27,7 @@ describe('URL import list parser', () => {
         expect(result.duplicates).toBe(1);
     });
 
-    it('caps the review list at 20 valid unique items', () => {
+    it('caps the review list at 20 unique URL candidates', () => {
         const lines = Array.from({ length: MAX_URL_IMPORT_ITEMS + 1 }, (_, i) => `https://example.test/${i}.mp4`).join('\n');
         const result = parseURLImportList(lines);
         expect(result.items).toHaveLength(MAX_URL_IMPORT_ITEMS);

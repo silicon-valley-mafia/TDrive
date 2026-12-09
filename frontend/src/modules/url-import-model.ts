@@ -130,7 +130,8 @@ export function parseURLImportList(value: string): URLImportParseResult {
             addInvalid();
             continue;
         }
-        if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) {
+        if (parsed.username || parsed.password
+            || (['http:', 'https:'].includes(parsed.protocol) && !parsed.hostname)) {
             addInvalid();
             continue;
         }

@@ -124,6 +124,27 @@ detail retention is bounded separately to 10,000 files across retained batches.
 Older completed detail can be evicted to admit a new selection, while pending
 and active detail is retained.
 
+### URL import review and preflight
+
+Direct HTTP(S) URL rows are inspected before the user confirms a review. Each review
+owns an independent preflight-session ID and cancellation context; adding a URL to
+an open review reuses that session. Syntactically valid URLs with unsupported
+schemes remain visible so the resolver can classify them without making a
+network request; malformed or credentialed lines are rejected by the parser and
+reported as invalid input. The resolver uses the same pinned DNS/IP validation
+and redirect policy as the downloader, tries HEAD first, and falls back to a
+one-byte ranged GET when HEAD is refused. A response supplies the sanitized
+display name, content type, known size (or unknown-size state), and a per-URL
+classification. At most four URL checks are outstanding at once, and each check
+has a ten-second deadline.
+
+Only `valid` and `unknown-size` URL rows can be queued. Unsupported, unsafe,
+inaccessible and too-large rows remain visible but cannot be confirmed. Closing
+or replacing a review ends its preflight session, invalidating any late results.
+Preflight does not reserve acquisition quota or stage content; after confirmation,
+the existing upload batch begins the streamed download and accounts actual bytes
+against its cumulative budget.
+
 Queued work is session-only. Original source paths and retry actions do not
 enter persisted notification history. The backend only accepts a batch for the
 active drive, so a batch waits while its original drive is not selected. Order

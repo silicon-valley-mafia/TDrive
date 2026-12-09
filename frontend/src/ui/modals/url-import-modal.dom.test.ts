@@ -68,6 +68,7 @@ describe('mixed URL import review modal', () => {
         expect(host.textContent).toContain('shared.png');
         expect(host.textContent).toContain('first.mp4');
         expect(host.textContent).toContain('Review files (2)');
+        await vi.waitFor(() => expect(apiMocks.resolveURLImports).toHaveBeenCalledOnce());
 
         appendURLImportReviewItems([dataItem]);
         await settle();
@@ -165,6 +166,73 @@ describe('mixed URL import review modal', () => {
 
         expect(apiMocks.resolveURLImports).toHaveBeenNthCalledWith(1, items.slice(0, 4).map((item) => item.url), 1, 'test-preflight');
         expect(apiMocks.resolveURLImports).toHaveBeenNthCalledWith(2, [items[4].url], 1, 'test-preflight');
+    });
+
+    it('preflights a URL appended after the review has opened', async () => {
+        const first = { id: 'first-url', url: 'https://cdn.test/first.mp4', displayName: 'first.mp4' };
+        const second = { id: 'second-url', url: 'https://cdn.test/second.mp4', displayName: 'second.mp4' };
+        urlImportModal.open({
+            destination: 'Personal', personal: false, preflightID: 'test-preflight', expectedChannelID: 1, items: [first],
+        });
+        await settle();
+        await vi.waitFor(() => expect(apiMocks.resolveURLImports).toHaveBeenCalledOnce());
+
+        appendURLImportReviewItems([second]);
+        await settle();
+        await vi.waitFor(() => expect(apiMocks.resolveURLImports).toHaveBeenCalledTimes(2));
+        expect(apiMocks.resolveURLImports).toHaveBeenNthCalledWith(1, [first.url], 1, 'test-preflight');
+        expect(apiMocks.resolveURLImports).toHaveBeenNthCalledWith(2, [second.url], 1, 'test-preflight');
+        expect(host.querySelector('[data-state="valid"]')?.textContent).toContain('Ready');
+    });
+
+    it('ignores a resolver response after its review session closes', async () => {
+        type MockPreflightResult = { url: string; name: string; content_type: string; size: number; state: string };
+        let finishOld: ((value: MockPreflightResult[]) => void) | undefined;
+        apiMocks.resolveURLImports.mockImplementationOnce(() => new Promise<MockPreflightResult[]>((resolve) => {
+            finishOld = resolve;
+        }));
+        const oldItem = { id: 'old-url', url: 'https://cdn.test/old.mp4', displayName: 'old.mp4' };
+        urlImportModal.open({
+            destination: 'Personal', personal: false, preflightID: 'old-preflight', expectedChannelID: 1, items: [oldItem],
+        });
+        await settle();
+        await vi.waitFor(() => expect(apiMocks.resolveURLImports).toHaveBeenCalledOnce());
+
+        urlImportModal.close();
+        await settle();
+        const newItem = { id: 'new-url', url: 'https://cdn.test/new.mp4', displayName: 'new.mp4' };
+        apiMocks.resolveURLImports.mockResolvedValueOnce([{
+            url: newItem.url, name: 'new.mp4', content_type: 'video/mp4', size: 10, state: 'valid',
+        }]);
+        urlImportModal.open({
+            destination: 'Personal', personal: false, preflightID: 'new-preflight', expectedChannelID: 1, items: [newItem],
+        });
+        await settle();
+        if (!finishOld) throw new Error('First preflight did not start');
+        finishOld([{
+            url: oldItem.url, name: 'old.mp4', content_type: 'video/mp4', size: 10, state: 'valid',
+        }]);
+        await vi.waitFor(() => expect(apiMocks.resolveURLImports).toHaveBeenCalledTimes(2));
+        await settle();
+        expect(host.textContent).toContain('new.mp4');
+        expect(host.textContent).not.toContain('old.mp4');
+        expect(host.querySelector('[data-state="valid"]')?.textContent).toContain('Ready');
+    });
+
+    it('keeps unsupported-scheme URLs visible and prevents confirmation', async () => {
+        const item = { id: 'unsupported', url: 'ftp://files.test/archive.zip', displayName: 'archive.zip' };
+        apiMocks.resolveURLImports.mockResolvedValueOnce([{
+            url: item.url, name: 'archive.zip', content_type: '', size: -1, state: 'unsupported-scheme',
+        }]);
+        urlImportModal.open({
+            destination: 'Personal', personal: false, preflightID: 'test-preflight', expectedChannelID: 1, items: [item],
+        });
+        await settle();
+        await vi.waitFor(() => expect(apiMocks.resolveURLImports).toHaveBeenCalledOnce());
+
+        expect(host.querySelector('[data-state="unsupported-scheme"]')?.textContent).toContain('Unsupported URL scheme');
+        const confirm = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Queue'));
+        expect(confirm?.disabled).toBe(true);
     });
 
     it('releases a staged File source as soon as its review row is removed', async () => {
