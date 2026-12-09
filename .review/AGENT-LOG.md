@@ -2362,3 +2362,10 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact-head run `48372808062` was created on `971a08e` (queued at first poll). `git status` clean and `git diff --check` clean. No local test command available in this GitHub-only session.
 - Reviewer latest remains 17:47 UTC TS2345 fix-first, addressed in `3f87463`; directive State GO; no newer DEFECT. AppImage smoke Dockerfile remains unchanged because diff vs `master` was empty pending owner scope.
 - Exact next step: poll `48372808062` until frontend, browser, race, platform builds, bindings and static/security reconcile. If exact-head tests are green, record U3/R-U3-3 complete; then move to next DIRECTIVE queue item. Native WKWebView/WebKitGTK drop behavior remains owner-manual.
+### 2026-12-09 18:45 UTC state
+
+- Recovered `feature/url-import` at `fd62cc73a3fd8d2d3767c4565b193cb60e13defc`; tree clean, `git diff --check` clean. Code commits after CI run `48372808062` are `d212718`, `4359bbb` and `fd62cc7` (3/4); next code commit must be the fourth and trigger one run.
+- Reviewer 18:40 UTC requires retaining both `defaultPrevented` assertions until the preventDefault caller is identified. `4359bbb` adds an event-scoped stack trace; `fd62cc7` tracks drag listeners, but its `afterEach` asserts before awaiting Svelte `unmount()`.
+- Run `48372808062` on `971a08e`: frontend coverage failed only the private-marker `dragover.defaultPrevented` assertion (1 failed, 2,565 passed); Browser, race, bindings, static/vulnerability, Android, Linux and Windows passed; Darwin, iOS and WebKit remained queued.
+- `AGENTS.md`, `CONTRIBUTING.md`, `.review/START-HERE.md`, `.review/DIRECTIVE.md`, `.review/README.md` and `TESTING.md` checked; directive GO; latest reviewer entry 18:40 UTC. `drop-overlay.ts` owns six window listeners and removes each in its disposer; `DropOverlay.svelte` owns none.
+- Exact next step: make test teardown async and await `unmount()` before asserting the drag listener registry; keep the trace assertions. This completes code commit 4/4 and will trigger exact-head CI to reveal the caller stack or a true leaked listener.
