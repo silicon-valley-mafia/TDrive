@@ -2449,3 +2449,25 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Reviewer latest remains 19:16 UTC sign-off on Wails preventDefault and private row-marker guard; directive State GO, no newer DEFECT. The AppImage apt retry remains an owner question because its Dockerfile is identical to master.
 - `AGENTS.md` checked all; `CONTRIBUTING.md`, `.review/START-HERE.md`, `.review/README.md`, `.review/DIRECTIVE.md`, `TESTING.md`, and transfers/mounts architecture checked. `git diff --check e85ea73..HEAD` passed after the code batch.
 - Exact next step: continue polling run `48386121416` to reconcile Linux/Windows/Darwin and queued iOS/WebKit; once terminal, take the next directive item (Phase F1 preflight) with tests first, unless a newer reviewer DEFECT or directive supersedes it.
+## C-U3-7: DONE 2026-12-09 19:37 UTC e8e7530111d0272c34126acfc0aec348a7d60a61
+
+- Six owner-required cases are covered: default Review with acquisition only after confirm; removing rows prevents acquisition; Cancel/unmount/removal discard staged File/data-URI sources; Immediate mode preserves direct File/data-URI imports; fresh-module settings reload restores Immediate; close-together URL/File/data-URI drops append to the same review list.
+- Additional mixed-source confirmation proves only retained URL + data URI are taken/acquired while the unselected File stage is discarded. Clipboard FileList and item-only ClipboardEvent files both reach the chunked File importer. P6-12 and P6-13 now T in SPEC-MATRIX.
+- Exact-head evidence: run `48386121416`, SHA `e8e7530`: Tests/frontend (typecheck, lint, full coverage, frontend build, Go tests, Go vet) PASS; Browser contracts PASS. Android, bindings, race and static/vulnerability PASS. Linux/Windows/Darwin still active at 19:36 UTC; iOS/WebKit queued. These other lanes are not claimed green.
+
+### Bug hunt C-U3-7 / U3
+- Review-session cleanup: cancel, modal unmount, row removal, stale stage selection and mixed selective confirmation all have explicit tests; selected stages are consumed once, unselected stages discarded.
+- Serialization/capacity: appended URL and File drops reuse the current modal; removing a row frees a slot; the twenty-item ceiling and excess-stage cleanup remain enforced.
+- Destination ownership: intake captures the destination; delayed File handling rejects a changed drive/folder; appending into an existing session requires matching destination identity.
+- Browser intake edges: FileList and file-kind DataTransfer.items, clipboard FileList/items, `text/uri-list`, Mozilla URL and HTML URL survive stale internal drag state; internal private MIME marker/sentinel variants are blocked.
+- Editable/native edges: valid and inherited `contenteditable` states are distinguished, non-editable islands accepted, editable controls excluded; Wails `preventDefault` origin is asserted against the runtime stack, not attributed to TDrive.
+- No additional defect found in these C-U3/U3 paths. Native browser-tab / physical OS drag delivery still needs owner-manual verification; do not infer it from DOM or Playwright contracts.
+
+## R-U3-3: DONE 2026-12-09 19:37 UTC e8e7530111d0272c34126acfc0aec348a7d60a61
+
+- `drop-overlay.dom.test.ts`: stale `dragState` still accepts a real URI-list drop and imports the URL; the other browser URL formats are covered. The same suite pins internal private-marker precedence and file/URL target boundaries.
+- Exact-head evidence: run `48386121416` Tests/frontend PASS on `e8e7530`. The other platform lanes remain in progress/queued as recorded above; native WKWebView/WebKitGTK drag delivery remains owner-manual.
+
+AGENTS.md checked: all. CONTRIBUTING.md, `.review/START-HERE.md`, `.review/DIRECTIVE.md`, `.review/README.md`, TESTING.md and `docs/architecture/transfers-and-mounts.md` reread.
+
+Next item: Phase F1 backend URL preflight. Read URL downloader service/API ownership and test fixtures; first add httptest coverage for state classification and SSRF non-contact, then implement preflight through the existing pinned dialer/redirect policy.
