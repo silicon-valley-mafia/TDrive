@@ -1547,3 +1547,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - W-20 fix (test-only): replace the single post-restart `filepath.Clean` string comparison with `os.Stat` + `os.SameFile` and explicit directory checks; preserve the existing error diagnostics. This is next-batch code commit 1/4 and carries `[skip ci]`. No product code changed.
 - Exact next step: proceed with W-21 custom-cache full-logout preservation test as batch commit 2/4; then W-22 concurrent upload/preview scenario as commit 3/4; commit 4/4 triggers CI for the W-20 fix and W-21/W-22. Open question: none.
 
+
+
+### 2026-12-09 18:25 UTC state
+
+- Recovered remote reviewer update `618a12fc24e7e6f44e81524a6532a024aee018f8`; preserved the upstream append-only AGENT-LOG and discarded only the conflicting local checkpoint commit, then rebased cleanly. Current head: `618a12fc24e7e6f44e81524a6532a024aee018f8`. Working tree clean before this entry. DIRECTIVE remains GO; AGENTS.md checked: all.
+- New REVIEW DEFECT (18:25 UTC) supersedes W-20 test-only adjustment: product inconsistency in `datadir.CacheDir()`; `SetCache`/`SetCustomCache` return caller's short-path spelling while `LoadCustomCacheLocation` canonicalizes via `EvalSymlinks`, changing the same directory string after restart.
+- Exact-head CI run 48371667802 on code SHA `41e8df4`: Tests/frontend PASS, Static PASS, bindings PASS, Android PASS; Windows FAIL in W-20 post-restart cache spelling assertion; race, Browser, Linux in progress and Darwin/iOS/WebKit queued at last poll. The new reviewer update is documentation-only; no new workflow run yet.
+- Recovered item: W-18 product path-spelling DEFECT (priority over W-20/W-21). Exact next step: canonicalize non-empty cache-base selections in `SetCache` and `SetCustomCache`, audit all production cache-root equality/overlap comparisons for short/long aliases, and add a Windows-meaningful cleanup/reload regression proving stable `CacheDir()` spelling and that an active cache is never removed as previous. Open QUESTIONs: none yet.
