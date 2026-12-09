@@ -76,7 +76,7 @@ describe('browser drop payload classifier', () => {
             `https://cdn.test/unique-${index}.mp4`,
         );
         expect(readDropPayload(transfer({
-            'text/uri-list': [...fragmentVariants, ...unique].join('\\r\\n'),
+            'text/uri-list': [...fragmentVariants, ...unique].join('\r\n'),
         }))).toEqual({
             kind: 'urls',
             urls: [fragmentVariants[0], ...unique.slice(0, MAX_URL_IMPORT_ITEMS)],
@@ -94,7 +94,7 @@ describe('browser drop payload classifier', () => {
     it('skips an overlong URI-list line while retaining later valid links', () => {
         const oversized = `https://cdn.test/${'a'.repeat(MAX_URL_IMPORT_URL_BYTES)}`;
         expect(readDropPayload(transfer({
-            'text/uri-list': [oversized, 'https://cdn.test/kept.mp4'].join('\\r\\n'),
+            'text/uri-list': [oversized, 'https://cdn.test/kept.mp4'].join('\r\n'),
         }))).toEqual({
             kind: 'urls',
             urls: ['https://cdn.test/kept.mp4'],

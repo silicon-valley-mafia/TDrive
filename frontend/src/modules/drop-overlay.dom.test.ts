@@ -212,7 +212,7 @@ describe('drop overlay', () => {
     it('imports valid URI-list entries and warns when an overlong line is skipped', () => {
         const oversized = `https://cdn.test/${'a'.repeat(MAX_URL_IMPORT_URL_BYTES)}`;
         const dropped = fileDrag('drop', ['text/uri-list'], {
-            'text/uri-list': [oversized, 'https://cdn.test/kept.mp4'].join('\\r\\n'),
+            'text/uri-list': [oversized, 'https://cdn.test/kept.mp4'].join('\r\n'),
         });
         document.getElementById('file-list')!.dispatchEvent(dropped);
 

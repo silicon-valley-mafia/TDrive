@@ -1478,3 +1478,21 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: inspect the `EndURLImportBatch` and `browserFileImportStore.abortBatch` call paths, then verify every job in the new CI run. Open QUESTIONs: non-file URL/HTML drop delivery remains unproven on WKWebView and WebKitGTK; retain their manual OS checks for Wrap-up.
 - Last CI: `48251548361`, 11/11 jobs green; Windows Store sideload skipped. New code CI result: pending at commit creation.
 - `AGENTS.md checked: Commands and generated files + Verification`.
+
+
+### U3 D-U3-2 CRLF fixture correction 2026-12-09 08:42 UTC
+
+- Reviewer commit `a2b200a0fd14888c0e6c9c6de0d5368d59a9e152` added **DEFECT D-U3-2** to `.review/REVIEW.md`: three new URI-list fixtures used two literal backslashes before `r` and `n`, so the parser received backslash text rather than CRLF separators. Replaced only those three joins in `drop-payload.test.ts` (lines 79 and 97) and `drop-overlay.dom.test.ts` (line 215) with the same `'\\r\\n'` source form already correct at payload test line 56. No product source is changed in this defect-only push.
+- A repository-wide exact search at the pre-fix branch head found exactly those three lines. The revised test contents have no double-escaped CRLF join. CI run `48261533097` on `7fb42ab` showed the three D-U3-2 assertions failing, plus one separate stale test that expected large HTML to be rejected above 64 KiB; that independent expectation remains for the next U3 step after this defect correction.
+- CI matrix for `48261533097` at this entry: Static/vulnerability analysis **success**; Targeted race detector **success**; Android build **success**; Browser frontend contracts **success**; Generated bindings **success**; Wails Linux **success**; Wails Windows **success**; Tests/frontend build **failure** (four frontend tests; typecheck/lint passed, build/Go test/vet skipped); Wails macOS **queued**; iOS **queued**; WebKit media contracts **queued**. The run had not completed overall.
+- This code commit triggers CI. No local Vitest, Go or Wails execution is claimed. Existing generated bindings are untouched; no new translation key was added.
+- Next: verify the new CI run. Once D-U3-2 is green, continue the U3 bug hunt around `EndURLImportBatch` and `browserFileImportStore.abortBatch`, then close remaining U3 requirements. Keep WKWebView and WebKitGTK non-file drop delivery as open platform manual checks for Wrap-up.
+
+### 2026-12-09 08:42 UTC state
+
+- Branch: `feature/url-import`; base head: `a2b200a0fd14888c0e6c9c6de0d5368d59a9e152` (reviewer D-U3-2 notes-only commit); code push is a focused correction to the three new CRLF test fixtures.
+- Item: D-U3-2, done in this push: corrected exactly the three literal-backslash CRLF joins identified by the reviewer; no product code changed. The obsolete >64 KiB HTML expectation is a separate remaining test correction.
+- Left: CI on this commit; after the D-U3-2 check, continue U3 staging cleanup/ownership bug hunt, then T translations, U1-U3 sweep and Wrap-up.
+- Exact next step: inspect the newly triggered CI run and record every job; if its Tests/frontend build still fails, read the failing step first before changing code. Open QUESTIONs: URL/HTML-only delivery remains unproven on WKWebView and WebKitGTK.
+- Last CI: `48261533097`, seven jobs green, Tests/frontend build failed, macOS/iOS/WebKit queued; new code CI result: pending at commit creation.
+- `AGENTS.md checked: Commands and generated files + Verification`.
