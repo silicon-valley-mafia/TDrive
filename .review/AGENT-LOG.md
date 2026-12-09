@@ -1051,3 +1051,12 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Correction is one blank comment line only. No runtime behavior, imports, generated bindings or other files changed. Tests/frontend and race on run 356 failed only at this formatter guard; Static/vulnerability PASS; Generated bindings PASS; Android PASS; Windows PASS; browser PASS. Linux AppImage and iOS/macOS/WebKit legs were still running/queued at last snapshot.
 - Left: verify this exact head with Tests/frontend (including all five formatter subtests) and Static/vulnerability. If they pass, mark RV-31 T with run evidence and proceed to D-R4-4 test-first. D-R4-4 remains read-only/prepared; no changes yet.
 - AGENTS.md/CONTRIBUTING.md, START-HERE/README and current DIRECTIVE checked before push; State GO. Exact next step: wait for the new run on this branch tip, inspect Tests and Static, then close D-R4-3 only if all five subtests pass.
+
+
+### 2026-12-09 12:16 UTC state
+
+- Session recovery: branch `feature/configurable-cache-location` clean and rebased; current head `9f9bfac4f96bc31b1bdd4894ac746aa4e6a80757`. AGENTS.md checked: all; START-HERE, CONTRIBUTING, DIRECTIVE, README, latest AGENT-LOG and REVIEW checked.
+- Recovered item: D-R4-3 formatter gate. Run 365 `48298038952` on this exact head: Tests/frontend PASS, Static/vulnerability PASS, race PASS, generated bindings PASS, browser PASS, Android PASS; Windows Wails FAIL in `TestCoordinatorBoundsAdmittedAndConcurrentOperations`; Linux Wails, darwin, iOS and WebKit pending.
+- Done: final Go 1.26 formatter correction is code commit `b229efa1740e36a5d9026b0017d0f4ff2fb1215c`; the required formatter test and compile gates pass on run 365. D-R4-2 is previously recorded complete.
+- Left: capture the final run-365 ledger and diagnose the Windows mountwrite timeout; do not move to D-R4-4 until the red job is resolved or independently established as a flake.
+- Exact next step: inspect the Windows test's timeout boundary and recent run history; adjust only if supported by the evidence, then run the exact-head CI compile/tests gate. No open owner question.
