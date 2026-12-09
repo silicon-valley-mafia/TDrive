@@ -130,3 +130,34 @@ File keys: UD = `backend/services/file/url_download.go`, UDT = its `_test.go`, A
 | VM-32 | upload integration | T | P6-11 (renderer level) |
 
 Counts at audit: 77 requirements = T 40, U 13, P 20, M 3, C 1. VM 32 = T 20, U 6, P 6.
+
+## Phase F - feature build-out (owner 2026-12-09 18:05 IST; reviewer 12:55 UTC)
+
+Pointer rows: an F row is T when every row it lists is T (or D).
+
+| F | Feature | Closes rows | Status |
+|---|---|---|---|
+| F1 | preflight before confirm (same SSRF path) | P1-02, P2-03, WF-01 | M |
+| F2 | review modal: destination + encryption, deselect | P1-03, P2-04 | M |
+| F3 | stable item IDs + normalized item | P2-02, P6-06, VM-14 | M |
+| F4 | Activity states + per-half failure messages | P1-06, WF-03, ARC-02 | M |
+| F5 | real Retry for URL items | WF-02 | M |
+| F6 | drive switch pauses, never silent not_sent | P2-10, VM-18 | M |
+| F7 | .part + rename, 24 h expiry sweep | SEC-16, SEC-18, SEC-19 | M |
+| F8 | content sniffing, warn on mismatch, SVG never rendered | SEC-13, SEC-14, P6-09, P6-16, VM-30 | M |
+| F9 | bad-ports list, no https->http, idle timeout | SEC-03, SEC-07, SEC-09 | M |
+| F10 | Playwright E2E | P2-11, P2-14, P6-13, P6-18 | M |
+
+## Phase Z - rigorous final testing
+
+| ID | Check | Status | Evidence |
+|---|---|---|---|
+| Z-01 | fuzz: filename sanitizers (invariants) | M | - |
+| Z-02 | fuzz: Content-Disposition parsing | M | - |
+| Z-03 | fuzz: URL validation | M | - |
+| Z-04 | fuzz/property: IP policy incl. mapped/6to4/NAT64 | M | - |
+| Z-05 | Vitest property tests: drop payload + URL list IDs | M | - |
+| Z-06 | mutation check: 10 lines named, >=5 proven on mut/ branches | M | - |
+| Z-07 | 3 consecutive full CI runs green on the final head | M | - |
+| Z-08 | race -count=3 + manual steps per OS | M | - |
+| Z-09 | reviewer's independent long fuzz + live-URL smoke run (reviewer fills in) | M | - |

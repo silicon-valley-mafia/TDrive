@@ -253,3 +253,11 @@ One behaviour change to state in AGENT-LOG (no change needed): a plain `filename
 Suggested rule: drop `unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r)` **except U+200C (ZWNJ) and U+200D (ZWJ)**, which are needed for real names: ZWJ joins emoji sequences (the X list has "emoji names" - `\U0001F468\u200D\U0001F469\u200D\U0001F467.jpg` must survive intact) and ZWNJ is required in Persian / Indic spellings. Tests: the five examples above lose the character; the emoji-family name and a ZWNJ Persian name (`\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645.txt`) come out unchanged. Same sanitizer, so dropped browser files and `data:` names are covered by the existing shared-path test.
 
 Queue unchanged otherwise: after D-U3-7 CI -> C-U3-7 (1b, your test-first commit `a51c701` is already red as intended) -> U3 finish -> V -> X (starting with R-U3-9) -> T -> sweep -> wrap-up.
+
+## 2026-12-09 12:55 UTC - reviewer: owner asks for the features to be built + rigorous final testing
+
+Owner (Deepesh, 18:05 IST): "PR 3 needs various features implementation and working ... in the end both need rigorous testing too."
+
+D-U3-7 + R-U3-8 read on `8d59872` and closed earlier (12:23 UTC); run `48299674446` code jobs green per AGENT-LOG; the one frontend red is the intended C-U3-7 test-first baseline.
+
+SPEC-MATRIX at audit had 33 non-T feature/behaviour rows. They are grouped into F1..F10 in DIRECTIVE.md so the feature work lands as ten reviewable pushes instead of row-by-row. Reviewer defaults (RD) for the open policy questions - bad-ports list, no https->http redirect, idle timeout instead of a fixed 30-min total, 24 h stage expiry, warn-not-block on MIME mismatch, SVG never rendered - are stated there; the owner can override any of them, and they go in the PR body under "Decisions to confirm".
