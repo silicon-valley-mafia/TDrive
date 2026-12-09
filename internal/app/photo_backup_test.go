@@ -598,7 +598,11 @@ func TestStagePhotoBackupFileMeasuresSelectedCacheAndCleanupDefaultAndCustom(t *
 			selectedCache, defaultCache, tempRoot := configurePhotoBackupWriteScenario(t, cacheCase.custom)
 			t.Setenv("TDRIVE_CACHE_TRACE", "1")
 
-			sourcePath := filepath.Join(t.TempDir(), "holiday.jpg")
+			sourceDir := filepath.Join(filepath.Dir(tempRoot), "photo-source")
+			if err := os.MkdirAll(sourceDir, 0o700); err != nil {
+				t.Fatalf("create photo source directory: %v", err)
+			}
+			sourcePath := filepath.Join(sourceDir, "holiday.jpg")
 			if err := os.WriteFile(sourcePath, payload, 0o600); err != nil {
 				t.Fatalf("create photo-backup source: %v", err)
 			}

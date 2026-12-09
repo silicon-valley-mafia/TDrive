@@ -1475,3 +1475,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Batch commits: `0bf0153a` fixes W-08 prefix+block byte expectation and W-12 order-dependent sent-file assertion; `bcd652ce` adds W-13 selected-cache photo-backup stage measurements; `3c2fb951` makes W-13 permission assertion POSIX-only and adds W-14 daemon preference-load/write test; this W-15 commit is the fourth and must trigger CI (no `[skip ci]`).
 - Run 397 `48362189885` on `ebc0becb`: Tests/frontend, race, Linux and Windows failed the two assertion mismatches fixed in `0bf0153a`; Static, Browser, Generated bindings, Android passed; Darwin/iOS/WebKit remained queued/cancelled. New exact-head run is required to validate W-08/W-12 and W-13..W-15.
 
+
+### 2026-12-09 17:42 UTC state
+
+- Parent/head before push: `ef1597adbc3012441647382da103a647179e6e61`; re-read DIRECTIVE/REVIEW: GO, no newer DEFECT.
+- Batch commit 1/4 fixes two test-fixture issues found in post-push static review: W-15's `bytes.Equal` needs the `bytes` import; W-13's source image is now created beside (not inside) the isolated `TMPDIR`, so the assertion that photo-backup staging does not use OS temp is meaningful.
+- No production behavior changed. Run 397 exact head `ebc0becb` had the known W-08/W-12 failures; its other completed jobs were Browser, Static, Generated bindings and Android PASS, with Tests/Race/Linux/Windows failing the two known assertions. New CI run for `ef1597ad` has not appeared yet in commit-workflow lookup.
+- Exact next step: add W-16 custom-to-default reload scenario, then W-17 unavailable-volume fail-closed scenario, then use commit 4/4 to trigger CI for W-13..W-17.
+
