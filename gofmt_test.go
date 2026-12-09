@@ -33,6 +33,20 @@ func TestReviewedGoFilesRemainGofmtClean(t *testing.T) {
 				t.Fatalf("format %s: %v", relativePath, err)
 			}
 			if !bytes.Equal(source, formatted) {
+				sourceLines := bytes.Split(source, []byte("\n"))
+				formattedLines := bytes.Split(formatted, []byte("\n"))
+				lineCount := min(len(sourceLines), len(formattedLines))
+				for line := 0; line < lineCount; line++ {
+					if bytes.Equal(sourceLines[line], formattedLines[line]) {
+						continue
+					}
+					start := max(line-2, 0)
+					sourceEnd := min(line+4, len(sourceLines))
+					formattedEnd := min(line+4, len(formattedLines))
+					t.Logf("%s source lines %d-%d:\n%s", relativePath, start+1, sourceEnd, bytes.Join(sourceLines[start:sourceEnd], []byte("\n")))
+					t.Logf("%s gofmt lines %d-%d:\n%s", relativePath, start+1, formattedEnd, bytes.Join(formattedLines[start:formattedEnd], []byte("\n")))
+					break
+				}
 				t.Fatalf("%s is not gofmt-clean", relativePath)
 			}
 		})
