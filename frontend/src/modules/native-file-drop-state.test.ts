@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     consumeNativeFileDropMatch,
     noteNativeFileDrop,
@@ -31,6 +31,27 @@ describe('native file-drop precedence', () => {
         expect(consumeNativeFileDropMatch(520, 340)).toBe(true);
         expect(consumeNativeFileDropMatch(240, 180)).toBe(true);
         expect(consumeNativeFileDropMatch(240, 180)).toBe(false);
+    });
+
+    it('expires a native marker after the one-second correlation window', () => {
+        noteNativeFileDrop(240, 180);
+        const now = Date.now();
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 1001);
+
+        expect(consumeNativeFileDropMatch(240, 180)).toBe(false);
+
+        clock.mockRestore();
+    });
+
+    it('bounds the pending native marker queue to 20 entries', () => {
+        for (let index = 0; index < 21; index += 1) {
+            noteNativeFileDrop(index * 100, 0);
+        }
+
+        expect(consumeNativeFileDropMatch(0, 0)).toBe(false);
+        for (let index = 1; index < 21; index += 1) {
+            expect(consumeNativeFileDropMatch(index * 100, 0)).toBe(true);
+        }
     });
 
     it('does not match when there is no native path event', () => {

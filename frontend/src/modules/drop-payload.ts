@@ -16,7 +16,7 @@ function filesFromList(transfer: TransferLike): File[] {
     const files: File[] = [];
     try {
         const list = transfer.files;
-        for (let index = 0; list && index < list.length && files.length < MAX_BROWSER_DROP_FILES; index += 1) {
+        for (let index = 0; list && index < list.length && index < MAX_BROWSER_DROP_FILES && files.length < MAX_BROWSER_DROP_FILES; index += 1) {
             const file = typeof list.item === 'function' ? list.item(index) : list[index];
             if (file) files.push(file);
         }
@@ -30,7 +30,7 @@ function filesFromItems(transfer: TransferLike): File[] {
     const files: File[] = [];
     try {
         const items = transfer.items;
-        for (let index = 0; items && index < items.length && files.length < MAX_BROWSER_DROP_FILES; index += 1) {
+        for (let index = 0; items && index < items.length && index < MAX_BROWSER_DROP_FILES && files.length < MAX_BROWSER_DROP_FILES; index += 1) {
             const item = items[index];
             if (!item || item.kind !== 'file') continue;
             try {

@@ -50,7 +50,7 @@ describe('browser drop payload classifier', () => {
     it('accepts a plain-text HTTP(S) URL when richer URL formats are absent', () => {
         expect(readDropPayload(transfer({
             'text/plain': '  https://cdn.test/plain-video.mp4  ',
-        })).toEqual({
+        }))).toEqual({
             kind: 'urls',
             urls: ['https://cdn.test/plain-video.mp4'],
             source: 'text/plain',
@@ -71,6 +71,24 @@ describe('browser drop payload classifier', () => {
         const fromItems = readDropPayload(transfer({}, [], items));
         expect(fromItems.kind).toBe('files');
         if (fromItems.kind === 'files') expect(fromItems.files).toHaveLength(21);
+    });
+
+    it('does not scan beyond the bounded prefix of string-only DataTransfer items', () => {
+        const items = Array.from({ length: 21 }, () =>
+            ({ kind: 'string', getAsFile: () => null }) as unknown as DataTransferItem,
+        );
+        items.push({
+            kind: 'file',
+            getAsFile: () => new File(['late'], 'late.png', { type: 'image/png' }),
+        } as unknown as DataTransferItem);
+
+        expect(readDropPayload(transfer({
+            'text/uri-list': 'https://cdn.test/first.mp4',
+        }, [], items))).toEqual({
+            kind: 'urls',
+            urls: ['https://cdn.test/first.mp4'],
+            source: 'text/uri-list',
+        });
     });
 
     it('reads Firefox URL drags from the first text/x-moz-url line', () => {
