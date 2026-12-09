@@ -24,10 +24,10 @@ let listEl: HTMLElement | null = null;
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
 const browserFileDropTimers = new Set<ReturnType<typeof setTimeout>>();
 const MAX_PENDING_BROWSER_FILE_DROP_TIMERS = 10;
-// External payload types cannot be produced by TDrive's
-// internal row move, which uses only the explicit text/plain sentinel.
-const EXTERNAL_DROP_TYPES = new Set(['files', 'text/uri-list', 'text/x-moz-url', 'text/html']);
+// The private marker is authoritative: TDrive row moves can never become
+// browser imports merely because a host also offers a generic Files type.
 const INTERNAL_ROW_DRAG_TYPE = 'application/x-tdrive-row-move';
+const EXTERNAL_DROP_TYPES = new Set(['files', 'text/uri-list', 'text/x-moz-url', 'text/html']);
 let fadeTimer: ReturnType<typeof setTimeout> | null = null;
 let layoutFrame: number | null = null;
 let visible = false;
@@ -46,23 +46,23 @@ function hasExternalDropPayload(event: DragEvent): boolean {
     const types = event.dataTransfer?.types;
     if (!types) return false;
     const offered = Array.from(types, (type) => type.toLowerCase());
+    if (offered.includes(INTERNAL_ROW_DRAG_TYPE)) return false;
     return offered.some((type) => EXTERNAL_DROP_TYPES.has(type))
-        || (offered.includes('text/plain') && !offered.includes(INTERNAL_ROW_DRAG_TYPE));
+        || offered.includes('text/plain');
 }
 
 function isSupportedDrag(event: DragEvent): boolean {
     const types = event.dataTransfer?.types;
     if (!types) return false;
     const offered = Array.from(types, (type) => type.toLowerCase());
+    if (offered.includes(INTERNAL_ROW_DRAG_TYPE)) return false;
     if (offered.some((type) => EXTERNAL_DROP_TYPES.has(type))) {
         return true;
     }
     // Plain text is external only when the private TDrive row-move marker is
     // absent. This accepts address-bar URL drags without reading protected
     // DataTransfer contents during dragover, and keeps internal moves out.
-    return offered.includes('text/plain')
-        && !offered.includes(INTERNAL_ROW_DRAG_TYPE)
-        && isFileListTarget(event.target);
+    return offered.includes('text/plain') && isFileListTarget(event.target);
 }
 
 function isEditableSurface(target: Element): boolean {
