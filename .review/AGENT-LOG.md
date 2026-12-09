@@ -1212,6 +1212,16 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Left: run a focused bug hunt on workspace replacement, extraction failure/raw fallback, multiple archives in one import, cancellation and cleanup after selected-volume loss; fix findings with tests. Then prepare commits 3/4 and 4/4 CI trigger.
 - Exact next step: inspect extraction error returns and RunImport's deferred upload/cleanup ordering; add targeted tests for multiple archives, cancellation and failed extraction while preserving queued upload source paths. Last CI: run 375 / `48322935188` (core tests/static/race/browser/bindings/native jobs listed above PASS; macOS/iOS/WebKit and packaging work still pending).
 
+### 2026-12-09 14:38 UTC state
+
+- Head before this push: `4554ea6ab6c2ee9734cc25c1d23fc05ef05d9105`; fetched/rebased, clean. DIRECTIVE remains GO. REVIEW.md still ends with N-W-B1-1 at 14:10 UTC; no new DEFECTs or newer reviewer instructions.
+- W-B1 run 375 `48322935188` on code head `af044595eee2169e24202d715a80270cb3890273`: Browser frontend contracts PASS, Generated bindings PASS, targeted race detector PASS, Static/vulnerability PASS, Tests/frontend (Go tests + vet) PASS, Windows Wails + native cache/media PASS, Android build PASS, Linux Wails + native cache/media + AppImage PASS. Darwin Wails app build remains in progress; iOS and WebKit jobs remain queued. No job failure reported. Run 375 covers W-B1, not later W-B2 commits.
+- W-B2 code commit 2/4 `4554ea6` routes archive extraction into a per-archive 0700 cache-root workspace, validates the directory identity, retains paths through delayed `tasks.flush()`, then removes every workspace on RunImport return using `RemoveCacheDirIfSame`. Raw-archive fallback and fatal cache-unavailable behavior are preserved. The current test patch adds `TestRunImportMultipleArchivesKeepWorkspacesThroughUploadFlush` and a shared no-leftover assertion, and strengthens the existing corrupt-after-preflight raw-archive fallback test to assert its private workspace is removed after the fallback upload. These tests were authored, not executed locally.
+- This is code commit 3/4 in the current budget batch; it carries `[skip ci]`. The Git session rejects non-Git commands, so Go tests are not run locally.
+- Left: focused bug hunt for cancellation during archive tree import, workspace identity replacement, multiple archive scheduling/flush, raw fallback cleanup, and failure after workspace creation. W-B2 remains partial until exact-head CI.
+- Exact next step: inspect cancellation injection points in import traversal/upload tests, add a cancellation regression asserting queued workspace cleanup and no upload after canceled traversal; then make commit 4/4 CI-triggering (no `[skip ci]`) after rereading AGENTS Commands/Verification and checking any new REVIEW entry. Last CI: run 375 / `48322935188` as enumerated above (8 PASS; Darwin in progress; iOS + WebKit queued; no failures).
+
+
 
 
 

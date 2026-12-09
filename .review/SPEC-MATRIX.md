@@ -104,7 +104,7 @@ Each W row = one harness subtest asserting where every write lands (default vs c
 | W-23 | Windows: non-ASCII + >260-char custom base | M | - | - |
 | W-24 | `docs/architecture/cache-writes.md` table, drift-checked by a test | M | - | closes MEM-01 |
 | W-B1 | video-thumbnail frame + Unix mpv IPC workspaces | P | `datadir.CreateCacheDir`; `TestVideoThumbnailerWorkspaceUsesSelectedCacheDirectory`; `TestMPVThumbnailSessionWorkspaceUsesSelectedCacheDirectory`; stale-sweep profile-isolation test | run 373 focused tests/CI; W-09 write-path harness remains open |
-| W-B2 | per-archive extraction workspace | P | `datadir.CreateCacheDir`; `TestRunImportArchiveWorkspaceUsesSelectedCacheRoot`; `TestRunImportArchiveFailsClosedWhenSelectedCacheVolumeIsUnavailable` | run 376 focused tests/CI; bug hunt pending |
+| W-B2 | per-archive extraction workspace | P | `datadir.CreateCacheDir`; selected-cache + fail-closed + multiple-archive-through-flush tests; raw-archive fallback cleanup assertion | add cancellation regression, run 376 focused tests/CI |
 | W-B3 | mountdav resume scratch in os.TempDir (resume.go:137) | M | - | fix or D |
 | W-B4 | source-local staging next to source (service.go:478) | M | - | document trigger + size, test |
 | W-B5 | download temps next to destination | M | - | D + cancel test |

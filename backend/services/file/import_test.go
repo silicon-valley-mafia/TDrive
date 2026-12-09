@@ -419,6 +419,69 @@ func TestRunImportArchiveFailsClosedWhenSelectedCacheVolumeIsUnavailable(t *test
 	}
 }
 
+func assertNoArchiveImportWorkspaces(t *testing.T, cacheDir string) {
+	t.Helper()
+	entries, err := os.ReadDir(cacheDir)
+	if err != nil {
+		t.Fatalf("read selected cache directory: %v", err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "tdrive-import-") {
+			t.Errorf("archive workspace %q remains after RunImport", entry.Name())
+		}
+	}
+}
+
+func TestRunImportMultipleArchivesKeepWorkspacesThroughUploadFlush(t *testing.T) {
+	cacheBase := t.TempDir()
+	datadir.SetCache(cacheBase)
+	t.Cleanup(func() {
+		datadir.SetCache("")
+		datadir.Set("")
+	})
+	t.Setenv("TDRIVE_CACHE_TRACE", "1")
+	output := captureArchiveImportTrace(t)
+
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve selected cache directory: %v", err)
+	}
+	firstZip := buildZip(t, map[string]string{"one.txt": "first archive"}, nil, nil)
+	firstArchive := filepath.Join(filepath.Dir(firstZip), "first.zip")
+	if err := os.Rename(firstZip, firstArchive); err != nil {
+		t.Fatalf("name first archive: %v", err)
+	}
+	secondZip := buildZip(t, map[string]string{"two.txt": "second archive"}, nil, nil)
+	secondArchive := filepath.Join(filepath.Dir(secondZip), "second.zip")
+	if err := os.Rename(secondZip, secondArchive); err != nil {
+		t.Fatalf("name second archive: %v", err)
+	}
+
+	svc, db, fakeTG, _ := newTestService(t)
+	svc.CreateFolder = testFolderCreator(db)
+	if err := svc.RunImport(t.Context(), personalChannelID, []string{firstArchive, secondArchive}, "", false, true); err != nil {
+		t.Fatalf("RunImport multiple archives: %v", err)
+	}
+	if files := fakeTG.SentFiles(); len(files) != 2 {
+		t.Fatalf("uploaded files = %d, want both extracted archive entries", len(files))
+	}
+
+	workspaceLogs := 0
+	for _, line := range strings.Split(output.String(), "\n") {
+		if !strings.Contains(line, "component=archive-import-workspace") {
+			continue
+		}
+		workspaceLogs++
+		if !strings.Contains(line, "storage=tdrive_cache") || !strings.Contains(line, "cache_dir="+cacheDir) {
+			t.Errorf("archive workspace was not logged under selected cache %q: %s", cacheDir, line)
+		}
+	}
+	if workspaceLogs != 2 {
+		t.Fatalf("archive workspace logs = %d, want one per archive; trace:\n%s", workspaceLogs, output.String())
+	}
+	assertNoArchiveImportWorkspaces(t, cacheDir)
+}
+
 func TestRunImportArchiveExtract(t *testing.T) {
 	svc, db, _, _ := newTestService(t)
 	svc.CreateFolder = testFolderCreator(db)

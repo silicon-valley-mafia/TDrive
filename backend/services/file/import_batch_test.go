@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"TDrive/backend/datadir"
 	"TDrive/backend/projection"
 	"TDrive/backend/tgclient"
 )
@@ -419,6 +420,16 @@ func TestRunImportStopsAfterNestedControlProjectionFailure(t *testing.T) {
 func TestRunImportArchiveFallbackUsesScheduledUploadCount(t *testing.T) {
 	svc, db, fakeTG, _ := newTestService(t)
 	svc.CreateFolder = contextTestFolderCreator(db)
+	cacheBase := t.TempDir()
+	datadir.SetCache(cacheBase)
+	t.Cleanup(func() {
+		datadir.SetCache("")
+		datadir.Set("")
+	})
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve selected cache directory: %v", err)
+	}
 	events := &importTestEventRecorder{}
 	svc.Events = events
 	archivePath := buildZip(t, map[string]string{
@@ -464,6 +475,7 @@ func TestRunImportArchiveFallbackUsesScheduledUploadCount(t *testing.T) {
 	if got := payload["errorCount"]; got != 1 {
 		t.Fatalf("completion errorCount = %v, want one extraction warning", got)
 	}
+	assertNoArchiveImportWorkspaces(t, cacheDir)
 }
 
 func TestRunImportArchiveFallbackStopsSchedulingAfterFatalUploadWindow(t *testing.T) {
