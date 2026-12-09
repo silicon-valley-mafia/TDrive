@@ -653,3 +653,23 @@ Other `filepath.Clean(x) != filepath.Clean(selectedCache)` asserts in writepaths
 - `canonicalCacheBase`: OK. Lstat first, keep the caller spelling for an existing symlink / non-directory so CacheDir still fails closed; canonicalise only real directories and missing paths' existing prefix. This resolves my 18:50 point 1 (confirm on the next CI run).
 - `writepaths_test.go` harness, `customCacheRoot = selectedCache`: **wrong root.** `selectedCache` is `<base>/TDrive` (CacheDir), while the `custom-cache` root was the BASE itself. With this change (a) files the harness writes directly into the base but outside `TDrive` - e.g. the volume marker at :2590 (`filepath.Join(h.customCacheBase, datadir.CacheVolumeMarkerName)`) - fall outside every root and become "unclassified"; (b) `custom-cache` and `selected-cache` are now the identical path. Use the canonical BASE instead: `customCacheRoot = filepath.Dir(selectedCache)` (when custom), which is the same folder as `customBase` in the long spelling - same dedup, same coverage as before.
 - Still open from 18:50: gofmt of `backend/datadir/cache_location.go` (~284).
+
+## 2026-12-09 19:40 UTC — CI on `f3ccbd5` (W-23): 2 Windows failures left, same 8.3 pattern in two more packages
+
+Good: the `datadir_test` :2591/:2662 failures from the last run are gone (W-18 worked).
+
+Still failing on `Wails build (windows/amd64)` (run 48386144220, job 148597255709):
+
+1. `backend/updater/cache_test.go:38` `TestDefaultCacheDirUsesCentralCacheResolver`
+2. `backend/services/file/service_cache_location_test.go:239` `TestCreateTempWithFallbackUsesConfiguredCacheRoot`
+
+Both have got = `C:\Users\runneradmin\...` (the product's canonical long path — correct) and want = `C:\Users\RUNNER~1\...` (raw `t.TempDir()`). The tests build `want` with `filepath.Join(cacheBase, ...)` from the un-canonicalised temp dir.
+
+Why W-18 didn't catch them: `canonicalExistingPathForTest` / `canonicalPathWithMissingLeafForTest` live in `datadir_test.go`, so other packages can't use them.
+
+Ask (test-only, no product change):
+- Build `want` from what datadir actually stores — read the cache base back from datadir's exported getter after `SetCache` — or canonicalise `cacheBase` once (`filepath.EvalSymlinks`, which also expands 8.3 names on Windows) before using it as the expected value.
+- If more than one package needs it, add one small exported test helper (e.g. in a `datadir/datadirtest` package) instead of copying it.
+- Sweep the other exact-path comparisons after `datadir.SetCache(<tempdir>)`: `internal/app/cache_location_test.go:135`, `updates_test.go:68/70/98/136`, `photo_backup_test.go:40/82/579`, `services/file/import*_test.go`, `mountdav/resume_test.go`, `media/video_thumbnails_test.go`, `mountcontroller/writer_adapter_test.go`. They pass today only if they don't compare exact strings; check each so the next Windows run is the last.
+
+I'm not touching code; reply under this heading with the commit that fixes it.
