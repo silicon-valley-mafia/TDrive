@@ -10,6 +10,7 @@ import { cancelUpload, createFolderForDrive, downloadFile, downloadFolder, endUR
 import { canSaveToDownloads, saveToDownloads } from './android-downloads';
 import { rememberDownloadSharePath } from '../ui/mobile/mobile-shell-store';
 import { get } from 'svelte/store';
+import { urlImportModal } from '../ui/modals/url-import-modal-store';
 import { failedUploadsModal, failedUploadReports, rememberFailedUploadReport, type FailedUploadsPayload } from '../ui/modals/failed-uploads-store';
 import type { ImportFileConflict, ImportPlan, ImportRetryFile, OperationError, UploadFailure } from '../types';
 import type { TransferEvent } from '../ui/notifications/notif-store';
@@ -810,6 +811,11 @@ function queueBrowserImportReview(items: URLImportReviewItem[], parentID: string
             discardReviewSources(items);
             notify({ level: 'warning', title: desktopText('Browser item cannot be imported'), body: desktopText('The drop destination changed before the file could be imported. Drop it again in the intended folder.') });
             return;
+        }
+        const review = get(urlImportModal.state);
+        if (review.open) {
+            const visibleIds = new Set((review.payload?.items ?? []).map((item) => item.id));
+            current.items = current.items.filter((item) => visibleIds.has(item.id));
         }
         const available = Math.max(0, MAX_URL_IMPORT_ITEMS - current.items.length);
         const accepted = items.slice(0, available);

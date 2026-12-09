@@ -3,6 +3,7 @@ import { get } from 'svelte/store';
 import type { TransferItem } from '../ui/notifications/notif-store';
 import { idleTransferActivity, state } from '../state';
 import { sidebarState } from '../ui/sidebar/sidebar-store';
+import type { URLImportReviewItem } from './url-import-model';
 
 const mocks = vi.hoisted(() => ({
     dismissNotification: vi.fn(),
@@ -1772,6 +1773,39 @@ describe('review before importing dropped browser files', () => {
         expect(app.ImportURLToDriveFS).not.toHaveBeenCalled();
 
         finishReview([]);
+    });
+
+    it('reuses a slot freed by removing a row from the open review', async () => {
+        const { urlImportModal } = await import('../ui/modals/url-import-modal-store');
+        let finishReview: (items: unknown[] | null) => void = () => {};
+        mocks.openURLImportModal.mockImplementationOnce((
+            payload: { destination: string; personal: boolean },
+            initialItems: URLImportReviewItem[],
+        ) => {
+            urlImportModal.open({ ...payload, items: initialItems });
+            return new Promise((resolve) => { finishReview = resolve; });
+        });
+        const firstURLs = Array.from({ length: 20 }, (_, index) => `https://cdn.test/first-${index}.mp4`);
+
+        try {
+            importURLsForCurrentFolder(firstURLs);
+            await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+            const view = get(urlImportModal.state);
+            if (!view.payload?.items) throw new Error('Review payload did not retain the initial URL list');
+            urlImportModal.setPayload({ ...view.payload, items: view.payload.items.slice(1) });
+
+            importURLsForCurrentFolder(['https://cdn.test/replacement.mp4']);
+            await vi.waitFor(() => expect(mocks.appendURLImportReviewItems).toHaveBeenCalledOnce());
+            expect(mocks.appendURLImportReviewItems).toHaveBeenCalledWith([
+                expect.objectContaining({ url: 'https://cdn.test/replacement.mp4' }),
+            ]);
+            expect(mocks.openURLImportModal).toHaveBeenCalledOnce();
+            expect(app.ImportURLToDriveFS).not.toHaveBeenCalled();
+        } finally {
+            finishReview([]);
+            urlImportModal.close();
+            await Promise.resolve();
+        }
     });
 
     it('does not acquire a URL removed from the review selection before confirmation', async () => {
