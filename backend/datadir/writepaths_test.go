@@ -2642,9 +2642,13 @@ func TestWritePathHarnessCrashRestartCleansOnlyOwnedCacheTemps(t *testing.T) {
 			return fmt.Errorf("reload cache preference after simulated crash: %w", err)
 		}
 		selectedAfterRestart, err := datadir.CacheDir()
-		if err != nil || filepath.Clean(selectedAfterRestart) != filepath.Clean(h.selectedCache) {
-			return fmt.Errorf("selected cache after restart = %q, err=%v; want %q",
-				selectedAfterRestart, err, h.selectedCache)
+		selectedInfo, selectedStatErr := os.Stat(selectedAfterRestart)
+		expectedInfo, expectedStatErr := os.Stat(h.selectedCache)
+		sameCacheDirectory := selectedStatErr == nil && expectedStatErr == nil &&
+			selectedInfo.IsDir() && expectedInfo.IsDir() && os.SameFile(selectedInfo, expectedInfo)
+		if err != nil || !sameCacheDirectory {
+			return fmt.Errorf("selected cache after restart = %q (stat err=%v), err=%v; want same directory as %q (stat err=%v)",
+				selectedAfterRestart, selectedStatErr, err, h.selectedCache, expectedStatErr)
 		}
 
 		// core.New runs this same orphan cleanup before constructing the engine.

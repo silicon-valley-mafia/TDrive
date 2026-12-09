@@ -1539,3 +1539,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Run 399 `48366084536` proves the original Windows path-name defect (three failures); Tests/frontend, Static, race, Linux, Browser, bindings and Android passed; Windows failed, Darwin/iOS/WebKit queued/cancelled. This is code commit 4/4, with no `[skip ci]`; it triggers exact-head CI for W-18 and prior W-19/W-20 scenarios.
 - Exact next step: inspect the new run's Static and Tests jobs first; when they pass, start W-21 custom-cache logout cleanup and keep the default cache plus foreign base files intact. Open questions: none.
 
+
+### 2026-12-09 18:22 UTC state
+
+- Head before this push: `41e8df447e7e06d886e552053bd4bd0234f6289f`; re-read DIRECTIVE: GO. Latest REVIEW finding remains W-18 short-name test portability; W-20 Windows log now exposes the same alias issue in its post-restart cache comparison.
+- Run 401 `48371667802` exact head `41e8df4`: Tests/frontend PASS, Static PASS, Generated bindings PASS, Android PASS; Windows FAIL only `TestWritePathHarnessCrashRestartCleansOnlyOwnedCacheTemps` because `selectedAfterRestart` (canonical long path) and `h.selectedCache` (TempDir 8.3 spelling) name the same directory. Race, Browser, Linux remained running; Darwin/iOS/WebKit queued.
+- W-20 fix (test-only): replace the single post-restart `filepath.Clean` string comparison with `os.Stat` + `os.SameFile` and explicit directory checks; preserve the existing error diagnostics. This is next-batch code commit 1/4 and carries `[skip ci]`. No product code changed.
+- Exact next step: proceed with W-21 custom-cache full-logout preservation test as batch commit 2/4; then W-22 concurrent upload/preview scenario as commit 3/4; commit 4/4 triggers CI for the W-20 fix and W-21/W-22. Open question: none.
+
