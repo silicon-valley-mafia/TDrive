@@ -281,7 +281,6 @@ func SameCacheDirectoryPath(a, b string) bool {
 	return sameDirectoryPath(a, b)
 }
 
-
 type existingPathIdentity struct {
 	info   os.FileInfo
 	suffix string

@@ -27,6 +27,28 @@ func clearOverride(t *testing.T) {
 	})
 }
 
+// canonicalExistingPathForTest returns the filesystem's canonical spelling
+// for an existing path. Windows runners expose t.TempDir through an 8.3 alias.
+func canonicalExistingPathForTest(t *testing.T, path string) string {
+	t.Helper()
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		t.Fatalf("resolve test path %q: %v", path, err)
+	}
+	canonical, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		t.Fatalf("canonicalize test path %q: %v", path, err)
+	}
+	return canonical
+}
+
+// canonicalPathWithMissingLeafForTest canonicalizes an existing parent while
+// retaining the final component, which may intentionally not exist.
+func canonicalPathWithMissingLeafForTest(t *testing.T, path string) string {
+	t.Helper()
+	return filepath.Join(canonicalExistingPathForTest(t, filepath.Dir(path)), filepath.Base(path))
+}
+
 func TestSameCacheDirectoryPathRecognizesDirectoryAliases(t *testing.T) {
 	parent := t.TempDir()
 	physical := filepath.Join(parent, "physical-cache")
@@ -1124,6 +1146,7 @@ func captureDatadirTrace(t *testing.T) *bytes.Buffer {
 func TestLogTempFileWriteDistinguishesCacheAndSourceLocalStaging(t *testing.T) {
 	clearOverride(t)
 	base := t.TempDir()
+	canonicalBase := canonicalExistingPathForTest(t, base)
 	SetCache(base)
 	t.Setenv("TDRIVE_CACHE_TRACE", "1")
 	output := captureDatadirTrace(t)
@@ -1171,7 +1194,7 @@ func TestLogTempFileWriteDistinguishesCacheAndSourceLocalStaging(t *testing.T) {
 
 	got := output.String()
 	for _, want := range []string{"logger-cache-test", "storage=tdrive_cache",
-		"cache_dir="+filepath.Join(base, appDir), "bytes="+fmt.Sprint(len(payload)),
+		"cache_dir="+filepath.Join(canonicalBase, appDir), "bytes="+fmt.Sprint(len(payload)),
 		"upload-part", "storage=source_local", "bytes="+fmt.Sprint(len(sourcePayload)),
 		"error_class=permission_denied", "video-temp-test", "storage=os_temp_dir",
 		"download-final", "download-ciphertext", "download-part", "folder-download-workspace",
@@ -1552,13 +1575,14 @@ func TestOverridesAreIndependent(t *testing.T) {
 	}
 
 	cache := t.TempDir()
+	canonicalCache := canonicalExistingPathForTest(t, cache)
 	SetCache(cache)
 	got, err := CacheDir()
 	if err != nil {
 		t.Fatalf("CacheDir: %v", err)
 	}
-	if got != filepath.Join(cache, "TDrive") {
-		t.Fatalf("CacheDir = %q, want under %q", got, cache)
+	if got != filepath.Join(canonicalCache, "TDrive") {
+		t.Fatalf("CacheDir = %q, want under %q", got, canonicalCache)
 	}
 	assertPrivateDir(t, got)
 }
@@ -2181,9 +2205,10 @@ func TestCacheBaseReportsConfiguredOverride(t *testing.T) {
 		t.Fatalf("default CacheBase = %q, want empty", got)
 	}
 	base := t.TempDir()
+	canonicalBase := canonicalExistingPathForTest(t, base)
 	SetCache(base)
-	if got := CacheBase(); got != base {
-		t.Fatalf("CacheBase = %q, want %q", got, base)
+	if got := CacheBase(); got != canonicalBase {
+		t.Fatalf("CacheBase = %q, want %q", got, canonicalBase)
 	}
 }
 
@@ -2205,6 +2230,7 @@ func TestOverrideResolvedAtCallTime(t *testing.T) {
 func TestCreateCacheTempUsesPrivateCacheOverride(t *testing.T) {
 	clearOverride(t)
 	base := t.TempDir()
+	canonicalBase := canonicalExistingPathForTest(t, base)
 	SetCache(base)
 	file, err := CreateCacheTemp("test-private-*")
 	if err != nil {
@@ -2212,7 +2238,7 @@ func TestCreateCacheTempUsesPrivateCacheOverride(t *testing.T) {
 	}
 	defer os.Remove(file.Name())
 	defer file.Close()
-	if got, want := filepath.Dir(file.Name()), filepath.Join(base, "TDrive"); got != want {
+	if got, want := filepath.Dir(file.Name()), filepath.Join(canonicalBase, "TDrive"); got != want {
 		t.Fatalf("temp parent = %q, want %q", got, want)
 	}
 }

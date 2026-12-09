@@ -112,7 +112,13 @@ func runWritePathScenario(t *testing.T, custom bool, scenario func(*writePathHar
 
 	// Allocate the parent before changing TEMP/TMP so testing.T keeps its own
 	// cleanup root outside the trees being measured.
-	parent := t.TempDir()
+	callerParent := t.TempDir()
+	parent := callerParent
+	canonicalParent, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return writePathReport{}, fmt.Errorf("canonicalize write-path parent: %w", err)
+	}
+	parent = canonicalParent
 	envRoots := []struct{ key, name string }{
 		{"HOME", "home"},
 		{"XDG_CACHE_HOME", "xdg-cache"},
@@ -151,7 +157,9 @@ func runWritePathScenario(t *testing.T, custom bool, scenario func(*writePathHar
 	if err != nil {
 		return writePathReport{}, fmt.Errorf("resolve default cache directory: %w", err)
 	}
-	customBase := filepath.Join(parent, "custom-cache")
+	// Keep the original caller spelling for the stale-cleanup alias test;
+	// measured roots below use the canonical parent exactly once.
+	customBase := filepath.Join(callerParent, "custom-cache")
 	if err := os.MkdirAll(customBase, 0o700); err != nil {
 		return writePathReport{}, fmt.Errorf("create custom cache base: %w", err)
 	}
@@ -163,12 +171,11 @@ func runWritePathScenario(t *testing.T, custom bool, scenario func(*writePathHar
 			return writePathReport{}, fmt.Errorf("resolve selected custom cache: %w", err)
 		}
 	}
-	customCacheRoot := customBase
+	customCacheRoot := filepath.Join(parent, "custom-cache")
 	if custom {
-		// SetCache canonicalizes the active base. Snapshot the same directory
-		// once, while retaining customBase below as the original caller spelling
-		// for restart/alias regression cases.
-		customCacheRoot = selectedCache
+		// CacheDir is <base>/TDrive; keep the measured root at the canonical
+		// base so the volume marker and private child share one classification.
+		customCacheRoot = filepath.Dir(selectedCache)
 	}
 	roots = append(roots,
 		writePathRoot{name: "default-cache", path: defaultCache},
