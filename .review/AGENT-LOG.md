@@ -1221,6 +1221,16 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Left: focused bug hunt for cancellation during archive tree import, workspace identity replacement, multiple archive scheduling/flush, raw fallback cleanup, and failure after workspace creation. W-B2 remains partial until exact-head CI.
 - Exact next step: inspect cancellation injection points in import traversal/upload tests, add a cancellation regression asserting queued workspace cleanup and no upload after canceled traversal; then make commit 4/4 CI-triggering (no `[skip ci]`) after rereading AGENTS Commands/Verification and checking any new REVIEW entry. Last CI: run 375 / `48322935188` as enumerated above (8 PASS; Darwin in progress; iOS + WebKit queued; no failures).
 
+### 2026-12-09 14:40 UTC state
+
+- Head before this push: `516d514fb616d0e4985179a6b123090a6abdc9a7`; fetched/rebased clean, branch synchronized. DIRECTIVE remains GO. REVIEW.md still ends with the 14:10 UTC N-W-B1-1 note; no newer reviewer note or DEFECT.
+- W-B1 run 375 `48322935188` on code head `af044595eee2169e24202d715a80270cb3890273`: Browser frontend contracts PASS; Generated bindings PASS; targeted race PASS; Static/vulnerability PASS; Tests/frontend (Go tests + vet) PASS; Windows Wails/native tests PASS; Android PASS; Darwin Wails build PASS; Linux Wails/native tests/AppImage PASS. Separate WebKit media contracts and iOS simulator/device build remain QUEUED. Windows Store sideload package was SKIPPED. No failed jobs. This run covers W-B1 only, not the W-B2 changes after `af044595`.
+- W-B2 current batch: commits 1/4 `8acbbf2` added selected-cache/fail-closed tests; 2/4 `4554ea6` moved archive extraction to one 0700 cache-root workspace per archive and defers identity-safe cleanup until after queued upload flush; 3/4 `516d514` added two-archive-through-flush verification and asserted cleanup after corrupt-archive raw fallback. This 4/4 CI-triggering commit adds `TestRunImportArchiveCancellationRemovesWorkspace`: it cancels in the top-level folder callback after the workspace is created but before descendant traversal, then requires context.Canceled, no sent files, one workspace trace under the selected cache root, and no leftover workspace.
+- This is code commit 4/4 and the commit message must not include `[skip ci]`. Local Go tests/gofmt are unavailable through the Git-only runner; run 376 is the CI verification source. No generated bindings changed.
+- W-B2 production behavior preserves raw-archive fallback on nonfatal extraction errors, fails closed if cache volume validation fails before extraction, retains multiple archive workspaces through `tasks.flush()`, and identity-cleans them on all RunImport returns including cancellation. Docs and SPEC-MATRIX updated in commit 2/4; W-B2 remains P until exact-head CI.
+- Exact next step: inspect the workflow for run 376 on the resulting code head; verify Tests/frontend, Static/vulnerability, targeted race and native cache/media jobs, then continue to W-B3 (mountdav resume scratch) while any remaining platform jobs run. Last CI: run 375 / `48322935188` as enumerated above (9 PASS, 1 SKIPPED, 2 QUEUED; no failures).
+
+
 
 
 

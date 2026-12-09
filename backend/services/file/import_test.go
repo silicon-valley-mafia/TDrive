@@ -482,6 +482,65 @@ func TestRunImportMultipleArchivesKeepWorkspacesThroughUploadFlush(t *testing.T)
 	assertNoArchiveImportWorkspaces(t, cacheDir)
 }
 
+func TestRunImportArchiveCancellationRemovesWorkspace(t *testing.T) {
+	cacheBase := t.TempDir()
+	datadir.SetCache(cacheBase)
+	t.Cleanup(func() {
+		datadir.SetCache("")
+		datadir.Set("")
+	})
+	t.Setenv("TDRIVE_CACHE_TRACE", "1")
+	output := captureArchiveImportTrace(t)
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve selected cache directory: %v", err)
+	}
+
+	archivePath := buildZip(t, map[string]string{"inside.txt": "must not upload"}, nil, nil)
+	svc, _, fakeTG, _ := newTestService(t)
+	events := &importTestEventRecorder{}
+	svc.Events = events
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	folderCreated := false
+	svc.CreateFolder = func(folderCtx context.Context, _ int64, _, _ string) (string, error) {
+		if err := folderCtx.Err(); err != nil {
+			return "", err
+		}
+		folderCreated = true
+		cancel()
+		return projection.FolderIDPrefix + "cancelled-archive", nil
+	}
+
+	err = svc.RunImport(ctx, personalChannelID, []string{archivePath}, "", false, true)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("RunImport error = %v, want context.Canceled", err)
+	}
+	if !folderCreated {
+		t.Fatal("archive folder creation was not reached before cancellation")
+	}
+	if files := fakeTG.SentFiles(); len(files) != 0 {
+		t.Fatalf("uploaded %d files after archive traversal was canceled, want 0", len(files))
+	}
+	if _, ok := events.lastPayload("import_complete"); !ok {
+		t.Fatal("import_complete event missing after cancellation")
+	}
+	workspaceLogs := 0
+	for _, line := range strings.Split(output.String(), "\n") {
+		if !strings.Contains(line, "component=archive-import-workspace") {
+			continue
+		}
+		workspaceLogs++
+		if !strings.Contains(line, "storage=tdrive_cache") || !strings.Contains(line, "cache_dir="+cacheDir) {
+			t.Errorf("archive workspace was not logged under selected cache %q: %s", cacheDir, line)
+		}
+	}
+	if workspaceLogs != 1 {
+		t.Fatalf("archive workspace logs = %d, want one before cancellation; trace:\n%s", workspaceLogs, output.String())
+	}
+	assertNoArchiveImportWorkspaces(t, cacheDir)
+}
+
 func TestRunImportArchiveExtract(t *testing.T) {
 	svc, db, _, _ := newTestService(t)
 	svc.CreateFolder = testFolderCreator(db)
