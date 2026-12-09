@@ -791,6 +791,29 @@ describe('drop overlay', () => {
         expect(mocks.captureBrowserFileImport).toHaveBeenCalledOnce();
     });
 
+    it('treats valid contenteditable keywords case-insensitively', () => {
+        const list = document.getElementById('file-list')!;
+        const trueEditor = document.createElement('div');
+        trueEditor.setAttribute('contenteditable', 'TRUE');
+        const plaintextEditor = document.createElement('div');
+        plaintextEditor.setAttribute('contenteditable', 'PLAINTEXT-ONLY');
+        list.append(trueEditor, plaintextEditor);
+        state.dragState = {
+            items: [],
+            parentId: 'source',
+            blocked: new Set(),
+            row: document.createElement('div'),
+        };
+
+        for (const [index, editor] of [trueEditor, plaintextEditor].entries()) {
+            const file = new File([String(index)], `case-insensitive-${index}.png`, { type: 'image/png' });
+            editor.dispatchEvent(fileDrag('drop', ['Files'], {}, [file]));
+        }
+
+        expect(mocks.captureBrowserFileImport).not.toHaveBeenCalled();
+        expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalled();
+    });
+
     it('keeps the internal row-move sentinel authoritative when Files is also offered', () => {
         const list = document.getElementById('file-list')!;
         state.dragState = {
