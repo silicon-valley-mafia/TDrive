@@ -2033,6 +2033,7 @@ func (writePathMountContentOpener) OpenContent(
 
 type writePathMountRemote struct {
 	onUpload func(mountwrite.HiddenUpload, io.ReadSeeker) error
+	sample   func()
 
 	mu           sync.Mutex
 	uploadedSize int64
@@ -2051,6 +2052,9 @@ func (remote *writePathMountRemote) UploadHidden(
 		if err := remote.onUpload(request, source); err != nil {
 			return mountwrite.RemoteBody{}, err
 		}
+	}
+	if remote.sample != nil {
+		remote.sample()
 	}
 	if _, err := source.Seek(0, io.SeekStart); err != nil {
 		return mountwrite.RemoteBody{}, err
@@ -2172,17 +2176,17 @@ func TestWritePathHarnessWebDAVPutAndMountStagingUseSelectedCache(t *testing.T) 
 					return fmt.Errorf("active WebDAV PUT buffers = %d, want exactly one", bufferFiles)
 				}
 				// Both 64 MiB files coexist while the hidden remote upload reads
-				// the staged copy. Sample at this deterministic handoff point,
-				// rather than relying solely on the periodic sampler.
-				currentHash := sha256.Sum256(payload)
-				if currentHash != wantHash {
-					return errors.New("test payload digest changed unexpectedly")
+				// the staged copy. Their peak is sampled by the remote wrapper
+				// immediately after this callback returns.
+				if request.StoredSHA256 != wantHash {
+					return fmt.Errorf("mount staging digest = %x, want %x", request.StoredSHA256, wantHash)
 				}
 				return nil
 			}
 
 			report, err := runWritePathScenario(t, cacheCase.custom, func(h *writePathHarness) error {
 				selectedCache = h.selectedCache
+				remote.sample = h.samplePeakBytes
 				stagingRoot = filepath.Join(selectedCache, "mount-staging", fmt.Sprint(writePathMountDriveID))
 				if err := os.MkdirAll(selectedCache, 0o700); err != nil {
 					return fmt.Errorf("create selected cache root: %w", err)

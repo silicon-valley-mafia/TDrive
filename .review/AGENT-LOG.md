@@ -1429,3 +1429,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - W-11 batch commit 2/4 adds a real 64 MiB chunked WebDAV PUT through `mountdav.Server` + `mountadapter.Session` + production `mountwrite.DiskStagingStore`. At `UploadHidden`, it asserts both the `tdrive-mountdav-put-*` buffer and staged object are simultaneously present under selected cache paths and exactly 64 MiB, samples peak category bytes, verifies remote payload hash/length and post-request cleanup, and runs for default + custom cache roots.
 - Exact next step: source-review the W-11 fixture/API types, inspect run 394's remaining test/race/browser outcomes, then continue W-12 archive-import write identification as commit 3/4; current W-11 CI validation pending next batch trigger.
 
+
+### 2026-12-09 17:14 UTC state
+
+- Head before this push: `4fbb14db4c13aac602b41e18772e5ddf53c692c6`; re-read DIRECTIVE/REVIEW: GO, no newer DEFECT; START-HERE budget and AGENTS Verification/TESTING.md checked.
+- Run 394 `48356654073` on `5de8b69`: Tests/frontend, Linux, Windows and targeted race FAILED from the same `Fatalf` vet issue; the 4-argument fix is `0e2cc24a`. Static, Browser, Generated bindings and Android PASS; WebKit, Darwin and iOS remained queued. No additional distinct failure was found in Tests/race logs.
+- W-11 bug hunt: code review found its comment claimed deterministic peak sampling but the callback only recalculated the test payload hash. Added a remote-wrapper sample hook invoked after both staging files are verified live; the harness injects `h.samplePeakBytes` there. Also replaced redundant payload hashing with an assertion that the staged request digest equals the expected payload digest.
+- This is batch commit 3/4 (`[skip ci]`); W-11 still awaits exact-head CI validation. Exact next step: add W-12 archive-import measurement as commit 4/4 (no `[skip ci]`) and run the combined batch.
+
