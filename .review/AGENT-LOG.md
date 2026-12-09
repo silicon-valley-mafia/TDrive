@@ -1896,3 +1896,11 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Left: assert URL-list paste still enters review in immediate mode and a second URL list appends to an already-open review. Then run the consolidated baseline on code commit 4 of this batch.
 - Exact next step: add the two URL-paste cases; then review CI `48307613860` platform jobs and the next triggered baseline.
 - `AGENTS.md` Commands and generated files + Verification reread; directive GO.
+
+### 2026-12-09 13:10 UTC state
+
+- Branch `feature/url-import`; parent `9ca28109dce7bcdf8b9826c922a21b83846f2848`; C-U3-7 test-first batch, code commit 3 of the next four-code-commit batch (skip CI).
+- Done: added explicit assertion that pasted URL lists still use the review step when `Import immediately` is selected for dropped/pasted files; added a second-URL-list test requiring the open modal to be updated in place, not reopened.
+- Left: run one consolidated C-U3-7 test-first CI after the fourth commit of this batch; then start product implementation in the next four-commit batch.
+- Exact next step: inspect the current test file for duplicate anchors/compilation assumptions, then add any last missing default-review/removal test assertion before triggering CI.
+- `AGENTS.md` Commands and generated files + Verification reread; directive GO.

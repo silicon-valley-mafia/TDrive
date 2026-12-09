@@ -1702,6 +1702,35 @@ describe('review before importing dropped browser files', () => {
         await vi.waitFor(() => expect(mocks.discardBrowserFileReviewStage).toHaveBeenCalledWith(stage));
     });
 
+
+    it('keeps pasted URL lists in review mode even when dropped files are set to import immediately', async () => {
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
+        mocks.openURLImportModal.mockResolvedValueOnce(null);
+
+        importURLsForCurrentFolder(['https://cdn.test/pasted-list.mp4']);
+
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+        expect(app.ImportURLToDriveFS).not.toHaveBeenCalled();
+    });
+
+    it('appends a second pasted URL list to the open review instead of opening another modal', async () => {
+        let finishReview: (items: unknown[]) => void = () => {};
+        mocks.openURLImportModal.mockImplementationOnce(() => new Promise((resolve) => {
+            finishReview = resolve;
+        }));
+
+        importURLsForCurrentFolder(['https://cdn.test/first-list.mp4']);
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+
+        importURLsForCurrentFolder(['https://cdn.test/second-list.mp4']);
+
+        await vi.waitFor(() => expect(mocks.appendURLImportReviewItems).toHaveBeenCalledOnce());
+        expect(mocks.openURLImportModal).toHaveBeenCalledOnce();
+        expect(app.ImportURLToDriveFS).not.toHaveBeenCalled();
+
+        finishReview([]);
+    });
+
     it('does not acquire a URL removed from the review selection before confirmation', async () => {
         const urls = ['https://cdn.test/keep.mp4', 'https://cdn.test/remove.mp4'];
         const selected = [{
