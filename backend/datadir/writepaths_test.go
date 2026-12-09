@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -481,6 +482,9 @@ func writePathCategoryForPath(path string, roots []writePathRoot, dataDir string
 	default:
 		for _, root := range roots {
 			if root.name == "persistent-data" && writePathWithin(root.path, path) {
+				return "other", true
+			}
+			if root.name == "selected-cache" && writePathWithin(root.path, path) {
 				return "other", true
 			}
 		}
@@ -2563,6 +2567,145 @@ func TestWritePathHarnessCustomCacheFullStopsEncryptedUploadWithoutFallback(t *t
 	}
 	if len(report.events) != 0 {
 		t.Fatalf("failed ciphertext write unexpectedly emitted completed write events: %+v", report.events)
+	}
+}
+
+func TestWritePathHarnessCrashRestartCleansOnlyOwnedCacheTemps(t *testing.T) {
+	foreignPayload := []byte("foreign cache data must survive startup cleanup")
+	orphanSpecs := []struct {
+		pattern   string
+		component string
+		payload   []byte
+	}{
+		{pattern: "tdrive-rendition-source-orphan-*", component: "rendition-source", payload: []byte("rendition-source-before-crash")},
+		{pattern: "tdrive-upload-orphan-*", component: "upload-ciphertext", payload: []byte("upload-ciphertext-before-crash")},
+		{pattern: ".tdrive-upload-part-orphan-*", component: "upload-part", payload: []byte("upload-part-before-crash")},
+		{pattern: "tdrive-enc-orphan-*", component: "encryption-ciphertext", payload: []byte("encryption-ciphertext-before-crash")},
+		{pattern: "tdrive-mountdav-put-orphan-*", component: "webdav-put-buffer", payload: []byte("webdav-put-buffer-before-crash")},
+	}
+
+	report, err := runWritePathScenario(t, true, func(h *writePathHarness) error {
+		marker := "write-path-crash-restart-volume"
+		if err := os.WriteFile(
+			filepath.Join(h.customCacheBase, datadir.CacheVolumeMarkerName),
+			[]byte(marker+"\n"),
+			0o600,
+		); err != nil {
+			return fmt.Errorf("write selected cache volume marker: %w", err)
+		}
+		preference, err := json.Marshal(map[string]string{
+			"base": h.customCacheBase, "marker": marker,
+		})
+		if err != nil {
+			return fmt.Errorf("encode persisted cache preference: %w", err)
+		}
+		preferencePath := filepath.Join(h.dataDir, datadir.CacheLocationConfigName)
+		if err := os.WriteFile(preferencePath, preference, 0o600); err != nil {
+			return fmt.Errorf("persist selected cache preference: %w", err)
+		}
+		datadir.SetCustomCache(h.customCacheBase, marker)
+		selectedBeforeCrash, err := datadir.CacheDir()
+		if err != nil {
+			return fmt.Errorf("resolve selected cache before simulated crash: %w", err)
+		}
+		if filepath.Clean(selectedBeforeCrash) != filepath.Clean(h.selectedCache) {
+			return fmt.Errorf("selected cache before crash = %q, want %q", selectedBeforeCrash, h.selectedCache)
+		}
+
+		orphanPaths := make([]string, 0, len(orphanSpecs))
+		for _, spec := range orphanSpecs {
+			file, err := datadir.CreateCacheTemp(spec.pattern)
+			if err != nil {
+				return fmt.Errorf("create interrupted %s temp: %w", spec.component, err)
+			}
+			if _, err := file.Write(spec.payload); err != nil {
+				_ = file.Close()
+				return fmt.Errorf("write interrupted %s temp: %w", spec.component, err)
+			}
+			datadir.LogTempFileWrite(spec.component, file, nil)
+			orphanPaths = append(orphanPaths, file.Name())
+			if err := file.Close(); err != nil {
+				return fmt.Errorf("close interrupted %s temp: %w", spec.component, err)
+			}
+			h.samplePeakBytes()
+		}
+		foreignPath := filepath.Join(h.selectedCache, "foreign.keep")
+		if err := os.WriteFile(foreignPath, foreignPayload, 0o600); err != nil {
+			return fmt.Errorf("create unrelated cache file: %w", err)
+		}
+		h.samplePeakBytes()
+
+		// Reset the process-local selection, then recover it from the same
+		// persisted base/marker a new process reads during startup.
+		datadir.SetCache("")
+		if err := datadir.LoadCustomCacheLocation(); err != nil {
+			return fmt.Errorf("reload cache preference after simulated crash: %w", err)
+		}
+		selectedAfterRestart, err := datadir.CacheDir()
+		if err != nil || filepath.Clean(selectedAfterRestart) != filepath.Clean(h.selectedCache) {
+			return fmt.Errorf("selected cache after restart = %q, err=%v; want %q",
+				selectedAfterRestart, err, h.selectedCache)
+		}
+
+		// core.New runs this same orphan cleanup before constructing the engine.
+		if err := datadir.CleanupCacheTemps(); err != nil {
+			return fmt.Errorf("clean interrupted cache temps after restart: %w", err)
+		}
+		for _, orphanPath := range orphanPaths {
+			if _, err := os.Lstat(orphanPath); !errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("TDrive-owned orphan %q remains after restart cleanup: %v", orphanPath, err)
+			}
+		}
+		if got, err := os.ReadFile(foreignPath); err != nil || !bytes.Equal(got, foreignPayload) {
+			return fmt.Errorf("foreign cache file changed during cleanup: bytes=%d err=%v", len(got), err)
+		}
+		remaining, err := os.ReadDir(h.selectedCache)
+		if err != nil {
+			return fmt.Errorf("read selected cache after restart cleanup: %w", err)
+		}
+		if len(remaining) != 1 || remaining[0].Name() != filepath.Base(foreignPath) {
+			return fmt.Errorf("selected cache entries after cleanup = %v, want only foreign.keep", remaining)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.unknown) != 0 {
+		t.Fatalf("unclassified writes during crash/restart scenario: %v", report.unknown)
+	}
+	if len(report.removed) != 0 {
+		t.Fatalf("restart cleanup removed files that existed before the scenario: %+v", report.removed)
+	}
+	if len(report.events) != len(orphanSpecs) {
+		t.Fatalf("orphan write events = %d, want %d: %+v", len(report.events), len(orphanSpecs), report.events)
+	}
+	expectedCategories := map[string]int64{
+		"rendition-source":       int64(len(orphanSpecs[0].payload)),
+		"upload-ciphertext":      int64(len(orphanSpecs[1].payload)),
+		"upload-part":            int64(len(orphanSpecs[2].payload)),
+		"encryption-ciphertext":  int64(len(orphanSpecs[3].payload)),
+		"webdav-put-buffer":      int64(len(orphanSpecs[4].payload)),
+	}
+	for _, event := range report.events {
+		wantBytes, ok := expectedCategories[event.category]
+		if !ok || event.storage != "tdrive_cache" || event.bytes != wantBytes {
+			t.Fatalf("orphan cache event = %+v, expected one classified event with %d bytes", event, wantBytes)
+		}
+		delete(expectedCategories, event.category)
+	}
+	if len(expectedCategories) != 0 {
+		t.Fatalf("missing orphan cache byte events: %v", expectedCategories)
+	}
+	if len(report.deltas) != 3 {
+		t.Fatalf("expected only marker, preference and foreign-cache file to remain; deltas=%+v", report.deltas)
+	}
+	remainingCategories := map[string]int{}
+	for _, delta := range report.deltas {
+		remainingCategories[delta.category]++
+	}
+	if remainingCategories["marker"] != 1 || remainingCategories["preference"] != 1 || remainingCategories["other"] != 1 {
+		t.Fatalf("remaining write categories = %v, want marker/preference/other only", remainingCategories)
 	}
 }
 

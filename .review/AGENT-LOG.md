@@ -1515,3 +1515,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - This is a file-hook disk-full simulation, not a physically quota-limited volume. It exercises failure propagation and no-fallback cleanup at the ciphertext staging boundary. No production code changed; commit carries `[skip ci]`.
 - Exact next step: inspect run 399 for W-13..W-18 results; then implement W-20 crash/restart orphan cleanup as batch commit 2/4.
 
+
+### 2026-12-09 17:53 UTC state
+
+- Parent/head before push: `b0d7d1bf432f990793f53abcd12be2eb6929dba6`; re-read DIRECTIVE/REVIEW: GO, no newer DEFECT; run 399 `48366084536` remains active on W-18 head `0916dc2a`.
+- W-20 batch commit 2/4 adds an end-to-end crash/restart cache-cleanup scenario. It creates five real `CreateCacheTemp` artifacts under the selected custom cache, logs exact category/bytes, persists marker+preference, clears process-local selection, reloads as a new process would, then runs `datadir.CleanupCacheTemps` (the exact routine called by `core.New`).
+- Test verifies all five owned scratch prefixes are removed, `foreign.keep` remains byte-for-byte unchanged, and the only final deltas are marker, preference and the foreign file. The write-path category helper now attributes otherwise-unrecognized files under selected-cache to `other` rather than reporting unknown.
+- Run 399 exact-head job results: all main jobs were still in progress/queued at last poll; no pass/fail conclusion yet. Exact next step: W-21 logout cleanup and foreign/default cache preservation as batch commit 3/4, then W-22 concurrency as commit 4/4 CI trigger.
+
