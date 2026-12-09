@@ -224,3 +224,14 @@ their fallback path. App tests cover preference loading, writable-path checks,
 persistent-data overlap, and marker permissions. Thumbnail and updater tests
 cover volume loss during cache reads/writes, pruning, and streamed update
 downloads.
+
+## Deferred cleanup when a cache volume is offline
+
+Previous cache roots are tracked in the persistent cleanup journal. If a
+previous volume is absent or its mount point is unavailable at startup, cleanup
+retains the record without consuming one of the bounded failure attempts. This
+is important because mount-write staging may still live under that volume and
+must remain discoverable for recovery when the same volume is mounted again.
+On each startup, TDrive logs the unavailable volume once; after remount, the
+normal marker validation and staging-recovery checks run before recursive
+cleanup is allowed.

@@ -15,7 +15,7 @@ Sources: `silicon-valley-mafia/public-shed-1` -> `jeetrex17/TDrive/Issues/Commun
 | CL-07 | never keep recovery-critical state in volatile memory | 18 | **C** | mountcontroller/writer.go:85,105,133 | mount-write staging follows the selectable cache root; no tmpfs/RAM-disk detection. Keep mount staging on persistent storage or detect + warn/refuse |
 | CL-08 | no second cache-path setting | 18 | U | `datadir.CreateCacheTemp` everywhere | one test |
 | CL-09 | cache never overlaps persistent data | PR | T | `TestValidateCacheBaseRejectsPersistentDataOverlap` | - |
-| CL-10 | reject mount + folders inside the old cache | T3 | P | cache_location.go:303-330; cache_cleanup.go:300-325; `TestValidateCacheBaseRejectsOverlapWithCurrentCustomCache`; `TestCleanupPendingCacheLocationsPreservesActiveNestedCache` (run 347 pending) | - |
+| CL-10 | reject mount + folders inside the old cache | T3 | T | `TestValidateCacheBaseRejectsOverlapWithCurrentCustomCache`; `TestCleanupPendingCacheLocationsPreservesActiveNestedCache` | parent/descendant overlap rejected; cleanup retains active nested cache and staged writes; run 349 Linux/Windows checks PASS |
 | CL-11 | reject unwritable target at selection | edge | U | probe cache_location.go:376-405 | selection-time test |
 | CL-12 | reject symlinked base / child | edge | T | `TestLoadCacheLocationRejectsSymlinkedBase` | - |
 | CL-13 | volume marker; unmounted drive fails closed | PR | T | `TestLoadCacheLocationRejectsDifferentVolumeMarker` | - |
@@ -70,4 +70,4 @@ Sources: `silicon-valley-mafia/public-shed-1` -> `jeetrex17/TDrive/Issues/Commun
 | RV-30 | final PR body + READY | C | M | - | - |
 | RV-31 | gofmt clean gate | gate | **C** | - | **D-R4-3** |
 
-Counts at audit: 63 = T 26, U 10, P 16, M 9, C 2.
+Counts at audit: 63 = T 27, U 10, P 15, M 9, C 2.

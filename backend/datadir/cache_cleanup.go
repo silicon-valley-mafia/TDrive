@@ -23,6 +23,7 @@ const (
 
 var (
 	errPendingMountStaging = errors.New("datadir: previous cache has staged mount writes awaiting recovery")
+	errUnavailableCacheCleanupBase = errors.New("datadir: previous cache cleanup base is unavailable")
 	errInvalidPendingCacheCleanup = errors.New("datadir: invalid pending cache cleanup journal")
 
 	// The GUI and CLI daemon cannot own this data directory simultaneously.
@@ -304,6 +305,7 @@ func cleanupPendingCacheLocations(preserveMountStaging bool) error {
 
 	remaining := make([]pendingCacheCleanupRecord, 0, len(records))
 	var cleanupErrors []error
+	unavailableVolumeLogged := false
 	for _, record := range records {
 		target, targetErr := normalizeCacheCleanupTarget(CacheCleanupTarget{
 			Base: record.Base, Directory: record.Directory, Marker: record.Marker, MarkerRequired: record.Marker != "",
@@ -334,6 +336,17 @@ func cleanupPendingCacheLocations(preserveMountStaging bool) error {
 			// old staging root. This is an ordering dependency, not a failed
 			// cleanup attempt, so keep the record until recovery consumes it.
 			cleanupErrors = append(cleanupErrors, fmt.Errorf("datadir: defer previous cache cleanup for %s until mount-write recovery: %w", target.Base, cleanupErr))
+			remaining = append(remaining, record)
+			continue
+		}
+		if errors.Is(cleanupErr, errUnavailableCacheCleanupBase) {
+			// A removable cache volume may be absent for many process starts.
+			// Preserve its recovery record until the same volume is mounted
+			// again; an offline path is not a cleanup failure worth retrying.
+			if !unavailableVolumeLogged {
+				slog.Warn("datadir: previous cache volume unavailable; retaining cleanup record", "base", target.Base)
+				unavailableVolumeLogged = true
+			}
 			remaining = append(remaining, record)
 			continue
 		}
@@ -530,6 +543,9 @@ func removePendingCacheTree(target CacheCleanupTarget, preserveMountStaging bool
 	}
 	root, err := os.OpenRoot(target.Base)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%w: open previous cache base: %w", errUnavailableCacheCleanupBase, err)
+		}
 		return fmt.Errorf("open previous cache base: %w", err)
 	}
 	defer root.Close()
