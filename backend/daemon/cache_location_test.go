@@ -569,6 +569,106 @@ func TestDaemonMalformedCacheLocationPreferenceFailsClosedWithoutWrites(t *testi
 	}
 }
 
+func TestDaemonReplacementCacheVolumeFailsClosedWithoutWrites(t *testing.T) {
+	parent := isolateDaemonCacheLocationEnvironment(t)
+	dataDir, err := datadir.Dir()
+	if err != nil {
+		t.Fatalf("resolve persistent data directory: %v", err)
+	}
+	defaultCache, err := datadir.DefaultCachePath()
+	if err != nil {
+		t.Fatalf("resolve OS-default cache path: %v", err)
+	}
+
+	selectedBase := filepath.Join(parent, "replaced-selected-volume")
+	if err := os.MkdirAll(selectedBase, 0o700); err != nil {
+		t.Fatalf("create selected volume mountpoint: %v", err)
+	}
+	originalMarker := "daemon-original-volume-identity"
+	markerPath := filepath.Join(selectedBase, datadir.CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte(originalMarker+"\n"), 0o600); err != nil {
+		t.Fatalf("write original volume marker: %v", err)
+	}
+	preference, err := json.Marshal(map[string]string{"base": selectedBase, "marker": originalMarker})
+	if err != nil {
+		t.Fatalf("encode selected-volume preference: %v", err)
+	}
+	preferencePath := filepath.Join(dataDir, datadir.CacheLocationConfigName)
+	if err := os.WriteFile(preferencePath, preference, 0o600); err != nil {
+		t.Fatalf("persist selected-volume preference: %v", err)
+	}
+
+	// The old mountpoint still exists, but a different volume is now mounted
+	// there. Path existence alone must not authorize writes to the replacement.
+	replacementMarker := "daemon-replacement-volume-identity"
+	if err := os.WriteFile(markerPath, []byte(replacementMarker+"\n"), 0o600); err != nil {
+		t.Fatalf("replace mounted-volume identity marker: %v", err)
+	}
+	dataEntriesBefore, err := os.ReadDir(dataDir)
+	if err != nil {
+		t.Fatalf("snapshot persistent data before daemon startup: %v", err)
+	}
+	markerBefore, err := os.ReadFile(markerPath)
+	if err != nil {
+		t.Fatalf("read replacement marker before daemon startup: %v", err)
+	}
+
+	var warning string
+	loadErr := loadDaemonCacheLocation(func(format string, args ...any) {
+		warning = fmt.Sprintf(format, args...)
+	})
+	if loadErr == nil {
+		t.Fatal("daemon accepted a replacement volume mounted at the saved cache path")
+	}
+	if !strings.Contains(warning, "configured cache location could not be loaded") ||
+		!strings.Contains(warning, "configured cache volume identity does not match the selected volume") {
+		t.Fatalf("daemon startup warning = %q; want replacement-volume identity mismatch", warning)
+	}
+	if !datadir.CustomCacheConfigured() {
+		t.Fatal("replacement-volume mismatch did not retain an explicit fail-closed cache override")
+	}
+	if _, err := datadir.CacheDir(); err == nil {
+		t.Fatal("cache operations succeeded on a different volume mounted at the saved path")
+	}
+	if _, err := os.Lstat(defaultCache); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("daemon fell back to or created OS-default cache %q: %v", defaultCache, err)
+	}
+	if _, err := os.Lstat(filepath.Join(selectedBase, "TDrive")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("daemon created a TDrive cache child on the replacement volume: %v", err)
+	}
+
+	tempRoot := filepath.Join(parent, "os-temp")
+	tempEntries, err := os.ReadDir(tempRoot)
+	if err != nil {
+		t.Fatalf("read isolated OS temp directory: %v", err)
+	}
+	if len(tempEntries) != 0 {
+		t.Fatalf("daemon wrote to OS temp after volume identity mismatch: %v", tempEntries)
+	}
+	dataEntriesAfter, err := os.ReadDir(dataDir)
+	if err != nil {
+		t.Fatalf("read persistent data after replacement-volume startup: %v", err)
+	}
+	if len(dataEntriesAfter) != len(dataEntriesBefore) {
+		t.Fatalf("persistent data entries changed after replacement-volume startup: before=%v after=%v",
+			dataEntriesBefore, dataEntriesAfter)
+	}
+	for i := range dataEntriesBefore {
+		if dataEntriesAfter[i].Name() != dataEntriesBefore[i].Name() {
+			t.Fatalf("persistent data changed after replacement-volume startup: before=%v after=%v",
+				dataEntriesBefore, dataEntriesAfter)
+		}
+	}
+	preferenceAfter, err := os.ReadFile(preferencePath)
+	if err != nil || !bytes.Equal(preferenceAfter, preference) {
+		t.Fatalf("daemon rewrote saved cache preference: bytes=%d err=%v", len(preferenceAfter), err)
+	}
+	markerAfter, err := os.ReadFile(markerPath)
+	if err != nil || !bytes.Equal(markerAfter, markerBefore) {
+		t.Fatalf("daemon rewrote replacement volume marker: bytes=%d err=%v", len(markerAfter), err)
+	}
+}
+
 func TestDaemonReadOnlyCustomCacheDoesNotFallbackOrWriteTemp(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows directory mode bits do not enforce read-only access")

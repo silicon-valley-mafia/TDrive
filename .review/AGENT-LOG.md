@@ -1807,6 +1807,16 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - No local Go tests/build/gofmt available in this GitHub-only session. Current batch count 2/4 after this commit; next code commit 3/4 uses `[skip ci]`, commit 4/4 triggers the next workflow. Open QUESTIONs: none.
 - Exact next step: continue W-17/W-18 or the next still-open Phase W scenario as code commit 3/4; then trigger the one scheduled CI run and confirm W-23 Windows tests execute and pass.
 
+### 2026-12-09 21:16 UTC state
+
+- Parent/head: `ee12a73cbbc6fe6d34a0fd8e7e3f7e95432a78ce`; synced clean. Re-read latest REVIEW (21:11 UTC confirms `f03184f` answers parser note and accepts it), DIRECTIVE (GO), START-HERE/README, AGENTS Commands/Verification and TESTING.md.
+- W-17 code commit 3/4 `[skip ci]`: add `TestDaemonReplacementCacheVolumeFailsClosedWithoutWrites`. Save a valid path+marker preference, simulate a different volume mounted at the same path by replacing the marker, then exercise `loadDaemonCacheLocation` (same helper as daemon startup). Assert the warning identifies marker identity mismatch, `CustomCacheConfigured` stays true/fail-closed, `CacheDir` fails, no TDrive child/default cache/OS-temp/persistent-data changes occur, and neither the replacement marker nor saved preference bytes are overwritten.
+- This supplements `TestDaemonMissingCustomCacheVolumeFailsClosedAndWarnsWithoutWrites` (missing mountpoint) and datadir-level marker-change tests, covering the daemon-facing replacement-volume identity case that path-exists checks alone would miss.
+- Run 417 `48405066064` on `71712ad`: Static, Android, Browser and Generated bindings passed; Tests/frontend Go tests + Linux/Windows native cache tests failed on the old W-09 parser implementation; targeted race still active at last poll; macOS/iOS/WebKit queued. These failures predate `f03184f`; W-23 updater/service Windows tests still were not reached.
+- No local Go test/build/gofmt available in this GitHub-only session. No production changes or generated bindings in this commit. Current code batch: `f03184f` (1/4), `ee12a73` (2/4), this W-17 replacement-volume regression (3/4); code commit 4/4 triggers the next CI run. Open QUESTIONs: none.
+- Exact next step: continue W-18/W-19 or the next still-open Phase W item as code commit 4/4 (trigger CI), then inspect the run for W-07..W-23 and confirm Windows reaches and passes both W-23 updater/service tests.
+
+
 
 
 
