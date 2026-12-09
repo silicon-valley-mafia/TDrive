@@ -1194,5 +1194,15 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - This is code commit 4/4 for the batch starting at `78483b4`; the commit message intentionally has no `[skip ci]` so the owner-budgeted workflow is triggered. No Go test, vet, or gofmt command was run locally; CI is the verification source.
 - Exact next step: inspect the workflow run attached to the resulting head and its Tests/frontend + Static jobs; while CI runs continue the next directive queue item W-B2, with any failure fixed before proceeding. Next code-batch count resets to 0/4. Last completed CI: run 372 / `48308381057` (9 PASS, 2 CANCELLED, 1 SKIPPED; no failed job); new run pending.
 
+### 2026-12-09 14:28 UTC state
+
+- Head before this push: `af044595eee2169e24202d715a80270cb3890273`; worktree clean and branch fetched/rebased. DIRECTIVE remains GO. REVIEW.md latest instruction remains N-W-B1-1 (14:10 UTC); no new DEFECTs.
+- W-B1 CI run 375 `48322935188` on this exact head: Static/vulnerability PASS, Generated bindings PASS, Android build PASS, Windows native cache/media tests PASS, Linux native cache/media tests PASS. Tests/frontend Go tests, targeted race, browser contracts, macOS/iOS/WebKit and remaining desktop packaging steps were still running at this state. Static PASS also verifies the required gofmt check.
+- W-B2 test-first step: added `TestRunImportArchiveWorkspaceUsesSelectedCacheRoot` to assert archive workspace telemetry is classified under the selected cache root and that successful imports leave no `tdrive-import-*` workspace behind; added `TestRunImportArchiveFailsClosedWhenSelectedCacheVolumeIsUnavailable` to reject archive imports before any upload when the selected marker changes. Both tests are expected to fail against the current `os.MkdirTemp("", "tdrive-import-*")` implementation: the trace will report OS temp, and the broken-volume case will still extract and upload.
+- These tests were authored, not executed locally: the Git session rejects non-Git commands, including Go tests. This is code commit 1/4 in the next budget batch and carries `[skip ci]`.
+- Left: refactor RunImport to create a per-archive workspace using `datadir.CreateCacheDir`, remove the extracted workspace only with `datadir.RemoveCacheDirIfSame`, and extract directly into that private workspace without the nested OS-temp directory. Update cache-storage/transfers docs and record the W-B2 test/bug-hunt results after CI.
+- Exact next step: implement W-B2 production integration as code commit 2/4, preserving raw-archive fallback on extraction failures and making cache-volume unavailability fatal before sending. Last CI: run 375 / `48322935188` (Static, Generated bindings, Android, Windows native tests, Linux native cache/media tests PASS; other jobs in progress).
+
+
 
 
