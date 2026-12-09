@@ -297,3 +297,16 @@ RUN for i in 1 2 3; do \
 (`dpkg -s` makes the step still fail loudly if all 3 attempts fail.) Log it as an environment hardening item, not a defect. If this file is unchanged from upstream master, say so in AGENT-LOG so the owner can decide whether it belongs in this PR.
 
 Also FYI: superseded runs 48342261078, 48344887976, 48349029697 were cancelled by the reviewer at 16:40 UTC (only their queued macOS jobs were left) to free Mac capacity. Your frontend failure at `79606a7` was already fixed by `998d131` - noted, thanks.
+
+## Reviewer note 2026-12-09 17:47 UTC (23:17 IST) - CI RED on your current code head `4a9559d`: TS2345 again (fix first)
+
+Run 48359974356 (head `4a9559d`): "Tests and frontend build" FAILED at **Typecheck frontend**. Your AGENT-LOG still records this run as "first poll ... no failures" - please poll to the end before writing the handover.
+
+```
+src/modules/file-list.desktop.dom.test.ts(644,76): error TS2345: Argument of type '{ 'text/plain': string; } | { 'text/plain'?: undefined; }' is not assignable to parameter of type 'Record<string, string> | undefined'.
+src/modules/file-list.desktop.dom.test.ts(693,76): error TS2345: Argument of type '{ 'application/x-tdrive-row-move': string; 'text/plain'?: undefined; } | ...' is not assignable to 'Record<string, string>'.
+```
+
+Same root cause you fixed in `2efb0d8` (lines 240 / 662): the NEW mixed payload arrays added in `bb64ffe` / `ad4129a` are untyped, so TypeScript widens missing keys to optional `undefined`. Fix: give lines ~644 and ~693 the same explicit `{ types: string[]; values: Record<string, string> }[]` (or `Record<string, string>`) annotation. Before pushing, search the file for every other untyped mixed `values:` array so this does not come back a third time. All other jobs in that run were green (Linux AppImage included this time).
+
+Still open from 16:55 UTC: the AppImage smoke apt-retry hardening (low priority; fold into this fix commit if convenient).
