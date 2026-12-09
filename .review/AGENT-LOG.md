@@ -1790,6 +1790,16 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - No local Go tests/build/gofmt execution available in this GitHub-only session. This is code commit 4/4 of the batch (`346e97a`, `a59dbb5`, `df52b82`, current commit); this final commit intentionally triggers the single CI run for the batch. No production files or generated bindings changed.
 - Exact next step: inspect every job on the new exact-head workflow, confirm W-23 Windows tests execute and PASS, fix any code-caused reds in the next four-commit batch, then continue Phase W. Open QUESTIONs: none.
 
+### 2026-12-09 21:09 UTC state
+
+- Parent/head: `71712ada7890072136f92326d99d7aafc4e4aa3c`; run `48405066064` (417) failed only the W-09 failed-thumbnail parser assertion on Linux + Windows. `backend/auth`, `backend/thumbnail` and `backend/media` passed in both native test steps. Generated bindings passed; Tests/frontend, Static, race, Android and Browser were still active at last poll; macOS/iOS/WebKit queued.
+- Next-batch code commit 1/4 `[skip ci]`: extend `parseWritePathEvents` to handle unquoted slog `cache_dir=/path error_class=...` as the first whitespace-delimited value, while retaining `strconv.QuotedPrefix` for quoted paths containing spaces. Both W-09 default/custom failure events remain the regression coverage.
+- Root cause: `strconv.QuotedPrefix` correctly handles quoted paths but returns an error for the unquoted path emitted by slog TextHandler when it contains no spaces; the previous fallback retained the entire remaining line, including `error_class`/`error_type`, in `cacheDir`. No production code change.
+- Run `48405066064` exact-head evidence: Linux and Windows Wails failed the shared native cache/media step only at `TestWritePathHarnessFailedVideoThumbnailRemovesPartialFrameAndWorkspace` default/custom, due to the parser mismatch. W-23 updater/service steps were not reached; they remain unvalidated. No other failure observed in those native test logs.
+- No local Go tests/build/gofmt available in this GitHub-only session. Current next batch count 1/4 after this correction; keep `[skip ci]` for commits 2-3 and let commit 4 trigger the only next run. Open QUESTIONs: none.
+- Exact next step: continue the next open Phase W scenario as code commit 2/4 after reviewing remaining run-417 jobs, then inspect W-23 Windows execution in the next triggered run.
+
+
 
 
 

@@ -299,7 +299,14 @@ func parseWritePathEvents(output string) []writePathEvent {
 					cacheDir = raw
 				}
 			} else {
-				cacheDir = raw
+				// TextHandler quotes paths containing spaces. For an unquoted
+				// value, the first field is the path and later fields are
+				// structured error attributes such as error_class/error_type.
+				if values := strings.Fields(raw); len(values) > 0 {
+					cacheDir = values[0]
+				} else {
+					cacheDir = raw
+				}
 			}
 		}
 		events = append(events, writePathEvent{
