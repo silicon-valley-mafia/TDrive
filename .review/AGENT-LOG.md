@@ -1496,3 +1496,23 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: inspect the newly triggered CI run and record every job; if its Tests/frontend build still fails, read the failing step first before changing code. Open QUESTIONs: URL/HTML-only delivery remains unproven on WKWebView and WebKitGTK.
 - Last CI: `48261533097`, seven jobs green, Tests/frontend build failed, macOS/iOS/WebKit queued; new code CI result: pending at commit creation.
 - `AGENTS.md checked: Commands and generated files + Verification`.
+
+
+### U3 HTML, native-path and staging cleanup regressions 2026-12-09 08:54 UTC
+
+- CI run [48263604039](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48263604039) on `896ec6536eba70eca6b0b96293cd0e99040c1099` confirmed D-U3-2 is fixed: all three CRLF fixture failures disappeared. The only remaining Tests/frontend build failure is the outdated `ignores HTML drag markup above the bounded parsing limit` expectation: the bounded HTML parser intentionally extracts the image URL above 64 KiB. Updated the test to assert that extraction.
+- Added a drop-overlay integration regression proving that a matching native Wails path notification arriving before the 250 ms browser fallback timer suppresses the browser-byte import, avoiding duplicate uploads. Existing native marker tests cover out-of-order matches, one-second expiry and the 20-entry marker bound.
+- Added Go regression `TestEndURLImportBatchAbortsOnlyItsBrowserFileStages`: ending one batch aborts/removes only its incomplete browser stages and quota, preserves a different batch's stage, and explicit abort of that other stage then cleans it. Existing Go tests already cover ordered chunks, invalid/oversize chunk rejection, cancellation, incomplete stages, data-URI cap and finish-once cleanup.
+- Partial-import feedback now reuses the existing `Some dropped items were skipped` translation key instead of saying the browser item cannot be imported when valid URLs still proceed. The same warning is emitted when an oversized URL text sibling is skipped while an HTML data URI is imported. No new locale key or generated binding is introduced.
+- Run `48263604039` matrix at this snapshot: Browser frontend contracts **success**; Android **success**; targeted race detector **success**; Windows Wails **success**; Linux Wails **success**; Generated bindings **success**; Static/vulnerability analysis **success**; Tests/frontend build **failure** only because of the obsolete HTML-size expectation (typecheck and lint passed); iOS build **in progress**; WebKit media contracts **in progress**; macOS Wails **in progress**. New code commit below runs the full workflow again.
+- No local Vitest, Go or Wails execution is claimed. The EndURLImportBatch test was added but awaits CI execution. No product API signature changed.
+- Next: verify CI on this new code head; then perform `### Bug hunt U3` across staging cancellation, batch end, app/window shutdown, native path matching, disk-full writes and transfer overlap. Continue T translations, U1-U3 sweep and Wrap-up after U3 passes its gates. WKWebView and WebKitGTK non-file URL/HTML drop delivery still require manual platform checks.
+
+### 2026-12-09 08:54 UTC state
+
+- Branch `feature/url-import`; base head: `896ec6536eba70eca6b0b96293cd0e99040c1099`; this push batches the stale HTML expectation correction, native-path duplicate-suppression regression, batch-scoped Go staging cleanup test and partial-import warning wording.
+- Item: U3 test/feedback and staging-lifecycle sub-step. Done in this commit: HTML above-DOM-threshold expectation now matches bounded extraction; Wails native path precedence has an integration test; EndURLImportBatch stage/quota cleanup has a Go regression; mixed payload warnings use the existing partial-skip title.
+- Left: CI on this head, then U3 bug hunt and any newly reported failure; U3, T, Sweep and Wrap-up remain incomplete.
+- Exact next step: inspect all jobs for the new CI run and fix any code-caused failure first; then write `### Bug hunt U3` after cancellation/cleanup cases are checked. Open QUESTION: WKWebView and WebKitGTK non-file drop delivery remains unproven; keep their platform manual tests for Wrap-up.
+- Last CI: `48263604039`, 7 jobs green (Browser, Android, race, Windows, Generated bindings, Static/vuln, Linux); frontend test/build failed only on obsolete HTML-size expectation; iOS, macOS and WebKit jobs were in progress at time of writing. New code CI result: pending at commit creation.
+- `AGENTS.md checked: Commands and generated files + Verification`.

@@ -201,10 +201,14 @@ describe('browser drop payload classifier', () => {
         });
     });
 
-    it('ignores HTML drag markup above the bounded parsing limit', () => {
+    it('extracts media sources from HTML above the DOM parser size threshold', () => {
         expect(readDropPayload(transfer({
             'text/html': '<img src="https://cdn.test/photo.png">' + ' '.repeat(64 * 1024),
-        }))).toEqual({ kind: 'unsupported', reason: 'empty' });
+        }))).toEqual({
+            kind: 'urls',
+            urls: ['https://cdn.test/photo.png'],
+            source: 'text/html',
+        });
     });
 
     it('accepts image and video data URLs but rejects other data media types', () => {

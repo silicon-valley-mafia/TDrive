@@ -21,7 +21,7 @@ vi.mock('./notifications', () => ({ notify: mocks.notify }));
 
 import { activateDropOverlay } from './drop-overlay';
 import { MAX_URL_IMPORT_TEXT_BYTES, MAX_URL_IMPORT_URL_BYTES } from './url-import-model';
-import { resetNativeFileDropState } from './native-file-drop-state';
+import { noteNativeFileDrop, resetNativeFileDropState } from './native-file-drop-state';
 
 let disposeDropOverlay: (() => void) | undefined;
 let overlayComponent: Record<string, unknown> | null = null;
@@ -173,6 +173,23 @@ describe('drop overlay', () => {
         expect(mocks.importBrowserFilesForCurrentFolder).toHaveBeenCalledWith([file]);
     });
 
+    it('suppresses the delayed browser-byte fallback when the matching native path event arrives', () => {
+        const file = new File(['photo'], 'native-photo.png', { type: 'image/png' });
+        const list = document.getElementById('file-list')!;
+        const dropped = fileDrag('drop', ['Files'], {}, [file]);
+
+        list.dispatchEvent(dropped);
+        expect(mocks.captureBrowserFileImport).toHaveBeenCalledOnce();
+        expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalled();
+
+        // The native Wails file-path event may arrive after the DOM drop event,
+        // but before its short browser-byte fallback timer expires.
+        noteNativeFileDrop(240, 180);
+        vi.advanceTimersByTime(250);
+
+        expect(mocks.importBrowserFilesForCurrentFolder).not.toHaveBeenCalled();
+    });
+
     it('keeps separate delayed fallbacks for two browser File drops close together', () => {
         const list = document.getElementById('file-list')!;
         const first = new File(['first'], 'first.png', { type: 'image/png' });
@@ -220,7 +237,7 @@ describe('drop overlay', () => {
         expect(mocks.importURLsForCurrentFolder).toHaveBeenCalledWith(['https://cdn.test/kept.mp4']);
         expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
             level: 'warning',
-            title: 'Browser item cannot be imported',
+            title: 'Some dropped items were skipped',
             body: 'Each URL must be 8 KiB or smaller. Oversized lines will be skipped.',
         }));
     });
@@ -248,6 +265,24 @@ describe('drop overlay', () => {
 
         expect(dropped.defaultPrevented).toBe(true);
         expect(mocks.importDataURLForCurrentFolder).toHaveBeenCalledWith(dataURI);
+    });
+
+    it('warns about skipped URL text when a data URL from HTML is still imported', () => {
+        const oversized = `https://cdn.test/${'a'.repeat(MAX_URL_IMPORT_URL_BYTES)}`;
+        const dataURI = 'data:image/png;base64,AAAA';
+        const dropped = fileDrag('drop', ['text/uri-list', 'text/html'], {
+            'text/uri-list': oversized,
+            'text/html': `<img src="${dataURI}">`,
+        });
+        document.getElementById('file-list')!.dispatchEvent(dropped);
+
+        expect(dropped.defaultPrevented).toBe(true);
+        expect(mocks.importDataURLForCurrentFolder).toHaveBeenCalledWith(dataURI);
+        expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
+            level: 'warning',
+            title: 'Some dropped items were skipped',
+            body: 'Each URL must be 8 KiB or smaller. Oversized lines will be skipped.',
+        }));
     });
 
     it('reports oversized URI-list drops without attempting URL import', () => {

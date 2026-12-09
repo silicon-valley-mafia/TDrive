@@ -95,7 +95,7 @@ function handleDropPayload(event: DragEvent | ClipboardEvent, transfer: DataTran
         if (payload.oversizedURLs) {
             notify({
                 level: 'warning',
-                title: desktopText('Browser item cannot be imported'),
+                title: desktopText('Some dropped items were skipped'),
                 body: desktopText('Each URL must be 8 KiB or smaller. Oversized lines will be skipped.'),
             });
         }
@@ -122,6 +122,13 @@ function handleDropPayload(event: DragEvent | ClipboardEvent, transfer: DataTran
     if (payload.kind === 'data-uri') {
         event.preventDefault();
         event.stopPropagation();
+        if (payload.oversizedURLs) {
+            notify({
+                level: 'warning',
+                title: desktopText('Some dropped items were skipped'),
+                body: desktopText('Each URL must be 8 KiB or smaller. Oversized lines will be skipped.'),
+            });
+        }
         importDataURLForCurrentFolder(payload.uri);
     }
 }

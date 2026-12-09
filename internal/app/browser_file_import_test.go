@@ -162,3 +162,64 @@ func TestBrowserFileImportStageCleansWhenTransferContextIsCanceled(t *testing.T)
 		t.Fatal("canceled stage remains registered")
 	}
 }
+
+
+func TestEndURLImportBatchAbortsOnlyItsBrowserFileStages(t *testing.T) {
+	app := &App{}
+	batchID, err := app.urlImportBatchBudget.begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	finishedTarget := 0
+	finishedOther := 0
+	targetToken, err := app.browserFileImports.begin(root, "target.png", 1, false, batchID, 12, context.Background(), func() {
+		finishedTarget++
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherToken, err := app.browserFileImports.begin(root, "other.png", 1, false, "other-batch", 12, context.Background(), func() {
+		finishedOther++
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	targetStage, ok := app.browserFileImports.lookup(targetToken)
+	if !ok {
+		t.Fatal("target stage was not registered")
+	}
+	otherStage, ok := app.browserFileImports.lookup(otherToken)
+	if !ok {
+		t.Fatal("other stage was not registered")
+	}
+
+	app.EndURLImportBatch(batchID)
+
+	if _, ok := app.browserFileImports.lookup(targetToken); ok {
+		t.Fatal("ending the batch left its incomplete browser stage registered")
+	}
+	if _, ok := app.browserFileImports.lookup(otherToken); !ok {
+		t.Fatal("ending one batch removed a different batch's stage")
+	}
+	if _, err := os.Stat(targetStage.dir); !os.IsNotExist(err) {
+		t.Fatalf("target staging directory remains after ending its batch: %v", err)
+	}
+	if _, err := os.Stat(otherStage.dir); err != nil {
+		t.Fatalf("other batch staging directory was removed: %v", err)
+	}
+	if finishedTarget != 1 || finishedOther != 0 {
+		t.Fatalf("stage finish callbacks = target %d, other %d; want 1, 0", finishedTarget, finishedOther)
+	}
+	if _, _, _, err := app.urlImportBatchBudget.acquire(batchID); !errors.Is(err, errURLImportBatchUnavailable) {
+		t.Fatalf("ended batch acquire error = %v, want unavailable", err)
+	}
+
+	app.browserFileImports.abort(otherToken)
+	if _, err := os.Stat(otherStage.dir); !os.IsNotExist(err) {
+		t.Fatalf("other staging directory remains after explicit abort: %v", err)
+	}
+	if finishedOther != 1 {
+		t.Fatalf("other stage finish callbacks = %d, want 1", finishedOther)
+	}
+}
