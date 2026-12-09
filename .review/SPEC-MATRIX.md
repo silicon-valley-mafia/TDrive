@@ -88,7 +88,7 @@ Each W row = one harness subtest asserting where every write lands (default vs c
 | W-07 | download file / encrypted file / folder (+ cancel leaves no .tdrive-download-*) | P | TestWritePathHarnessCanceledDownloadRemovesDestinationLocalTemp; plain single-file cancellation at 0/50/99% with default/custom cache, destination-local event byte count + no leftover temp; encrypted/folder scenarios remain | exact-head CI pending |
 | W-08 | image preview + video range cache | P | `TestWritePathHarnessImagePreviewAndVideoRangeCacheDoNotWriteDisk`; real `PreviewFile` decodes the exact PNG bytes; 1 MiB video range streamed twice with the second response served from the shared in-memory range cache (no extra Telegram reads); default/custom roots have zero disk deltas/events | exact-head CI pending |
 | W-09 | image + video thumbnails | P | `TestWritePathHarnessImageAndVideoThumbnailCachesUseSelectedCache`; file-service image thumbnail + media video frame both persist beneath the selected `thumbnails` cache; exact image/frame bytes and cache-hit reuse verified; frame workspace write logged and cleaned | exact-head CI pending; W-B1 workspace race tests remain separate |
-| W-10 | rendition prepare | M | - | - |
+| W-10 | rendition prepare | P | `TestWritePathHarnessRenditionPreparationUsesSelectedCache`; default/custom x plain/encrypted; proves original bytes (ciphertext for encrypted) stage once in selected cache, exact byte count, durable thumbnail+preview sidecars published, retry is a no-op, and temporary sources are removed | exact-head CI pending |
 | W-11 | mount copy-in 64 MiB incl. WebDAV PUT buffer (T5 in CI size) | M | - | W-B3 |
 | W-12 | archive import | M | - | W-B2 |
 | W-13 | desktop photo-backup staging | M | - | - |

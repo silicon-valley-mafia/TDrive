@@ -7,6 +7,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -21,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	tdcrypto "TDrive/backend/crypto"
 	"TDrive/backend/datadir"
 	"TDrive/backend/media"
 	"TDrive/backend/memorylimit"
@@ -1732,7 +1736,7 @@ func TestWritePathHarnessImageAndVideoThumbnailCachesUseSelectedCache(t *testing
 				t.Fatalf("peak thumbnail cache bytes = %d, want at least %d",
 					report.peakBytes["thumbnails"], len(imageThumb)+len(videoFrame))
 			}
-			cacheWrites, videoFrameWrites := 0, 0
+			cacheWrites, videoFrameWrites, videoWorkspaceWrites := 0, 0, 0
 			for _, event := range report.events {
 				switch event.component {
 				case "thumbnail":
@@ -1740,6 +1744,12 @@ func TestWritePathHarnessImageAndVideoThumbnailCachesUseSelectedCache(t *testing
 					if event.category != "thumbnails" || filepath.Clean(event.cacheDir) != filepath.Clean(thumbnailDir) ||
 						(event.bytes != int64(len(imageThumb)) && event.bytes != int64(len(videoFrame))) {
 						t.Fatalf("thumbnail cache write event = %+v", event)
+					}
+				case "video-thumbnail-workspace":
+					videoWorkspaceWrites++
+					if event.category != "video-thumbnail workspace" || event.storage != "tdrive_cache" ||
+						filepath.Clean(event.cacheDir) != filepath.Clean(selectedCache) || event.bytes != 0 {
+						t.Fatalf("video thumbnail workspace event = %+v", event)
 					}
 				case "video-thumbnail-frame":
 					videoFrameWrites++
@@ -1751,10 +1761,223 @@ func TestWritePathHarnessImageAndVideoThumbnailCachesUseSelectedCache(t *testing
 					t.Fatalf("unexpected write event during thumbnail generation: %+v", event)
 				}
 			}
-			if cacheWrites != 2 || videoFrameWrites != 1 {
-				t.Fatalf("thumbnail cache/frame write events = %d/%d, want 2/1: %+v", cacheWrites, videoFrameWrites, report.events)
+			if cacheWrites != 2 || videoFrameWrites != 1 || videoWorkspaceWrites != 1 {
+				t.Fatalf("thumbnail cache/frame/workspace write events = %d/%d/%d, want 2/1/1: %+v",
+					cacheWrites, videoFrameWrites, videoWorkspaceWrites, report.events)
 			}
 		})
+	}
+}
+
+type writePathCountingWriter struct {
+	dst     io.Writer
+	written int64
+}
+
+func (writer *writePathCountingWriter) Write(payload []byte) (int, error) {
+	n, err := writer.dst.Write(payload)
+	writer.written += int64(n)
+	return n, err
+}
+
+type writePathPreparationTelegram struct {
+	*tgclient.Fake
+
+	mu             sync.Mutex
+	downloads      int
+	downloadedSize int64
+}
+
+func (client *writePathPreparationTelegram) DownloadFile(
+	ctx context.Context,
+	peer tgclient.InputPeer,
+	msgID int64,
+	dst io.Writer,
+	progress func(int64, int64),
+) error {
+	counter := &writePathCountingWriter{dst: dst}
+	err := client.Fake.DownloadFile(ctx, peer, msgID, counter, progress)
+	client.mu.Lock()
+	client.downloads++
+	client.downloadedSize += counter.written
+	client.mu.Unlock()
+	return err
+}
+
+func (client *writePathPreparationTelegram) downloadSnapshot() (int, int64) {
+	client.mu.Lock()
+	defer client.mu.Unlock()
+	return client.downloads, client.downloadedSize
+}
+
+func writePathJPEG(t *testing.T) []byte {
+	t.Helper()
+	pixels := image.NewRGBA(image.Rect(0, 0, 48, 32))
+	for y := 0; y < 32; y++ {
+		for x := 0; x < 48; x++ {
+			pixels.SetRGBA(x, y, color.RGBA{
+				R: uint8((x * 5) % 256),
+				G: uint8((y * 7) % 256),
+				B: uint8((x + y) * 3 % 256),
+				A: 255,
+			})
+		}
+	}
+	var encoded bytes.Buffer
+	if err := jpeg.Encode(&encoded, pixels, &jpeg.Options{Quality: 82}); err != nil {
+		t.Fatalf("encode rendition-preparation JPEG: %v", err)
+	}
+	return encoded.Bytes()
+}
+
+func TestWritePathHarnessRenditionPreparationUsesSelectedCache(t *testing.T) {
+	sourcePath := filepath.Join(t.TempDir(), "prepare-renditions.jpg")
+	plainSource := writePathJPEG(t)
+	if err := os.WriteFile(sourcePath, plainSource, 0o600); err != nil {
+		t.Fatalf("create rendition-preparation source: %v", err)
+	}
+	masterKey := bytes.Repeat([]byte{0x53}, 32)
+
+	for _, cacheCase := range []struct {
+		name   string
+		custom bool
+	}{
+		{name: "default cache"},
+		{name: "custom cache", custom: true},
+	} {
+		for _, encrypted := range []bool{false, true} {
+			kind := "plain"
+			if encrypted {
+				kind = "encrypted"
+			}
+			t.Run(cacheCase.name+"/"+kind, func(t *testing.T) {
+				selectedCache := ""
+				report, err := runWritePathScenario(t, cacheCase.custom, func(h *writePathHarness) error {
+					selectedCache = h.selectedCache
+					service := newWritePathUploadService(t)
+					if encrypted {
+						service.MasterKeyForUpload = func(_ int64, wantEncrypted bool) ([]byte, error) {
+							if !wantEncrypted {
+								return nil, nil
+							}
+							return bytes.Clone(masterKey), nil
+						}
+						service.RequireEncryptionKey = func(wantEncrypted bool) ([]byte, error) {
+							if !wantEncrypted {
+								return nil, nil
+							}
+							return bytes.Clone(masterKey), nil
+						}
+					}
+
+					uploaded, err := service.Upload(
+						context.Background(),
+						writePathUploadChannelID,
+						[]string{sourcePath},
+						[]string{""},
+						encrypted,
+					)
+					if err != nil || len(uploaded) != 1 {
+						return fmt.Errorf("upload rendition-preparation source = %+v, err=%v", uploaded, err)
+					}
+					wantStoredSize := int64(len(plainSource))
+					if encrypted {
+						wantStoredSize = tdcrypto.CiphertextSize(int64(len(plainSource)))
+					}
+					if uploaded[0].Size != wantStoredSize {
+						return fmt.Errorf("uploaded stored size = %d, want %d", uploaded[0].Size, wantStoredSize)
+					}
+
+					preparationTG := &writePathPreparationTelegram{Fake: service.TG.(*tgclient.Fake)}
+					service.TG = preparationTG
+					prepared, err := service.PrepareRemoteRenditions(
+						context.Background(), writePathUploadChannelID, int64(uploaded[0].MsgID),
+					)
+					if err != nil || prepared != wantStoredSize {
+						return fmt.Errorf("prepared source bytes = %d, err=%v; want %d", prepared, err, wantStoredSize)
+					}
+					for _, renditionKind := range []string{projection.RenditionThumbnail, projection.RenditionPreview} {
+						rendition, err := projection.CurrentFileRendition(
+							context.Background(), service.DB, writePathUploadChannelID, int64(uploaded[0].MsgID), renditionKind,
+						)
+						if err != nil || rendition.Size <= 0 || rendition.Encrypted != encrypted {
+							return fmt.Errorf("%s rendition = %+v, err=%v; encrypted=%t", renditionKind, rendition, err, encrypted)
+						}
+					}
+					pending, err := projection.PendingRenditionIDs(context.Background(), service.DB, writePathUploadChannelID, 128)
+					if err != nil || len(pending) != 0 {
+						return fmt.Errorf("pending rendition jobs after successful publish = %v, err=%v", pending, err)
+					}
+
+					// A second pass must observe both durable renditions and avoid
+					// downloading the original or creating another staging file.
+					preparedAgain, err := service.PrepareRemoteRenditions(
+						context.Background(), writePathUploadChannelID, int64(uploaded[0].MsgID),
+					)
+					if err != nil || preparedAgain != 0 {
+						return fmt.Errorf("second preparation bytes = %d, err=%v; want no-op", preparedAgain, err)
+					}
+					downloads, downloadedSize := preparationTG.downloadSnapshot()
+					if downloads != 1 || downloadedSize != wantStoredSize {
+						return fmt.Errorf("original download count/bytes = %d/%d, want 1/%d", downloads, downloadedSize, wantStoredSize)
+					}
+					return nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(report.unknown) != 0 {
+					t.Fatalf("unclassified rendition-preparation writes: %v", report.unknown)
+				}
+				if len(report.deltas) != 0 {
+					t.Fatalf("rendition preparation left temporary/cache files: %+v", report.deltas)
+				}
+				if len(report.removed) != 0 {
+					t.Fatalf("rendition preparation removed pre-existing files: %+v", report.removed)
+				}
+
+				wantSourceBytes := int64(len(plainSource))
+				if encrypted {
+					wantSourceBytes = tdcrypto.CiphertextSize(int64(len(plainSource)))
+				}
+				renditionEvents, uploadCipherEvents := 0, 0
+				for _, event := range report.events {
+					switch event.component {
+					case "rendition-source":
+						renditionEvents++
+						if event.category != "rendition-source" || event.storage != "tdrive_cache" ||
+							filepath.Clean(event.cacheDir) != filepath.Clean(selectedCache) || event.bytes != wantSourceBytes {
+							t.Fatalf("rendition source staging event = %+v; want cache %q bytes %d",
+								event, selectedCache, wantSourceBytes)
+						}
+					case "upload-ciphertext":
+						uploadCipherEvents++
+						if !encrypted || event.category != "upload-ciphertext" || event.storage != "tdrive_cache" ||
+							filepath.Clean(event.cacheDir) != filepath.Clean(selectedCache) || event.bytes != wantSourceBytes {
+							t.Fatalf("upload ciphertext staging event = %+v; encrypted=%t", event, encrypted)
+						}
+					default:
+						t.Fatalf("unexpected write event during rendition preparation: %+v", event)
+					}
+				}
+				wantUploadCipherEvents := 0
+				if encrypted {
+					wantUploadCipherEvents = 1
+				}
+				if renditionEvents != 1 || uploadCipherEvents != wantUploadCipherEvents {
+					t.Fatalf("rendition/upload-ciphertext events = %d/%d, want 1/%d: %+v",
+						renditionEvents, uploadCipherEvents, 1, wantUploadCipherEvents, report.events)
+				}
+				if report.peakBytes["rendition-source"] != wantSourceBytes {
+					t.Fatalf("peak rendition-source bytes = %d, want %d",
+						report.peakBytes["rendition-source"], wantSourceBytes)
+				}
+				if encrypted && report.peakBytes["upload-ciphertext"] != wantSourceBytes {
+					t.Fatalf("peak upload-ciphertext bytes = %d, want %d",
+						report.peakBytes["upload-ciphertext"], wantSourceBytes)
+				}
+			})
+		}
 	}
 }
 

@@ -1404,3 +1404,12 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Latest CI: run 391 `48349600678` on `a10c30c` failed Static/Tests/race/Linux/Windows for missing `io` import; fix `e142e5f` and W-08 are not yet validated by CI. Browser/Bindings/Android passed on old run. Current batch: e142e5f commit 1/4; a3ab948 commit 2/4; this W-09 commit 3/4.
 - Exact next step: perform W-09 bug hunt for thumbnail-cache overflow/corrupt-hit and frame-workspace teardown; then implement W-10 rendition preparation (or another independent Phase W item) as commit 4/4, no `[skip ci]`, with the next state entry.
 
+
+### 2026-12-09 17:02 UTC state
+
+- Head before this push: `1100dd0c2b179837563798622f80bec92a3ff207`; DIRECTIVE/REVIEW re-read: GO, no new DEFECT; START-HERE CI and append-only handover rules plus AGENTS Verification/TESTING.md checked.
+- W-09 bug hunt: `thumbnail.Cache.GetLimited` rejects oversized entries, verifies regular-file identity and exact complete read length; existing `backend/thumbnail/cache_test.go` covers oversized `Put`/`GetLimited` and short/corrupt reads. `videoThumbnailer.ensureDir` creates a pinned selected-cache workspace; `Close` removes it by identity. Review found an additional emitted `video-thumbnail-workspace` creation event, now explicitly asserted alongside frame and persistent cache writes.
+- W-10 batch commit 4/4 adds real `PrepareRemoteRenditions` scenarios for default/custom cache x plain/encrypted source. It checks exact source bytes fetched once (ciphertext only on disk for encrypted input), thumbnail+preview sidecars published and pending outbox drained, second preparation no-op, source temp exact byte telemetry, upload ciphertext telemetry when encrypted, and zero residual files.
+- Batch sequence: `e142e5f` missing-io import fix (1/4); `a3ab948` W-08 preview/range cache (2/4); `1100dd0` W-09 image/video thumbnail cache (3/4); this W-10 commit is 4/4 and intentionally has no `[skip ci]` to trigger exact-head CI.
+- Latest CI run 391 `48349600678` on `a10c30c` failed compile for missing `io`; the import fix and W-08/W-09/W-10 are not yet validated. Browser, bindings and Android passed on that older head; no new run after `e142e5f` yet. Exact next step: inspect this commit's new CI run and fix any red tests first.
+
