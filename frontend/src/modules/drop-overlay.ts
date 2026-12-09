@@ -64,12 +64,12 @@ function handleDropPayload(event: DragEvent | ClipboardEvent, transfer: DataTran
     if (payload.kind === 'files') {
         event.preventDefault();
         event.stopPropagation();
-        const x = event.type === 'drop' ? (event as DragEvent).clientX : Number.NaN;
-        const y = event.type === 'drop' ? (event as DragEvent).clientY : Number.NaN;
+        const x = event.type === 'drop' && 'clientX' in event ? event.clientX : Number.NaN;
+        const y = event.type === 'drop' && 'clientY' in event ? event.clientY : Number.NaN;
         if (Number.isFinite(x) && Number.isFinite(y)) {
             // Wails' native path event wins for ordinary OS file drops. Delay
             // the browser-byte fallback briefly so the native event can arrive.
-            if (consumeNativeFileDropMatch(event.clientX, event.clientY)) return;
+            if (consumeNativeFileDropMatch(x, y)) return;
             if (browserFileDropTimers.size >= MAX_PENDING_BROWSER_FILE_DROP_TIMERS) {
                 notify({
                     level: 'warning',
