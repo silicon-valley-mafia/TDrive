@@ -1959,3 +1959,12 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: review the rest of run `48321415193` when its jobs finish; add integration assertions for the new shared review-session append/remove/confirm behavior and fix any further C-U3-7 defect before the fourth code commit.
 - Open questions: no policy question; cross-platform manual non-file drop delivery still unverified.
 - Current code head before this log-only handover: `953cdafe981e7b7fc65d28777ec2654253b35cab`. `AGENTS.md` Commands and generated files + Verification reread; reviewer directive GO.
+
+
+### C-U3-7 mounted review coverage 2026-12-09 14:20 UTC state
+
+- Code head `d4a9914d16b5054989f5b7f826b32d0463df8644`: added a mounted `UrlImportModal` regression for mixed File/URL/data-URI entries, a later append, removing one URL and confirming only remaining entries; added a Cancel callback assertion.
+- Current batch after red run `48321415193`: code commit 2/4 (`953cdaf` progress type fix, `d4a9914` mounted test); log-only commits do not count.
+- Exact next step: add focused source-map capacity/ownership regressions and inspect the remaining jobs of `48321415193`; do not trigger CI until code commit 4 of this batch.
+- Last CI `48321415193`: Tests/frontend failed at TypeScript line 775 (fixed in `953cdaf`); Generated bindings, Android, WebKit media and Static passed; race, Browser contracts, Linux, Windows, Darwin and iOS not yet final at prior check.
+- Open questions: none on C-U3-7 policy; WKWebView/WebKitGTK non-file native delivery still requires owner manual verification. `AGENTS.md` Commands and generated files + Verification checked; directive GO.
