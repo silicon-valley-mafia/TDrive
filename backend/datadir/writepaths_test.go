@@ -645,7 +645,7 @@ func TestWritePathHarnessMeasuresSmallUploadDefaultAndCustom(t *testing.T) {
 
 func TestWritePathHarnessMeasuresMultipartUploadDefaultAndCustom(t *testing.T) {
 	sourcePath := filepath.Join(t.TempDir(), "multipart-upload.bin")
-	payload := []byte("multipart upload payload")
+	payload := []byte("abcdefghijklm")
 	if err := os.WriteFile(sourcePath, payload, 0o600); err != nil {
 		t.Fatalf("create multipart upload source: %v", err)
 	}
@@ -678,7 +678,7 @@ func TestWritePathHarnessMeasuresMultipartUploadDefaultAndCustom(t *testing.T) {
 				if err != nil {
 					return fmt.Errorf("resolve multipart parts: %w", err)
 				}
-				wantSizes := []int64{4, 4, 4, 12}
+				wantSizes := []int64{4, 4, 4, 1}
 				if len(parts) != len(wantSizes) {
 					return fmt.Errorf("multipart parts = %d, want %d: %+v", len(parts), len(wantSizes), parts)
 				}

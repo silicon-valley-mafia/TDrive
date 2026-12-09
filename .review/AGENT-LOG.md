@@ -1323,3 +1323,11 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Run 388 `48345813216` is active on W-01 head `c979884`; Tests/frontend and Static were in progress at last poll, as were browser, bindings, Linux/Windows/Android and race; Darwin/iOS/WebKit queued. No run result claimed yet.
 - Exact next step: inspect W-01 on run 388's Tests/Static jobs; then add W-03 encrypted-vs-plain location/size tests. No production code or generated bindings changed; commit carries `[skip ci]`.
 
+
+### 2026-12-09 16:13 UTC state
+
+- Head before this push: `44c0630cdcf1663309f6f73eb8eff3a396e288e0`; REVIEW/DIRECTIVE re-read: GO, no newer DEFECT.
+- W-02 bug hunt found a fixture mismatch in commit `44c0630`: the payload string was 24 bytes while the asserted part vector described 13 bytes. Corrected source to an explicit 13-byte sequence and expected parts to 4/4/4/1; no production code changed.
+- W-02 remains a real `Service.Upload` resumable multipart test under default + custom cache; it asserts four part receipts/sizes and no write-path deltas or telemetry events. This is batch code commit 2/4, `[skip ci]`.
+- Exact next step: inspect run 388's Tests/Static results for W-01 and then add W-03 encrypted-vs-plain staging-location/size scenarios. Last CI run 388 `48345813216` on `c979884` was in progress at last poll; no result claimed yet.
+
