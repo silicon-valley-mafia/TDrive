@@ -2595,3 +2595,13 @@ Next item: Phase F1 backend URL preflight. Read URL downloader service/API owner
 - Other run `48407072354` lanes still active/queued at 21:18 UTC: Browser, Windows, Linux, static/vulnerability, targeted race, Android in progress; Darwin, iOS, WebKit queued. No results claimed for them yet.
 - Latest REVIEW tail re-read; no new DEFECT beyond 19:16 UTC sign-off. DIRECTIVE State GO. The previous 21:15 state logged the new UI strings.
 - Exact next step: after the 10-minute code-push interval from commit `3dbcf128` (not before `2026-12-09 21:25:35 UTC`), code commit 1/4 of the next batch fixes the lint issue using `SvelteSet` and applies the exact 3-file generator diff from run `48407072354`; ensure the commit contains no unrelated binding changes. Next add UI tests for the invalid/inaccessible states and parser-visible malformed URL behavior, then rerun the code4 failure and add any further regression fixes in the same batch.
+
+
+### 2026-12-09 21:26 UTC state
+
+- Code commit 1/4 of the next batch is pushed: `da2a86efa6e3018b19e45e57aeeb94276ec7c2cd` (`[skip ci]`). It fixes `svelte/prefer-svelte-reactivity` by switching the URL de-duplication collection to `SvelteSet`, and applies the exact three-file generated binding diff from failed CI run `48407072354` (file index/models and internal app bindings). The generated diff matches the runner output; no binding code was invented or modified outside that diff.
+- Local git session fetched/rebased to the branch and is clean. Branch head was `da2a86e` at this state.
+- CI run `48407072354` remains nonterminal on earlier code head `3dbcf128`: TypeScript and svelte-check PASS; ESLint failed only on the Set issue now fixed; generated-binding check failed only on the stale three-file diff now applied. Other completed lanes: Browser PASS, Windows PASS, Linux PASS, Android PASS, targeted race PASS, static/vulnerability PASS. Darwin, iOS and WebKit remain queued. No final run conclusion yet.
+- Latest REVIEW reread: still 19:16 UTC sign-off, no new DEFECT. DIRECTIVE State GO.
+- Exact next step: cycle3 code commit 2/4 is test-first coverage for malformed/credentialed URL rows: parser retains them as visible candidates with safe display names so backend preflight can return per-row `invalid`, and the 20-item bound applies to all candidate rows. Current parser drops these lines into a generic error list; add failing tests first, then implement in commit 3/4. Commit 4/4 adds modal invalid/inaccessible display and queue gating tests, then triggers CI.
+
