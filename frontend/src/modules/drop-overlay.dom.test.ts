@@ -503,6 +503,30 @@ describe('drop overlay', () => {
         stop();
     });
 
+    it('does not show the browser overlay for internal row drags after dragState clears', async () => {
+        const list = document.getElementById('file-list')!;
+        state.dragState = null;
+        const types = ['text/plain', 'application/x-tdrive-row-move'];
+        const values = {
+            'text/plain': 'tdrive-move',
+            'application/x-tdrive-row-move': '1',
+        };
+
+        const dragover = fileDrag('dragover', types, values);
+        list.dispatchEvent(dragover);
+        expect(dragover.defaultPrevented).toBe(false);
+        await vi.advanceTimersByTimeAsync(20);
+        expect(overlay().hidden).toBe(true);
+
+        const dropped = fileDrag('drop', types, values);
+        list.dispatchEvent(dropped);
+        expect(dropped.defaultPrevented).toBe(false);
+        expect(mocks.captureBrowserFileImport).not.toHaveBeenCalled();
+        expect(mocks.importURLsForCurrentFolder).not.toHaveBeenCalled();
+        expect(mocks.importDataURLForCurrentFolder).not.toHaveBeenCalled();
+        expect(mocks.notify).not.toHaveBeenCalled();
+    });
+
     it('does not consume internal row-move drops as browser payloads', () => {
         const list = document.getElementById('file-list')!;
         state.dragState = {
