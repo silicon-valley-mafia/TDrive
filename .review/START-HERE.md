@@ -9,7 +9,7 @@ So: (a) anything not pushed is lost - commit and push small; (b) **every push ca
 
 **Precedence:** OWNER RULES below (process: CI, pace, merge) -> `AGENTS.md` (project rules: code, architecture,
 data safety, verification) -> `.review/DIRECTIVE.md` (current queue) -> `.review/README.md` (review workflow).
-Where README.md or an older DIRECTIVE differs on CI or pace (e.g. "1 run per 4 code commits"), the OWNER RULES win.
+Where README.md or an older DIRECTIVE differs on CI or pace, the OWNER RULES win. The 4-code-commit CI budget IS an owner rule (rule 2, re-confirmed by Deepesh 2026-12-09 18:11 IST).
 
 ## Files
 | File | Owner | What it is |
@@ -26,7 +26,7 @@ Where README.md or an older DIRECTIVE differs on CI or pace (e.g. "1 run per 4 c
 
 ## OWNER RULES (Deepesh) - never skip
 1. **Heartbeat:** while `State: GO`, push **at least every 10 minutes** (real clock). No code ready -> push a log-only `### <UTC> state` entry with `[skip ci]`.
-2. **CI pace:** every code commit runs CI - never `[skip ci]` on a commit that changes code. **At most ONE code push per 10 minutes**; more code ready sooner -> commit locally, push the batch at the next slot, heartbeat in between.
+2. **CI budget (Deepesh, re-confirmed 2026-12-09 18:11 IST): at most ONE workflow run per 4 code commits.** Code commits 1-3 of a batch end with `[skip ci]`; the 4th code commit runs CI for the whole batch. `.review/*`-only commits always end with `[skip ci]` and never count. GitHub decides from the HEAD commit of a push: the CI commit must be the LAST commit of its push (put that push's state lines inside it, or push the log commit first) - a `[skip ci]` log commit on top silently drops the batch's run. Keep pushing every ~10 minutes; `[skip ci]` code commits are pushed too, they just do not run CI. Waiting for evidence with fewer than 4 code commits: continue with the next item's commits (`[skip ci]`) until the batch is full; never add a run to get evidence sooner. You cannot compile locally, so re-check imports, types and call sites before every commit; a red batch is your top item and its fix starts the next batch.
 3. **Rolling handover - in EVERY push** (code or log): append to AGENT-LOG a `### <UTC> state` entry of 3-6 lines: head SHA after this push, item + sub-step, what is done / what is left, the exact next step, open QUESTIONs, last CI run id + result. It goes in the same push (code commit + log commit pushed together, or the log lines inside the code commit). The next session can then start from the newest `state` entry even if this one dies a second later.
 4. **Push small:** commit every complete, compiling step (one function + its test, one fix). Never hold more than ~10 minutes of unpushed work. Half-done but compiling is fine if the state entry says what is missing; never push code that breaks the build.
 5. **Never idle while CI runs:** start the next independent step locally and keep pushing heartbeats; record every job of each finished run (green / failed / skipped) in the next state entry. A code-caused red job becomes your top item.

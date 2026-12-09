@@ -3,6 +3,8 @@
 State: GO
 Issued: 2026-12-09 12:50 UTC (supersedes 09:51 UTC). Changes: D-R4-5 and D-R4-3 are closed (run 367 `48301164070`). **NEW owner requirement (Deepesh 2026-12-09 18:05 IST): "PR 2 needs extensive testing of various scenarios for cache writing identification ... in the end both need rigorous testing too."** That adds **Phase W (write identification)** after D-R4-4 and **Phase Z (rigorous final testing)** before READY. SPEC-MATRIX gained rows W-01..W-24 and Z-01..Z-08. The Phase R rulings below are unchanged.
 
+**CI budget reminder (owner, 2026-12-09 18:11 IST) - START-HERE rule 2 wins over anything below:** at most ONE workflow run per 4 code commits (commits 1-3 `[skip ci]`, the 4th runs CI and must be the last commit of its push). Every "wait for CI / compile gate / exact-head run" step below means: wait for the run of the batch that contains the commit. Phase Z: the 3 consecutive full runs and the mutation proofs on `mut/` branches are done by the REVIEWER on its own runner - you only name the test per mutated line and record the reviewer's run ids; do not push `mut/` branches and do not re-run CI.
+
 Read `.review/START-HERE.md` first, then `.review/README.md`. Where they differ on CI or pace, START-HERE wins.
 You own the rest of this PR end to end; the reviewer steers but does not check every commit. Keep going item to item unless this file says STOP / WAIT or REVIEW.md marks a DEFECT.
 
@@ -38,7 +40,7 @@ R design of 11:35 UTC accepted (inventory, Auto/Max/preset/Custom numbers, floor
 ## Evidence rules
 - A test counts only if it fails without the change; say in the commit body how you know.
 - No "verified" / "green" claim without the CI run id showing that job green on that exact head.
-- Compile gate: after every code push wait for Static and vulnerability analysis on THAT commit before pushing more code.
+- Compile gate: after every CI-running push (the 4th code commit of a batch) wait for Static and vulnerability analysis on that run before the next CI-running push.
 - gofmt: check the static-analysis output after every Go push.
 
 ## Merge and status words: owner only
