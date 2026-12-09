@@ -1868,3 +1868,13 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Exact next step: add SettingsWindow DOM coverage for `Dropped and pasted files`, default `Review before importing`, choice `Import immediately`, and persistence after remount/reload.
 - Existing CI `48299674446` already showed the URL-list drop review test red on the current product path; the new File/data-URI, removal and append cases are awaiting the planned test-batch CI run.
 - `AGENTS.md` Commands and generated files + Verification reread; directive GO. No local Vitest execution claimed.
+
+### 2026-12-09 13:08 UTC state
+
+- Branch `feature/url-import`; parent `7399730c1299703ef3be786cbd3ba981a077b157`; C-U3-7 test-first batch, code commit 4 of 4 (CI-triggering push).
+- Done: added Settings DOM acceptance coverage for default `Review before importing`, the `Import immediately` option, persisted localStorage choice and restored selection after remount. The preceding three commits added browser File review/Cancel cleanup, data-URI review/Cancel cleanup, immediate mode preservation, URL selection removal and second-drop append tests.
+- Done: all six owner acceptance themes are now represented by tests before production changes. Existing run `48299674446` already showed the URL-list drop review path failing on current code.
+- Left: inspect the single CI workflow for this four-code-commit test-first batch; identify expected C-U3-7 red results and any unrelated failures before beginning the implementation batch.
+- Exact next step: fetch the CI run created for this head; inspect Tests/frontend logs and, where applicable, Windows/Browser/Race jobs. Then implement the preference store, shared review session, staged browser-file/dataURI cleanup and Settings control.
+- Owner ruling: default review; import immediately is selectable; URL lists always reviewed in either mode; second drop must append to the open review. Strings added later must be recorded under `## Strings to localize` until T.
+- `AGENTS.md` Commands and generated files + Verification reread; directive GO. No local Vitest run claimed.

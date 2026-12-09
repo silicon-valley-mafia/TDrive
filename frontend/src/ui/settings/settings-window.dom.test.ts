@@ -217,6 +217,35 @@ describe('SettingsWindow', () => {
         expect(onEncryptionSettings).not.toHaveBeenCalled();
     });
 
+
+    it('defaults dropped and pasted files to review and persists Import immediately across remounts', async () => {
+        const key = 'tdrive.dropped-paste-mode.v1';
+        window.localStorage.removeItem(key);
+        setup();
+        openSettings('account');
+        await settle();
+
+        const mode = host?.querySelector<HTMLSelectElement>('#dropped-paste-mode');
+        if (!mode) throw new Error('Dropped and pasted files setting did not render');
+        expect(mode.value).toBe('review');
+        expect([...mode.options].map((option) => option.value)).toEqual(['review', 'immediate']);
+
+        mode.value = 'immediate';
+        mode.dispatchEvent(new Event('change', { bubbles: true }));
+        await settle();
+        expect(window.localStorage.getItem(key)).toBe('immediate');
+
+        if (component) await unmount(component);
+        host?.remove();
+        component = null;
+        host = null;
+
+        setup();
+        openSettings('account');
+        await settle();
+        expect(host?.querySelector<HTMLSelectElement>('#dropped-paste-mode')?.value).toBe('immediate');
+    });
+
     it('saves the Windows drive letter from the Mount section', async () => {
         setup();
         openSettings('mount');
