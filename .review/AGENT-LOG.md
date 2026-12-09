@@ -1725,3 +1725,25 @@ Since #311, code commit count is currently two: 9343d04 and a2ce8a9; both are [s
 - Fix compares the base before the FIRST dot with the Windows device-name list and replaces `< > " | ? *` with underscores. Existing stripping of controls, colon, path separators, extension handling, UTF-8-safe length limiting and other suffix preservation are unchanged.
 - This candidate is based on the actual test-first branch tree `26d2fd2132c2063f51edf4bb46ae8e5d4bc78469`; the two D6 regression tests are preserved. Push after the 10-minute code-push interval, following a fresh fetch/rebase and DIRECTIVE check.
 - Exact next step: push this code + state, then verify the two tests pass in main Go and Windows jobs on the new head. No local Go test execution is claimed.
+
+### Bug hunt D-U3-6 2026-12-09 11:25 UTC
+
+- Test-first baseline confirmed in CI run `48286314402` on `2dd9597`: both filename regressions failed in Linux and Windows Go tests. `NUL.tar.gz` and `CON.a.b` passed through unchanged; `a<b>|c?.mp4` and `a"b*c.mp4` retained forbidden characters. The Windows job failure confirms the defect was platform-relevant, not only a Unix filename expectation.
+- Fix at `805ee0857552d5f41c3063a92a24c814b18f6d34`: compare the normalized portion before the first dot against the full existing DOS-device list; map each of `< > " | ? *` to `_`. Existing control/colon/separator removal and UTF-8-aware 180-byte truncation remain in place.
+- Regression pass evidence: run `48288043876` on exact head `805ee08`; main Go/frontend job `148247856748` and Windows Wails job `148247856765` both succeeded. The Windows build is the direct OS validation; Linux package tests also pass on the same head.
+- Bug hunt against adjacent cases: existing filename tests cover path separators, RFC 5987 UTF-8 display names, ordinary names, padding around reserved names, COM/LPT superscript aliases, CONIN$/CONOUT$, and long multibyte extensions with valid UTF-8 output. New cases cover repeated extensions and all six Windows-invalid punctuation characters. The sanitizer retains the suffix text and then applies the pre-existing byte cap; no further D6 issue found in this focused test set.
+- Not a claim of physical-device testing; remaining platform/WebKit checks are tracked separately.
+
+## D-U3-6: DONE 2026-12-09 11:25 UTC 805ee0857552d5f41c3063a92a24c814b18f6d34
+
+- Run `48288043876` on exact head `805ee08`: Tests/frontend, targeted race, Static/vulnerability, Generated bindings, Browser contracts, Android, Linux and Windows green. Darwin was still in progress; iOS and WebKit queued at the time of this state. The main Go test job and Windows Wails job passed after both D6 regressions failed on the test-only parent.
+- The D-U3-6 fix and tests are on the branch. Continue with directive item 1b, C-U3-7: build both drop/paste behaviours, review-before-import by default, immediate mode configurable in Settings. Tests first, including removing an item, cancel cleanup, persistence across restart and merging a second drop into the open review list.
+
+### 2026-12-09 11:25 UTC state
+
+- Branch `feature/url-import`; head `805ee0857552d5f41c3063a92a24c814b18f6d34`; D-U3-6 closed by Windows filename sanitizer fix and two regressions.
+- Done: D5 and D6 code/test steps; D6 baseline failures and fix pass are evidenced by runs `48286314402` and `48288043876`.
+- Latest run `48288043876`: Targeted race detector: completed/success; WebKit media contracts: queued; Browser frontend contracts: completed/success; Android build (arm64-v8a): completed/success; Wails build (darwin/arm64): in_progress; Generated bindings: completed/success; Wails build (linux/amd64): completed/success; iOS build (simulator bundle + device archive): queued; Static and vulnerability analysis: completed/success; Tests and frontend build: completed/success; Wails build (windows/amd64): completed/success. Current branch workflow runs: 48288043876 805ee08 queued; 48286314402 2dd9597 queued; 48284340843 c7199f6 completed/failure.
+- Left: complete the remaining platform jobs; then C-U3-7 owner-ruling implementation in Settings, with test-first modal/import/cleanup/persistence coverage. V, X, T, U3 sweep and wrap-up remain.
+- Exact next step: check Darwin/iOS/WebKit outcomes, read Settings architecture and current import/drop modal flow, then add the first C-U3-7 failing test only.
+- Open questions: none on C-U3-7 behavior; implementation must preserve pasted URL-list review in both modes. X mixed-public/private DNS and the other adversarial cases remain. `AGENTS.md checked: Commands and generated files + Verification; current directive GO.`
