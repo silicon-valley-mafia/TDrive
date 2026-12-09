@@ -19,8 +19,8 @@ Sources: `silicon-valley-mafia/public-shed-1` -> `jeetrex17/TDrive/Issues/Commun
 | CL-11 | reject unwritable target at selection | edge | U | probe cache_location.go:376-405 | selection-time test |
 | CL-12 | reject symlinked base / child | edge | T | `TestLoadCacheLocationRejectsSymlinkedBase` | - |
 | CL-13 | volume marker; unmounted drive fails closed | PR | T | `TestLoadCacheLocationRejectsDifferentVolumeMarker` | - |
-| CL-14 | old cache cleanup via crash-safe journal with retries | PR | P | cache_cleanup.go:102-140,275-347 | offline volume dropped after 5 -> **D-R4-2**; no journal parent-dir fsync |
-| CL-15 | pending mount writes in old root kept + recovered | PR | P | `TestPendingMountStagingKeepsCacheCleanupRecordUntilRecovery` | offline-volume case -> D-R4-2 |
+| CL-14 | old cache cleanup via crash-safe journal with retries | PR | T | `TestCleanupPendingCacheLocationsRetainsUnavailableVolume`; `TestCacheCleanupKeepsMissingVolumeUntilMountRecovery` | run 351 `48284494808` Tests/frontend + Static PASS; missing base retains zero-attempt record; permanent invalid-root still expires after five attempts; parent-dir fsync remains untested |
+| CL-15 | pending mount writes in old root kept + recovered | PR | T | `TestCacheCleanupKeepsMissingVolumeUntilMountRecovery` | run 351 `48284494808`: six offline cleanup calls preserve the staged bytes + zero-attempt journal; after remount `PendingCacheStagingRoots(7)` returns the expected root and cleanup still defers for staging; this tests discoverability, not end-to-end coordinator replay |
 | CL-16 | change location while transfers/mounts active | edge | U | applies after restart (cache_location.go:137-140) | test: live mount/upload keeps old root until restart |
 | CL-17 | target on another volume (EXDEV) | edge | U | nothing copied/renamed across volumes | write the reason as D or one test |
 | CL-18 | non-empty target folder | edge | U | only `TDrive` child + marker written | test with foreign files present (untouched after switch + cleanup) |
@@ -70,4 +70,4 @@ Sources: `silicon-valley-mafia/public-shed-1` -> `jeetrex17/TDrive/Issues/Commun
 | RV-30 | final PR body + READY | C | M | - | - |
 | RV-31 | gofmt clean gate | gate | **C** | - | **D-R4-3** |
 
-Counts at audit: 63 = T 27, U 10, P 15, M 9, C 2.
+Counts at audit: 63 = T 29, U 10, P 13, M 9, C 2.

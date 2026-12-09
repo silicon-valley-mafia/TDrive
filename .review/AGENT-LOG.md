@@ -962,3 +962,21 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Done: isolated regression committed and recorded red on Linux/Windows/macOS, main Go suite and race suite; static compile/analyzers green; production sentinel and zero-attempt retention fix committed with architecture note and CL-10 matrix evidence.
 - Left: run 351 verification on the exact fix head; then mark CL-14/CL-15 T only after both tests pass. D-R4-3 formatting and D-R4-4 limit-decrease waiter remain next in queue.
 - Last CI: run 350 `48282780276` on `b564daf` — Tests/frontend FAIL only in the two new missing-volume tests; Static/vulnerability PASS; race FAIL same two tests; Linux/Windows/macOS native cache suites FAIL same tests; Android, bindings, browser PASS; WebKit/iOS cancelled or queued.
+
+
+## D-R4-2: DONE 2026-12-09 11:02 UTC 68f3a7430adf74f9d554d18f8340fb1832c01948
+
+- Test-first commit: `b564daf32b1786a927e05eed9ca2acc44ab48198`; observed red: run [48282780276](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48282780276). Tests/frontend and race failed the two offline-volume tests; Linux, Windows and macOS native cache suites reproduced them. Permanent-invalid-root retry test passed.
+- Fix commit: `68f3a7430adf74f9d554d18f8340fb1832c01948`; exact verification: run [48284494808](https://github.com/silicon-valley-mafia/TDrive/actions/runs/48284494808). Tests/frontend PASS including `ok TDrive/backend/datadir`; Static/vulnerability PASS; targeted race PASS; Linux Wails PASS; Windows Wails PASS; Android PASS; generated bindings PASS; browser contracts PASS. macOS Wails and iOS were still running; WebKit queued at state capture.
+- Fix wraps only an unavailable `os.OpenRoot(target.Base)` with `errUnavailableCacheCleanupBase`. Cleanup preserves that journal record with zero retry increments and emits one warning per cleanup pass. Marker errors, invalid cache children and all other failures retain bounded retry behavior.
+- Regression protects six offline cleanup starts, the staged file bytes after remount, and the staging-root lookup for drive 7. The permanent invalid-root test preserves five-attempt expiry.
+- Updated `.review/SPEC-MATRIX.md`: CL-14 and CL-15 are T; CL-15 evidence is intentionally limited to staged-byte retention and root discoverability, not end-to-end coordinator replay. Counts: T 29 / U 10 / P 13 / M 9 / C 2.
+
+### 2026-12-09 11:02 UTC state
+
+- Current branch head before this log/matrix-only commit: `616f4f8f440d50f8e52ec18b64db226bd34519dc`; D-R4-2 fix code head remains `68f3a7430adf74f9d554d18f8340fb1832c01948`. AGENTS.md checked: task row, Where code belongs, Architecture and data safety, Commands and generated files, Verification; TESTING.md reviewed.
+- Item: D-R4-2 closed on run 351 core gates; CL-14/CL-15 matrix evidence updated.
+- Done: test-first failure captured, narrowly scoped offline-base sentinel fix, exact-head main/static/race/Linux/Windows verification. No new code in this commit.
+- Left: collect remaining run 351 macOS Wails, iOS and WebKit outcomes; then D-R4-3 (manual gofmt cleanup in five identified files), followed by D-R4-4 waiting-reservation behavior. D-R4-3 static-analysis output must be checked for gofmt diffs after its code push.
+- Exact next step: inspect all five identified files against gofmt style and prepare a formatting-only batch; do not hand-edit generated bindings. Recheck DIRECTIVE and AGENTS before the next code commit.
+- Last CI: run `48284494808` on `68f3a74` — Tests/frontend PASS, Static/vulnerability PASS, race PASS, Linux PASS, Windows PASS, Android PASS, bindings PASS, browser PASS; macOS Wails and iOS in progress; WebKit queued.
