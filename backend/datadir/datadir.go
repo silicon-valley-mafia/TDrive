@@ -1305,7 +1305,6 @@ func RemoveCacheDirIfSame(name string, expected os.FileInfo) error {
 	return removeCacheDirOnRoot(root, cacheDir, name, ValidateCacheVolume)
 }
 
-
 // removeCacheDirOnRoot validates the pathname against the opened root, runs
 // the volume validator, then performs deletion relative to that still-open
 // root. If the mount path is replaced after validation, Root.RemoveAll remains

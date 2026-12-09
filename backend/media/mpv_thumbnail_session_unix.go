@@ -42,6 +42,7 @@ type mpvThumbnailSession struct {
 	path      string
 	sourceURL string
 	dir       string
+	dirInfo   os.FileInfo
 	socket    string
 	cmd       *exec.Cmd
 	conn      net.Conn
@@ -91,12 +92,10 @@ func (s *mpvThumbnailSession) ensureStarted(ctx context.Context) error {
 	if s.conn != nil {
 		return nil
 	}
-	dir, err := os.MkdirTemp("", mpvThumbnailTempPrefix)
+	dir, dirInfo, err := createMPVThumbnailSessionWorkspace()
 	if err != nil {
 		return err
 	}
-	datadir.LogStagingWrite("mpv-thumbnail-session", dir, 0, nil)
-	_ = os.Chmod(dir, videoThumbDirMode)
 	socket := filepath.Join(dir, "mpv.sock")
 
 	cmd := exec.Command(s.path,
@@ -117,7 +116,7 @@ func (s *mpvThumbnailSession) ensureStarted(ctx context.Context) error {
 	)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
-		_ = os.RemoveAll(dir)
+		_ = removeMPVThumbnailSessionWorkspace(dir, dirInfo)
 		return err
 	}
 
@@ -127,11 +126,12 @@ func (s *mpvThumbnailSession) ensureStarted(ctx context.Context) error {
 	conn, err := dialMPVSocket(ctx, socket, done)
 	if err != nil {
 		terminateMPVProcess(cmd, done)
-		_ = os.RemoveAll(dir)
+		_ = removeMPVThumbnailSessionWorkspace(dir, dirInfo)
 		return err
 	}
 
 	s.dir = dir
+	s.dirInfo = dirInfo
 	s.socket = socket
 	s.cmd = cmd
 	s.conn = conn
@@ -148,6 +148,22 @@ func (s *mpvThumbnailSession) ensureStarted(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+func createMPVThumbnailSessionWorkspace() (string, os.FileInfo, error) {
+	dir, info, err := datadir.CreateCacheDir(mpvThumbnailTempPrefix)
+	if err != nil {
+		return "", nil, err
+	}
+	datadir.LogStagingWrite("mpv-thumbnail-session", dir, 0, nil)
+	return dir, info, nil
+}
+
+func removeMPVThumbnailSessionWorkspace(dir string, info os.FileInfo) error {
+	if dir == "" || info == nil {
+		return nil
+	}
+	return datadir.RemoveCacheDirIfSame(filepath.Base(dir), info)
 }
 
 func dialMPVSocket(ctx context.Context, socket string, done chan error) (net.Conn, error) {
@@ -277,8 +293,9 @@ func (s *mpvThumbnailSession) closeProcessLocked() {
 		s.done = nil
 	}
 	if s.dir != "" {
-		_ = os.RemoveAll(s.dir)
+		_ = removeMPVThumbnailSessionWorkspace(s.dir, s.dirInfo)
 		s.dir = ""
+		s.dirInfo = nil
 	}
 	s.socket = ""
 	s.events = nil

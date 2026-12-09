@@ -103,7 +103,7 @@ Each W row = one harness subtest asserting where every write lands (default vs c
 | W-22 | 3 uploads + 1 preview concurrently | M | - | - |
 | W-23 | Windows: non-ASCII + >260-char custom base | M | - | - |
 | W-24 | `docs/architecture/cache-writes.md` table, drift-checked by a test | M | - | closes MEM-01 |
-| W-B1 | video thumbnail workspaces in os.TempDir (video_thumbnails.go:791, mpv_thumbnail_session_unix.go:94) | M | - | fix or D |
+| W-B1 | video-thumbnail frame + Unix mpv IPC workspaces | P | `datadir.CreateCacheDir`; `TestVideoThumbnailerWorkspaceUsesSelectedCacheDirectory`; `TestMPVThumbnailSessionWorkspaceUsesSelectedCacheDirectory`; stale-sweep profile-isolation test | run 373 focused tests/CI; W-09 write-path harness remains open |
 | W-B2 | archive-import workspace in os.TempDir (import.go:514,681) | M | - | fix or D |
 | W-B3 | mountdav resume scratch in os.TempDir (resume.go:137) | M | - | fix or D |
 | W-B4 | source-local staging next to source (service.go:478) | M | - | document trigger + size, test |

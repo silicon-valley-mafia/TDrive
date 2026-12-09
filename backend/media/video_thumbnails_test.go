@@ -178,8 +178,15 @@ func TestSweepStaleVideoThumbnailDirsIsolatedByDataProfile(t *testing.T) {
 	if err := os.MkdirAll(profileB, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	cacheBase := t.TempDir()
+	datadir.SetCache(cacheBase)
+	t.Cleanup(func() { datadir.SetCache("") })
 	datadir.Set(profileA)
 	t.Cleanup(func() { datadir.Set("") })
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve shared cache directory: %v", err)
+	}
 	prefixA, err := videoThumbnailTempPrefixForProfile()
 	if err != nil {
 		t.Fatalf("profile A prefix: %v", err)
@@ -191,28 +198,33 @@ func TestSweepStaleVideoThumbnailDirsIsolatedByDataProfile(t *testing.T) {
 			t.Fatalf("case-only profile path changed temp prefix: prefix=%q case=%q err=%v", prefixA, caseVariant, variantErr)
 		}
 	}
-	dirA, err := os.MkdirTemp("", prefixA)
+	dirA, infoA, err := datadir.CreateCacheDir(prefixA)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("create profile A cache workspace: %v", err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(dirA) })
+	t.Cleanup(func() { _ = datadir.RemoveCacheDirIfSame(filepath.Base(dirA), infoA) })
 	datadir.Set(profileB)
 	prefixB, err := videoThumbnailTempPrefixForProfile()
 	if err != nil {
 		t.Fatal(err)
 	}
-	dirB, err := os.MkdirTemp("", prefixB)
+	dirB, infoB, err := datadir.CreateCacheDir(prefixB)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("create profile B cache workspace: %v", err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(dirB) })
+	t.Cleanup(func() { _ = datadir.RemoveCacheDirIfSame(filepath.Base(dirB), infoB) })
 	if prefixA == prefixB {
-		t.Fatalf("different APPDATA profiles share a thumbnail temp prefix: %q", prefixA)
+		t.Fatalf("different APPDATA profiles share a thumbnail cache prefix: %q", prefixA)
+	}
+	for _, path := range []string{dirA, dirB} {
+		if got := filepath.Dir(path); got != cacheDir {
+			t.Fatalf("thumbnail workspace parent = %q, want selected cache directory %q", got, cacheDir)
+		}
 	}
 	stale := time.Now().Add(-2 * videoThumbTempMaxAge)
 	for _, path := range []string{dirA, dirB} {
 		if err := os.Chtimes(path, stale, stale); err != nil {
-			t.Fatalf("age temp workspace %q: %v", path, err)
+			t.Fatalf("age cache workspace %q: %v", path, err)
 		}
 	}
 

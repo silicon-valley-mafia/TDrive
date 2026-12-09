@@ -1185,4 +1185,14 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Left: wire the thumbnail frame workspace and Unix mpv IPC workspace to the new API; replace OS-temp stale sweeping with selected-cache sweeping; update both media-streaming and cache-storage docs; add MPV workspace regression coverage.
 - Exact next step: implement the W-B1 media integration as the fourth code commit (CI-triggering HEAD), run no local commands that are unavailable, and inspect the resulting workflow jobs. Last CI: run 372 / `48308381057` (9 PASS, 2 CANCELLED, 1 SKIPPED; no failed job).
 
+### 2026-12-09 14:19 UTC state
+
+- Head before this push: `9dc9aa52cb0980205cdf676e5f8386dc1190be39`; fetched/rebased with clean worktree. DIRECTIVE remains GO. REVIEW.md latest note is 14:10 UTC.
+- Item W-B1 implementation: frame workspaces now use `datadir.CreateCacheDir`, validate the selected cache root on reuse, and are removed only by directory identity. Startup stale cleanup enumerates the selected cache root and only removes stale directories matching the active data-profile prefix. Unix mpv IPC workspaces use the same cache-root API and identity-safe cleanup. Added regression coverage for the mpv workspace path/fail-closed behavior and changed stale-sweep coverage to profile-specific cache directories. Updated cache-storage and media-streaming architecture notes.
+- Reviewer N-W-B1-1 (14:10 UTC) accepted the new cache-directory API and required one extra blank line removed before `removeCacheDirOnRoot`; that gofmt correction is folded into this fourth code commit.
+- W-B1 is implemented with focused regression tests; CI has not yet verified this head, so SPEC-MATRIX records it as partial pending run. W-09 full write-inventory harness remains open.
+- This is code commit 4/4 for the batch starting at `78483b4`; the commit message intentionally has no `[skip ci]` so the owner-budgeted workflow is triggered. No Go test, vet, or gofmt command was run locally; CI is the verification source.
+- Exact next step: inspect the workflow run attached to the resulting head and its Tests/frontend + Static jobs; while CI runs continue the next directive queue item W-B2, with any failure fixed before proceeding. Next code-batch count resets to 0/4. Last completed CI: run 372 / `48308381057` (9 PASS, 2 CANCELLED, 1 SKIPPED; no failed job); new run pending.
+
+
 

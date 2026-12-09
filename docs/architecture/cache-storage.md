@@ -15,11 +15,14 @@ On Windows, the conventional Roaming/Local profile pair keeps the historical
 stable profile-specific sibling directory under %LOCALAPPDATA%, so profiles
 that share one OS cache base do not share TDrive's scratch files or disposable
 cache entries.
-The current cache-backed users include the thumbnail cache, photo-backup staging,
-app-owned upload scratch files, and desktop updater payloads. Temporary download
-files that sit beside the user's selected destination remain there so download
-replacement stays atomic. Durable upload/recovery staging remains in persistent
-application storage.
+The current cache-backed users include the thumbnail cache, session-scoped
+video-thumbnail workspaces (including the Unix mpv IPC socket), photo-backup
+staging, app-owned upload scratch files, and desktop updater payloads. Video
+workspaces hold generated frames only for the lifetime of a media session; they
+are not part of the persistent thumbnail cache. Temporary download files that
+sit beside the user's selected destination remain there so download replacement
+stays atomic. Durable upload/recovery staging remains in persistent application
+storage.
 
 ## Selecting a location
 
@@ -80,6 +83,17 @@ identifies the file descriptor being cleaned up. When either identity check
 fails, it leaves the path untouched rather than risking deletion of an
 unrelated file exposed beneath a vanished mount point. Encrypted uploads,
 rendition preparation and unknown-length WebDAV PUT buffering use this path.
+
+Video-thumbnail frame and mpv session workspaces use
+`datadir.CreateCacheDir`, which creates a randomized 0700 direct child of the
+selected cache root through an opened root handle. The workspace is checked
+against that root and volume marker before it is returned. Media-session close
+removes only the same directory identity through `datadir.RemoveCacheDirIfSame`;
+startup cleanup sweeps only stale, profile-prefixed frame workspaces under the
+selected cache root. If the cache preference or volume is unavailable, thumbnail
+workspace creation fails instead of falling back to the OS temporary directory.
+The mpv IPC socket is a session endpoint in this workspace, not a persistent
+media cache.
 
 On desktop, when no custom cache location is selected, large upload ciphertext
 and multipart staging may be created beside the source file to avoid copying
