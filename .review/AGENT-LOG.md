@@ -911,3 +911,28 @@ Run URL: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48255519885
 - Run 349 `48280084965`: Tests/frontend PASS (Go tests + Go vet); Static/vulnerability PASS; targeted race PASS; bindings PASS; browser PASS; Android PASS. Windows and macOS native cache/auth/media tests PASS; Linux, Windows and macOS packaging still running; WebKit and iOS queued.
 - D-R4-2 test-only patch is local in `backend/datadir/datadir_test.go`: unavailable-volume record remains at zero attempts, six offline-start iterations preserve staged mount data for remount, and permanent invalid-root failures still hit the five-attempt bound. `git diff --check` passes; diff is one test file, 80 additions / 11 deletions; no truncation marker.
 - Next: let run 349 finish without cancelling platform checks; then push D-R4-2 test-only with its own failing CI evidence. Production cleanup fix and architecture/matrix update remain separate and unpushed.
+
+
+### Run 349 (48280084965) — final observed ledger, 2026-12-09 10:34 UTC
+
+Run URL: https://github.com/silicon-valley-mafia/TDrive/actions/runs/48280084965
+Head: `471817014700a03b85076eba3b9094818234beb7`.
+
+| Job | Result |
+|---|---|
+| Tests and frontend build | success |
+| Generated bindings | success |
+| Browser frontend contracts | success |
+| Android build (arm64-v8a) | success |
+| WebKit media contracts | QUEUED |
+| Static and vulnerability analysis | success |
+| Targeted race detector | success |
+| Wails build (linux/amd64) | success |
+| iOS build (simulator bundle + device archive) | QUEUED |
+| Wails build (darwin/arm64) | success |
+| Wails build (windows/amd64) | success |
+| Windows Store sideload package | skipped |
+
+- Core verification on this exact head: Tests/frontend PASS (frontend typecheck, lint, coverage, build, Go tests, Go vet); Static/vulnerability PASS; targeted race PASS; generated bindings PASS; browser contracts PASS; Android PASS; Linux Wails PASS; Windows Wails PASS; macOS Wails PASS.
+- The D-R4-1 Windows exact-active-cache regression passes in the Windows native cache/auth/media step. The adjusted external-image bounded-preview test passes in the macOS native cache/auth/media step; macOS media cache invalidation and signing-isolation checks also pass.
+- WebKit and iOS remain QUEUED at this snapshot. They are not reported as passes; retain their queued state and allow the reviewer to rerun dropped macOS legs if a new code push supersedes this run.
