@@ -234,7 +234,7 @@ func TestCreateTempWithFallbackUsesConfiguredCacheRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wantDir := filepath.Join(cacheBase, "TDrive")
+	wantDir := filepath.Join(datadir.CacheBase(), "TDrive")
 	if gotDir := filepath.Dir(name); gotDir != wantDir {
 		t.Fatalf("temporary file directory = %q, want configured cache directory %q", gotDir, wantDir)
 	}

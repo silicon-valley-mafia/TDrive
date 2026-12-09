@@ -33,7 +33,7 @@ func TestDefaultCacheDirUsesCentralCacheResolver(t *testing.T) {
 	})
 
 	got := defaultCacheDir()
-	want := filepath.Join(cacheBase, "TDrive", "updates")
+	want := filepath.Join(datadir.CacheBase(), "TDrive", "updates")
 	if got != want {
 		t.Fatalf("default updater cache = %q, want centralized cache path %q", got, want)
 	}
