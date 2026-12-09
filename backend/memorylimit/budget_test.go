@@ -250,3 +250,75 @@ func TestBudgetWaiterWakesInsideSynctestBubble(t *testing.T) {
 		}
 	})
 }
+
+func TestBudgetWaiterSurvivesLimitDecreaseWithinStartingLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		budget := NewBudget(100)
+		held, err := budget.Reserve(t.Context(), 80)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer held.Release()
+
+		type reserveResult struct {
+			reservation *Reservation
+			err         error
+		}
+		result := make(chan reserveResult, 1)
+		go func() {
+			reservation, reserveErr := budget.Reserve(t.Context(), 60)
+			result <- reserveResult{reservation: reservation, err: reserveErr}
+		}()
+		synctest.Wait()
+
+		// A new request above the reduced limit is still impossible for this
+		// operation and must be rejected rather than joining the old waiter.
+		budget.SetLimit(50)
+		synctest.Wait()
+		select {
+		case got := <-result:
+			if got.reservation != nil {
+				got.reservation.Release()
+			}
+			t.Fatalf("existing waiter settled after limit reduction: reservation=%v error=%v", got.reservation, got.err)
+		default:
+		}
+		if _, err := budget.Reserve(t.Context(), 51); !errors.Is(err, ErrReservationTooLarge) {
+			t.Fatalf("new reservation above reduced limit error = %v, want ErrReservationTooLarge", err)
+		}
+
+		// Raising the limit alone is not enough while the original 80-byte
+		// reservation is still held.
+		budget.SetLimit(100)
+		synctest.Wait()
+		select {
+		case got := <-result:
+			if got.reservation != nil {
+				got.reservation.Release()
+			}
+			t.Fatalf("waiter settled before the held reservation was released: reservation=%v error=%v", got.reservation, got.err)
+		default:
+		}
+
+		held.Release()
+		synctest.Wait()
+		select {
+		case got := <-result:
+			if got.err != nil {
+				t.Fatalf("waiter after limit increase and release: %v", got.err)
+			}
+			if got.reservation == nil {
+				t.Fatal("waiter completed without a reservation")
+			}
+			if used := budget.Used(); used != 60 {
+				t.Fatalf("used after waiter admission = %d, want 60", used)
+			}
+			got.reservation.Release()
+		default:
+			t.Fatal("existing waiter was not admitted after the limit and capacity recovered")
+		}
+		if used := budget.Used(); used != 0 {
+			t.Fatalf("budget use after releasing waiter = %d, want 0", used)
+		}
+	})
+}

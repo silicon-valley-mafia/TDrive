@@ -1097,3 +1097,12 @@ Head: `471817014700a03b85076eba3b9094818234beb7`.
 - Done: D-R4-3 is closed on run 367 `48301164070`; RV-31 is T. Tests/frontend and Static/vulnerability PASS on exact code SHA; Windows daemon/mount test step PASS. Browser, Android and generated bindings PASS; no failures.
 - Left: D-R4-4 (lowered memory limit while a reservation waits), test-first. Run 367's Windows app build, Linux Wails, race, darwin, iOS and WebKit legs remain to be recorded.
 - Exact next step: re-read the AGENTS.md memory-budget task row and relevant architecture note; inspect `backend/memorylimit/budget.go` and its tests; add only a failing regression test for a waiter that still fits the floor-adjusted maximum, push it separately, and wait for the exact-head run before changing production code. State GO; no owner question; no PR status action.
+
+
+### 2026-12-09 12:36 UTC state
+
+- Branch: `feature/configurable-cache-location`; current remote head before this commit `66533a962dad9525745df263664bc1841d45b5f6`. Local session rebased to that head and clean. Current directive remains GO; no newer REVIEW.md entries than the 10:08 UTC review were found. AGENTS.md, TESTING.md, DIRECTIVE, REVIEW, architecture index, transfers-and-mounts working-set section, Gallery budget section, `backend/memorylimit/budget.go` and `budget_test.go` re-read.
+- Done: D-R4-3 completed on code SHA `01b2aa1e2cd0a1ceb4ba69616a6a169bfe1ae1d0`, run 367 `48301164070`; Tests/frontend, Static/vulnerability, race, Windows, Linux, Android, browser, and Generated bindings PASS. Darwin, iOS and WebKit remain queued.
+- Active: D-R4-4, test-first. Current implementation re-checks `bytes > b.limit` on each wake, so a request admitted to wait at limit 100 returns `ErrReservationTooLarge` after `SetLimit(50)`. Proposed test keeps the original 60-byte waiter pending, confirms a new 51-byte request at limit 50 is still rejected, then raises the limit and releases the existing 80-byte hold to admit the old waiter.
+- Left: run this test-only commit through exact-head CI and verify it fails for the described reason while Static/vulnerability passes; do not change `budget.go` until the failing test result is recorded.
+- Exact next step: inspect the new run for `TestBudgetWaiterSurvivesLimitDecreaseWithinStartingLimit`; after the failure and Static compile gate are recorded, make the smallest production fix and run the same test green. No owner question; no PR-level action.
