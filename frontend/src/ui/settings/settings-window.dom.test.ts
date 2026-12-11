@@ -48,6 +48,40 @@ vi.mock('../../api', async (importOriginal) => {
     };
 });
 
+const maintenanceApi = vi.hoisted(() => ({
+    getCacheUsage: vi.fn(async () => ({
+        directory: '/home/test/.cache/TDrive',
+        categories: [
+            { category: 'thumbnails', bytes: 300 * 1024 * 1024, files: 1200, clearable: true },
+            { category: 'updates', bytes: 0, files: 0, clearable: true },
+            { category: 'temporary', bytes: 2048, files: 2, clearable: true },
+            { category: 'photo-backup', bytes: 4096, files: 1, clearable: false },
+            { category: 'mount', bytes: 0, files: 0, clearable: false },
+            { category: 'other', bytes: 0, files: 0, clearable: false },
+        ],
+        total_bytes: 300 * 1024 * 1024 + 6144,
+        free_bytes: 1024 * 1024 * 1024,
+        low_space: true,
+        thumbnail_limit_bytes: 1024 * 1024 * 1024,
+        truncated: false,
+    })),
+    clearCache: vi.fn(async (category: string) => ({ category, files: 1200, bytes: 300 * 1024 * 1024 })),
+    getCacheMaintenance: vi.fn(async () => ({ thumbnail_limit_bytes: 0, default_thumbnail_limit_bytes: 1024 * 1024 * 1024, max_age_days: 0, clear_on_logout: false })),
+    setCacheMaintenance: vi.fn(async (settings: Record<string, unknown>) => ({ ...settings })),
+    testCacheLocation: vi.fn(async () => ({ directory: '/home/test/.cache/TDrive', ok: true, write_mbps: 410, read_mbps: 900, free_bytes: -1, low_space: false, probe_size_bytes: 8388608 })),
+    restartApp: vi.fn(async () => undefined),
+    copyThumbnailsToSelectedLocation: vi.fn(async () => ({ files: 12, bytes: 4096, skipped: 0 })),
+    getStagingLocation: vi.fn(async () => ({ base: '', directory: '', pending_restart: false, free_bytes: -1 })),
+    selectStagingLocation: vi.fn(async () => ({ base: '/mnt/scratch', directory: '', pending_restart: true, free_bytes: 5 * 1024 * 1024 * 1024 })),
+    useDefaultStagingLocation: vi.fn(async () => ({ base: '', directory: '', pending_restart: false, free_bytes: -1 })),
+    getStorageDiagnostics: vi.fn(async () => ({ text: 'TDrive storage diagnostics', portable: false })),
+}));
+
+vi.mock('../../api/cache-maintenance', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../api/cache-maintenance')>();
+    return { ...actual, ...maintenanceApi };
+});
+
 
 const letterApi = vi.hoisted(() => ({
     load: vi.fn(async () => ({ available: true, letter: 'T:' })),
@@ -112,6 +146,7 @@ afterEach(async () => {
     cacheLocationApi.selectCacheLocation.mockReset();
     cacheLocationApi.useDefaultCacheLocation.mockReset();
     cacheLocationApi.openCacheLocation.mockReset();
+    for (const mock of Object.values(maintenanceApi)) mock.mockClear();
 });
 
 describe('SettingsWindow', () => {
@@ -489,5 +524,99 @@ describe('SettingsWindow', () => {
         expect(custom?.disabled).toBe(true);
         expect(host?.querySelector('#settings-memory-limit-effective')?.textContent).toContain('128 MiB');
         expect(host?.querySelector('#settings-memory-limit-section')?.textContent).toContain('WebView, mpv, and native decoders');
+    });
+
+    it('shows cache usage by category and clears thumbnails', async () => {
+        cacheLocationApi.getCacheLocation.mockResolvedValue({ directory: '/home/test/.cache/TDrive', base: '' });
+        cacheLocationApi.getCacheLocationStartupIssue.mockResolvedValue('');
+        setup();
+        openSettings('storage');
+        await settle();
+
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-usage-total')?.textContent).toContain('used'));
+        expect(host?.querySelector('#settings-cache-low-space')?.textContent).toContain('nearly full');
+        const thumbnails = host?.querySelector('[data-category="thumbnails"]');
+        expect(thumbnails?.textContent).toContain('300 MB');
+        expect(host?.querySelector('[data-category="photo-backup"] button')).toBeNull();
+        expect(host?.querySelector('[data-category="mount"]')).toBeNull();
+
+        host?.querySelector<HTMLButtonElement>('[data-clear="thumbnails"]')?.click();
+        await vi.waitFor(() => expect(maintenanceApi.clearCache).toHaveBeenCalledWith('thumbnails'));
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-storage-status')?.textContent).toContain('300 MB'));
+        expect(maintenanceApi.getCacheUsage.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('saves the thumbnail limit and runs the folder health check', async () => {
+        cacheLocationApi.getCacheLocation.mockResolvedValue({ directory: '/home/test/.cache/TDrive', base: '' });
+        cacheLocationApi.getCacheLocationStartupIssue.mockResolvedValue('');
+        setup();
+        openSettings('storage');
+        await settle();
+
+        await vi.waitFor(() => expect(host?.querySelector('#settings-thumbnail-limit')).not.toBeNull());
+        const limit = host?.querySelector<HTMLSelectElement>('#settings-thumbnail-limit');
+        if (!limit) throw new Error('thumbnail limit missing');
+        expect(limit.options[0]?.textContent).toContain('Default (1.0 GB)');
+        limit.value = String(512 * 1024 * 1024);
+        limit.dispatchEvent(new Event('change', { bubbles: true }));
+        await vi.waitFor(() => expect(maintenanceApi.setCacheMaintenance).toHaveBeenCalledWith(expect.objectContaining({ thumbnail_limit_bytes: 512 * 1024 * 1024 })));
+
+        host?.querySelector<HTMLButtonElement>('#settings-cache-health-run')?.click();
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-health')?.textContent).toContain('Write 410 MB/s'));
+    });
+
+    it('chooses a temporary files folder and offers a restart', async () => {
+        cacheLocationApi.getCacheLocation.mockResolvedValue({ directory: '/home/test/.cache/TDrive', base: '' });
+        cacheLocationApi.getCacheLocationStartupIssue.mockResolvedValue('');
+        setup();
+        openSettings('storage');
+        await settle();
+
+        await vi.waitFor(() => expect(host?.querySelector('#settings-staging-change')).not.toBeNull());
+        host?.querySelector<HTMLButtonElement>('#settings-staging-change')?.click();
+        await vi.waitFor(() => expect(host?.querySelector('#settings-staging-location')?.textContent).toContain('/mnt/scratch'));
+        const restart = host?.querySelector<HTMLButtonElement>('#settings-staging-restart button');
+        expect(restart).not.toBeNull();
+        restart?.click();
+        await vi.waitFor(() => expect(maintenanceApi.restartApp).toHaveBeenCalledOnce());
+    });
+
+    it('offers Choose again, copies thumbnails and restarts after changing the cache folder', async () => {
+        cacheLocationApi.getCacheLocation.mockRejectedValue(new Error('configured cache volume is unavailable'));
+        cacheLocationApi.getCacheLocationStartupIssue.mockResolvedValue('Cache folder "/mnt/usb/TDrive" is unavailable');
+        cacheLocationApi.selectCacheLocation.mockResolvedValue({
+            directory: '/mnt/new-cache/TDrive', base: '/mnt/new-cache', free_bytes: 3 * 1024 * 1024 * 1024,
+            warning: 'The selected disk has only 3.0 GB free.',
+        } as never);
+        setup();
+        openSettings('storage');
+        await settle();
+
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-choose-again')).not.toBeNull());
+        host?.querySelector<HTMLButtonElement>('#settings-cache-location-choose-again')?.click();
+        await vi.waitFor(() => expect(cacheLocationApi.selectCacheLocation).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-space-warning')?.textContent).toContain('3.0 GB free'));
+
+        host?.querySelector<HTMLButtonElement>('#settings-cache-location-copy-thumbnails')?.click();
+        await vi.waitFor(() => expect(maintenanceApi.copyThumbnailsToSelectedLocation).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-copy-result')?.textContent).toContain('12'));
+        expect(host?.querySelector('#settings-cache-location-copy-thumbnails')).toBeNull();
+
+        host?.querySelector<HTMLButtonElement>('#settings-cache-location-restart')?.click();
+        await vi.waitFor(() => expect(maintenanceApi.restartApp).toHaveBeenCalledOnce());
+    });
+
+    it('copies storage diagnostics to the clipboard', async () => {
+        const writeText = vi.fn(async () => undefined);
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+        cacheLocationApi.getCacheLocation.mockResolvedValue({ directory: '/home/test/.cache/TDrive', base: '' });
+        cacheLocationApi.getCacheLocationStartupIssue.mockResolvedValue('');
+        setup();
+        openSettings('storage');
+        await settle();
+
+        await vi.waitFor(() => expect(host?.querySelector('#settings-storage-diagnostics')).not.toBeNull());
+        host?.querySelector<HTMLButtonElement>('#settings-storage-diagnostics')?.click();
+        await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('TDrive storage diagnostics'));
     });
 });
