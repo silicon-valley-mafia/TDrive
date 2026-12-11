@@ -31,6 +31,16 @@
         startImportAtLastDestination,
     } from '../../modules/import-destination-preferences';
     import {
+        importMediaExtras,
+        persistImportQueue,
+        rememberImportSources,
+        setImportMediaExtras,
+        setPersistImportQueue,
+        setRememberImportSources,
+        setUnpackImportedArchives,
+        unpackImportedArchives,
+    } from '../../modules/import-extras';
+    import {
         IMPORT_SPEED_LIMITS,
         MAX_IMPORT_DOWNLOADS_AT_ONCE,
         importDownloadsAtOnce,
@@ -243,6 +253,30 @@
                                 onchange={(checked) => setStartImportAtLastDestination(checked)}
                             />
                         {/if}
+                        <SwitchRow
+                            title="Unpack downloaded archives"
+                            description="A .zip, .tar, .tar.gz or .tgz file imported from a link is unpacked into a folder of the same name instead of being saved as one file."
+                            checked={$unpackImportedArchives}
+                            onchange={(checked) => setUnpackImportedArchives(checked)}
+                        />
+                        <SwitchRow
+                            title="Embed subtitles and cover art"
+                            description="Videos and audio imported with yt-dlp keep their subtitles and thumbnail inside the file. Needs FFmpeg; MP4, MKV, M4A and MP3 only."
+                            checked={$importMediaExtras}
+                            onchange={(checked) => setImportMediaExtras(checked)}
+                        />
+                        <SwitchRow
+                            title="Remember where imports came from"
+                            description="Adds Copy source link to files imported from a link. Kept on this device only; signed or expiring links are never stored. Turning this off forgets them."
+                            checked={$rememberImportSources}
+                            onchange={(checked) => setRememberImportSources(checked)}
+                        />
+                        <SwitchRow
+                            title="Keep unfinished imports"
+                            description="Links still queued when TDrive closes are offered again at the next start. Signed or expiring links are never kept."
+                            checked={$persistImportQueue}
+                            onchange={(checked) => setPersistImportQueue(checked)}
+                        />
                         <div class="settings-row">
                             <div class="settings-row-copy">
                                 <label class="settings-row-title" for="import-speed-limit">Import download speed</label>
