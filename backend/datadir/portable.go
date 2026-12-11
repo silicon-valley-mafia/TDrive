@@ -1,6 +1,7 @@
 package datadir
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,8 +16,10 @@ import (
 const PortableDirName = "TDrive-portable"
 
 var (
-	portableOnce sync.Once
-	portableRoot string
+	portableOnce  sync.Once
+	portableMu    sync.RWMutex
+	portableRoot  string
+	portableIssue string
 )
 
 // ApplyPortableMode switches data and cache to the portable folder when one
@@ -34,20 +37,65 @@ func ApplyPortableMode() string {
 		data := filepath.Join(root, "data")
 		cache := filepath.Join(root, "cache")
 		for _, dir := range []string{data, cache} {
-			if err := os.MkdirAll(dir, dirMode); err != nil {
+			if err := preparePortableDir(dir); err != nil {
+				// A locked stick or read-only share would leave TDrive unable
+				// to save anything; keep the profile folders instead and say why.
+				portableMu.Lock()
+				portableIssue = fmt.Sprintf("portable folder %s is not writable, using the profile folders instead: %v", root, err)
+				portableMu.Unlock()
 				return
 			}
 		}
 		Set(data)
 		SetCache(cache)
+		portableMu.Lock()
 		portableRoot = root
+		portableMu.Unlock()
 	})
-	return portableRoot
+	return PortableRoot()
+}
+
+// preparePortableDir creates dir and proves files can be written in it.
+func preparePortableDir(dir string) error {
+	if err := os.MkdirAll(dir, dirMode); err != nil {
+		return err
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%s is not a real directory", dir)
+	}
+	probe, err := os.CreateTemp(dir, ".tdrive-portable-probe-*")
+	if err != nil {
+		return err
+	}
+	name := probe.Name()
+	_, writeErr := probe.Write([]byte("ok"))
+	closeErr := probe.Close()
+	removeErr := os.Remove(name)
+	for _, err := range []error{writeErr, closeErr, removeErr} {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // PortableRoot reports the active portable folder ("" when off).
 func PortableRoot() string {
+	portableMu.RLock()
+	defer portableMu.RUnlock()
 	return portableRoot
+}
+
+// PortableIssue explains why a portable folder next to the executable was
+// not used ("" when there was none or it is active).
+func PortableIssue() string {
+	portableMu.RLock()
+	defer portableMu.RUnlock()
+	return portableIssue
 }
 
 // portableCandidates lists the folders that may hold TDrive-portable.
