@@ -129,13 +129,46 @@ drop/paste flow always show a **Save to** line. By default it is the drive and
 folder that was open when the review started. Settings > Account > *Choose
 where imports are saved* ([preference](../../frontend/src/modules/import-destination-preferences.ts),
 local, off by default) adds **Change…**, which swaps the review for a folder
-browser of the open drive ([picker](../../frontend/src/ui/modals/ImportDestinationPicker.svelte)).
+browser ([picker](../../frontend/src/ui/modals/ImportDestinationPicker.svelte)):
+
+- **New folder** creates a folder where you are browsing (`CreateFolderForDrive`)
+  and opens it.
+- **Recent** lists the last five folders imports went to in that drive
+  ([history](../../frontend/src/modules/import-destination.ts), local storage,
+  validated on read, at most 50 drives). *Start at the last folder used* opens
+  the picker there instead of at the open folder.
+- **Drive** opens another of your drives (`switchActiveChannel`) and keeps the
+  review: rows, media and Archive selections and results stay; links still
+  being checked are checked again for the new drive. Imports run only on the
+  active drive (`expectedChannelID`), so the switch is refused while an upload
+  is running. The review session follows the switch, so later drops in the new
+  drive join it.
+
 The confirmed folder becomes the parent for every queued item, and Archive
-folder trees are created under it. The picker does not cross drives: the
-backend imports only into the active drive (`expectedChannelID`), so another
-drive means cancelling and switching first. With the option on, a reviewed drop
-from a different folder of the same drive joins the open review instead of
-being rejected. Immediate-mode drops keep importing into the open folder.
+folder trees are created under it. With the option on, a reviewed drop from a
+different folder of the same drive joins the open review instead of being
+rejected. Immediate-mode drops keep importing into the open folder.
+
+**Before queueing**, the review lists the destination folder and flags rows
+whose name (ignoring case) and size match a file already there: direct links
+with a known size, chosen media variants, staged browser files, and Archive
+files that land directly in the destination (files in a new import folder
+cannot collide). The user can skip them, import anyway or go back. If the
+listing fails, the import is queued as before.
+
+**Retry.** When a URL / Archive batch finishes with failed or cancelled links,
+Activity offers **Retry failed links**. It queues only those links again, into
+the same drive and folder, and reuses the folders the first attempt created,
+so a retry never makes `name (2)` copies. Browser-staged bytes were consumed
+by the first attempt and are not retried. At most 20 batches keep an offer;
+they are dropped when the dashboard closes.
+
+**Adding links.** *Load links from file…* reads a `.txt`/`.csv` list (up to
+1 MB) and adds the http(s) links it finds; separators, quotes and trailing
+sentence punctuation are dropped. On the desktop, links found on the clipboard
+when the dialog opens are offered ("Link on the clipboard: … Add"); nothing
+is fetched until the user adds them. Phones and browser previews do not read
+the clipboard. Links already in the review are not added twice.
 
 ### URL import review and preflight
 
@@ -252,7 +285,10 @@ characters or encoded separators (`%2F`, `%5C`, `%2E`) is rejected as invalid.
   listed but cannot be selected. The destination is the review's **Save to**
   folder (see below), shown in the picker;
   imports create one folder named after the item by default and keep the
-  folder structure, or flatten with deterministic `(2)` renames.
+  folder structure, or flatten with deterministic `(2)` renames. A filter box
+  narrows the tree by name or glob (`*.mp4 *.mkv`, `chapter 1`); folders open
+  while it is active, and **Select matches** / **Clear matches** act on the
+  matching files only.
 - **Queue.** Each selected file is one queued URL item (up to 1000 per review;
   `BeginURLImportBatchFor` gives such batches 1000 items and 64 GiB, while the
   per-file cap and cache headroom still apply). Destination folders are created
