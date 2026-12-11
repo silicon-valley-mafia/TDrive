@@ -16,9 +16,6 @@ import (
 // user ticks which ones to add. Each ticked video then becomes an ordinary
 // YouTube row with its own format choice.
 
-// URLImportPreflightPlaylist marks a playlist or channel listing.
-const URLImportPreflightPlaylist URLImportPreflightState = "playlist"
-
 const (
 	urlPlaylistMaxEntries = 50
 	urlPlaylistMaxTitle   = 300

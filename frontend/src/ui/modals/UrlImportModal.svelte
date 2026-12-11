@@ -732,7 +732,7 @@
                 </div>
                 <label class="url-import-filter-size">
                     <span>{$desktopCopy('Largest file')}</span>
-                    <select class="url-import-variant" id="url-import-filter-size" value={String(filter.maxBytes)} onchange={(event) => { filter = { ...filter, maxBytes: Number(event.currentTarget.value) || 0 }; }}>
+                    <select class="url-import-select" id="url-import-filter-size" value={String(filter.maxBytes)} onchange={(event) => { filter = { ...filter, maxBytes: Number(event.currentTarget.value) || 0 }; }}>
                         {#each FILTER_SIZES as size (size)}
                             <option value={String(size)}>{size ? formatBytes(size, $desktopLocale) : $desktopCopy('Any size')}</option>
                         {/each}
@@ -956,10 +956,12 @@
     .url-import-media-pick { display: flex; align-items: center; gap: var(--space-1); min-width: 0; flex: 1 1 12rem; color: var(--color-text); font-size: var(--type-xs); font-weight: normal; }
     .url-import-media-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .url-import-media-kind { flex: none; color: var(--color-text-muted); }
-    .url-import-variant {
+    .url-import-variant,
+    .url-import-select {
         max-width: 100%; border: 1px solid var(--color-border); border-radius: var(--radius-sm);
         padding: 2px var(--space-1); background: var(--color-surface-1); color: var(--color-text); font: inherit;
     }
+    .url-import-select:focus-visible,
     .url-import-variant:focus-visible { outline: none; box-shadow: var(--focus-ring); }
     .url-import-name-line { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
     .url-import-rename-btn { flex: none; border: 0; padding: 0 var(--space-1); background: transparent; color: var(--color-accent, var(--color-text-soft)); font-size: var(--type-xs); cursor: pointer; }
