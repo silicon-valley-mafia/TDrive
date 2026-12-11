@@ -87,6 +87,31 @@ test('Storage settings show the active cache location and handle changes', async
     await expect.poll(() => mock.calls('OpenCacheLocation')).toHaveLength(1);
 });
 
+test('Storage settings show cache usage, clear thumbnails and test the folder', async ({ page }) => {
+    const mock = await bootTDrive(page, {
+        GetMemoryLimit: resolves({
+            preference: { mode: 'auto', custom_mib: 0 },
+            physical_mib: 8192,
+            effective_mib: 819,
+            max_mib: 1228,
+            minimum_custom_mib: 128,
+            mobile: false,
+            ram_known: true,
+            reason: 'Auto: 819 MiB of 8192 MiB physical RAM',
+        }),
+    });
+    const settings = await openSettingsSection(page, 'Storage');
+    await expect(settings.locator('#settings-cache-usage-total')).toContainText('50 MB used');
+    const thumbnails = settings.locator('[data-category="thumbnails"]');
+    await expect(thumbnails).toContainText('Thumbnails');
+    await thumbnails.getByRole('button', { name: 'Clear' }).click();
+    await expect.poll(async () => (await mock.calls('ClearCache')).map((call) => call.args)).toEqual([['thumbnails']]);
+    await expect(settings.locator('#settings-cache-storage-status')).toContainText('Cleared 50 MB');
+
+    await settings.locator('#settings-cache-health-run').click();
+    await expect(settings.locator('#settings-cache-health')).toContainText('Write 500 MB/s, read 1200 MB/s');
+});
+
 test('choosing a theme for the other mode keeps the current one on screen', async ({ page }) => {
     await bootTDrive(page);
     const settings = await openSettingsSection(page, 'Appearance');
