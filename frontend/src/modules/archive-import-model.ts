@@ -156,6 +156,15 @@ export function addArchiveSource(selection: ArchiveSelection, source: ArchiveSou
     return { ...selection, sources: [...selection.sources, source], selected };
 }
 
+/** Ticks or unticks a collection member; unticking drops its listed files. */
+export function toggleArchiveMember(selection: ArchiveSelection, identifier: string, on: boolean): ArchiveSelection {
+    const chosen = new Set(selection.chosenMembers);
+    if (on) chosen.add(identifier);
+    else chosen.delete(identifier);
+    const next = { ...selection, chosenMembers: chosen };
+    return on ? next : removeArchiveSource(next, identifier);
+}
+
 export function removeArchiveSource(selection: ArchiveSelection, identifier: string): ArchiveSelection {
     const prefix = `${identifier}\u0000`;
     return {

@@ -13,8 +13,8 @@
         buildArchiveTree,
         isAuxiliaryEntry,
         isImportableEntry,
-        removeArchiveSource,
         setArchiveKeys,
+        toggleArchiveMember,
         visibleArchiveKeys,
         type ArchiveSelection,
         type ArchiveTreeNode,
@@ -78,11 +78,7 @@
     }
 
     function toggleMember(identifier: string, on: boolean): void {
-        const chosen = new Set(selection.chosenMembers);
-        if (on) chosen.add(identifier); else chosen.delete(identifier);
-        let next: ArchiveSelection = { ...selection, chosenMembers: chosen };
-        if (!on) next = removeArchiveSource(next, identifier);
-        onChange(next);
+        onChange(toggleArchiveMember(selection, identifier, on));
     }
 
     async function loadChosenMembers(): Promise<void> {
