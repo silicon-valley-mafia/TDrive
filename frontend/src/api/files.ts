@@ -40,7 +40,14 @@ import {
 } from "../../bindings/TDrive/internal/app/encryptionservice";
 import type { FileMetaData, Folder, SearchResult } from "../../bindings/TDrive/backend/models";
 import type { TDriveFile } from "../../bindings/TDrive/internal/app/models";
-import type { URLImportPreflightResult, URLImportPreflightState } from "../modules/url-import-model";
+import type {
+    URLImportMedia,
+    URLImportMediaKind,
+    URLImportOwner,
+    URLImportPreflightResult,
+    URLImportPreflightState,
+    URLImportVariant,
+} from "../modules/url-import-model";
 import type {
     DownloadResult,
     EncryptionStatusView,
@@ -127,6 +134,21 @@ const endURLImportPreflightBinding = (): EndURLImportPreflightBinding => {
     const binding = Reflect.get(appBindingNamespace, "EndURLImportPreflight");
     if (typeof binding !== "function") throw new Error("URL import preflight is unavailable in this application build.");
     return binding as EndURLImportPreflightBinding;
+};
+type ImportURLMediaBinding = (
+    pageURL: string,
+    mediaID: string,
+    variantID: string,
+    parentID: string,
+    encrypt: boolean,
+    expectedChannelID: number,
+    batchID: string
+) => ReturnType<typeof rawRetryUploadToDriveFs>;
+type URLImportToolsBinding = () => Promise<unknown>;
+const importURLMediaBinding = (): ImportURLMediaBinding => {
+    const binding = Reflect.get(appBindingNamespace, "ImportURLMediaToDriveFS");
+    if (typeof binding !== "function") throw new Error("Platform media import is unavailable in this application build.");
+    return binding as ImportURLMediaBinding;
 };
 const rawBeginURLImportBatch = Reflect.get(
     appBindingNamespace,
@@ -394,7 +416,71 @@ const URL_IMPORT_PREFLIGHT_STATES = new Set<URLImportPreflightState>([
     "inaccessible",
     "too-large",
     "unknown-size",
+    "platform",
+    "tool-missing",
+    "unavailable",
 ]);
+
+const URL_IMPORT_MEDIA_KINDS = new Set<URLImportMediaKind>(["video", "image", "audio"]);
+const URL_IMPORT_OWNERS = new Set<URLImportOwner>(["go-http", "aria2c", "yt-dlp"]);
+// Mirrors the backend caps so a malformed reply cannot flood the dialog.
+const MAX_URL_IMPORT_MEDIA = 20;
+const MAX_URL_IMPORT_VARIANTS = 12;
+const MAX_URL_IMPORT_TEXT = 300;
+
+function boundedText(value: unknown): string {
+    return typeof value === "string" ? value.slice(0, MAX_URL_IMPORT_TEXT) : "";
+}
+
+function finiteNumber(value: unknown, fallback = 0): number {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : fallback;
+}
+
+function normalizeURLImportVariant(value: unknown): URLImportVariant | null {
+    const variant = asRecord(value);
+    const id = boundedText(variant.id);
+    const owner = String(variant.owner ?? "") as URLImportOwner;
+    if (!id || !URL_IMPORT_OWNERS.has(owner)) return null;
+    const size = finiteNumber(variant.size, -1);
+    return {
+        id,
+        label: boundedText(variant.label) || id,
+        container: boundedText(variant.container),
+        width: Math.max(0, finiteNumber(variant.width)),
+        height: Math.max(0, finiteNumber(variant.height)),
+        size: size >= 0 && Number.isSafeInteger(size) ? size : -1,
+        bitrate: Math.max(0, finiteNumber(variant.bitrate)),
+        audioOnly: variant.audio_only === true,
+        requiresProcessing: variant.requires_processing === true,
+        available: variant.available === true,
+        owner,
+    };
+}
+
+function normalizeURLImportMedia(value: unknown): URLImportMedia | null {
+    const media = asRecord(value);
+    const id = boundedText(media.id);
+    const kind = String(media.kind ?? "") as URLImportMediaKind;
+    if (!id || !URL_IMPORT_MEDIA_KINDS.has(kind) || !Array.isArray(media.variants)) return null;
+    const variants = media.variants
+        .slice(0, MAX_URL_IMPORT_VARIANTS)
+        .map(normalizeURLImportVariant)
+        .filter((variant): variant is URLImportVariant => variant !== null);
+    if (!variants.length) return null;
+    const defaultVariant = boundedText(media.default_variant);
+    return {
+        id,
+        kind,
+        title: boundedText(media.title),
+        name: boundedText(media.name),
+        durationSeconds: Math.max(0, finiteNumber(media.duration_seconds)),
+        width: Math.max(0, finiteNumber(media.width)),
+        height: Math.max(0, finiteNumber(media.height)),
+        variants,
+        defaultVariant: variants.some((variant) => variant.id === defaultVariant) ? defaultVariant : variants[0].id,
+    };
+}
 
 export async function resolveURLImports(
     rawURLs: string[],
@@ -414,14 +500,73 @@ export async function resolveURLImports(
             || (size !== -1 && (!Number.isSafeInteger(size) || size < 0))) {
             throw new Error("The backend returned an invalid URL preflight result.");
         }
-        return {
+        const normalized: URLImportPreflightResult = {
             url: rawURLs[index],
             name: String(result.name ?? ""),
             content_type: String(result.content_type ?? ""),
             size,
             state,
         };
+        const platform = boundedText(result.platform);
+        if (platform) normalized.platform = platform;
+        const message = boundedText(result.message);
+        if (message) normalized.message = message;
+        if (state === "platform") {
+            const media = Array.isArray(result.media)
+                ? result.media.slice(0, MAX_URL_IMPORT_MEDIA)
+                    .map(normalizeURLImportMedia)
+                    .filter((item): item is URLImportMedia => item !== null)
+                : [];
+            if (!media.length) {
+                // A platform page without usable media cannot be queued.
+                return { ...normalized, state: "unavailable" as const, message: message || "No downloadable media was found." };
+            }
+            normalized.media = media;
+        }
+        return normalized;
     });
+}
+
+export interface URLImportToolStatus {
+    name: string;
+    available: boolean;
+    version: string;
+    purpose: string;
+}
+
+/**
+ * Reports the optional helper tools (yt-dlp, aria2c, FFmpeg) the backend can
+ * use. Older builds without the binding report an empty list.
+ */
+export async function urlImportTools(): Promise<URLImportToolStatus[]> {
+    const binding = Reflect.get(appBindingNamespace, "URLImportTools");
+    if (typeof binding !== "function") return [];
+    const raw = await invokeBackend(binding as URLImportToolsBinding);
+    if (!Array.isArray(raw)) return [];
+    return raw.map((value) => {
+        const tool = asRecord(value);
+        return {
+            name: boundedText(tool.name),
+            available: tool.available === true,
+            version: boundedText(tool.version),
+            purpose: boundedText(tool.purpose),
+        };
+    }).filter((tool) => tool.name !== "");
+}
+
+export async function importURLMediaToDriveFs(
+    pageURL: string,
+    mediaID: string,
+    variantID: string,
+    parentId: string,
+    encrypt: boolean,
+    expectedChannelId: number,
+    batchID: string,
+): Promise<UploadResult> {
+    return normalizeUploadResult(
+        await invokeBackend(importURLMediaBinding(), pageURL, mediaID, variantID, parentId, encrypt, expectedChannelId, batchID),
+        1,
+    );
 }
 
 export async function beginURLImportBatch(): Promise<string> {

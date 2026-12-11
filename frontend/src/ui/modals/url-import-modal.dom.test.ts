@@ -336,3 +336,133 @@ describe('mixed URL import review modal', () => {
         expect(onConfirm).not.toHaveBeenCalled();
     });
 });
+
+function platformVariant(id: string, label: string, extra: Record<string, unknown> = {}) {
+    return {
+        id, label, container: 'mp4', width: 1280, height: 720, size: -1, bitrate: 0,
+        audioOnly: false, requiresProcessing: false, available: true, owner: 'yt-dlp', ...extra,
+    };
+}
+
+function queueButton(): HTMLButtonElement | undefined {
+    return [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Queue'));
+}
+
+describe('platform media selection', () => {
+    const postURL = 'https://x.com/tdrive/status/1866500000000000000';
+    const platformResult = {
+        url: postURL,
+        name: '',
+        content_type: '',
+        size: -1,
+        state: 'platform',
+        platform: 'x',
+        media: [
+            {
+                id: 'x-111', kind: 'video', title: 'clip', name: 'tdrive-1866500000000000000-1.mp4',
+                durationSeconds: 12, width: 720, height: 898, defaultVariant: 'mp4-high',
+                variants: [
+                    platformVariant('mp4-high', '898p MP4', { owner: 'go-http' }),
+                    platformVariant('mp4-low', '398p MP4', { owner: 'go-http' }),
+                ],
+            },
+            {
+                id: 'x-222', kind: 'image', title: 'photo', name: 'tdrive-1866500000000000000-2.jpg',
+                durationSeconds: 0, width: 1200, height: 800, defaultVariant: 'orig',
+                variants: [platformVariant('orig', 'Original JPG', { owner: 'go-http', container: 'jpg' })],
+            },
+        ],
+    };
+
+    it('lists every media item and queues one item per selected media with its chosen variant', async () => {
+        apiMocks.resolveURLImports.mockResolvedValueOnce([platformResult]);
+        urlImportModal.open({
+            destination: 'Personal', personal: false, preflightID: 'test-preflight', expectedChannelID: 1,
+            items: [{ id: 'post', url: postURL, displayName: 'status' }],
+        });
+        await settle();
+        await vi.waitFor(() => expect(host.querySelector('[data-state="platform"]')?.textContent).toContain('Choose media'));
+        await vi.waitFor(() => expect(host.querySelectorAll('.url-import-media-row')).toHaveLength(2));
+        expect(host.textContent).toContain('tdrive-1866500000000000000-1.mp4');
+        expect(host.textContent).toContain('tdrive-1866500000000000000-2.jpg');
+        expect(queueButton()?.textContent).toContain('(2)');
+
+        const select = host.querySelector<HTMLSelectElement>('.url-import-variant');
+        expect(select?.value).toBe('mp4-high');
+        select!.value = 'mp4-low';
+        select!.dispatchEvent(new Event('change', { bubbles: true }));
+        const photo = host.querySelector<HTMLInputElement>('[data-media-id="x-222"] input[type="checkbox"]');
+        photo!.click();
+        await settle();
+        expect(queueButton()?.textContent).toContain('(1)');
+
+        queueButton()?.click();
+        expect(onConfirm).toHaveBeenCalledWith([{
+            id: 'post:x-111',
+            url: postURL,
+            displayName: 'tdrive-1866500000000000000-1.mp4',
+            mediaID: 'x-111',
+            variantID: 'mp4-low',
+        }]);
+    });
+
+    it('blocks Queue when every media item of a platform URL is deselected', async () => {
+        apiMocks.resolveURLImports.mockResolvedValueOnce([platformResult]);
+        urlImportModal.open({
+            destination: 'Personal', personal: false, preflightID: 'test-preflight', expectedChannelID: 1,
+            items: [{ id: 'post', url: postURL, displayName: 'status' }],
+        });
+        await settle();
+        await vi.waitFor(() => expect(host.querySelectorAll('.url-import-media-row')).toHaveLength(2));
+        for (const box of host.querySelectorAll<HTMLInputElement>('.url-import-media-row input[type="checkbox"]')) box.click();
+        await settle();
+        expect(queueButton()?.disabled).toBe(true);
+    });
+
+    it('disables merged formats that need FFmpeg and defaults to an available one', async () => {
+        apiMocks.resolveURLImports.mockResolvedValueOnce([{
+            ...platformResult,
+            platform: 'youtube',
+            url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+            media: [{
+                id: 'yt-dQw4w9WgXcQ', kind: 'video', title: 'A video', name: 'A video',
+                durationSeconds: 212, width: 1920, height: 1080, defaultVariant: 'f-137_140',
+                variants: [
+                    platformVariant('f-137_140', '1080p MP4', { requiresProcessing: true, available: false }),
+                    platformVariant('f-18', '360p MP4'),
+                    platformVariant('f-140', 'Audio only · M4A', { audioOnly: true, container: 'm4a' }),
+                ],
+            }],
+        }]);
+        urlImportModal.open({
+            destination: 'Personal', personal: false, preflightID: 'test-preflight', expectedChannelID: 1,
+            items: [{ id: 'yt', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', displayName: 'watch' }],
+        });
+        await settle();
+        await vi.waitFor(() => expect(host.querySelector('.url-import-variant')).not.toBeNull());
+        const options = [...host.querySelectorAll<HTMLOptionElement>('.url-import-variant option')];
+        expect(options[0].disabled).toBe(true);
+        expect(options[0].textContent).toContain('needs FFmpeg');
+        expect(host.querySelector<HTMLSelectElement>('.url-import-variant')?.value).toBe('f-18');
+        queueButton()?.click();
+        expect(onConfirm).toHaveBeenCalledWith([expect.objectContaining({ mediaID: 'yt-dQw4w9WgXcQ', variantID: 'f-18' })]);
+    });
+
+    it('explains missing helper tools and unavailable posts and keeps them out of the queue', async () => {
+        const items = [
+            { id: 'yt', url: 'https://youtu.be/dQw4w9WgXcQ', displayName: 'dQw4w9WgXcQ' },
+            { id: 'gone', url: 'https://x.com/a/status/123456789', displayName: '123456789' },
+        ];
+        apiMocks.resolveURLImports.mockResolvedValueOnce([
+            { url: items[0].url, name: '', content_type: '', size: -1, state: 'tool-missing', platform: 'youtube', message: 'Install yt-dlp to import YouTube videos.' },
+            { url: items[1].url, name: '', content_type: '', size: -1, state: 'unavailable', platform: 'x', message: 'This post is private or deleted.' },
+        ]);
+        urlImportModal.open({ destination: 'Personal', personal: false, preflightID: 'test-preflight', expectedChannelID: 1, items });
+        await settle();
+        await vi.waitFor(() => expect(host.querySelector('[data-state="tool-missing"]')?.textContent).toContain('Helper tool required'));
+        await vi.waitFor(() => expect(host.querySelector('[data-state="unavailable"]')?.textContent).toContain('Media unavailable'));
+        expect(host.textContent).toContain('Install yt-dlp to import YouTube videos.');
+        expect(host.textContent).toContain('This post is private or deleted.');
+        expect(queueButton()?.disabled).toBe(true);
+    });
+});

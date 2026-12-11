@@ -7,7 +7,18 @@
     import { removeURLImportReviewItem } from '../../modules/modals/url-import';
     import { resolveURLImports } from '../../api/files';
     import { formatBytes } from '../../utils';
-    import { MAX_URL_IMPORT_ITEMS, parseURLImportList, type URLImportReviewItem, type URLImportPreflightResult, type URLImportPreflightState } from '../../modules/url-import-model';
+    import {
+        MAX_URL_IMPORT_ITEMS,
+        defaultMediaChoice,
+        expandPlatformItem,
+        parseURLImportList,
+        type URLImportMedia,
+        type URLImportMediaChoice,
+        type URLImportReviewItem,
+        type URLImportPreflightResult,
+        type URLImportPreflightState,
+        type URLImportVariant,
+    } from '../../modules/url-import-model';
 
     interface Props {
         onCancel: () => void;
@@ -18,6 +29,8 @@
     let value = $state('');
     let preflightResults = $state<Record<string, URLImportPreflightResult>>({});
     let preflightPending = $state<Record<string, boolean>>({});
+    // Platform URLs: per-URL, per-media selection and chosen variant.
+    let mediaChoices = $state<Record<string, Record<string, URLImportMediaChoice>>>({});
     const requestedURLs = new SvelteSet<string>();
     let activePreflightID: string | null = null;
     let preflightGeneration = 0;
@@ -67,16 +80,44 @@
             case 'unsafe': return 'Blocked for safety';
             case 'inaccessible': return 'Could not access URL';
             case 'too-large': return 'File is too large';
+            case 'platform': return 'Choose media';
+            case 'tool-missing': return 'Helper tool required';
+            case 'unavailable': return 'Media unavailable';
             default: return 'Could not access URL';
         }
     }
 
+    function choiceFor(url: string, media: URLImportMedia): URLImportMediaChoice {
+        return mediaChoices[url]?.[media.id] ?? defaultMediaChoice(media);
+    }
+
+    function setChoice(url: string, media: URLImportMedia, update: Partial<URLImportMediaChoice>): void {
+        const current = choiceFor(url, media);
+        mediaChoices = {
+            ...mediaChoices,
+            [url]: { ...(mediaChoices[url] ?? {}), [media.id]: { ...current, ...update } },
+        };
+    }
+
+    function variantLabel(variant: URLImportVariant): string {
+        let label = variant.label;
+        if (variant.size >= 0) label += ` · ${formatBytes(variant.size, $desktopLocale)}`;
+        if (!variant.available) label += ` · ${$desktopCopy('needs FFmpeg')}`;
+        return label;
+    }
+
+    function expandItem(item: URLImportReviewItem): URLImportReviewItem[] {
+        if (!('url' in item)) return [item];
+        const preflight = preflightResults[item.url];
+        if (preflight?.state === 'platform' && preflight.media) {
+            return expandPlatformItem(item, preflight.media, mediaChoices[item.url]);
+        }
+        const safeName = preflight?.name;
+        return [safeName ? { ...item, displayName: safeName } : item];
+    }
+
     function confirmedItems(): URLImportReviewItem[] {
-        return reviewItems.map((item) => {
-            if (!('url' in item)) return item;
-            const safeName = preflightResults[item.url]?.name;
-            return safeName ? { ...item, displayName: safeName } : item;
-        });
+        return reviewItems.flatMap(expandItem);
     }
 
     // The dashboard can unmount while a review is open (for example, a drive
@@ -89,14 +130,20 @@
     });
     const parsed = $derived(parseURLImportList(value));
     const reviewItems = $derived([...( $view.payload?.items ?? []), ...parsed.items]);
+    // Platform URLs expand to one queued item per selected media item, so the
+    // queue count can differ from the number of reviewed rows.
+    const queuedCount = $derived(confirmedItems().length);
     const ready = $derived(
         reviewItems.length > 0
         && reviewItems.length <= MAX_URL_IMPORT_ITEMS
+        && queuedCount > 0
+        && queuedCount <= MAX_URL_IMPORT_ITEMS
         && !parsed.exceededLimit
         && !parsed.inputTooLarge
         && reviewItems.every((item) => {
             if (!('url' in item)) return true;
             const state = preflightResults[item.url]?.state;
+            if (state === 'platform') return expandItem(item).length > 0;
             return state === 'valid' || state === 'unknown-size';
         }),
     );
@@ -112,6 +159,7 @@
                 requestedURLs.clear();
                 preflightResults = {};
                 preflightPending = {};
+                mediaChoices = {};
             }
             return;
         }
@@ -124,6 +172,7 @@
             requestedURLs.clear();
             preflightResults = {};
             preflightPending = {};
+            mediaChoices = {};
         }
 
         const newURLs: string[] = [];
@@ -178,6 +227,7 @@
         <p id="url-import-help" class="url-import-help">
             {$desktopCopy('Up to 20 direct HTTP or HTTPS file links. Private-network addresses and redirects to them are blocked.')}
             {$desktopCopy('File name, type and size are checked before you queue.')}
+            {$desktopCopy('X and YouTube post links list their media so you can pick items and formats; YouTube needs yt-dlp installed.')}
         </p>
         {#if parsed.inputTooLarge}
             <p class="url-import-error" role="alert">{$desktopCopy('The pasted URL list exceeds the text limit.')}</p>
@@ -193,7 +243,7 @@
         {#if parsed.duplicates > 0}
             <p class="url-import-help">{$desktopCopy('Duplicate URLs are removed from this list.')}</p>
         {/if}
-        {#if parsed.exceededLimit || reviewItems.length > MAX_URL_IMPORT_ITEMS}
+        {#if parsed.exceededLimit || reviewItems.length > MAX_URL_IMPORT_ITEMS || queuedCount > MAX_URL_IMPORT_ITEMS}
             <p class="url-import-error" role="alert">{$desktopCopy('The import list is limited to 20 URLs.')}</p>
         {/if}
         {#if reviewItems.length > 0}
@@ -211,13 +261,59 @@
                                     <span class="url-import-status" data-state={preflight?.state ?? (pending ? 'checking' : 'waiting')} aria-live="polite">
                                         {$desktopCopy(statusLabel(preflight?.state, pending))}
                                     </span>
-                                    {#if preflight}
+                                    {#if preflight && preflight.state === 'platform'}
+                                        <span class="url-import-metadata">
+                                            {preflight.platform === 'x' ? 'X' : preflight.platform === 'youtube' ? 'YouTube' : $desktopCopy('Web page')}
+                                            · {$desktopCopy('{count} media', { count: preflight.media?.length ?? 0 })}
+                                        </span>
+                                    {:else if preflight && (preflight.state === 'tool-missing' || preflight.state === 'unavailable')}
+                                        {#if preflight.message}
+                                            <span class="url-import-metadata url-import-message">{preflight.message}</span>
+                                        {/if}
+                                    {:else if preflight}
                                         <span class="url-import-metadata">
                                             {preflight.content_type || $desktopCopy('Type unknown')}
                                             · {preflight.size >= 0 ? formatBytes(preflight.size, $desktopLocale) : $desktopCopy('Size unknown')}
                                         </span>
                                     {/if}
                                 </div>
+                                {#if preflight?.state === 'platform' && preflight.media}
+                                    <ul class="url-import-media" aria-label={$desktopCopy('Media in {name}', { name: displayName })}>
+                                        {#each preflight.media as media (media.id)}
+                                            {@const choice = choiceFor(item.url, media)}
+                                            {@const selectable = media.variants.some((variant) => variant.available)}
+                                            <li class="url-import-media-row" data-media-id={media.id}>
+                                                <label class="url-import-media-pick">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={choice.selected && selectable}
+                                                        disabled={!selectable}
+                                                        onchange={(event) => setChoice(item.url, media, { selected: event.currentTarget.checked })}
+                                                    />
+                                                    <span class="url-import-media-name" title={media.title || media.name}>
+                                                        {media.name || media.title || media.id}
+                                                    </span>
+                                                    <span class="url-import-media-kind">{$desktopCopy(media.kind === 'image' ? 'Image' : media.kind === 'audio' ? 'Audio' : 'Video')}</span>
+                                                </label>
+                                                {#if media.variants.length > 1}
+                                                    <select
+                                                        class="url-import-variant"
+                                                        aria-label={$desktopCopy('Format for {name}', { name: media.name || media.id })}
+                                                        value={choice.variantID}
+                                                        disabled={!choice.selected || !selectable}
+                                                        onchange={(event) => setChoice(item.url, media, { variantID: event.currentTarget.value })}
+                                                    >
+                                                        {#each media.variants as variant (variant.id)}
+                                                            <option value={variant.id} disabled={!variant.available}>{variantLabel(variant)}</option>
+                                                        {/each}
+                                                    </select>
+                                                {:else}
+                                                    <span class="url-import-metadata">{variantLabel(media.variants[0])}</span>
+                                                {/if}
+                                            </li>
+                                        {/each}
+                                    </ul>
+                                {/if}
                             {/if}
                         </div>
                         <button type="button" class="remove-item" aria-label={('url' in item ? $desktopCopy('Remove URL') : $desktopCopy('Remove')) + ' ' + displayName} onclick={() => removeItem(item.id)}>
@@ -231,7 +327,7 @@
     {#snippet actions()}
         <button class="secondary-btn" type="button" onclick={onCancel}>{$desktopCopy('Cancel')}</button>
         <button class="primary-btn" type="button" disabled={!ready} onclick={() => onConfirm(confirmedItems())}>
-            {$desktopCopy('Queue') } ({reviewItems.length})
+            {$desktopCopy('Queue') } ({queuedCount})
         </button>
     {/snippet}
 </ModalShell>
@@ -258,6 +354,17 @@
     .url-import-status { color: var(--color-text-muted); }
     .url-import-status[data-state="unsafe"], .url-import-status[data-state="too-large"], .url-import-status[data-state="invalid"], .url-import-status[data-state="unsupported-scheme"], .url-import-status[data-state="inaccessible"] { color: var(--color-danger); }
     .url-import-metadata { color: var(--color-text-muted); overflow-wrap: anywhere; }
+    .url-import-status[data-state="tool-missing"], .url-import-status[data-state="unavailable"] { color: var(--color-danger); }
+    .url-import-media { display: grid; gap: var(--space-1); margin: var(--space-1) 0 0; padding: 0; list-style: none; }
+    .url-import-media-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--type-xs); }
+    .url-import-media-pick { display: flex; align-items: center; gap: var(--space-1); min-width: 0; flex: 1 1 12rem; color: var(--color-text); font-size: var(--type-xs); font-weight: normal; }
+    .url-import-media-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .url-import-media-kind { flex: none; color: var(--color-text-muted); }
+    .url-import-variant {
+        max-width: 100%; border: 1px solid var(--color-border); border-radius: var(--radius-sm);
+        padding: 2px var(--space-1); background: var(--color-surface-1); color: var(--color-text); font: inherit;
+    }
+    .url-import-variant:focus-visible { outline: none; box-shadow: var(--focus-ring); }
     .remove-item { flex: none; border: 0; padding: var(--space-1) var(--space-2); background: transparent; color: var(--color-text-muted); cursor: pointer; }
     @media (prefers-reduced-motion: reduce) { textarea { transition: none; } }
 </style>

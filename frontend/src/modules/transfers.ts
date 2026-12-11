@@ -7,7 +7,7 @@
 
 import { invalidateFolderIndex, state, setTransferDirectionActive, type DownloadQueueItem, type UploadTransfer } from '../state';
 import { cancelUpload, createFolderForDrive, downloadFile, downloadFolder, endURLImportBatch, beginURLImportBatch, flushRuntimeEvents, isAndroidPlatform, isMobilePlatform, onRuntimeEvent, planImport, pauseUploads, resumeUploads, selectFiles, selectFolder, retryUploadToDriveFs, importURLToDriveFs, retryImportedFilesForDrive, importPathsForDrive, releaseUploadSources, type RuntimeEventMap, type RuntimeUnsubscribe } from '../api';
-import { beginURLImportPreflight, endURLImportPreflight } from '../api/files';
+import { beginURLImportPreflight, endURLImportPreflight, importURLMediaToDriveFs } from '../api/files';
 import { canSaveToDownloads, saveToDownloads } from './android-downloads';
 import { rememberDownloadSharePath } from '../ui/mobile/mobile-shell-store';
 import { get } from 'svelte/store';
@@ -744,7 +744,16 @@ interface BrowserImportItem {
         progress: (received: number, total: number) => void,
     ) => Promise<BrowserUploadResult>;
     subscribeProgress?: (progress: (received: number, total: number) => void) => RuntimeUnsubscribe;
+    subscribeStage?: (stage: (stage: string) => void) => RuntimeUnsubscribe;
 }
+
+// Activity labels for backend URL acquisition stages. "uploading" is reported
+// by the regular upload_start handler, so it has no label here.
+const URL_IMPORT_STAGE_LABELS: Readonly<Record<string, string>> = {
+    resolving: 'Resolving',
+    acquiring: 'Downloading',
+    processing: 'Processing',
+};
 
 interface BrowserImportReviewSession {
     parentID: string;
@@ -779,7 +788,12 @@ function browserReviewItemToUpload(item: URLImportReviewItem): BrowserImportItem
             subscribeProgress: (progress) => onRuntimeEvent('url_import_progress', (received, total) => {
                 progress(Math.max(0, Number(received) || 0), Math.max(0, Number(total) || 0));
             }),
-            upload: (parent, encrypt, driveId, batchID) => importURLToDriveFs(item.url, parent, encrypt, driveId, batchID),
+            subscribeStage: (stage) => onRuntimeEvent('url_import_stage', (value) => {
+                stage(String(value ?? ''));
+            }),
+            upload: (parent, encrypt, driveId, batchID) => (item.mediaID
+                ? importURLMediaToDriveFs(item.url, item.mediaID, item.variantID || 'best', parent, encrypt, driveId, batchID)
+                : importURLToDriveFs(item.url, parent, encrypt, driveId, batchID)),
         };
     }
 
@@ -937,6 +951,18 @@ async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, 
             run.activeIndex = index;
             run.activeBytes = 0;
             run.itemProgress = 0;
+            let stageLabel = 'Staging';
+            const onStage = (stage: string) => {
+                const label = URL_IMPORT_STAGE_LABELS[stage];
+                if (!label || run.activeIndex !== index) return;
+                stageLabel = label;
+                updateUploadActivityFile(activityId, index, {
+                    status: 'active',
+                    // FFmpeg processing follows a complete acquisition.
+                    ...(stage === 'processing' ? { progress: 49 } : {}),
+                    message: desktopText(label),
+                });
+            };
             const onProgress = (received: number, total: number) => {
                 const bytes = Math.max(0, Number(received) || 0);
                 const full = Math.max(0, Number(total) || 0);
@@ -947,13 +973,15 @@ async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, 
                     status: 'active',
                     size: full || undefined,
                     progress: Math.min(49, percent / 2),
-                    message: desktopText('Staging'),
+                    message: desktopText(stageLabel),
                 });
                 updateURLImportAggregateProgress(run);
             };
             let offProgress: RuntimeUnsubscribe | undefined;
+            let offStage: RuntimeUnsubscribe | undefined;
             try {
                 offProgress = item.subscribeProgress?.(onProgress);
+                offStage = item.subscribeStage?.(onStage);
                 const result = await withEventsDelivered(item.upload(parentID, encrypt, driveId, batchID, onProgress));
                 if (generation !== transferSurfaceGeneration) return;
 
@@ -1002,6 +1030,7 @@ async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, 
                 // URL events are flushed by withEventsDelivered before this
                 // unsubscribe, so the last acquisition bytes reach Activity.
                 offProgress?.();
+                offStage?.();
                 if (run.activeIndex === index) {
                     run.completedBytes += run.activeBytes;
                     run.activeBytes = 0;

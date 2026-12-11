@@ -9,7 +9,45 @@ export type URLImportPreflightState =
     | 'unsafe'
     | 'inaccessible'
     | 'too-large'
-    | 'unknown-size';
+    | 'unknown-size'
+    | 'platform'
+    | 'tool-missing'
+    | 'unavailable';
+
+/** Who acquires a variant: TDrive's own HTTP client, aria2c or yt-dlp. */
+export type URLImportOwner = 'go-http' | 'aria2c' | 'yt-dlp';
+
+/**
+ * One downloadable rendition of a platform media item. Signed media URLs never
+ * reach the frontend; acquisition re-resolves the page and selects by ID.
+ */
+export interface URLImportVariant {
+    id: string;
+    label: string;
+    container: string;
+    width: number;
+    height: number;
+    size: number;
+    bitrate: number;
+    audioOnly: boolean;
+    requiresProcessing: boolean;
+    available: boolean;
+    owner: URLImportOwner;
+}
+
+export type URLImportMediaKind = 'video' | 'image' | 'audio';
+
+export interface URLImportMedia {
+    id: string;
+    kind: URLImportMediaKind;
+    title: string;
+    name: string;
+    durationSeconds: number;
+    width: number;
+    height: number;
+    variants: URLImportVariant[];
+    defaultVariant: string;
+}
 
 export interface URLImportPreflightResult {
     url: string;
@@ -17,12 +55,59 @@ export interface URLImportPreflightResult {
     content_type: string;
     size: number;
     state: URLImportPreflightState;
+    /** Set for X, YouTube and other resolved platform pages. */
+    platform?: string;
+    media?: URLImportMedia[];
+    /** Human-readable reason for tool-missing and unavailable results. */
+    message?: string;
 }
 
 export interface URLImportItem {
     id: string;
     url: string;
     displayName: string;
+    /** Platform media selection; absent for direct file URLs. */
+    mediaID?: string;
+    variantID?: string;
+}
+
+/** Per-media choice the review dialog keeps for one platform URL. */
+export interface URLImportMediaChoice {
+    selected: boolean;
+    variantID: string;
+}
+
+/** The choice a platform media item starts with: selected, default variant. */
+export function defaultMediaChoice(media: URLImportMedia): URLImportMediaChoice {
+    const preferred = media.variants.find((variant) => variant.id === media.defaultVariant && variant.available)
+        ?? media.variants.find((variant) => variant.available);
+    return { selected: preferred !== undefined, variantID: preferred?.id ?? media.defaultVariant };
+}
+
+/**
+ * Expands one reviewed platform URL into one queued item per selected media
+ * item. Unavailable variants are never queued.
+ */
+export function expandPlatformItem(
+    item: URLImportItem,
+    media: readonly URLImportMedia[],
+    choices: Readonly<Record<string, URLImportMediaChoice>> | undefined,
+): URLImportItem[] {
+    const expanded: URLImportItem[] = [];
+    for (const entry of media) {
+        const choice = choices?.[entry.id] ?? defaultMediaChoice(entry);
+        if (!choice.selected) continue;
+        const variant = entry.variants.find((candidate) => candidate.id === choice.variantID);
+        if (!variant?.available) continue;
+        expanded.push({
+            id: `${item.id}:${entry.id}`,
+            url: item.url,
+            displayName: entry.name || entry.title || item.displayName,
+            mediaID: entry.id,
+            variantID: variant.id,
+        });
+    }
+    return expanded;
 }
 
 export interface BrowserFileReviewStage {
