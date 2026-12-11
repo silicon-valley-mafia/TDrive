@@ -560,6 +560,8 @@ describe('SettingsWindow', () => {
         limit.value = String(512 * 1024 * 1024);
         limit.dispatchEvent(new Event('change', { bubbles: true }));
         await vi.waitFor(() => expect(maintenanceApi.setCacheMaintenance).toHaveBeenCalledWith(expect.objectContaining({ thumbnail_limit_bytes: 512 * 1024 * 1024 })));
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-storage-status')?.textContent).toContain('Cache settings saved.'));
+        await vi.waitFor(() => expect(host?.querySelector<HTMLButtonElement>('#settings-cache-health-run')?.disabled).toBe(false));
 
         host?.querySelector<HTMLButtonElement>('#settings-cache-health-run')?.click();
         await vi.waitFor(() => expect(host?.querySelector('#settings-cache-health')?.textContent).toContain('Write 410 MB/s'));

@@ -281,7 +281,10 @@ func probeRoot(root *os.Root, directory string) CacheHealth {
 		_ = file.Close()
 		_ = root.Remove(name)
 	}()
-	block := bytes.Repeat([]byte("TDrive cache health check \x00\x01\x02\x03"), 1<<15)[:1<<20]
+	block := make([]byte, 1<<20)
+	for index := range block {
+		block[index] = byte(index*31 + 7)
+	}
 	started := time.Now()
 	for written := 0; written < cacheHealthProbeBytes; written += len(block) {
 		if _, err := file.Write(block); err != nil {
