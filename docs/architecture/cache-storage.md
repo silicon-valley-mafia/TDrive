@@ -368,3 +368,9 @@ files only and never starts the daemon; all three support `--json` and appear
 in `tdrive commands --json`. `clear thumbnails` refuses while a TDrive backend
 holds the process lock (the running app keeps a thumbnail index); use Settings
 > Storage instead.
+
+Tests: `backend/datadir/cache_maintenance_test.go`,
+`backend/thumbnail/cache_maintenance_test.go`,
+`internal/app/cache_maintenance_test.go`, `cmd/tdrive/cache_test.go`, the
+Settings DOM tests, and the browser journey in `frontend/e2e/settings.spec.ts`
+(every new binding has a default plan in `wails-mock.ts`).
