@@ -23,10 +23,10 @@ func TestURLDownloaderWindowsLongStagingPathAndReservedNames(t *testing.T) {
 		t.Fatalf("create long staging path: %v", err)
 	}
 	for disposition, want := range map[string]string{
-		`attachment; filename="CON.txt"`:          "_CON.txt",
-		`attachment; filename="lpt1"`:             "_lpt1",
-		`attachment; filename="report.pdf. . "`:   "report.pdf",
-		`attachment; filename="data:stream.bin"`:  "datastream.bin",
+		`attachment; filename="CON.txt"`:             "_CON.txt",
+		`attachment; filename="lpt1"`:                "_lpt1",
+		`attachment; filename="report.pdf. . "`:      "report.pdf",
+		`attachment; filename="data:stream.bin"`:     "datastream.bin",
 		`attachment; filename*=UTF-8''%E2%80%AE.exe`: ".exe",
 	} {
 		disposition, want := disposition, want
