@@ -20,6 +20,7 @@
     import AppearancePanel from '../theme/AppearancePanel.svelte';
     import { recoverThemeTransitionClick } from '../theme/theme-interaction';
     import UpdatesPanel from '../updates/UpdatesPanel.svelte';
+    import CacheStoragePanel from './CacheStoragePanel.svelte';
     import { updateBadge } from '../updates/update-store';
     import { checkForUpdates } from '../../modules/updates';
     import { getCacheLocation, getCacheLocationStartupIssue, getMemoryLimit, isMobilePlatform, openCacheLocation, selectCacheLocation, setMemoryLimit, useDefaultCacheLocation, type CacheLocation, type MemoryLimitMode, type MemoryLimitPreference } from '../../api';
@@ -73,6 +74,11 @@
         $locale && cacheLocationStatus ? desktopText(cacheLocationStatus) : '',
     );
     let cacheLocationBusy = $state(false);
+    // Non-blocking note from the last selection, e.g. a nearly full disk.
+    let cacheLocationWarning = $state('');
+    // A new folder was chosen in this session: offer to copy thumbnails.
+    let cacheLocationChanged = $state(false);
+    let cacheThumbnailCopy = $state('');
     let memoryLimit = $state<Awaited<ReturnType<typeof getMemoryLimit>> | null>(null);
     let memoryLimitMode = $state<MemoryLimitMode>('auto');
     let memoryLimitCustomMiB = $state('128');
@@ -189,10 +195,14 @@
         cacheLocationBusy = true;
         cacheLocationError = '';
         cacheLocationStatus = '';
+        cacheLocationWarning = '';
+        cacheThumbnailCopy = '';
         try {
             const selected = await selectCacheLocation();
             if (!selected.base) return;
             cacheLocation = selected;
+            cacheLocationWarning = selected.warning ?? '';
+            cacheLocationChanged = true;
             cacheLocationStatus = 'Restart TDrive to use the new location.';
         } catch (cause) {
             cacheLocationError = cause instanceof Error ? cause.message : String(cause);
@@ -206,9 +216,44 @@
         cacheLocationBusy = true;
         cacheLocationError = '';
         cacheLocationStatus = '';
+        cacheLocationWarning = '';
+        cacheThumbnailCopy = '';
         try {
             await useDefaultCacheLocation();
+            cacheLocationChanged = false;
             cacheLocationStatus = 'Restart TDrive to use the new location.';
+        } catch (cause) {
+            cacheLocationError = cause instanceof Error ? cause.message : String(cause);
+        } finally {
+            cacheLocationBusy = false;
+        }
+    }
+
+    // After choosing a new folder: optionally carry the thumbnails over so the
+    // gallery stays fast, then restart into the new location.
+    async function copyThumbnailsToNewLocation(): Promise<void> {
+        if (cacheLocationBusy) return;
+        cacheLocationBusy = true;
+        cacheLocationError = '';
+        try {
+            const { copyThumbnailsToSelectedLocation, formatStorageBytes } = await import('../../api/cache-maintenance');
+            const result = await copyThumbnailsToSelectedLocation();
+            cacheLocationChanged = false;
+            cacheThumbnailCopy = desktopText('Copied {count} thumbnails ({size}).', { count: result.files, size: formatStorageBytes(result.bytes) });
+        } catch (cause) {
+            cacheLocationError = cause instanceof Error ? cause.message : String(cause);
+        } finally {
+            cacheLocationBusy = false;
+        }
+    }
+
+    async function restartForCacheLocation(): Promise<void> {
+        if (cacheLocationBusy) return;
+        cacheLocationBusy = true;
+        cacheLocationError = '';
+        try {
+            const { restartApp } = await import('../../api/cache-maintenance');
+            await restartApp();
         } catch (cause) {
             cacheLocationError = cause instanceof Error ? cause.message : String(cause);
         } finally {
@@ -415,6 +460,7 @@
                                         <div class="settings-row-title settings-danger">{desktopText('Cache folder unavailable')}</div>
                                         <div class="settings-row-description">{cacheLocationIssue}</div>
                                     </div>
+                                    <button id="settings-cache-location-choose-again" class="secondary-btn" type="button" disabled={cacheLocationBusy} onclick={() => void changeCacheLocation()}>{desktopText('Choose again…')}</button>
                                 </div>
                             {/if}
                             {#if cacheLocationError}
@@ -452,9 +498,22 @@
                                 <div class="settings-row" role="status">
                                     <div class="settings-row-copy">
                                         <div id="settings-cache-location-status" class="settings-row-description">{cacheLocationStatusText}</div>
+                                        {#if cacheLocationWarning}
+                                            <div id="settings-cache-location-space-warning" class="settings-row-description settings-danger">{cacheLocationWarning}</div>
+                                        {/if}
+                                        {#if cacheThumbnailCopy}
+                                            <div id="settings-cache-location-copy-result" class="settings-row-description">{cacheThumbnailCopy}</div>
+                                        {/if}
+                                    </div>
+                                    <div class="settings-cache-location-actions">
+                                        {#if cacheLocationChanged}
+                                            <button id="settings-cache-location-copy-thumbnails" class="secondary-btn" type="button" disabled={cacheLocationBusy} title={desktopText('Copy existing thumbnails so the gallery stays fast after restarting.')} onclick={() => void copyThumbnailsToNewLocation()}>{desktopText('Copy thumbnails')}</button>
+                                        {/if}
+                                        <button id="settings-cache-location-restart" class="secondary-btn" type="button" disabled={cacheLocationBusy} onclick={() => void restartForCacheLocation()}>{desktopText('Restart now')}</button>
                                     </div>
                                 </div>
                             {/if}
+                            <CacheStoragePanel />
                         {/if}
                         <div id="settings-memory-limit-section" class="settings-subsection">
                             <div class="settings-row-copy">
@@ -640,6 +699,7 @@
     .settings-row-description { margin-top: 2px; color: var(--color-text-muted); font-size: var(--type-xs); line-height: 1.45; }
     .settings-row .secondary-btn { flex: 0 0 auto; min-height: var(--control-md); padding: 0 var(--space-3); }
     .settings-danger { color: var(--color-danger); }
+    .settings-cache-location-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; }
 
     .settings-language-field {
         display: grid;

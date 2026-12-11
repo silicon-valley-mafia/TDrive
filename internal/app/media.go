@@ -88,12 +88,24 @@ func thumbnailCacheDir() string {
 	return filepath.Join(base, "thumbnails")
 }
 
+// newManagedThumbnailCache builds the thumbnail cache with the user's size
+// limit and keeps it for Settings > Storage (usage, clear, age cleanup).
+func (a *App) newManagedThumbnailCache() *thumbnail.Cache {
+	cache := newThumbnailCacheWithBudget(effectiveThumbnailLimit())
+	a.setThumbnailCache(cache)
+	return cache
+}
+
 func newThumbnailCache() *thumbnail.Cache {
+	return newThumbnailCacheWithBudget(thumbnailCacheBudget())
+}
+
+func newThumbnailCacheWithBudget(budget int64) *thumbnail.Cache {
 	dir := thumbnailCacheDir()
 	if dir == "" || !datadir.CustomCacheConfigured() {
-		return thumbnail.NewCache(dir, thumbnailCacheBudget())
+		return thumbnail.NewCache(dir, budget)
 	}
-	return thumbnail.NewCacheWithValidator(dir, thumbnailCacheBudget(), func() error {
+	return thumbnail.NewCacheWithValidator(dir, budget, func() error {
 		if err := datadir.ValidateCacheVolume(); err != nil {
 			return err
 		}

@@ -118,6 +118,9 @@ func loadDaemonCacheLocation(warnf func(format string, args ...any)) error {
 	if err != nil && warnf != nil {
 		warnf("daemon: configured cache location could not be loaded: %v\n", err)
 	}
+	if stagingErr := datadir.LoadStagingLocation(); stagingErr != nil && warnf != nil {
+		warnf("daemon: %v\n", stagingErr)
+	}
 	datadir.LogCacheConfiguration("daemon")
 	return err
 }

@@ -26,6 +26,12 @@ var errUnsafeCacheLocation = errors.New("cache location overlaps or resolves int
 type CacheLocation struct {
 	Directory string `json:"directory"`
 	Base      string `json:"base"`
+	// FreeBytes is the space available on the cache folder's disk, or -1
+	// when the platform cannot report it.
+	FreeBytes int64 `json:"free_bytes"`
+	// Warning is a non-blocking note shown after a successful selection, for
+	// example when the disk is nearly full.
+	Warning string `json:"warning,omitempty"`
 }
 
 type savedCacheLocation struct {
@@ -39,7 +45,11 @@ func (a *App) GetCacheLocation() (CacheLocation, error) {
 	if err != nil {
 		return CacheLocation{}, fmt.Errorf("resolve cache directory: %w", err)
 	}
-	return CacheLocation{Directory: directory, Base: datadir.CacheBase()}, nil
+	location := CacheLocation{Directory: directory, Base: datadir.CacheBase(), FreeBytes: -1}
+	if free, err := datadir.FreeSpace(directory); err == nil {
+		location.FreeBytes = free
+	}
+	return location, nil
 }
 
 // OpenCacheLocation opens the active cache directory in the system file manager.
@@ -182,6 +192,12 @@ func (a *App) SelectCacheLocation() (CacheLocation, error) {
 	if err != nil {
 		return CacheLocation{}, err
 	}
+	// Refuse a folder that cannot hold a useful cache before anything is
+	// written into it, and warn when it is nearly full.
+	freeBytes, spaceWarning, err := checkCacheBaseSpace(base)
+	if err != nil {
+		return CacheLocation{}, err
+	}
 	// Validate the location against persistent app data before writing the
 	// volume marker into the selected root.
 	marker, err := ensureCacheVolumeMarkerOnOpenDirectory(base, selectedRoot)
@@ -195,10 +211,12 @@ func (a *App) SelectCacheLocation() (CacheLocation, error) {
 	if err := scheduleCacheCleanupBeforePreferenceChange(filepath.Join(configDir, cacheLocationConfigName)); err != nil {
 		return CacheLocation{}, fmt.Errorf("schedule previous cache cleanup: %w", err)
 	}
+	previous, _ := datadir.CacheDir()
 	if err := saveCacheLocation(base, marker); err != nil {
 		return CacheLocation{}, err
 	}
-	return CacheLocation{Directory: directory, Base: base}, nil
+	a.rememberCacheSelection(previous, directory)
+	return CacheLocation{Directory: directory, Base: base, FreeBytes: freeBytes, Warning: spaceWarning}, nil
 }
 
 // loadCacheLocation is called during desktop startup before cache-backed

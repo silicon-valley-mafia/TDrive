@@ -56,7 +56,7 @@ func isHelpFlag(arg string) bool {
 
 func isHelpGroup(arg string) bool {
 	switch arg {
-	case "daemon", "drive", "mount", "vault":
+	case "daemon", "drive", "mount", "vault", "cache":
 		return true
 	default:
 		return false
@@ -100,6 +100,8 @@ func canonicalHelpKey(topic []string) string {
 		return "install-cli"
 	case "uninstall":
 		return "uninstall-cli"
+	case "cache path", "cache usage", "cache clear":
+		return "cache"
 	default:
 		return key
 	}
@@ -475,5 +477,25 @@ tdrive rebuild [name|id]
 
 Rebuild the local projection for a drive from Telegram history.
 Defaults to the active drive.
+`,
+	"cache": `
+tdrive cache path
+tdrive cache usage
+tdrive cache clear <temporary|updates|thumbnails>
+
+Inspect and tidy TDrive's local cache folder without starting the daemon.
+
+path   prints the cache folder in use (the custom folder chosen in Settings >
+       Storage, or the system default), the large-temporary-files folder and
+       portable mode when they are active.
+usage  lists the space used by thumbnails, update downloads, temporary
+       files, photo-backup staging and mount staging, plus free disk space.
+clear  removes disposable data. "temporary" removes scratch files older than
+       a day and "updates" removes update downloads older than an hour, so
+       running transfers keep their files. "thumbnails" needs TDrive to be
+       closed; while it runs, use Settings > Storage instead.
+
+Photo-backup and mount staging may hold data that has not reached Telegram
+yet and are never cleared here. All three commands support --json.
 `,
 }

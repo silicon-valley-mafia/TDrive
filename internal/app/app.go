@@ -56,6 +56,8 @@ type App struct {
 	backendStopped         bool
 	// cacheLocationStartupIssue is read under backendStartupMu after startup completes.
 	cacheLocationStartupIssue string
+	// cacheMaint holds the live thumbnail cache and cache housekeeping state.
+	cacheMaint cacheMaintenanceState
 
 	// mountMu protects lazy controller construction. A transient construction
 	// failure stays retryable for a later mount request.
@@ -803,6 +805,7 @@ func (a *App) ServiceShutdown() error {
 	}
 	cancel()
 	a.stopTrashSweep()
+	a.stopCacheMaintenance()
 	a.media.closeAllNativeMedia()
 	a.closeGalleryImages()
 	a.closePhotoBackup()
@@ -873,6 +876,7 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 		a.backendStartupMu.Unlock()
 		fmt.Printf("Warning: configured cache location could not be loaded: %v\n", err)
 	}
+	a.loadStagingLocation()
 	datadir.LogCacheConfiguration("gui")
 
 	a.updates.initUpdater()
@@ -888,7 +892,7 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 		Warnf: func(format string, args ...any) {
 			fmt.Printf(format, args...)
 		},
-		Thumbs: newThumbnailCache(),
+		Thumbs: a.newManagedThumbnailCache(),
 	})
 	if err != nil {
 		a.finishBackendStartup(fmt.Errorf("initialize backend: %w", err))
@@ -920,6 +924,7 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 		fmt.Printf("Warning: Failed to initialize TDrive mount: %v\n", mountInitErr)
 	}
 	a.startTrashSweep()
+	a.startCacheMaintenance()
 
 	fmt.Println("TDrive DB ready!")
 	a.updates.finishCleanup(mountInitErr)

@@ -52,6 +52,7 @@ var cacheTempPrefixes = [...]string{
 	".tdrive-upload-part-",
 	"tdrive-enc-",
 	"tdrive-mountdav-put-",
+	"tdrive-health-",
 }
 
 var (
@@ -1012,6 +1013,11 @@ func withCacheFolderError(err error) error {
 // decrypted metadata, so mobile builds never fall back to shared storage.
 func CreateCacheTemp(pattern string) (created *os.File, resultErr error) {
 	defer func() { resultErr = withCacheFolderError(resultErr) }()
+	// A configured large-temporary-files folder takes these first; when it is
+	// missing or unusable the cache directory below is used as before.
+	if file, ok := createStagingTemp(pattern); ok {
+		return file, nil
+	}
 	dir, err := CacheDir()
 	if err != nil {
 		return nil, err
@@ -1226,20 +1232,25 @@ func removeTempFile(file *os.File, cacheOnly bool) error {
 	if closeErr != nil {
 		return fmt.Errorf("datadir: close temp file: %w", closeErr)
 	}
-	if cacheLocationUntrusted() {
-		// The selected cache root is unknown. Leaving an owned temp in place is
-		// safer than resolving an old/default cache path and deleting the wrong file.
-		return fmt.Errorf("datadir: leave temp in place while cache is unavailable: %w", ErrCacheUnavailable)
-	}
 	absolute, err := filepath.Abs(name)
 	if err != nil {
 		return fmt.Errorf("datadir: resolve temp file path: %w", err)
 	}
-	cacheRelative, cacheOwned, err := relativeToCacheDir(absolute)
-	if err != nil {
-		return err
+	stagingOwned := stagingOwnsTemp(absolute)
+	if cacheLocationUntrusted() && !stagingOwned {
+		// The selected cache root is unknown. Leaving an owned temp in place is
+		// safer than resolving an old/default cache path and deleting the wrong file.
+		return fmt.Errorf("datadir: leave temp in place while cache is unavailable: %w", ErrCacheUnavailable)
 	}
-	if cacheOnly && (!cacheOwned || filepath.Dir(cacheRelative) != ".") {
+	var cacheRelative string
+	var cacheOwned bool
+	if !stagingOwned {
+		cacheRelative, cacheOwned, err = relativeToCacheDir(absolute)
+		if err != nil {
+			return err
+		}
+	}
+	if cacheOnly && !stagingOwned && (!cacheOwned || filepath.Dir(cacheRelative) != ".") {
 		return fmt.Errorf("datadir: cache temp file is outside the configured cache directory")
 	}
 
@@ -1488,6 +1499,7 @@ func relativePath(root, path string) (string, bool) {
 // is scratch, the next launch will try again, and the caller that owns it is
 // the one that will finish with it.
 func CleanupCacheTemps() error {
+	cleanupStagingTemps()
 	dir, err := CacheDir()
 	if err != nil {
 		return err
