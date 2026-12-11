@@ -96,10 +96,6 @@ func (a *App) newManagedThumbnailCache() *thumbnail.Cache {
 	return cache
 }
 
-func newThumbnailCache() *thumbnail.Cache {
-	return newThumbnailCacheWithBudget(thumbnailCacheBudget())
-}
-
 func newThumbnailCacheWithBudget(budget int64) *thumbnail.Cache {
 	dir := thumbnailCacheDir()
 	if dir == "" || !datadir.CustomCacheConfigured() {
