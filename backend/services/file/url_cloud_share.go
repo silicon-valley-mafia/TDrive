@@ -92,7 +92,9 @@ func cloudShareDirectURL(source *url.URL) (direct *url.URL, provider string, ok 
 		// The OneDrive shares API takes "u!" + unpadded base64url of the
 		// sharing URL and redirects /root/content to the file bytes.
 		encoded := "u!" + strings.TrimRight(base64.URLEncoding.EncodeToString([]byte(share.String())), "=")
-		return &url.URL{Scheme: "https", Host: "api.onedrive.com", Path: "/v1.0/shares/" + encoded + "/root/content"}, CloudShareOneDrive, true
+		sharePath := "/v1.0/shares/" + encoded + "/root/content"
+		// RawPath keeps the documented "u!" prefix literal instead of %21.
+		return &url.URL{Scheme: "https", Host: "api.onedrive.com", Path: sharePath, RawPath: sharePath}, CloudShareOneDrive, true
 	}
 	if strings.HasSuffix(host, ".sharepoint.com") && len(segments) >= 2 && strings.HasPrefix(segments[0], ":") && strings.HasSuffix(segments[0], ":") {
 		// SharePoint / OneDrive for Business share links (/:x:/g/...) download
