@@ -228,10 +228,10 @@ func (d *URLDownloader) resolvePlatformPreflight(ctx context.Context, result URL
 // X syndication resolver (unofficial; best effort)
 
 type xSyndicationResponse struct {
-	Typename     string `json:"__typename"`
-	IDStr        string `json:"id_str"`
-	Text         string `json:"text"`
-	User         struct {
+	Typename string `json:"__typename"`
+	IDStr    string `json:"id_str"`
+	Text     string `json:"text"`
+	User     struct {
 		ScreenName string `json:"screen_name"`
 	} `json:"user"`
 	MediaDetails []xSyndicationMedia `json:"mediaDetails"`
@@ -466,7 +466,7 @@ func parseXSyndication(body []byte, statusID string) ([]URLImportMedia, error) {
 					label += fmt.Sprintf(" · %d kbps", variant.Bitrate/1000)
 				}
 				variants = append(variants, URLImportVariant{
-					ID: "mp4-" + strconv.FormatInt(variant.Bitrate, 10) + "-" + strconv.Itoa(height),
+					ID:    "mp4-" + strconv.FormatInt(variant.Bitrate, 10) + "-" + strconv.Itoa(height),
 					Label: label, Container: "mp4", Width: width, Height: height, Size: -1,
 					Bitrate: variant.Bitrate, Available: true, Owner: URLImportOwnerGoHTTP,
 					directURL: videoURL.String(),
@@ -565,26 +565,26 @@ func dedupeVariantIDs(variants []URLImportVariant) []URLImportVariant {
 // yt-dlp resolver
 
 type ytdlpInfo struct {
-	Type          string        `json:"_type"`
-	ID            string        `json:"id"`
-	Title         string        `json:"title"`
-	Extractor     string        `json:"extractor_key"`
-	WebpageURL    string        `json:"webpage_url"`
-	Duration      float64       `json:"duration"`
-	Width         int           `json:"width"`
-	Height        int           `json:"height"`
-	Ext           string        `json:"ext"`
-	URL           string        `json:"url"`
-	Protocol      string        `json:"protocol"`
-	VCodec        string        `json:"vcodec"`
-	ACodec        string        `json:"acodec"`
-	Filesize      int64         `json:"filesize"`
-	FilesizeApprox int64        `json:"filesize_approx"`
-	TBR           float64       `json:"tbr"`
-	Formats       []ytdlpFormat `json:"formats"`
-	Entries       []*ytdlpInfo  `json:"entries"`
-	LiveStatus    string        `json:"live_status"`
-	Availability  string        `json:"availability"`
+	Type           string        `json:"_type"`
+	ID             string        `json:"id"`
+	Title          string        `json:"title"`
+	Extractor      string        `json:"extractor_key"`
+	WebpageURL     string        `json:"webpage_url"`
+	Duration       float64       `json:"duration"`
+	Width          int           `json:"width"`
+	Height         int           `json:"height"`
+	Ext            string        `json:"ext"`
+	URL            string        `json:"url"`
+	Protocol       string        `json:"protocol"`
+	VCodec         string        `json:"vcodec"`
+	ACodec         string        `json:"acodec"`
+	Filesize       int64         `json:"filesize"`
+	FilesizeApprox int64         `json:"filesize_approx"`
+	TBR            float64       `json:"tbr"`
+	Formats        []ytdlpFormat `json:"formats"`
+	Entries        []*ytdlpInfo  `json:"entries"`
+	LiveStatus     string        `json:"live_status"`
+	Availability   string        `json:"availability"`
 }
 
 type ytdlpFormat struct {

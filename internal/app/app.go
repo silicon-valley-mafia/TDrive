@@ -89,10 +89,10 @@ type App struct {
 	fileDropMu      sync.Mutex
 	fileDropEnabled bool
 
-	transfers                 transferState
-	urlImportBatchBudget      urlImportBatchBudget
+	transfers                  transferState
+	urlImportBatchBudget       urlImportBatchBudget
 	urlImportPreflightSessions urlImportPreflightSessionManager
-	browserFileImports        browserFileImportStore
+	browserFileImports         browserFileImportStore
 
 	// The domains lifted out of App into their own bound services. They are
 	// built once in initServices; see services.go for the graph and for

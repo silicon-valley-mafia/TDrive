@@ -149,7 +149,7 @@ func TestURLDownloaderResolveClassifiesUnsupportedAndInvalidURLs(t *testing.T) {
 	d := testURLDownloader()
 	for _, tc := range []struct {
 		name string
-		raw string
+		raw  string
 		want URLImportPreflightState
 	}{
 		{name: "unsupported scheme", raw: "ftp://files.example.test/video.mp4", want: URLImportPreflightUnsupportedScheme},
@@ -196,11 +196,11 @@ func TestURLDownloaderResolveClassifiesPrivateDNSAsUnsafeWithoutDialing(t *testi
 
 func TestURLDownloaderResolveClassifiesHTTPFailuresAndTooLarge(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		status int
+		name          string
+		status        int
 		contentLength string
-		maxBytes int64
-		want URLImportPreflightState
+		maxBytes      int64
+		want          URLImportPreflightState
 	}{
 		{name: "server unavailable", status: http.StatusServiceUnavailable, want: URLImportPreflightInaccessible},
 		{name: "not found", status: http.StatusNotFound, want: URLImportPreflightInaccessible},
@@ -235,7 +235,7 @@ func TestURLDownloaderResolveRevalidatesPrivateRedirectBeforeDialing(t *testing.
 
 	d := testURLDownloader()
 	d.Resolver = urlTestResolver{
-		ips: []netip.Addr{netip.MustParseAddr("8.8.8.8")},
+		ips:    []netip.Addr{netip.MustParseAddr("8.8.8.8")},
 		byHost: map[string][]netip.Addr{"private-redirect.test": {netip.MustParseAddr("127.0.0.1")}},
 	}
 	d.dialOverride = localURLDialer(t, redirect.Listener)
@@ -465,7 +465,7 @@ func TestURLDownloaderRejectsOversizeByHeaderAndStream(t *testing.T) {
 			d.MaxBytes = 8
 			d.dialOverride = localURLDialer(t, server.Listener)
 			dir := t.TempDir()
-			_, err := d.Download(context.Background(), testServerURL(t, server, "size.test") + "/large.bin", dir, nil)
+			_, err := d.Download(context.Background(), testServerURL(t, server, "size.test")+"/large.bin", dir, nil)
 			if !errors.Is(err, ErrURLDownloadTooLarge) {
 				t.Fatalf("error = %v, want ErrURLDownloadTooLarge", err)
 			}
@@ -615,7 +615,7 @@ func TestURLDownloaderTimeoutAndCancellation(t *testing.T) {
 	d := testURLDownloader()
 	d.OverallTimeout = 80 * time.Millisecond
 	d.dialOverride = localURLDialer(t, server.Listener)
-	_, err := d.Download(context.Background(), testServerURL(t, server, "timeout.test") + "/slow.bin", t.TempDir(), nil)
+	_, err := d.Download(context.Background(), testServerURL(t, server, "timeout.test")+"/slow.bin", t.TempDir(), nil)
 	if !errors.Is(err, ErrURLDownloadTimeout) {
 		t.Fatalf("overall timeout error = %v", err)
 	}
@@ -771,7 +771,6 @@ func TestSafeURLDownloadFilenameCapsLongExtensions(t *testing.T) {
 	}
 }
 
-
 func TestSafeURLDownloadFilenamePrefixesWindowsDeviceNamesBeforeFirstDot(t *testing.T) {
 	source, _ := url.Parse("https://example.test/fallback.mp4")
 	for _, name := range []string{"NUL.tar.gz", "CON.a.b"} {
@@ -802,7 +801,6 @@ func TestSafeURLDownloadFilenameReplacesWindowsInvalidCharacters(t *testing.T) {
 		})
 	}
 }
-
 
 func TestSafeURLDownloadFilenameStripsBidiAndC1Controls(t *testing.T) {
 	source, _ := url.Parse("https://example.test/fallback.mp4")
@@ -915,7 +913,6 @@ func TestURLDownloaderMaxBytesDefault(t *testing.T) {
 		t.Fatalf("maximum = %d, want %d", got, URLDownloadMaxBytes)
 	}
 }
-
 
 func TestURLDownloaderRejectsKnownSizeThatWouldConsumeCacheHeadroom(t *testing.T) {
 	const body = "video bytes"
@@ -1049,7 +1046,6 @@ func TestURLDownloaderFailsClosedWhenFreeSpaceCannotBeRead(t *testing.T) {
 	}
 }
 
-
 func TestURLDownloaderCleansPartialStageWhenFreeSpaceCheckFailsDuringStream(t *testing.T) {
 	body := strings.Repeat("v", 512<<10)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1091,7 +1087,6 @@ func TestURLDownloaderCleansPartialStageWhenFreeSpaceCheckFailsDuringStream(t *t
 	}
 }
 
-
 func TestURLDownloaderRejectsOversizedURLInput(t *testing.T) {
 	rawURL := "https://example.test/" + strings.Repeat("a", urlDownloadMaxURLBytes)
 	if len(rawURL) <= urlDownloadMaxURLBytes {
@@ -1102,7 +1097,6 @@ func TestURLDownloaderRejectsOversizedURLInput(t *testing.T) {
 		t.Fatalf("error = %v, want ErrURLDownloadInvalid before parsing or network access", err)
 	}
 }
-
 
 func TestURLDownloaderChargesBatchBytesBeforeStagingWrites(t *testing.T) {
 	body := strings.Repeat("x", 200<<10)

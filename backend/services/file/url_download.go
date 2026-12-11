@@ -25,56 +25,56 @@ import (
 )
 
 const (
-	URLDownloadMaxBytes int64 = 2_000_000_000 // The cache scratch is swept before resumable journal recovery.
-	urlDownloadMaxURLBytes = 8 << 10
-	urlDownloadBufferSize = 128 << 10
-	urlDownloadOverallTimeout = 30 * time.Minute
-	urlDownloadConnectTimeout = 10 * time.Second
-	urlDownloadHeaderTimeout = 20 * time.Second
-	urlDownloadPreflightTimeout = 10 * time.Second
-	urlDownloadIdleTimeout = 45 * time.Second
-	urlDownloadMaxRedirects = 5
-	urlDownloadMinFreeBytes uint64 = 1 << 30
+	URLDownloadMaxBytes         int64  = 2_000_000_000 // The cache scratch is swept before resumable journal recovery.
+	urlDownloadMaxURLBytes             = 8 << 10
+	urlDownloadBufferSize              = 128 << 10
+	urlDownloadOverallTimeout          = 30 * time.Minute
+	urlDownloadConnectTimeout          = 10 * time.Second
+	urlDownloadHeaderTimeout           = 20 * time.Second
+	urlDownloadPreflightTimeout        = 10 * time.Second
+	urlDownloadIdleTimeout             = 45 * time.Second
+	urlDownloadMaxRedirects            = 5
+	urlDownloadMinFreeBytes     uint64 = 1 << 30
 )
 
 var (
-	ErrURLDownloadBlocked = errors.New("URL is blocked for security reasons")
-	ErrURLDownloadTooLarge = errors.New("download exceeds the maximum file size")
-	ErrURLDownloadInvalid = errors.New("unsupported or invalid URL")
-	ErrURLDownloadTimeout = errors.New("download timed out")
-	ErrURLDownloadTooManyRedirects = errors.New("too many redirects")
-	ErrURLDownloadNotDirectFile = errors.New("link does not point to a directly downloadable file")
-	ErrURLDownloadNotFound = errors.New("direct file was not found")
-	ErrURLDownloadInsufficientStorage = errors.New("not enough free cache space; keep at least 1 GiB available")
-	urlDownloadNAT64WellKnownPrefix = netip.MustParsePrefix("64:ff9b::/96")
+	ErrURLDownloadBlocked              = errors.New("URL is blocked for security reasons")
+	ErrURLDownloadTooLarge             = errors.New("download exceeds the maximum file size")
+	ErrURLDownloadInvalid              = errors.New("unsupported or invalid URL")
+	ErrURLDownloadTimeout              = errors.New("download timed out")
+	ErrURLDownloadTooManyRedirects     = errors.New("too many redirects")
+	ErrURLDownloadNotDirectFile        = errors.New("link does not point to a directly downloadable file")
+	ErrURLDownloadNotFound             = errors.New("direct file was not found")
+	ErrURLDownloadInsufficientStorage  = errors.New("not enough free cache space; keep at least 1 GiB available")
+	urlDownloadNAT64WellKnownPrefix    = netip.MustParsePrefix("64:ff9b::/96")
 	urlDownloadIPv6GlobalUnicastPrefix = netip.MustParsePrefix("2000::/3")
 )
 
 type URLDownloadResult struct {
-	Path string `json:"path"`
-	Name string `json:"name"`
-	Size int64 `json:"size"`
+	Path        string `json:"path"`
+	Name        string `json:"name"`
+	Size        int64  `json:"size"`
 	ContentType string `json:"content_type"`
 }
 
 type URLImportPreflightState string
 
 const (
-	URLImportPreflightValid URLImportPreflightState = "valid"
-	URLImportPreflightUnknownSize URLImportPreflightState = "unknown-size"
-	URLImportPreflightInvalid URLImportPreflightState = "invalid"
+	URLImportPreflightValid             URLImportPreflightState = "valid"
+	URLImportPreflightUnknownSize       URLImportPreflightState = "unknown-size"
+	URLImportPreflightInvalid           URLImportPreflightState = "invalid"
 	URLImportPreflightUnsupportedScheme URLImportPreflightState = "unsupported-scheme"
-	URLImportPreflightUnsafe URLImportPreflightState = "unsafe"
-	URLImportPreflightInaccessible URLImportPreflightState = "inaccessible"
-	URLImportPreflightTooLarge URLImportPreflightState = "too-large"
+	URLImportPreflightUnsafe            URLImportPreflightState = "unsafe"
+	URLImportPreflightInaccessible      URLImportPreflightState = "inaccessible"
+	URLImportPreflightTooLarge          URLImportPreflightState = "too-large"
 )
 
 type URLImportPreflightResult struct {
-	URL string `json:"url"`
-	State URLImportPreflightState `json:"state"`
-	Name string `json:"name"`
-	ContentType string `json:"content_type"`
-	Size int64 `json:"size"`
+	URL         string                  `json:"url"`
+	State       URLImportPreflightState `json:"state"`
+	Name        string                  `json:"name"`
+	ContentType string                  `json:"content_type"`
+	Size        int64                   `json:"size"`
 	// Platform, Media and Message are set for platform pages (state
 	// "platform") and for platform resolution failures.
 	Platform string           `json:"platform,omitempty"`
@@ -94,14 +94,14 @@ type URLDownloader struct {
 	// freeSpaceOverride lets package tests exercise reserve checks without
 	// depending on the runner's actual filesystem capacity.
 	freeSpaceOverride func(string) (uint64, error)
-	MaxBytes int64
+	MaxBytes          int64
 	// ConsumeBytes charges a chunk to an owning batch before it is written to
 	// staging. Returning an error aborts and removes the partial stage.
-	ConsumeBytes func(int64) error
-	ConnectTimeout time.Duration
-	HeaderTimeout time.Duration
-	IdleTimeout time.Duration
-	OverallTimeout time.Duration
+	ConsumeBytes     func(int64) error
+	ConnectTimeout   time.Duration
+	HeaderTimeout    time.Duration
+	IdleTimeout      time.Duration
+	OverallTimeout   time.Duration
 	PreflightTimeout time.Duration
 	// Aria2cMinBytes is the smallest direct file handed to aria2c when it
 	// is installed; DisableAria2c keeps every direct file on Go HTTP.
@@ -151,9 +151,9 @@ func (d *URLDownloader) ResolveMany(ctx context.Context, rawURLs []string) []URL
 // Resolve performs a metadata-only preflight without staging or uploading the resource.
 func (d *URLDownloader) Resolve(ctx context.Context, rawURL string) URLImportPreflightResult {
 	result := URLImportPreflightResult{
-		URL: strings.TrimSpace(rawURL),
+		URL:   strings.TrimSpace(rawURL),
 		State: URLImportPreflightInvalid,
-		Size: -1,
+		Size:  -1,
 	}
 	if d == nil || len(rawURL) > urlDownloadMaxURLBytes || result.URL == "" {
 		return result
@@ -340,20 +340,26 @@ func (d *URLDownloader) newHTTPClient(connectTimeout, headerTimeout time.Duratio
 
 func NewURLDownloader() *URLDownloader {
 	return &URLDownloader{
-		Resolver: net.DefaultResolver,
-		MaxBytes: URLDownloadMaxBytes,
+		Resolver:       net.DefaultResolver,
+		MaxBytes:       URLDownloadMaxBytes,
 		ConnectTimeout: urlDownloadConnectTimeout,
-		HeaderTimeout: urlDownloadHeaderTimeout,
-		IdleTimeout: urlDownloadIdleTimeout,
+		HeaderTimeout:  urlDownloadHeaderTimeout,
+		IdleTimeout:    urlDownloadIdleTimeout,
 		OverallTimeout: urlDownloadOverallTimeout,
 	}
 }
 
 func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string, progress func(int64, int64)) (result URLDownloadResult, err error) {
-	if d == nil { return result, errors.New("URL downloader is not configured") }
-	if ctx == nil { ctx = context.Background() }
+	if d == nil {
+		return result, errors.New("URL downloader is not configured")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	maxBytes := d.MaxBytes
-	if maxBytes <= 0 { maxBytes = URLDownloadMaxBytes }
+	if maxBytes <= 0 {
+		maxBytes = URLDownloadMaxBytes
+	}
 	connectTimeout := durationOr(d.ConnectTimeout, urlDownloadConnectTimeout)
 	headerTimeout := durationOr(d.HeaderTimeout, urlDownloadHeaderTimeout)
 	idleTimeout := durationOr(d.IdleTimeout, urlDownloadIdleTimeout)
@@ -365,23 +371,39 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 		return result, ErrURLDownloadInvalid
 	}
 	source, parseErr := url.Parse(strings.TrimSpace(rawURL))
-	if parseErr != nil || !validDirectURL(source) { return result, ErrURLDownloadInvalid }
-	if stagingDir == "" { return result, errors.New("URL download staging directory is required") }
+	if parseErr != nil || !validDirectURL(source) {
+		return result, ErrURLDownloadInvalid
+	}
+	if stagingDir == "" {
+		return result, errors.New("URL download staging directory is required")
+	}
 	dirInfo, statErr := os.Stat(stagingDir)
-	if statErr != nil || !dirInfo.IsDir() { return result, errors.New("URL download staging directory is unavailable") }
+	if statErr != nil || !dirInfo.IsDir() {
+		return result, errors.New("URL download staging directory is unavailable")
+	}
 
 	client, closeClient := d.newHTTPClient(connectTimeout, headerTimeout)
 	defer closeClient()
 
 	request, requestErr := http.NewRequestWithContext(ctx, http.MethodGet, source.String(), nil)
-	if requestErr != nil { return result, ErrURLDownloadInvalid }
+	if requestErr != nil {
+		return result, ErrURLDownloadInvalid
+	}
 	request.Header.Set("Accept", "*/*")
 	response, err := client.Do(request)
 	if err != nil {
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errURLDownloadIdle) { return result, ErrURLDownloadTimeout }
-		if errors.Is(err, ErrURLDownloadBlocked) { return result, ErrURLDownloadBlocked }
-		if errors.Is(err, ErrURLDownloadTooManyRedirects) { return result, ErrURLDownloadTooManyRedirects }
-		if ctx.Err() != nil { return result, ctx.Err() }
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errURLDownloadIdle) {
+			return result, ErrURLDownloadTimeout
+		}
+		if errors.Is(err, ErrURLDownloadBlocked) {
+			return result, ErrURLDownloadBlocked
+		}
+		if errors.Is(err, ErrURLDownloadTooManyRedirects) {
+			return result, ErrURLDownloadTooManyRedirects
+		}
+		if ctx.Err() != nil {
+			return result, ctx.Err()
+		}
 		return result, fmt.Errorf("download from %s failed", source.Hostname())
 	}
 	defer response.Body.Close()
@@ -394,10 +416,14 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return result, fmt.Errorf("download returned HTTP %d", response.StatusCode)
 	}
-	if response.ContentLength > maxBytes { return result, ErrURLDownloadTooLarge }
+	if response.ContentLength > maxBytes {
+		return result, ErrURLDownloadTooLarge
+	}
 
 	filename := safeURLDownloadFilename(response.Header.Get("Content-Disposition"), response.Request.URL)
-	if filename == "" { return result, errors.New("download file name could not be determined") }
+	if filename == "" {
+		return result, errors.New("download file name could not be determined")
+	}
 
 	reader := &idleTimeoutReader{reader: response.Body, timeout: idleTimeout, cancel: cancel}
 	prefix := make([]byte, 512)
@@ -406,10 +432,14 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(sniffErr, errURLDownloadIdle) {
 			return result, ErrURLDownloadTimeout
 		}
-		if ctx.Err() != nil { return result, ctx.Err() }
+		if ctx.Err() != nil {
+			return result, ctx.Err()
+		}
 		return result, errors.New("download response could not be read")
 	}
-	if prefixSize == 0 { return result, errors.New("downloaded file is empty") }
+	if prefixSize == 0 {
+		return result, errors.New("downloaded file is empty")
+	}
 	if isHTMLResponse(response.Header.Get("Content-Type"), filename, prefix[:prefixSize]) {
 		return result, ErrURLDownloadNotDirectFile
 	}
@@ -640,11 +670,13 @@ func (d *URLDownloader) availableFreeSpace(path string) (uint64, error) {
 }
 
 type idleTimeoutReader struct {
-	reader io.Reader
+	reader  io.Reader
 	timeout time.Duration
-	cancel context.CancelFunc
+	cancel  context.CancelFunc
 }
+
 var errURLDownloadIdle = errors.New("URL response stalled")
+
 func (r *idleTimeoutReader) Read(p []byte) (int, error) {
 	timer := time.AfterFunc(r.timeout, r.cancel)
 	n, err := r.reader.Read(p)
@@ -655,7 +687,9 @@ func (r *idleTimeoutReader) Read(p []byte) (int, error) {
 }
 
 func durationOr(value, fallback time.Duration) time.Duration {
-	if value > 0 { return value }
+	if value > 0 {
+		return value
+	}
 	return fallback
 }
 
@@ -663,12 +697,18 @@ func validDirectURL(u *url.URL) bool {
 	if u == nil || u.User != nil || u.Opaque != "" || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		return false
 	}
-	if strings.ContainsAny(u.Host, "\r\n\\") { return false }
+	if strings.ContainsAny(u.Host, "\r\n\\") {
+		return false
+	}
 	if port := u.Port(); port != "" {
 		n, err := strconv.Atoi(port)
-		if err != nil || n < 1 || n > 65535 { return false }
+		if err != nil || n < 1 || n > 65535 {
+			return false
+		}
 	}
-	if ip, err := netip.ParseAddr(strings.Trim(u.Hostname(), "[]")); err == nil { return publicInternetIP(ip) }
+	if ip, err := netip.ParseAddr(strings.Trim(u.Hostname(), "[]")); err == nil {
+		return publicInternetIP(ip)
+	}
 	return true
 }
 
@@ -772,10 +812,16 @@ func stripRedirectCredentials(req *http.Request, previous *url.URL) {
 }
 
 func sameURLAuthority(a, b *url.URL) bool {
-	if a == nil || b == nil { return false }
+	if a == nil || b == nil {
+		return false
+	}
 	port := func(u *url.URL) string {
-		if u.Port() != "" { return u.Port() }
-		if u.Scheme == "https" { return "443" }
+		if u.Port() != "" {
+			return u.Port()
+		}
+		if u.Scheme == "https" {
+			return "443"
+		}
 		return "80"
 	}
 	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Hostname(), b.Hostname()) && port(a) == port(b)

@@ -33,10 +33,10 @@ const (
 	URLImportStageAcquiring  = "acquiring"
 	URLImportStageProcessing = "processing"
 
-	urlAria2cMinBytes        int64 = 64 << 20
-	urlResumeMaxAttempts           = 3
-	urlResumeMaxRestarts           = 1
-	urlToolWatchInterval           = 500 * time.Millisecond
+	urlAria2cMinBytes    int64 = 64 << 20
+	urlResumeMaxAttempts       = 3
+	urlResumeMaxRestarts       = 1
+	urlToolWatchInterval       = 500 * time.Millisecond
 )
 
 var (
