@@ -165,6 +165,7 @@ func CacheBase() string {
 	defer mu.RUnlock()
 	return cacheOverride
 }
+
 // CacheTraceEnabled enables verbose cache-write telemetry. It never affects
 // cache selection or storage behavior.
 func CacheTraceEnabled() bool {
@@ -519,7 +520,6 @@ func OpenCacheFile(path string) (*os.File, error) {
 	}
 	return file, nil
 }
-
 
 // Dir returns TDrive's data/config directory, creating it 0700. Defaults to
 // os.UserConfigDir()/TDrive; Set replaces the base.

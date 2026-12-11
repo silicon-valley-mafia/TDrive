@@ -460,7 +460,7 @@ func TestLoadCacheLocationKeepsOverrideWhenCacheSubdirectoryIsUnwritable(t *test
 	if err := os.WriteFile(filepath.Join(base, "TDrive"), []byte("not a directory"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-saveTestCacheLocation(t, base)
+	saveTestCacheLocation(t, base)
 
 	if err := loadCacheLocation(); err == nil {
 		t.Fatal("expected cache subdirectory creation to fail")
@@ -619,7 +619,6 @@ func TestLoadCacheLocationRejectsUnavailableSavedBase(t *testing.T) {
 	}
 }
 
-
 func TestReplaceCacheLocationFileReplacesExistingPreference(t *testing.T) {
 	dir := t.TempDir()
 	destination := filepath.Join(dir, cacheLocationConfigName)
@@ -665,7 +664,6 @@ func TestReplaceCacheLocationFileFailurePreservesExistingPreference(t *testing.T
 		t.Fatalf("existing preference = %q, want old preference", got)
 	}
 }
-
 
 func TestUseDefaultCacheLocationRemovesPreference(t *testing.T) {
 	isolateCacheLocationConfig(t)
@@ -776,7 +774,6 @@ func TestCacheLocationOpenCommandPassesSelectedPathAsSingleArgument(t *testing.T
 		})
 	}
 }
-
 
 func TestValidateCacheBaseRejectsDirectoryInsideDefaultCacheDirectory(t *testing.T) {
 	isolateCacheLocationConfig(t)
@@ -892,7 +889,6 @@ func TestValidateCacheBaseRejectsActiveTDriveMountRootAndDescendants(t *testing.
 		})
 	}
 }
-
 
 func TestCachePathIsWithinUsesPathComponents(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "cache", "TDrive")
