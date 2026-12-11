@@ -324,6 +324,17 @@ export function ImportPathsWithRetryForDrive(paths: string[] | null, parentID: s
 }
 
 /**
+ * ImportURLMediaToDriveFS imports one media item chosen from a platform page
+ * (an X post, a YouTube video, or another page yt-dlp understands). The page
+ * is resolved again so short-lived CDN links are fresh, the selected variant
+ * is acquired by its single owner (Go HTTP, aria2c or yt-dlp), and the staged
+ * file then follows exactly the same upload path as a direct URL import.
+ */
+export function ImportURLMediaToDriveFS(pageURL: string, mediaID: string, variantID: string, parentID: string, encrypt: boolean, expectedChannelID: number, batchID: string): $CancellablePromise<$models.UploadResult> {
+    return $Call.ByID(4218205158, pageURL, mediaID, variantID, parentID, encrypt, expectedChannelID, batchID);
+}
+
+/**
  * ImportURLToDriveFS acquires one direct HTTP(S) resource and sends it through
  * the same upload service as a locally selected file. The upload cancellation
  * slot covers acquisition and Telegram transfer so CancelUpload stops either.
@@ -735,6 +746,14 @@ export function SubmitPassword(password: string): $CancellablePromise<void> {
  */
 export function SyncChannel(channelID: number): $CancellablePromise<void> {
     return $Call.ByID(2067229710, channelID);
+}
+
+/**
+ * URLImportTools reports which optional import helpers (yt-dlp, aria2c,
+ * FFmpeg) are installed, for Settings.
+ */
+export function URLImportTools(): $CancellablePromise<file$0.URLToolStatus[] | null> {
+    return $Call.ByID(1163811207);
 }
 
 export function UnmountDrive(): $CancellablePromise<$models.MountView> {

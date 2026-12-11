@@ -130,12 +130,35 @@ export interface SourceCopyResult {
     "message": string;
 }
 
+/**
+ * URLImportMedia is one normalized media object on a page or post.
+ */
+export interface URLImportMedia {
+    "id": string;
+    "kind": string;
+    "title": string;
+    "name": string;
+    "duration_seconds": number;
+    "width": number;
+    "height": number;
+    "variants": URLImportVariant[] | null;
+    "default_variant": string;
+}
+
 export interface URLImportPreflightResult {
     "url": string;
     "state": URLImportPreflightState;
     "name": string;
     "content_type": string;
     "size": number;
+
+    /**
+     * Platform, Media and Message are set for platform pages (state
+     * "platform") and for platform resolution failures.
+     */
+    "platform"?: string;
+    "media"?: URLImportMedia[] | null;
+    "message"?: string;
 }
 
 export enum URLImportPreflightState {
@@ -151,7 +174,55 @@ export enum URLImportPreflightState {
     URLImportPreflightUnsafe = "unsafe",
     URLImportPreflightInaccessible = "inaccessible",
     URLImportPreflightTooLarge = "too-large",
+
+    URLImportPreflightPlatform = "platform",
+    URLImportPreflightToolMissing = "tool-missing",
+    URLImportPreflightUnavailable = "unavailable",
 };
+
+/**
+ * URLImportVariant is one real, selectable format of a media item.
+ */
+export interface URLImportVariant {
+    "id": string;
+    "label": string;
+    "container": string;
+    "width": number;
+    "height": number;
+
+    /**
+     * Size is -1 when the resolver did not report a size.
+     */
+    "size": number;
+
+    /**
+     * Bitrate is in bits per second; 0 when unknown.
+     */
+    "bitrate": number;
+    "audio_only": boolean;
+
+    /**
+     * RequiresProcessing is true when separate video and audio streams must
+     * be merged with FFmpeg after acquisition.
+     */
+    "requires_processing": boolean;
+
+    /**
+     * Available is false when a required helper (FFmpeg) is missing.
+     */
+    "available": boolean;
+    "owner": string;
+}
+
+/**
+ * URLToolStatus is the user-visible availability of one optional helper.
+ */
+export interface URLToolStatus {
+    "name": string;
+    "available": boolean;
+    "version": string;
+    "purpose": string;
+}
 
 /**
  * UploadFailure identifies one input in a batch, even when names repeat.

@@ -12,6 +12,9 @@ export type {
     ResumableUpload,
     SourceCopyInput,
     SourceCopyResult,
+    URLImportMedia,
     URLImportPreflightResult,
+    URLImportVariant,
+    URLToolStatus,
     UploadFailure
 } from "./models.js";
