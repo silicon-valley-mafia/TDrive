@@ -300,3 +300,71 @@ must remain discoverable for recovery when the same volume is mounted again.
 On each startup, TDrive logs the unavailable volume once; after remount, the
 normal marker validation and staging-recovery checks run before recursive
 cleanup is allowed.
+
+## Housekeeping in Settings > Storage
+
+`internal/app/cache_maintenance.go` backs the desktop Storage panel
+(`CacheStoragePanel.svelte`). Everything it touches is disposable.
+
+- **Usage.** `GetCacheUsage` walks the pinned cache root (`os.Root`, no links
+  followed, at most 500,000 entries) and groups bytes by category:
+  thumbnails, update downloads, temporary files, photo-backup staging, mounted
+  drive staging and other. It also reports free disk space; below 2 GiB the
+  panel shows a "nearly full" warning.
+- **Clear.** Thumbnails are cleared through the live `thumbnail.Cache`, so its
+  index stays consistent. Temporary files older than 24 hours and update
+  downloads older than one hour are removed by `RemoveStaleCacheFiles`, so a
+  running transfer or a just-downloaded update keeps its files. Photo-backup and
+  mount staging may hold data that has not reached Telegram and are never
+  clearable.
+- **Limits.** `cache-maintenance.json` in the data folder stores a thumbnail
+  size limit (64 MiB to 64 GiB; 0 = the built-in 1 GiB desktop / 256 MiB
+  mobile), an age limit (thumbnails unused for 7–180 days are removed; 0 =
+  never) and "clear when signing out". A new limit applies immediately
+  (`Cache.SetMaxBytes` evicts least-recently-used thumbnails). Age cleanup runs
+  two minutes after startup and then every six hours, together with the stale
+  temporary-file sweep. Full sign-out always clears the cache; the option also
+  clears it on a sign-out that keeps the session.
+- **Test folder.** `TestCacheLocation` writes, syncs, reads back and removes an
+  8 MiB `tdrive-health-*` probe and reports write/read speed and free space.
+- **Choosing a folder.** `SelectCacheLocation` refuses a disk with less than
+  1 GiB free before writing the volume marker and returns a warning below
+  5 GiB. After a change the panel offers **Copy thumbnails**
+  (`CopyThumbnailsToSelectedLocation`: regular files only, never overwriting,
+  modification times kept as last-used times) and **Restart now**
+  (`RestartApp` starts a new TDrive with `--wait-for-pid`, via the AppImage or
+  the `.app` bundle when present, then quits). When the configured folder is
+  unavailable at startup the warning row offers **Choose again…** next to
+  **Use default**.
+- **Diagnostics.** **Copy** puts version, OS, data folder, cache folder, custom
+  base, usage, free space, temporary-files folder, portable mode and any
+  startup issue on the clipboard as plain text.
+
+## Large temporary files folder
+
+Upload scratch files, encryption output, rendition sources and mount write
+buffers can live outside the cache (for example on a big scratch disk while
+thumbnails stay on an SSD). `staging-location.json` stores the chosen folder;
+`LoadStagingLocation` activates `<folder>/TDrive-temp` at the next start (GUI
+and daemon). `CreateCacheTemp` uses it first and falls back to the cache folder
+when it is missing or fails identity checks, so a removed disk never breaks
+uploads. The folder must be absolute, a real directory and must not overlap the
+data folder. `RemoveCacheTemp` accepts direct children of the staging folder and
+`CleanupCacheTemps` also removes owned leftovers there; files TDrive does not
+own are never touched.
+
+## Portable mode
+
+When a `TDrive-portable` directory (a real directory, not a link) sits next to
+the program — next to `TDrive.app` on macOS or next to the AppImage on Linux —
+`ApplyPortableMode` keeps data in `TDrive-portable/data` and the cache in
+`TDrive-portable/cache`. The desktop app and the `tdrive` CLI call it before
+any path is resolved; mobile builds ignore it.
+
+## `tdrive cache`
+
+`tdrive cache path|usage|clear <temporary|updates|thumbnails>` works on local
+files only and never starts the daemon; all three support `--json` and appear
+in `tdrive commands --json`. `clear thumbnails` refuses while a TDrive backend
+holds the process lock (the running app keeps a thumbnail index); use Settings
+> Storage instead.
