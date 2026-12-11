@@ -397,8 +397,21 @@ func (a *App) ResolveURLImports(rawURLs []string, expectedChannelID int64, prefl
 	if err != nil {
 		return nil, err
 	}
+	results := make([]fileservice.URLImportPreflightResult, len(rawURLs))
+	direct := make([]string, 0, len(rawURLs))
+	directIndex := make([]int, 0, len(rawURLs))
+	for index, raw := range rawURLs {
+		if isTelegramPostURL(raw) {
+			results[index] = a.resolveTelegramPostPreflight(preflightCtx, raw)
+			continue
+		}
+		direct = append(direct, raw)
+		directIndex = append(directIndex, index)
+	}
 	downloader := fileservice.NewURLDownloader()
-	results := downloader.ResolveMany(preflightCtx, rawURLs)
+	for position, result := range downloader.ResolveMany(preflightCtx, direct) {
+		results[directIndex[position]] = result
+	}
 	if cacheDir, cacheErr := datadir.CacheDir(); cacheErr == nil {
 		fileservice.AnnotateURLImportSpace(results, cacheDir)
 	}

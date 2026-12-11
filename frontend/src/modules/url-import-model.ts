@@ -15,7 +15,8 @@ export type URLImportPreflightState =
     | 'unavailable'
     | 'archive'
     | 'playlist'
-    | 'no-space';
+    | 'no-space'
+    | 'telegram';
 
 /** One video of a YouTube playlist or channel listing. */
 export interface URLImportPlaylistEntry {

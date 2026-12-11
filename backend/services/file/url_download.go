@@ -71,6 +71,9 @@ const (
 	// URLImportPreflightNoSpace: the file is known to be larger than the
 	// cache folder can stage while keeping its free-space reserve.
 	URLImportPreflightNoSpace URLImportPreflightState = "no-space"
+	// URLImportPreflightTelegram: a public Telegram post whose file is
+	// copied inside Telegram instead of downloaded.
+	URLImportPreflightTelegram URLImportPreflightState = "telegram"
 )
 
 type URLImportPreflightResult struct {

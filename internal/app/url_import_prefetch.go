@@ -224,6 +224,9 @@ func (a *App) urlRequestAcquirer(request URLImportRequest) urlImportAcquirer {
 // optional reviewed file name, and uses a finished or running prefetch of the
 // same item when there is one.
 func (a *App) ImportURLWithOptions(request URLImportRequest) UploadResult {
+	if request.MediaID == "" && isTelegramPostURL(request.URL) {
+		return a.importTelegramPost(request)
+	}
 	return a.importURLSourceWith(request.URL, urlImportPrefetchKey(request), request.Name, request.ParentID, request.Encrypt, request.ExpectedChannelID, request.BatchID, a.urlRequestAcquirer(request))
 }
 
@@ -233,6 +236,10 @@ func (a *App) ImportURLWithOptions(request URLImportRequest) UploadResult {
 func (a *App) PrefetchURLImport(request URLImportRequest) error {
 	if strings.TrimSpace(request.URL) == "" {
 		return fileservice.ErrURLDownloadInvalid
+	}
+	if request.MediaID == "" && isTelegramPostURL(request.URL) {
+		// Telegram posts are copied inside Telegram; there is nothing to fetch.
+		return nil
 	}
 	return a.startURLPrefetch(request.BatchID, request.ExpectedChannelID, urlImportPrefetchKey(request), a.urlRequestAcquirer(request))
 }

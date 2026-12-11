@@ -138,6 +138,7 @@
             case 'inaccessible': return 'Could not access URL';
             case 'too-large': return 'File is too large';
             case 'no-space': return 'Not enough cache space';
+            case 'telegram': return 'Telegram post';
             case 'platform': return 'Choose media';
             case 'tool-missing': return 'Helper tool required';
             case 'unavailable': return 'Media unavailable';
@@ -364,7 +365,7 @@
             const state = preflightResults[item.url]?.state;
             if (state === 'playlist') return false;
             if (state === 'platform' || state === 'archive') return expandItem(item).length > 0;
-            return state === 'valid' || state === 'unknown-size';
+            return state === 'valid' || state === 'unknown-size' || state === 'telegram';
         }),
     );
 

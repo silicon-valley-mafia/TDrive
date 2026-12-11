@@ -427,6 +427,7 @@ const URL_IMPORT_PREFLIGHT_STATES = new Set<URLImportPreflightState>([
     "archive",
     "playlist",
     "no-space",
+    "telegram",
 ]);
 
 // Mirrors the backend playlist cap.
