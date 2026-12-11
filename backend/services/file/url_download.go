@@ -68,6 +68,9 @@ const (
 	URLImportPreflightUnsafe            URLImportPreflightState = "unsafe"
 	URLImportPreflightInaccessible      URLImportPreflightState = "inaccessible"
 	URLImportPreflightTooLarge          URLImportPreflightState = "too-large"
+	// URLImportPreflightNoSpace: the file is known to be larger than the
+	// cache folder can stage while keeping its free-space reserve.
+	URLImportPreflightNoSpace URLImportPreflightState = "no-space"
 )
 
 type URLImportPreflightResult struct {
@@ -89,6 +92,9 @@ type URLImportPreflightResult struct {
 	// Provider names the cloud service when a share link (Google Drive,
 	// Dropbox, OneDrive) was rewritten to its direct-download form.
 	Provider string `json:"provider,omitempty"`
+	// InsufficientSpace mirrors the no-space state for callers that keep
+	// the original state.
+	InsufficientSpace bool `json:"insufficient_space,omitempty"`
 }
 
 type URLIPResolver interface {

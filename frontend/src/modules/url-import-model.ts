@@ -14,7 +14,8 @@ export type URLImportPreflightState =
     | 'tool-missing'
     | 'unavailable'
     | 'archive'
-    | 'playlist';
+    | 'playlist'
+    | 'no-space';
 
 /** One video of a YouTube playlist or channel listing. */
 export interface URLImportPlaylistEntry {
@@ -122,6 +123,8 @@ export interface URLImportMedia {
 }
 
 export interface URLImportPreflightResult {
+    /** Cloud service whose share link was rewritten to a direct download. */
+    provider?: string;
     url: string;
     name: string;
     content_type: string;

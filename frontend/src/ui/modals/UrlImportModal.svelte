@@ -137,6 +137,7 @@
             case 'unsafe': return 'Blocked for safety';
             case 'inaccessible': return 'Could not access URL';
             case 'too-large': return 'File is too large';
+            case 'no-space': return 'Not enough cache space';
             case 'platform': return 'Choose media';
             case 'tool-missing': return 'Helper tool required';
             case 'unavailable': return 'Media unavailable';
@@ -804,9 +805,12 @@
                                         {/if}
                                     {:else if preflight}
                                         <span class="url-import-metadata">
-                                            {preflight.content_type || $desktopCopy('Type unknown')}
+                                            {#if preflight.provider}{preflight.provider} · {/if}{preflight.content_type || $desktopCopy('Type unknown')}
                                             · {preflight.size >= 0 ? formatBytes(preflight.size, $desktopLocale) : $desktopCopy('Size unknown')}
                                         </span>
+                                        {#if preflight.message}
+                                            <span class="url-import-metadata url-import-message">{preflight.message}</span>
+                                        {/if}
                                     {/if}
                                 </div>
                                 {#if preflight?.state === 'playlist' && preflight.playlist}
@@ -948,7 +952,7 @@
     .url-import-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-sm); }
     .url-import-preflight { display: flex; flex-wrap: wrap; gap: var(--space-2); min-width: 0; font-size: var(--type-xs); }
     .url-import-status { color: var(--color-text-muted); }
-    .url-import-status[data-state="unsafe"], .url-import-status[data-state="too-large"], .url-import-status[data-state="invalid"], .url-import-status[data-state="unsupported-scheme"], .url-import-status[data-state="inaccessible"] { color: var(--color-danger); }
+    .url-import-status[data-state="unsafe"], .url-import-status[data-state="too-large"], .url-import-status[data-state="no-space"], .url-import-status[data-state="invalid"], .url-import-status[data-state="unsupported-scheme"], .url-import-status[data-state="inaccessible"] { color: var(--color-danger); }
     .url-import-metadata { color: var(--color-text-muted); overflow-wrap: anywhere; }
     .url-import-status[data-state="tool-missing"], .url-import-status[data-state="unavailable"] { color: var(--color-danger); }
     .url-import-media { display: grid; gap: var(--space-1); margin: var(--space-1) 0 0; padding: 0; list-style: none; }

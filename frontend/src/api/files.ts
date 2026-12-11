@@ -426,6 +426,7 @@ const URL_IMPORT_PREFLIGHT_STATES = new Set<URLImportPreflightState>([
     "unavailable",
     "archive",
     "playlist",
+    "no-space",
 ]);
 
 // Mirrors the backend playlist cap.
@@ -640,6 +641,8 @@ export async function resolveURLImports(
         if (platform) normalized.platform = platform;
         const message = boundedText(result.message);
         if (message) normalized.message = message;
+        const provider = boundedText(result.provider);
+        if (provider) normalized.provider = provider;
         if (state === "platform") {
             const media = Array.isArray(result.media)
                 ? result.media.slice(0, MAX_URL_IMPORT_MEDIA)

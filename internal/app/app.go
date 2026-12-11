@@ -398,7 +398,11 @@ func (a *App) ResolveURLImports(rawURLs []string, expectedChannelID int64, prefl
 		return nil, err
 	}
 	downloader := fileservice.NewURLDownloader()
-	return downloader.ResolveMany(preflightCtx, rawURLs), nil
+	results := downloader.ResolveMany(preflightCtx, rawURLs)
+	if cacheDir, cacheErr := datadir.CacheDir(); cacheErr == nil {
+		fileservice.AnnotateURLImportSpace(results, cacheDir)
+	}
+	return results, nil
 }
 
 // ImportURLToDriveFS acquires one direct HTTP(S) resource and sends it through
