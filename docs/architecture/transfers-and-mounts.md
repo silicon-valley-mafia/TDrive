@@ -201,6 +201,64 @@ processing, uploading). Staging is session-only: a crash leaves at most private
 staging directories that the existing cache sweep removes; there is no durable
 acquisition journal, so an interrupted platform import is re-queued by the user.
 
+#### Internet Archive items, folders and collections
+
+`archive.org/details/{id}`, `archive.org/download/{id}/` and file or folder paths
+inside an item resolve to an `archive` row instead of a direct file; direct file
+hosts (`ia*.us.archive.org`) keep the single-file flow, and accounts or search
+pages stay ordinary web pages. Identifiers must match the Archive's identifier
+syntax, and an item path with `..`, `.`, empty segments, backslashes, control
+characters or encoded separators (`%2F`, `%5C`, `%2E`) is rejected as invalid.
+
+- **Manifest.** `https://archive.org/metadata/{id}` (32 MiB cap, every field
+  treated as optional and untrusted) is normalized into at most 5000 entries.
+  Unsafe paths and access-restricted (`private`) records are counted and
+  skipped, never imported; dark or missing items are `unavailable`. Each entry
+  keeps its manifest name as the source identity and gets a sanitized,
+  collision-free display path: folder spellings that differ only by case or
+  Unicode normalization merge into the first one, colliding files become
+  `name (2).ext`, and a file never takes a folder's name. Sizes and MD5s are
+  kept only when valid; the row shows an exact total only when every size is
+  known. A manifest fingerprint (path, size, MD5) is recorded.
+- **Classification.** Records whose `source` is `metadata` or whose format is
+  Archive-generated (Metadata, Archive BitTorrent, Item Tile, Thumbnail,
+  spectrograms, ...) are *metadata*; `source: derivative` is *derivative*; both
+  are auxiliary: hidden and unselected until "Show auxiliary files". Records
+  without a source are *unclassified*: visible, selected and marked.
+- **Collections** (`mediatype: collection`) list at most 200 members through the
+  advanced-search API (100 per page, sorted by identifier), with the total and
+  truncation shown. Nothing is imported from a collection directly: the user
+  ticks up to 25 members and lists their files (`ResolveArchiveItem`, three at a
+  time, nested collections refused), and each item becomes its own top-level
+  folder `Title (identifier)`.
+- **Review.** The picker offers select-entire-item, recursive folder selection
+  with partial state, single files, expand/collapse (deeper folders start
+  collapsed), selected count, known size plus files of unknown size, and the
+  folders that will be created. A linked file or folder is preselected (and
+  auxiliary files are revealed when the link points at one). Empty files are
+  listed but cannot be selected. The destination is the drive and folder the
+  dialog was opened from (My TDrive or a shared drive), shown in the picker;
+  imports create one folder named after the item by default and keep the
+  folder structure, or flatten with deterministic `(2)` renames.
+- **Queue.** Each selected file is one queued URL item (up to 1000 per review;
+  `BeginURLImportBatchFor` gives such batches 1000 items and 64 GiB, while the
+  per-file cap and cache headroom still apply). Destination folders are created
+  on first use, parents first, through `CreateImportFolderForDrive`, which turns
+  a taken name into `name (k)` like folder import does, so an import never
+  merges into an existing folder and a re-run never writes into the previous
+  run's folders. A folder that cannot be created fails only the files below it.
+- **Acquisition.** `ImportArchiveFileToDriveFS` re-reads the manifest (cached
+  for two minutes, never filled by preflight), refuses an entry that is gone or
+  whose size or MD5 differs from the review (`the Internet Archive item changed
+  after it was reviewed`), derives the URL with one helper
+  (`/download/{id}/{escaped path}`), downloads it through the same policy client
+  as any URL (public addresses only, every redirect revalidated, aria2c for large
+  ranged files), verifies the byte count and MD5 (a mismatch discards the staged
+  file), and hands it to the ordinary upload path. HTML files of an item are
+  allowed here, unlike HTML landing pages for direct URLs. MD5s are integrity
+  hints, not proof of origin. Shared-drive write permission is enforced by the
+  existing upload path; a failure is reported per file.
+
 Queued work is session-only. Original source paths and retry actions do not
 enter persisted notification history. The backend only accepts a batch for the
 active drive, so a batch waits while its original drive is not selected. Order
