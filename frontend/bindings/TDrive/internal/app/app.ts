@@ -80,6 +80,15 @@ export function CheckSystemStatus(): $CancellablePromise<string> {
     return $Call.ByID(2310536583);
 }
 
+/**
+ * ClearCache removes one clearable category. Thumbnails are cleared through
+ * the live cache so its index stays consistent; temporary files and updates
+ * only lose entries old enough that no running transfer can still use them.
+ */
+export function ClearCache(category: string): $CancellablePromise<$models.CacheClearResult> {
+    return $Call.ByID(1419713521, category);
+}
+
 export function ClearGalleryCache(): $CancellablePromise<$models.GalleryStorage> {
     return $Call.ByID(1344318353);
 }
@@ -94,6 +103,15 @@ export function CloseGalleryImages(token: string): $CancellablePromise<void> {
  */
 export function CommitPhotoBackupScanPage(sourceID: string, previousCursor: string, nextCursor: string, values: $models.PhotoBackupAsset[] | null): $CancellablePromise<number> {
     return $Call.ByID(2766461163, sourceID, previousCursor, nextCursor, values);
+}
+
+/**
+ * CopyThumbnailsToSelectedLocation copies the current thumbnails into the
+ * folder chosen earlier in this session, so the gallery stays fast after the
+ * restart. Existing files in the new folder are kept.
+ */
+export function CopyThumbnailsToSelectedLocation(): $CancellablePromise<$models.ThumbnailCopyResult> {
+    return $Call.ByID(3685119039);
 }
 
 export function CreateFolder(foldername: string, parentID: string): $CancellablePromise<backend$0.Folder> {
@@ -198,6 +216,20 @@ export function GetCacheLocationStartupIssue(): $CancellablePromise<string> {
     return $Call.ByID(4065844621);
 }
 
+/**
+ * GetCacheMaintenance returns the cache housekeeping preferences.
+ */
+export function GetCacheMaintenance(): $CancellablePromise<$models.CacheMaintenanceSettings> {
+    return $Call.ByID(1770338357);
+}
+
+/**
+ * GetCacheUsage measures the cache folder by category.
+ */
+export function GetCacheUsage(): $CancellablePromise<$models.CacheUsageReport> {
+    return $Call.ByID(4221070669);
+}
+
 export function GetFileList(): $CancellablePromise<$models.TDriveFile[] | null> {
     return $Call.ByID(563907866);
 }
@@ -266,6 +298,20 @@ export function GetMountDriveLetter(): $CancellablePromise<$models.MountDriveLet
 
 export function GetPhotoBackupState(): $CancellablePromise<$models.PhotoBackupState> {
     return $Call.ByID(3024515271);
+}
+
+/**
+ * GetStagingLocation reports the folder for large temporary files.
+ */
+export function GetStagingLocation(): $CancellablePromise<$models.StagingLocation> {
+    return $Call.ByID(318202826);
+}
+
+/**
+ * GetStorageDiagnostics gathers the storage facts useful in a bug report.
+ */
+export function GetStorageDiagnostics(): $CancellablePromise<$models.StorageDiagnostics> {
+    return $Call.ByID(1103338363);
 }
 
 export function GetStorageUsed(): $CancellablePromise<number> {
@@ -541,6 +587,14 @@ export function ResolveUsernames(userIDs: number[] | null): $CancellablePromise<
 }
 
 /**
+ * RestartApp starts a fresh TDrive that waits for this one to exit, then
+ * quits. Used after changing folders that apply on restart.
+ */
+export function RestartApp(): $CancellablePromise<void> {
+    return $Call.ByID(1792656978);
+}
+
+/**
  * RestoreFromTrash puts one object back in the specified drive. It lands under
  * its original parent, or under the drive root if that parent is gone, and takes
  * a numbered name if the original is occupied. A stale UI request cannot
@@ -642,12 +696,28 @@ export function SelectFolder(): $CancellablePromise<string> {
     return $Call.ByID(3788887392);
 }
 
+/**
+ * SelectStagingLocation lets the user choose a folder for large temporary
+ * files (uploads, encryption output). It applies after restart.
+ */
+export function SelectStagingLocation(): $CancellablePromise<$models.StagingLocation> {
+    return $Call.ByID(95195782);
+}
+
 export function SendHint(hint: string): $CancellablePromise<void> {
     return $Call.ByID(3322236671, hint);
 }
 
 export function SetActiveChannel(channelID: number): $CancellablePromise<void> {
     return $Call.ByID(1062144257, channelID);
+}
+
+/**
+ * SetCacheMaintenance saves the preferences and applies the thumbnail limit
+ * and age cleanup right away.
+ */
+export function SetCacheMaintenance(settings: $models.CacheMaintenanceSettings): $CancellablePromise<$models.CacheMaintenanceSettings> {
+    return $Call.ByID(3440901441, settings);
 }
 
 /**
@@ -719,6 +789,14 @@ export function SyncChannel(channelID: number): $CancellablePromise<void> {
     return $Call.ByID(2067229710, channelID);
 }
 
+/**
+ * TestCacheLocation writes and reads a probe file in the cache folder and
+ * reports its speed and free space.
+ */
+export function TestCacheLocation(): $CancellablePromise<$models.CacheHealthReport> {
+    return $Call.ByID(4026686817);
+}
+
 export function UnmountDrive(): $CancellablePromise<$models.MountView> {
     return $Call.ByID(1851039664);
 }
@@ -741,6 +819,14 @@ export function UpsertPhotoBackupSource(value: $models.PhotoBackupSource): $Canc
  */
 export function UseDefaultCacheLocation(): $CancellablePromise<void> {
     return $Call.ByID(2843505049);
+}
+
+/**
+ * UseDefaultStagingLocation keeps large temporary files in the cache folder
+ * again after restart.
+ */
+export function UseDefaultStagingLocation(): $CancellablePromise<$models.StagingLocation> {
+    return $Call.ByID(1767412770);
 }
 
 /**
