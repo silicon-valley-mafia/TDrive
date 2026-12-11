@@ -32,6 +32,19 @@ func (a *App) BeginURLImportBatchFor(itemCount int) (string, error) {
 
 // ResolveArchiveItem lists one Internet Archive item for a collection review.
 // Like ResolveURLImports it runs inside the review's preflight session.
+// ListURLImportPlaylistPage lists the next videos of a YouTube playlist or
+// channel for "Load more" in the review, within the review's preflight.
+func (a *App) ListURLImportPlaylistPage(listURL string, start int, expectedChannelID int64, preflightID string) (fileservice.URLImportPlaylist, error) {
+	if expectedChannelID == 0 || a.ActiveChannelID() != expectedChannelID {
+		return fileservice.URLImportPlaylist{}, errors.New("upload destination changed")
+	}
+	preflightCtx, err := a.urlImportPreflightSessions.contextFor(preflightID)
+	if err != nil {
+		return fileservice.URLImportPlaylist{}, err
+	}
+	return fileservice.NewURLDownloader().ResolvePlaylistPage(preflightCtx, listURL, start)
+}
+
 func (a *App) ResolveArchiveItem(identifier string, expectedChannelID int64, preflightID string) (fileservice.URLImportArchive, error) {
 	if expectedChannelID == 0 || a.ActiveChannelID() != expectedChannelID {
 		return fileservice.URLImportArchive{}, errors.New("upload destination changed")

@@ -19,6 +19,8 @@ import (
 const (
 	urlPlaylistMaxEntries = 50
 	urlPlaylistMaxTitle   = 300
+	// urlPlaylistMaxStart bounds "Load more": 2,000 videos in pages of 50.
+	urlPlaylistMaxStart = 2000
 )
 
 // URLImportPlaylist lists the videos of a YouTube playlist or channel.
@@ -29,6 +31,10 @@ type URLImportPlaylist struct {
 	// Truncated is true when the listing stopped at urlPlaylistMaxEntries.
 	Total     int  `json:"total"`
 	Truncated bool `json:"truncated"`
+	// Start is the 1-based position of the first listed video; NextStart
+	// is where "Load more" continues (0 when the listing is complete).
+	Start     int `json:"start"`
+	NextStart int `json:"next_start"`
 }
 
 // URLImportPlaylistEntry is one video of a listing; URL is its watch page.
@@ -88,6 +94,11 @@ type ytdlpFlatPlaylist struct {
 
 // parseYouTubeFlatPlaylist turns yt-dlp's flat listing into review entries.
 func parseYouTubeFlatPlaylist(raw []byte) (URLImportPlaylist, error) {
+	return parseYouTubeFlatPlaylistPage(raw, 1)
+}
+
+// parseYouTubeFlatPlaylistPage parses one page that began at start.
+func parseYouTubeFlatPlaylistPage(raw []byte, start int) (URLImportPlaylist, error) {
 	var info ytdlpFlatPlaylist
 	if err := json.Unmarshal(raw, &info); err != nil {
 		return URLImportPlaylist{}, fmt.Errorf("yt-dlp returned an unreadable playlist: %w", err)
@@ -119,7 +130,12 @@ func parseYouTubeFlatPlaylist(raw []byte) (URLImportPlaylist, error) {
 			DurationSeconds: max(entry.Duration, 0),
 		})
 	}
-	playlist.Truncated = len(info.Entries) >= urlPlaylistMaxEntries && (playlist.Total == 0 || playlist.Total > urlPlaylistMaxEntries)
+	listedThrough := start - 1 + len(info.Entries)
+	playlist.Start = start
+	playlist.Truncated = len(info.Entries) >= urlPlaylistMaxEntries && (playlist.Total == 0 || playlist.Total > listedThrough)
+	if playlist.Truncated && listedThrough < urlPlaylistMaxStart {
+		playlist.NextStart = listedThrough + 1
+	}
 	if len(playlist.Entries) == 0 {
 		return playlist, &urlMediaUnavailableError{reason: "This playlist or channel has no public videos."}
 	}
@@ -128,6 +144,22 @@ func parseYouTubeFlatPlaylist(raw []byte) (URLImportPlaylist, error) {
 
 // ResolvePlaylist lists a YouTube playlist or channel without downloading.
 func (d *URLDownloader) ResolvePlaylist(ctx context.Context, listURL string) (URLImportPlaylist, error) {
+	return d.ResolvePlaylistPage(ctx, listURL, 1)
+}
+
+// ResolvePlaylistPage lists up to 50 videos starting at the 1-based start.
+// listURL must be a YouTube playlist or channel; it is canonicalised again
+// so a page request cannot smuggle another URL to yt-dlp.
+func (d *URLDownloader) ResolvePlaylistPage(ctx context.Context, listURL string, start int) (URLImportPlaylist, error) {
+	parsed, err := url.Parse(strings.TrimSpace(listURL))
+	if err != nil {
+		return URLImportPlaylist{}, ErrURLDownloadInvalid
+	}
+	canonical, ok := youtubeListURL(parsed)
+	if !ok || start < 1 || start > urlPlaylistMaxStart {
+		return URLImportPlaylist{}, ErrURLDownloadInvalid
+	}
+	listURL = canonical
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -144,7 +176,8 @@ func (d *URLDownloader) ResolvePlaylist(ctx context.Context, listURL string) (UR
 			"--socket-timeout", "20",
 			"--retries", "3",
 			"--flat-playlist",
-			"--playlist-end", strconv.Itoa(urlPlaylistMaxEntries),
+			"--playlist-start", strconv.Itoa(start),
+			"--playlist-end", strconv.Itoa(start - 1 + urlPlaylistMaxEntries),
 			"--dump-single-json",
 			"--skip-download",
 			"--", listURL,
@@ -156,11 +189,11 @@ func (d *URLDownloader) ResolvePlaylist(ctx context.Context, listURL string) (UR
 			}
 			return classifyYTDLPError(result.stderr)
 		}
-		parsed, err := parseYouTubeFlatPlaylist(result.stdout)
+		page, err := parseYouTubeFlatPlaylistPage(result.stdout, start)
 		if err != nil {
 			return err
 		}
-		playlist = parsed
+		playlist = page
 		return nil
 	})
 	return playlist, err

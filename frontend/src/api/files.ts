@@ -452,12 +452,30 @@ export function normalizeURLImportPlaylist(value: unknown): URLImportPlaylist | 
     });
     if (!entries.length) return null;
     const total = Number(playlist.total);
+    const nextStart = Number(playlist.next_start);
     return {
         title: boundedText(playlist.title),
         entries,
         total: Number.isSafeInteger(total) && total > 0 ? total : 0,
         truncated: playlist.truncated === true,
+        nextStart: Number.isSafeInteger(nextStart) && nextStart > 1 && nextStart <= MAX_PLAYLIST_START ? nextStart : 0,
     };
+}
+
+// Mirrors the backend "Load more" bound.
+const MAX_PLAYLIST_START = 2000;
+
+type ListPlaylistPageBinding = (listURL: string, start: number, expectedChannelID: number, preflightID: string) => Promise<unknown>;
+
+/** Lists the next page of a YouTube playlist or channel for "Load more". */
+export async function listURLImportPlaylistPage(listURL: string, start: number, expectedChannelID: number, preflightID: string): Promise<URLImportPlaylist> {
+    const raw = await invokeBackend(
+        appBinding<ListPlaylistPageBinding>("ListURLImportPlaylistPage", "Loading more videos is unavailable in this application build."),
+        listURL, start, expectedChannelID, preflightID,
+    );
+    const playlist = normalizeURLImportPlaylist(raw);
+    if (!playlist) throw new Error("No more videos could be listed.");
+    return playlist;
 }
 
 // Mirror the backend archive caps so a malformed reply cannot flood the dialog.
