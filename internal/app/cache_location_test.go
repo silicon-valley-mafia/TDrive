@@ -51,6 +51,42 @@ func canonicalTestPath(t *testing.T, path string) string {
 	return resolved
 }
 
+// canonicalMissingTestPath mirrors how datadir spells a configured cache base
+// that may not exist yet: the deepest existing ancestor is resolved (long
+// Windows names instead of 8.3 aliases such as RUNNER~1, /private/var on
+// macOS) and the missing components are appended unchanged.
+func canonicalMissingTestPath(t *testing.T, path string) string {
+	t.Helper()
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		t.Fatalf("resolve test path %q: %v", path, err)
+	}
+	current := filepath.Clean(absolute)
+	var missing []string
+	for {
+		if resolved, resolveErr := filepath.EvalSymlinks(current); resolveErr == nil {
+			for index := len(missing) - 1; index >= 0; index-- {
+				resolved = filepath.Join(resolved, missing[index])
+			}
+			return resolved
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return absolute
+		}
+		missing = append(missing, filepath.Base(current))
+		current = parent
+	}
+}
+
+// samePathSpelling compares canonical paths, case-insensitively on Windows.
+func samePathSpelling(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
 func TestValidateCacheBaseDoesNotCreateTDriveCacheDirectory(t *testing.T) {
 	isolateCacheLocationConfig(t)
 	base := t.TempDir()
@@ -429,9 +465,7 @@ saveTestCacheLocation(t, base)
 	if err := loadCacheLocation(); err == nil {
 		t.Fatal("expected cache subdirectory creation to fail")
 	}
-	if got, err := filepath.Abs(base); err != nil {
-		t.Fatal(err)
-	} else if datadir.CacheBase() != got {
+	if got := canonicalMissingTestPath(t, base); !samePathSpelling(datadir.CacheBase(), got) {
 		t.Fatalf("cache base = %q, want retained override %q", datadir.CacheBase(), got)
 	}
 	if _, err := datadir.CacheDir(); err == nil {
@@ -574,9 +608,7 @@ func TestLoadCacheLocationRejectsUnavailableSavedBase(t *testing.T) {
 	if err := loadCacheLocation(); err == nil {
 		t.Fatal("expected unavailable configured cache location to fail")
 	}
-	if got, err := filepath.Abs(missing); err != nil {
-		t.Fatal(err)
-	} else if datadir.CacheBase() != got {
+	if got := canonicalMissingTestPath(t, missing); !samePathSpelling(datadir.CacheBase(), got) {
 		t.Fatalf("unavailable cache base = %q, want retained override %q", datadir.CacheBase(), got)
 	}
 	if _, err := datadir.CacheDir(); err == nil {
@@ -711,8 +743,12 @@ func TestLoadCacheLocationErrorNamesSelectedFolder(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected missing selected cache volume to fail startup validation")
 	}
-	want := filepath.Join(base, "TDrive")
-	if !strings.Contains(err.Error(), want) {
+	want := filepath.Join(canonicalMissingTestPath(t, base), "TDrive")
+	message := err.Error()
+	if runtime.GOOS == "windows" {
+		message, want = strings.ToLower(message), strings.ToLower(want)
+	}
+	if !strings.Contains(message, want) {
 		t.Fatalf("startup cache error = %q, want selected folder %q", err, want)
 	}
 
