@@ -603,8 +603,32 @@ type ytdlpFormat struct {
 	HasDRM         any     `json:"has_drm"`
 }
 
-func (f ytdlpFormat) hasVideo() bool { return f.VCodec != "" && f.VCodec != "none" }
-func (f ytdlpFormat) hasAudio() bool { return f.ACodec != "" && f.ACodec != "none" }
+// Some extractors (X progressive MP4s, many generic pages) leave vcodec and
+// acodec unset. "none" is the only explicit absence marker; an unset codec on
+// a format that looks like video is treated as a muxed stream.
+func (f ytdlpFormat) codecsUnknown() bool { return f.VCodec == "" && f.ACodec == "" }
+func (f ytdlpFormat) looksLikeVideo() bool {
+	if f.Width > 0 || f.Height > 0 {
+		return true
+	}
+	switch f.Ext {
+	case "mp4", "m4v", "webm", "mov", "mkv", "flv", "ts":
+		return true
+	}
+	return false
+}
+func (f ytdlpFormat) hasVideo() bool {
+	if f.codecsUnknown() {
+		return f.looksLikeVideo()
+	}
+	return f.VCodec != "" && f.VCodec != "none"
+}
+func (f ytdlpFormat) hasAudio() bool {
+	if f.codecsUnknown() {
+		return f.looksLikeVideo() || f.Ext == "m4a" || f.Ext == "mp3" || f.Ext == "opus" || f.Ext == "ogg"
+	}
+	return f.ACodec != "" && f.ACodec != "none"
+}
 func (f ytdlpFormat) drm() bool {
 	switch value := f.HasDRM.(type) {
 	case bool:
