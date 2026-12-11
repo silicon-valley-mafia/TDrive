@@ -402,6 +402,40 @@ func (a *App) ResolveURLImports(rawURLs []string, expectedChannelID int64, prefl
 // slot covers acquisition and Telegram transfer so CancelUpload stops either.
 // batchID is an opaque token returned by BeginURLImportBatch.
 func (a *App) ImportURLToDriveFS(rawURL, parentID string, encrypt bool, expectedChannelID int64, batchID string) UploadResult {
+	return a.importURLSource(rawURL, parentID, encrypt, expectedChannelID, batchID, func(ctx context.Context, downloader *fileservice.URLDownloader, cacheDir string, progress func(int64, int64)) (fileservice.URLDownloadResult, error) {
+		trimmedURL := strings.TrimSpace(rawURL)
+		isDataURI := len(trimmedURL) >= len("data:") && strings.EqualFold(trimmedURL[:len("data:")], "data:")
+		if isDataURI {
+			return downloader.DownloadDataURI(ctx, rawURL, cacheDir, progress)
+		}
+		return downloader.Download(ctx, rawURL, cacheDir, progress)
+	})
+}
+
+// ImportURLMediaToDriveFS imports one media item chosen from a platform page
+// (an X post, a YouTube video, or another page yt-dlp understands). The page
+// is resolved again so short-lived CDN links are fresh, the selected variant
+// is acquired by its single owner (Go HTTP, aria2c or yt-dlp), and the staged
+// file then follows exactly the same upload path as a direct URL import.
+func (a *App) ImportURLMediaToDriveFS(pageURL, mediaID, variantID, parentID string, encrypt bool, expectedChannelID int64, batchID string) UploadResult {
+	return a.importURLSource(pageURL, parentID, encrypt, expectedChannelID, batchID, func(ctx context.Context, downloader *fileservice.URLDownloader, cacheDir string, progress func(int64, int64)) (fileservice.URLDownloadResult, error) {
+		return downloader.AcquireMedia(ctx, pageURL, mediaID, variantID, cacheDir, progress, func(stage string) {
+			a.emit("url_import_stage", stage)
+		})
+	})
+}
+
+// URLImportTools reports which optional import helpers (yt-dlp, aria2c,
+// FFmpeg) are installed, for Settings.
+func (a *App) URLImportTools() []fileservice.URLToolStatus {
+	return fileservice.URLImportToolStatuses(a.appContext())
+}
+
+type urlImportAcquirer func(ctx context.Context, downloader *fileservice.URLDownloader, cacheDir string, progress func(int64, int64)) (fileservice.URLDownloadResult, error)
+
+// importURLSource owns the drive check, batch budget, cancellation slot,
+// private staging lifetime and upload hand-off shared by every URL source.
+func (a *App) importURLSource(rawURL, parentID string, encrypt bool, expectedChannelID int64, batchID string, acquire urlImportAcquirer) UploadResult {
 	if expectedChannelID == 0 || a.ActiveChannelID() != expectedChannelID {
 		err := errors.New("upload destination changed")
 		return UploadResult{Result: operationFailureMessage(err, "Switch back to the original drive before importing this URL"), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
@@ -438,14 +472,7 @@ func (a *App) ImportURLToDriveFS(rawURL, parentID string, encrypt bool, expected
 		lastProgressAt = now
 		a.emit("url_import_progress", received, total)
 	}
-	var download fileservice.URLDownloadResult
-	trimmedURL := strings.TrimSpace(rawURL)
-	isDataURI := len(trimmedURL) >= len("data:") && strings.EqualFold(trimmedURL[:len("data:")], "data:")
-	if isDataURI {
-		download, err = downloader.DownloadDataURI(ctx, rawURL, cacheDir, progress)
-	} else {
-		download, err = downloader.Download(ctx, rawURL, cacheDir, progress)
-	}
+	download, err := acquire(ctx, downloader, cacheDir, progress)
 	if err != nil {
 		if remaining < fileservice.URLDownloadMaxBytes && errors.Is(err, fileservice.ErrURLDownloadTooLarge) {
 			err = errURLImportBatchLimit
@@ -453,6 +480,7 @@ func (a *App) ImportURLToDriveFS(rawURL, parentID string, encrypt bool, expected
 		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
 	}
 	a.emit("url_import_progress", download.Size, download.Size)
+	a.emit("url_import_stage", "uploading")
 	defer func() {
 		checkCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
