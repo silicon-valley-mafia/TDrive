@@ -46,6 +46,7 @@ var (
 	ErrURLDownloadNotDirectFile        = errors.New("link does not point to a directly downloadable file")
 	ErrURLDownloadNotFound             = errors.New("direct file was not found")
 	ErrURLDownloadInsufficientStorage  = errors.New("not enough free cache space; keep at least 1 GiB available")
+	ErrURLDownloadPartialResponse      = errors.New("server sent only part of the file")
 	urlDownloadNAT64WellKnownPrefix    = netip.MustParsePrefix("64:ff9b::/96")
 	urlDownloadIPv6GlobalUnicastPrefix = netip.MustParsePrefix("2000::/3")
 )
@@ -191,6 +192,10 @@ func (d *URLDownloader) Resolve(ctx context.Context, rawURL string) URLImportPre
 		return result
 	}
 	if ip, err := netip.ParseAddr(strings.Trim(source.Hostname(), "[]")); err == nil && !publicInternetIP(ip) {
+		result.State = URLImportPreflightUnsafe
+		return result
+	}
+	if numericLookingHost(source.Hostname()) {
 		result.State = URLImportPreflightUnsafe
 		return result
 	}
@@ -423,7 +428,10 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	request.Header.Set("Accept", "*/*")
 	response, err := client.Do(request)
 	if err != nil {
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errURLDownloadIdle) {
+		if errors.Is(err, ErrURLDownloadBlocked) {
+			return result, ErrURLDownloadBlocked
+		}
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errURLDownloadIdle) || isURLTimeout(err) {
 			return result, ErrURLDownloadTimeout
 		}
 		if errors.Is(err, ErrURLDownloadBlocked) {
@@ -446,6 +454,15 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return result, fmt.Errorf("download returned HTTP %d", response.StatusCode)
+	}
+	if response.StatusCode == http.StatusPartialContent {
+		// No Range was sent, so a 206 is only acceptable when it covers the
+		// whole representation; anything else would stage a fragment as if it
+		// were the complete file.
+		start, end, total, ok := parseContentRange(response.Header.Get("Content-Range"))
+		if !ok || start != 0 || end != total-1 || (response.ContentLength >= 0 && response.ContentLength != total) {
+			return result, ErrURLDownloadPartialResponse
+		}
 	}
 	if response.ContentLength > maxBytes {
 		return result, ErrURLDownloadTooLarge
@@ -738,6 +755,39 @@ func (r *idleTimeoutReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// isURLTimeout reports transport-level timeouts (TLS handshake, response
+// headers, dial) that do not surface as context.DeadlineExceeded.
+func isURLTimeout(err error) bool {
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
+
+// numericLookingHost reports a host that is not a canonical IP literal but
+// that inet_aton-style resolvers still read as an IPv4 address (127.1,
+// 2130706433, 0x7f.0.0.1, 017700000001). No public DNS name ends in a
+// numeric label, so these are refused before any resolver sees them.
+func numericLookingHost(host string) bool {
+	host = strings.TrimSuffix(strings.Trim(host, "[]"), ".")
+	if host == "" {
+		return false
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return false
+	}
+	last := host
+	if index := strings.LastIndexByte(host, '.'); index >= 0 {
+		last = host[index+1:]
+	}
+	if last == "" {
+		return false
+	}
+	lower := strings.ToLower(last)
+	if strings.HasPrefix(lower, "0x") {
+		return strings.Trim(lower[2:], "0123456789abcdef") == ""
+	}
+	return strings.Trim(last, "0123456789") == ""
+}
+
 func durationOr(value, fallback time.Duration) time.Duration {
 	if value > 0 {
 		return value
@@ -749,7 +799,7 @@ func validDirectURL(u *url.URL) bool {
 	if u == nil || u.User != nil || u.Opaque != "" || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		return false
 	}
-	if strings.ContainsAny(u.Host, "\r\n\\") {
+	if strings.ContainsAny(u.Host, "\r\n\\") || numericLookingHost(u.Hostname()) {
 		return false
 	}
 	if port := u.Port(); port != "" {
@@ -926,7 +976,12 @@ func sanitizeURLDownloadFilename(name string) string {
 		case '<', '>', '"', '|', '?', '*':
 			return '_'
 		}
-		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == ':' || r == '/' || r == '\\' {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || unicode.In(r, unicode.Zl, unicode.Zp) || r == ':' || r == '/' || r == '\\' {
+			return -1
+		}
+		// Invisible spacing characters let two different names look alike.
+		switch r {
+		case '\u200b', '\u2060', '\ufeff', '\u00ad':
 			return -1
 		}
 		return r
