@@ -86,6 +86,9 @@ type URLImportPreflightResult struct {
 	Archive *URLImportArchive `json:"archive,omitempty"`
 	// Playlist is set for YouTube playlists and channels (state "playlist").
 	Playlist *URLImportPlaylist `json:"playlist,omitempty"`
+	// Provider names the cloud service when a share link (Google Drive,
+	// Dropbox, OneDrive) was rewritten to its direct-download form.
+	Provider string `json:"provider,omitempty"`
 }
 
 type URLIPResolver interface {
@@ -209,10 +212,15 @@ func (d *URLDownloader) Resolve(ctx context.Context, rawURL string) URLImportPre
 	case archiveURLItem:
 		return d.resolveArchivePreflight(ctx, result, identifier, subpath)
 	}
-	if listURL, ok := youtubeListURL(source); ok {
+	provider := ""
+	if direct, name, ok := cloudShareDirectURL(source); ok {
+		source, provider = direct, name
+		result.Provider = name
+	}
+	if listURL, ok := youtubeListURL(source); ok && provider == "" {
 		return d.resolvePlaylistPreflight(ctx, result, listURL)
 	}
-	if platform, _ := platformURLKind(source); platform != "" {
+	if platform, _ := platformURLKind(source); platform != "" && provider == "" {
 		return d.resolvePlatformPreflight(ctx, result)
 	}
 
@@ -285,6 +293,11 @@ func (d *URLDownloader) Resolve(ctx context.Context, rawURL string) URLImportPre
 	// specific reason); otherwise say so now instead of queueing an import
 	// that is certain to fail.
 	if mediaType, _, mediaErr := mime.ParseMediaType(response.Header.Get("Content-Type")); mediaErr == nil && (mediaType == "text/html" || mediaType == "application/xhtml+xml") {
+		if provider != "" {
+			result.State = URLImportPreflightInaccessible
+			result.Message = cloudShareHTMLMessage(provider)
+			return result
+		}
 		message := "This link opens a web page, not a file. Install yt-dlp to import media from web pages."
 		if _, toolErr := FindURLTool(ctx, URLToolYTDLP); toolErr == nil {
 			platformResult := d.resolvePlatformPreflight(ctx, result)
@@ -410,6 +423,10 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	if parseErr != nil || !validDirectURL(source) {
 		return result, ErrURLDownloadInvalid
 	}
+	cloudProvider := ""
+	if direct, provider, ok := cloudShareDirectURL(source); ok {
+		source, cloudProvider = direct, provider
+	}
 	if stagingDir == "" {
 		return result, errors.New("URL download staging directory is required")
 	}
@@ -486,6 +503,9 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 		return result, errors.New("downloaded file is empty")
 	}
 	if !d.allowHTML && isHTMLResponse(response.Header.Get("Content-Type"), filename, prefix[:prefixSize]) {
+		if cloudProvider != "" {
+			return result, fmt.Errorf("%s (%w)", cloudShareHTMLMessage(cloudProvider), ErrURLDownloadNotDirectFile)
+		}
 		return result, ErrURLDownloadNotDirectFile
 	}
 
