@@ -125,6 +125,9 @@ type URLDownloader struct {
 	// is installed; DisableAria2c keeps every direct file on Go HTTP.
 	Aria2cMinBytes int64
 	DisableAria2c  bool
+	// EmbedMediaExtras asks yt-dlp to embed subtitles and cover art when
+	// FFmpeg is installed and the chosen container supports them.
+	EmbedMediaExtras bool
 	// DisableSyndication skips the unofficial X syndication endpoint and
 	// resolves X posts with yt-dlp only.
 	DisableSyndication bool

@@ -40,6 +40,12 @@ type URLImportRequest struct {
 	Encrypt           bool   `json:"encrypt"`
 	ExpectedChannelID int64  `json:"expected_channel_id"`
 	BatchID           string `json:"batch_id"`
+	// Extract unpacks a downloaded .zip/.tar/.tar.gz/.tgz into a folder
+	// instead of uploading the archive itself.
+	Extract bool `json:"extract"`
+	// MediaExtras embeds subtitles and cover art in media downloaded with
+	// yt-dlp when FFmpeg is installed and the container supports them.
+	MediaExtras bool `json:"media_extras"`
 }
 
 type urlPrefetch struct {
@@ -181,7 +187,11 @@ func discardURLPrefetchStaging(result fileservice.URLDownloadResult) {
 }
 
 func urlImportPrefetchKey(request URLImportRequest) string {
-	return "url\x00" + strings.TrimSpace(request.URL) + "\x00" + request.MediaID + "\x00" + request.VariantID
+	key := "url\x00" + strings.TrimSpace(request.URL) + "\x00" + request.MediaID + "\x00" + request.VariantID
+	if request.MediaExtras {
+		key += "\x00extras"
+	}
+	return key
 }
 
 func archiveImportPrefetchKey(identifier, entryPath string) string {
@@ -208,6 +218,7 @@ func urlImportName(override, downloaded string) string {
 func (a *App) urlRequestAcquirer(request URLImportRequest) urlImportAcquirer {
 	if request.MediaID != "" || request.VariantID != "" {
 		return func(ctx context.Context, downloader *fileservice.URLDownloader, cacheDir string, progress func(int64, int64), stage func(string)) (fileservice.URLDownloadResult, error) {
+			downloader.EmbedMediaExtras = request.MediaExtras
 			return downloader.AcquireMedia(ctx, request.URL, request.MediaID, request.VariantID, cacheDir, progress, stage)
 		}
 	}
@@ -227,7 +238,7 @@ func (a *App) ImportURLWithOptions(request URLImportRequest) UploadResult {
 	if request.MediaID == "" && isTelegramPostURL(request.URL) {
 		return a.importTelegramPost(request)
 	}
-	return a.importURLSourceWith(request.URL, urlImportPrefetchKey(request), request.Name, request.ParentID, request.Encrypt, request.ExpectedChannelID, request.BatchID, a.urlRequestAcquirer(request))
+	return a.importURLSourceWithUpload(request.URL, urlImportPrefetchKey(request), request.Name, request.ParentID, request.Encrypt, request.ExpectedChannelID, request.BatchID, a.urlRequestAcquirer(request), request.Extract)
 }
 
 // PrefetchURLImport starts downloading a queued URL or media item ahead of

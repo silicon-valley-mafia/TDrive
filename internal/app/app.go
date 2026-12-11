@@ -453,6 +453,12 @@ func urlImportFailure(rawURL string, err error) UploadResult {
 // time under prefetchKey, that staged file is used instead of a second
 // download. nameOverride, when set, replaces the downloaded file name.
 func (a *App) importURLSourceWith(rawURL, prefetchKey, nameOverride, parentID string, encrypt bool, expectedChannelID int64, batchID string, acquire urlImportAcquirer) UploadResult {
+	return a.importURLSourceWithUpload(rawURL, prefetchKey, nameOverride, parentID, encrypt, expectedChannelID, batchID, acquire, false)
+}
+
+// importURLSourceWithUpload is importURLSourceWith with an option to unpack
+// a downloaded archive into a folder instead of uploading the archive.
+func (a *App) importURLSourceWithUpload(rawURL, prefetchKey, nameOverride, parentID string, encrypt bool, expectedChannelID int64, batchID string, acquire urlImportAcquirer, extract bool) UploadResult {
 	if expectedChannelID == 0 || a.ActiveChannelID() != expectedChannelID {
 		err := errors.New("upload destination changed")
 		return UploadResult{Result: operationFailureMessage(err, "Switch back to the original drive before importing this URL"), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
@@ -556,6 +562,21 @@ func (a *App) importURLSourceWith(rawURL, prefetchKey, nameOverride, parentID st
 		return urlImportFailure(rawURL, err)
 	}
 	a.sweepOrphanParts(ctx, expectedChannelID)
+	if extract && fileservice.IsArchive(download.Name) {
+		// The importer names the folder after the archive, so the private
+		// staged payload takes its display name first (same directory).
+		named := filepath.Join(filepath.Dir(download.Path), filepath.Base(download.Name))
+		if named != download.Path {
+			if err := os.Rename(download.Path, named); err != nil {
+				return urlImportFailure(rawURL, err)
+			}
+			download.Path = named
+		}
+		if err := svc.RunImport(ctx, expectedChannelID, []string{download.Path}, parentID, encrypt, true); err != nil {
+			return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{download.Name}, err)}
+		}
+		return UploadResult{Result: operationSuccess()}
+	}
 	files, failures, uploadErr := svc.UploadWithFailuresNamed(ctx, expectedChannelID, []string{download.Path}, []string{parentID}, []string{download.Name}, encrypt)
 	return uploadOperationResult(files, failures, uploadErr)
 }

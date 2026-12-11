@@ -296,6 +296,15 @@ func (d *URLDownloader) downloadWithYTDLP(ctx context.Context, page URLImportRes
 		if variant.RequiresProcessing {
 			extra = append(extra, "--merge-output-format", variant.Container)
 		}
+		if d.EmbedMediaExtras && ffmpeg != nil && mediaExtrasContainer(variant.Container) {
+			// Later options win, so these override --no-write-thumbnail.
+			// Side files land in stageDir as payload.*; the largest file is
+			// the media, and the whole stage is removed after upload.
+			extra = append(extra, "--embed-thumbnail", "--convert-thumbnails", "jpg")
+			if !variant.AudioOnly {
+				extra = append(extra, "--write-subs", "--sub-langs", "all,-live_chat", "--embed-subs")
+			}
+		}
 		if item.playlistIndex > 0 {
 			extra = append(extra, "--playlist-items", strconv.Itoa(item.playlistIndex))
 		} else if page.Platform != urlImportPlatformYouTube {
@@ -374,6 +383,16 @@ func (d *URLDownloader) downloadWithYTDLP(ctx context.Context, page URLImportRes
 	result.Name = mediaFileName(item, variant, filepath.Base(payload))
 	result.ContentType = mime.TypeByExtension(strings.ToLower(filepath.Ext(payload)))
 	return result, nil
+}
+
+// mediaExtrasContainer reports containers that hold embedded subtitles and
+// cover art; WebM and Ogg are left untouched.
+func mediaExtrasContainer(container string) bool {
+	switch strings.ToLower(strings.TrimPrefix(container, ".")) {
+	case "mp4", "m4v", "mov", "mkv", "m4a", "mka", "mp3":
+		return true
+	}
+	return false
 }
 
 // findYTDLPOutput returns the single completed payload file yt-dlp wrote.
