@@ -299,7 +299,8 @@ describe('Import destination choice', () => {
             return true;
         });
         mocks.openURLImportReview.mockImplementationOnce(async (payload: Record<string, unknown>) => {
-            const switcher = mocks.setURLImportDriveSwitcher.mock.calls.at(-1)?.[0];
+            const calls = mocks.setURLImportDriveSwitcher.mock.calls;
+            const switcher = calls[calls.length - 1]?.[0];
             if (!switcher) throw new Error('no drive switcher registered');
             const target = await switcher(2) as { driveId: number; driveTitle: string; personal: boolean; choice: { parentID: string } };
             expect(target).toMatchObject({ driveId: 2, driveTitle: 'Team', personal: false, choice: { driveTitle: 'Team', parentID: '', path: [] } });
