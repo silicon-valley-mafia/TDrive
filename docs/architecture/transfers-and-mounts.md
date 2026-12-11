@@ -145,6 +145,62 @@ Preflight does not reserve acquisition quota or stage content; after confirmatio
 the existing upload batch begins the streamed download and accounts actual bytes
 against its cumulative budget.
 
+### Platform URLs, helper tools and acquisition owners
+
+X (`x.com`, `twitter.com` status links) and YouTube (`watch`, `shorts`, `live`,
+`embed` and `youtu.be` links) are routed to a resolver registry instead of the
+direct-file path. A direct URL whose preflight answers `text/html` is also offered
+to yt-dlp when it is installed. A resolved page becomes a `platform` row with up
+to 20 normalized media items; each item lists up to 10 real variants (container,
+dimensions, size when known, bitrate, audio-only, needs-processing, available,
+owner). The review shows a checkbox per media item and a format selector; the
+queue expands one platform row into one item per selected media. Rows that need a
+missing tool are `tool-missing`; private, deleted, sign-in-only, members-only,
+age-restricted or bot-checked media are `unavailable` with the specific reason.
+Neither state can be queued. Signed media URLs never reach the frontend: the
+acquisition call (`ImportURLMediaToDriveFS(page, mediaID, variantID, ...)`)
+re-resolves the page and selects the variant by ID, so expiring CDN URLs are
+never replayed. Thumbnails are not fetched or rendered.
+
+- **X** is resolved first through the public syndication endpoint (best effort,
+  unofficial; only `https` media on `twimg.com` hosts is accepted; photos use the
+  `orig` rendition and videos the MP4 variants sorted by bitrate). When it fails
+  or reports nothing, yt-dlp is used if installed.
+- **YouTube** and other pages are resolved with `yt-dlp --dump-single-json
+  --skip-download`. Muxed formats are offered per height; separate video+audio
+  pairs are offered as merged variants that are only `available` when FFmpeg is
+  found; audio-only formats are offered; DRM and storyboard formats are dropped;
+  live and upcoming streams are rejected. Current yt-dlp releases also want a
+  JavaScript runtime (deno) for full YouTube format lists, and YouTube may ask
+  datacenter or VPN networks for a bot check, which is reported as unavailable.
+
+Every item has exactly one acquisition owner: TDrive's Go HTTP client, aria2c or
+yt-dlp. Helper tools are optional and discovered at runtime
+(`TDRIVE_YTDLP_PATH`, `TDRIVE_ARIA2C_PATH`, `TDRIVE_FFMPEG_PATH`, then `PATH`
+and well-known install directories) with a version probe and a 30-second cache;
+`URLImportTools` reports them. Tools are started with an argument vector (no
+shell), a minimal environment without proxy variables, bounded output, at most
+three concurrent processes, and their own process group (Unix) or a hidden
+process tree (Windows, `taskkill /T`), so cancellation kills the whole tree.
+Tools reach the network only through an authenticated loopback proxy that
+applies the same public-address policy, redirect revalidation and NAT64 rules as
+the Go client; its credential lives in a 0600 config file in a private staging
+directory, never in argv. Signed query strings are redacted from tool errors.
+
+Direct files of 64 MiB or more that advertise byte ranges and a strong validator
+are handed to aria2c when it is installed (4 segments, `If-Match` /
+`If-Unmodified-Since` pinned, exact-length check); set
+`TDRIVE_URL_IMPORT_ARIA2C=0` to keep everything on Go HTTP. Go HTTP resumes a
+dropped connection with `Range` + `If-Range` (up to 3 attempts); a changed
+representation restarts once from zero and otherwise fails as source-changed.
+yt-dlp downloads stream progress lines, are capped with `--max-filesize`, and a
+staging watchdog enforces the per-file cap, cache headroom and batch budget.
+When a merged variant is chosen, FFmpeg remuxes after acquisition and the row
+shows a distinct Processing stage (`url_import_stage`: resolving, acquiring,
+processing, uploading). Staging is session-only: a crash leaves at most private
+staging directories that the existing cache sweep removes; there is no durable
+acquisition journal, so an interrupted platform import is re-queued by the user.
+
 Queued work is session-only. Original source paths and retry actions do not
 enter persisted notification history. The backend only accepts a batch for the
 active drive, so a batch waits while its original drive is not selected. Order
