@@ -10,9 +10,10 @@ import (
 // A transfer can keep one scratch file for longer than StaleTemporaryAge: a
 // large encrypted upload is written once and may then be read for a day over a
 // slow link, and its modification time never moves. Age-based cleaning (the
-// scheduled run, "Clear temporary files" and the clean on sign-out) must not
-// remove such a file, so this process records every scratch file and
-// workspace it creates until it is removed through this package.
+// scheduled run and "Clear temporary files") must not remove such a file, so
+// this process records every scratch file and workspace it creates until it
+// is removed through this package. CleanupCacheTemps is different: it runs at
+// startup and on sign-out, when no transfer may keep its scratch files.
 //
 // The record is per process. Another process (the CLI) cannot see it, which is
 // why `tdrive cache clear temporary` refuses to run while TDrive is running.

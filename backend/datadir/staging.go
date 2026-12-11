@@ -223,7 +223,7 @@ func cleanupStagingTemps() {
 		return
 	}
 	for _, entry := range entries {
-		if entry.IsDir() || !isOwnedCacheTemp(entry.Name()) || liveCacheEntry(entry.Name()) {
+		if entry.IsDir() || !isOwnedCacheTemp(entry.Name()) {
 			continue
 		}
 		_ = root.Remove(entry.Name())

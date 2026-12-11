@@ -1543,9 +1543,7 @@ func CleanupCacheTemps() error {
 		return fmt.Errorf("datadir: read cache temp directory: %w", err)
 	}
 	for _, entry := range entries {
-		// A scratch file this process is still using stays, for example
-		// during the clean that runs on sign-out.
-		if entry.IsDir() || !isOwnedCacheTemp(entry.Name()) || liveCacheEntry(entry.Name()) {
+		if entry.IsDir() || !isOwnedCacheTemp(entry.Name()) {
 			continue
 		}
 		if err := ValidateCacheVolume(); err != nil {
