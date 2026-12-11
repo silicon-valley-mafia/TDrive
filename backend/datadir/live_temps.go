@@ -3,6 +3,7 @@ package datadir
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"sync"
 )
 
@@ -78,14 +79,5 @@ func ReleaseCacheTemp(file *os.File) {
 	if file == nil {
 		return
 	}
-	releaseLiveCacheEntry(baseName(file.Name()))
-}
-
-func baseName(path string) string {
-	for index := len(path) - 1; index >= 0; index-- {
-		if os.IsPathSeparator(path[index]) {
-			return path[index+1:]
-		}
-	}
-	return path
+	releaseLiveCacheEntry(filepath.Base(file.Name()))
 }

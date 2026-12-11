@@ -1066,6 +1066,7 @@ func CreateCacheTemp(pattern string) (created *os.File, resultErr error) {
 		_ = file.Close()
 		return nil, err
 	}
+	markLiveCacheEntry(name, filepath.Join(dir, name))
 	return file, nil
 }
 
@@ -1145,6 +1146,7 @@ func CreateCacheDir(pattern string) (createdPath string, createdInfo os.FileInfo
 	}
 
 	cleanupOnError = false
+	markLiveCacheEntry(name, createdPath)
 	return createdPath, currentInfo, nil
 }
 
@@ -1224,6 +1226,9 @@ func removeTempFile(file *os.File, cacheOnly bool) error {
 		return nil
 	}
 	name := file.Name()
+	// Forget the file even when removal fails: a file left behind is then
+	// ordinary stale scratch for the next age-based clean.
+	defer releaseLiveCacheEntry(filepath.Base(name))
 	openedInfo, statErr := file.Stat()
 	closeErr := file.Close()
 	if statErr != nil {
@@ -1306,6 +1311,7 @@ func RemoveCacheDir(name string) error {
 	if name == "" || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, `/\\`) {
 		return fmt.Errorf("datadir: cache directory name must be one path component")
 	}
+	defer releaseLiveCacheEntry(name)
 	cacheDir, err := CacheDir()
 	if err != nil {
 		return err
@@ -1328,6 +1334,7 @@ func RemoveCacheDirIfSame(name string, expected os.FileInfo) error {
 	if name == "" || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, "/\\") {
 		return fmt.Errorf("datadir: cache directory name must be one path component")
 	}
+	defer releaseLiveCacheEntry(name)
 	cacheDir, root, err := OpenCacheDir()
 	if err != nil {
 		return err
@@ -1536,7 +1543,9 @@ func CleanupCacheTemps() error {
 		return fmt.Errorf("datadir: read cache temp directory: %w", err)
 	}
 	for _, entry := range entries {
-		if entry.IsDir() || !isOwnedCacheTemp(entry.Name()) {
+		// A scratch file this process is still using stays, for example
+		// during the clean that runs on sign-out.
+		if entry.IsDir() || !isOwnedCacheTemp(entry.Name()) || liveCacheEntry(entry.Name()) {
 			continue
 		}
 		if err := ValidateCacheVolume(); err != nil {

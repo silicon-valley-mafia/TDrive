@@ -151,7 +151,9 @@ func measureCacheRoot(fsys fs.FS) CacheUsage {
 // RemoveStaleCacheFiles removes regular files in one clearable category that
 // were last modified before cutoff, relative to the pinned cache root, and
 // returns the files and bytes removed. Thumbnails are cleared through the
-// thumbnail cache itself, which keeps its index consistent.
+// thumbnail cache itself, which keeps its index consistent. Scratch files and
+// workspaces this process still uses are skipped whatever their age, and the
+// temporary category also covers the large-temporary-files folder.
 func RemoveStaleCacheFiles(category string, cutoff time.Time) (int, int64, error) {
 	if category != CacheCategoryUpdates && category != CacheCategoryTemporary {
 		return 0, 0, fmt.Errorf("datadir: cache category %q cannot be cleared this way", category)
@@ -161,7 +163,16 @@ func RemoveStaleCacheFiles(category string, cutoff time.Time) (int, int64, error
 		return 0, 0, err
 	}
 	defer root.Close()
-	return removeStaleOnRoot(root, category, cutoff, ValidateCacheVolume)
+	removed, freed, err := removeStaleOnRoot(root, category, cutoff, ValidateCacheVolume)
+	if category == CacheCategoryTemporary {
+		if staging, _ := openStagingRoot(); staging != nil {
+			stagedFiles, stagedBytes, _ := removeStaleOnRoot(staging, category, cutoff, nil)
+			_ = staging.Close()
+			removed += stagedFiles
+			freed += stagedBytes
+		}
+	}
+	return removed, freed, err
 }
 
 func removeStaleOnRoot(root *os.Root, category string, cutoff time.Time, validate func() error) (int, int64, error) {
@@ -175,6 +186,12 @@ func removeStaleOnRoot(root *os.Root, category string, cutoff time.Time, validat
 		}
 		top, _, _ := strings.Cut(name, "/")
 		if cacheCategoryForEntry(top) != category {
+			if entry != nil && entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if liveCacheEntry(top) {
 			if entry != nil && entry.IsDir() {
 				return fs.SkipDir
 			}
