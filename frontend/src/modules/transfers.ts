@@ -860,7 +860,7 @@ function browserReviewItemToUpload(item: URLImportReviewItem): BrowserImportItem
                 try {
                     const result = await send(parent, encrypt, driveId, batchID);
                     if (result.result.ok && !isDataURI) {
-                        for (const file of result.files ?? []) rememberImportSource(driveId, Number(file.id), item.url);
+                        for (const file of result.files ?? []) rememberImportSource(driveId, file.msgId, item.url);
                     }
                     return result;
                 } finally {
