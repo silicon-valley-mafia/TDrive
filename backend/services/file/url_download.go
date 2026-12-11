@@ -83,6 +83,8 @@ type URLImportPreflightResult struct {
 	// Archive is set for Internet Archive items and collections (state
 	// "archive").
 	Archive *URLImportArchive `json:"archive,omitempty"`
+	// Playlist is set for YouTube playlists and channels (state "playlist").
+	Playlist *URLImportPlaylist `json:"playlist,omitempty"`
 }
 
 type URLIPResolver interface {
@@ -201,6 +203,9 @@ func (d *URLDownloader) Resolve(ctx context.Context, rawURL string) URLImportPre
 		return result
 	case archiveURLItem:
 		return d.resolveArchivePreflight(ctx, result, identifier, subpath)
+	}
+	if listURL, ok := youtubeListURL(source); ok {
+		return d.resolvePlaylistPreflight(ctx, result, listURL)
 	}
 	if platform, _ := platformURLKind(source); platform != "" {
 		return d.resolvePlatformPreflight(ctx, result)
@@ -389,7 +394,7 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	connectTimeout := durationOr(d.ConnectTimeout, urlDownloadConnectTimeout)
 	headerTimeout := durationOr(d.HeaderTimeout, urlDownloadHeaderTimeout)
 	idleTimeout := durationOr(d.IdleTimeout, urlDownloadIdleTimeout)
-	overallTimeout := durationOr(d.OverallTimeout, urlDownloadOverallTimeout)
+	overallTimeout := rateLimitedTimeout(durationOr(d.OverallTimeout, urlDownloadOverallTimeout), d.MaxBytes)
 	ctx, cancel := context.WithTimeout(ctx, overallTimeout)
 	defer cancel()
 
@@ -503,6 +508,9 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 		if ariaErr == nil {
 			ariaErr = rejectHTMLPayload(path)
 		}
+		if ariaErr == nil {
+			ariaErr = verifyResponseDigest(ctx, path, response.Header)
+		}
 		if ariaErr != nil {
 			removeAllQuiet(stageDir)
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -570,6 +578,9 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 		if n > 0 {
 			if int64(n) > maxBytes-written {
 				return result, ErrURLDownloadTooLarge
+			}
+			if err = waitURLImportRate(ctx, n); err != nil {
+				return result, err
 			}
 			// Charge only bytes beyond the high-water mark: after a restart
 			// from zero, re-downloaded bytes were already counted once.
@@ -672,6 +683,10 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 		if err = rejectHTMLPayload(staged.Name()); err != nil {
 			return result, err
 		}
+	} else if err = verifyResponseDigest(ctx, staged.Name(), response.Header); err != nil {
+		// A restart fetched a new representation, so the first response's
+		// checksum only applies when the download never restarted.
+		return result, err
 	}
 	result.Name = filename
 	result.Size = written

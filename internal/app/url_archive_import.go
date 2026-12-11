@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"errors"
 	"path"
 	"strings"
@@ -26,6 +25,7 @@ func (a *App) BeginURLImportBatchFor(itemCount int) (string, error) {
 	}
 	if previousID != "" {
 		a.browserFileImports.abortBatch(previousID)
+		a.urlPrefetch.dropBatch(previousID)
 	}
 	return batchID, nil
 }
@@ -51,13 +51,7 @@ func (a *App) ResolveArchiveItem(identifier string, expectedChannelID int64, pre
 // an empty name keeps the item's own file name.
 func (a *App) ImportArchiveFileToDriveFS(identifier, entryPath string, expectedSize int64, expectedMD5, name, parentID string, encrypt bool, expectedChannelID int64, batchID string) UploadResult {
 	label := "https://archive.org/download/" + identifier + "/" + entryPath
-	return a.importURLSource(label, parentID, encrypt, expectedChannelID, batchID, func(ctx context.Context, downloader *fileservice.URLDownloader, cacheDir string, progress func(int64, int64)) (fileservice.URLDownloadResult, error) {
-		result, err := downloader.AcquireArchiveFile(ctx, identifier, entryPath, expectedSize, expectedMD5, cacheDir, progress)
-		if err == nil && strings.TrimSpace(name) != "" {
-			result.Name = fileservice.SafeURLImportDisplayName(path.Base(strings.ReplaceAll(name, "\\", "/")))
-		}
-		return result, err
-	})
+	return a.importURLSourceWith(label, archiveImportPrefetchKey(identifier, entryPath), name, parentID, encrypt, expectedChannelID, batchID, archiveAcquirer(identifier, entryPath, expectedSize, expectedMD5))
 }
 
 // CreateImportFolderForDrive creates a destination folder for an import. A

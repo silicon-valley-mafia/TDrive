@@ -48,6 +48,7 @@ import type {
     URLImportMedia,
     URLImportMediaKind,
     URLImportOwner,
+    URLImportPlaylist,
     URLImportPreflightResult,
     URLImportPreflightState,
     URLImportVariant,
@@ -424,7 +425,38 @@ const URL_IMPORT_PREFLIGHT_STATES = new Set<URLImportPreflightState>([
     "tool-missing",
     "unavailable",
     "archive",
+    "playlist",
 ]);
+
+// Mirrors the backend playlist cap.
+const MAX_PLAYLIST_ENTRIES = 50;
+const YOUTUBE_WATCH_URL = /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/;
+
+/** Validates a YouTube playlist or channel listing; null when unusable. */
+export function normalizeURLImportPlaylist(value: unknown): URLImportPlaylist | null {
+    const playlist = asRecord(value);
+    if (!Array.isArray(playlist.entries)) return null;
+    const seen = new Set<string>();
+    const entries = playlist.entries.slice(0, MAX_PLAYLIST_ENTRIES).flatMap((raw) => {
+        const entry = asRecord(raw);
+        const url = typeof entry.url === "string" ? entry.url : "";
+        if (!YOUTUBE_WATCH_URL.test(url) || seen.has(url)) return [];
+        seen.add(url);
+        return [{
+            url,
+            title: boundedText(entry.title) || url,
+            durationSeconds: Math.max(0, finiteNumber(entry.duration_seconds)),
+        }];
+    });
+    if (!entries.length) return null;
+    const total = Number(playlist.total);
+    return {
+        title: boundedText(playlist.title),
+        entries,
+        total: Number.isSafeInteger(total) && total > 0 ? total : 0,
+        truncated: playlist.truncated === true,
+    };
+}
 
 // Mirror the backend archive caps so a malformed reply cannot flood the dialog.
 const MAX_ARCHIVE_ENTRIES = 5000;
@@ -627,6 +659,13 @@ export async function resolveURLImports(
             }
             normalized.archive = archive;
         }
+        if (state === "playlist") {
+            const playlist = normalizeURLImportPlaylist(result.playlist);
+            if (!playlist) {
+                return { ...normalized, state: "unavailable" as const, message: message || "This playlist or channel has no public videos." };
+            }
+            normalized.playlist = playlist;
+        }
         return normalized;
     });
 }
@@ -692,6 +731,75 @@ export async function createImportFolderForDrive(name: string, parentId: string,
         appBinding<CreateImportFolderBinding>("CreateImportFolderForDrive", "Import folders are unavailable in this application build."),
         name, parentId, expectedChannelId,
     ));
+}
+
+/** One queued URL, platform media item or renamed file for the options binding. */
+export interface URLImportRequest {
+    url: string;
+    mediaID?: string;
+    variantID?: string;
+    /** Reviewed file name; empty keeps the downloaded name. */
+    name?: string;
+    parentID: string;
+    encrypt: boolean;
+    expectedChannelID: number;
+    batchID: string;
+}
+
+function urlImportRequestPayload(request: URLImportRequest): Record<string, unknown> {
+    return {
+        url: request.url,
+        media_id: request.mediaID ?? "",
+        variant_id: request.variantID ?? "",
+        name: request.name ?? "",
+        parent_id: request.parentID,
+        encrypt: request.encrypt,
+        expected_channel_id: request.expectedChannelID,
+        batch_id: request.batchID,
+    };
+}
+
+type URLImportOptionsBinding = (request: Record<string, unknown>) => ReturnType<typeof rawRetryUploadToDriveFs>;
+type PrefetchURLImportBinding = (request: Record<string, unknown>) => Promise<unknown>;
+type PrefetchArchiveFileBinding = (identifier: string, entryPath: string, expectedSize: number, expectedMD5: string, expectedChannelID: number, batchID: string) => Promise<unknown>;
+type SetURLImportSpeedLimitBinding = (bytesPerSecond: number) => Promise<unknown>;
+
+/**
+ * Imports one queued URL or platform media item, optionally under a reviewed
+ * name. A download started ahead of time for the same item is reused.
+ */
+export async function importURLWithOptions(request: URLImportRequest): Promise<UploadResult> {
+    return normalizeUploadResult(
+        await invokeBackend(
+            appBinding<URLImportOptionsBinding>("ImportURLWithOptions", "URL import is unavailable in this application build."),
+            urlImportRequestPayload(request),
+        ),
+        1,
+    );
+}
+
+/** Starts downloading a queued URL or media item ahead of its turn. */
+export async function prefetchURLImport(request: URLImportRequest): Promise<void> {
+    await invokeBackend(
+        appBinding<PrefetchURLImportBinding>("PrefetchURLImport", "Downloading ahead is unavailable in this application build."),
+        urlImportRequestPayload(request),
+    );
+}
+
+/** Starts downloading a reviewed Internet Archive file ahead of its turn. */
+export async function prefetchArchiveFile(identifier: string, entryPath: string, expectedSize: number, expectedMD5: string, expectedChannelID: number, batchID: string): Promise<void> {
+    await invokeBackend(
+        appBinding<PrefetchArchiveFileBinding>("PrefetchArchiveFile", "Downloading ahead is unavailable in this application build."),
+        identifier, entryPath, expectedSize, expectedMD5, expectedChannelID, batchID,
+    );
+}
+
+/** Caps URL import downloads in bytes per second (0 = no cap). Older builds ignore it. */
+export async function setURLImportSpeedLimit(bytesPerSecond: number): Promise<void> {
+    const binding = Reflect.get(appBindingNamespace, "SetURLImportSpeedLimit");
+    if (typeof binding !== "function") return;
+    const limit = Number.isSafeInteger(bytesPerSecond) && bytesPerSecond > 0 ? bytesPerSecond : 0;
+    await invokeBackend(binding as SetURLImportSpeedLimitBinding, limit);
 }
 
 /** Starts an acquisition batch sized for itemCount queued items. */

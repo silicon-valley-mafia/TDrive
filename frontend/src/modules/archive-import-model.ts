@@ -423,6 +423,52 @@ export function filterArchiveTree(nodes: readonly ArchiveTreeNode[], query: stri
     return nodes.map(walk).filter((node): node is ArchiveTreeNode => node !== null);
 }
 
+// Suffixes the Archive adds to derivative names ("film_512kb.mp4").
+const DERIVATIVE_SUFFIX = /[_.-](512kb|256kb|128kb|64kb|vbr|hq|lq|edit|thumb|thumbs|meta|files|spectrogram|jp2|djvu|hocr|chocr|abbyy|page_numbers|text|bw)$/i;
+
+/** The stem shared by an original and the derivatives made from it. */
+function copyStem(path: string): string {
+    const name = baseName(path);
+    const dot = name.indexOf('.');
+    let stem = (dot > 0 ? name.slice(0, dot) : name).toLowerCase();
+    for (let guard = 0; guard < 3 && DERIVATIVE_SUFFIX.test(stem); guard += 1) stem = stem.replace(DERIVATIVE_SUFFIX, '');
+    return `${parentPath(path).toLowerCase()}/${stem}`;
+}
+
+/**
+ * Keys for "one copy per file": every original (and unclassified) file, plus
+ * for any group of derivatives without an original, the single largest
+ * derivative. Archive metadata is never included.
+ */
+export function oneCopyPerFileKeys(sources: readonly ArchiveSource[]): string[] {
+    const keys: string[] = [];
+    for (const source of sources) {
+        const groups = new Map<string, URLImportArchiveEntry[]>();
+        for (const entry of source.entries) {
+            if (!isImportableEntry(entry) || entry.group === 'metadata') continue;
+            const stem = copyStem(entry.path);
+            const group = groups.get(stem);
+            if (group) group.push(entry); else groups.set(stem, [entry]);
+        }
+        for (const group of groups.values()) {
+            const originals = group.filter((entry) => entry.group !== 'derivative');
+            if (originals.length) {
+                for (const entry of originals) keys.push(entryKey(source.identifier, entry.path));
+                continue;
+            }
+            const best = group.reduce((left, right) => (right.size > left.size ? right : left));
+            keys.push(entryKey(source.identifier, best.path));
+        }
+    }
+    return keys;
+}
+
+/** True when a key list includes a derivative, so the picker must show them. */
+export function keysIncludeDerivative(sources: readonly ArchiveSource[], keys: readonly string[]): boolean {
+    const wanted = new Set(keys);
+    return sources.some((source) => source.entries.some((entry) => entry.group === 'derivative' && wanted.has(entryKey(source.identifier, entry.path))));
+}
+
 /** Folder paths (parents before children) the import has to create. */
 export function archiveFolderPlan(folders: readonly string[]): string[] {
     const all = new Set<string>();

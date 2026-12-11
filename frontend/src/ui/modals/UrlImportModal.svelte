@@ -21,6 +21,16 @@
     } from '../../modules/modals/url-import';
     import { findImportDuplicates, importDuplicateCandidates, type ImportDestinationDrive } from '../../modules/import-destination';
     import { readClipboardImportLinks } from '../../modules/import-clipboard';
+    import { formatPreset, rememberFormatPreset } from '../../modules/import-format-presets';
+    import { clearImportLinkHistory, forgetImportLink, importLinkHistory, type ImportLinkHistoryEntry } from '../../modules/import-link-history';
+    import {
+        NO_IMPORT_FILTER,
+        importFilterActive,
+        matchesImportFilter,
+        type ImportFileKind,
+        type ImportFilter,
+        type ImportFilterSubject,
+    } from '../../modules/import-filters';
     import { sidebarState } from '../sidebar/sidebar-store';
     import { resolveURLImports } from '../../api/files';
     import { formatBytes } from '../../utils';
@@ -67,6 +77,16 @@
     let duplicateIDs = $state<string[]>([]);
     let pendingQueue = $state<URLImportReviewItem[]>([]);
     let checkingDuplicates = $state(false);
+    // Names chosen in review, keyed by queued item id ("url-1", "url-1:media").
+    let renames = $state<Record<string, string>>({});
+    let renamingID = $state<string | null>(null);
+    let renameDraft = $state('');
+    // Playlist and channel rows: ticked video URLs per playlist URL.
+    let playlistPicks = $state<Record<string, string[]>>({});
+    // Review-wide filter on file kind and size.
+    let filter = $state<ImportFilter>({ ...NO_IMPORT_FILTER });
+    // Links queued before, newest first.
+    let linkHistory = $state<ImportLinkHistoryEntry[]>([]);
     const requestedURLs = new SvelteSet<string>();
     let activePreflightID: string | null = null;
     let activePreflightChannel: number | null = null;
@@ -121,12 +141,18 @@
             case 'tool-missing': return 'Helper tool required';
             case 'unavailable': return 'Media unavailable';
             case 'archive': return 'Choose files';
+            case 'playlist': return 'Choose videos';
             default: return 'Could not access URL';
         }
     }
 
+    function presetFor(url: string): (media: URLImportMedia) => string {
+        const platform = preflightResults[url]?.platform;
+        return (media) => formatPreset(platform, media);
+    }
+
     function choiceFor(url: string, media: URLImportMedia): URLImportMediaChoice {
-        return mediaChoices[url]?.[media.id] ?? defaultMediaChoice(media);
+        return mediaChoices[url]?.[media.id] ?? defaultMediaChoice(media, presetFor(url)(media));
     }
 
     function setChoice(url: string, media: URLImportMedia, update: Partial<URLImportMediaChoice>): void {
@@ -135,6 +161,131 @@
             ...mediaChoices,
             [url]: { ...(mediaChoices[url] ?? {}), [media.id]: { ...current, ...update } },
         };
+        if (update.variantID) {
+            // The next page of the same platform starts on this format.
+            const label = media.variants.find((variant) => variant.id === update.variantID)?.label;
+            if (label) rememberFormatPreset(preflightResults[url]?.platform, media, label);
+        }
+    }
+
+    function startRename(id: string, current: string): void {
+        renamingID = id;
+        renameDraft = renames[id] ?? current;
+    }
+
+    function finishRename(save: boolean): void {
+        const id = renamingID;
+        renamingID = null;
+        if (!id || !save) return;
+        const name = renameDraft.trim().slice(0, 200);
+        const next = { ...renames };
+        if (name) next[id] = name; else delete next[id];
+        renames = next;
+    }
+
+    function renameKeydown(event: KeyboardEvent): void {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            event.stopPropagation();
+            finishRename(true);
+        } else if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            finishRename(false);
+        }
+    }
+
+    function togglePlaylistPick(url: string, videoURL: string, on: boolean): void {
+        const current = playlistPicks[url] ?? [];
+        const next = on ? (current.includes(videoURL) ? current : [...current, videoURL]) : current.filter((entry) => entry !== videoURL);
+        playlistPicks = { ...playlistPicks, [url]: next };
+    }
+
+    /** Rows a playlist can add: its own row is replaced by the ticked videos. */
+    function playlistCapacity(): number {
+        return Math.max(0, MAX_URL_IMPORT_ITEMS - reviewItems.length + 1);
+    }
+
+    function setPlaylistPicks(url: string, urls: readonly string[]): void {
+        playlistPicks = { ...playlistPicks, [url]: urls.slice(0, playlistCapacity()) };
+    }
+
+    function addPlaylistVideos(item: URLImportReviewItem): void {
+        if (!('url' in item)) return;
+        const picks = (playlistPicks[item.url] ?? []).slice(0, playlistCapacity());
+        if (!picks.length) return;
+        const listURL = item.url;
+        removeItem(item.id);
+        appendURLs(picks);
+        const next = { ...playlistPicks };
+        delete next[listURL];
+        playlistPicks = next;
+    }
+
+    function durationLabel(seconds: number): string {
+        if (!seconds) return '';
+        const total = Math.round(seconds);
+        const hours = Math.floor(total / 3600);
+        const minutes = Math.floor((total % 3600) / 60);
+        const rest = String(total % 60).padStart(2, '0');
+        return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
+    }
+
+    const FILTER_KINDS: ReadonlyArray<{ kind: ImportFileKind; label: string }> = [
+        { kind: 'video', label: 'Videos' },
+        { kind: 'image', label: 'Images' },
+        { kind: 'audio', label: 'Audio' },
+        { kind: 'document', label: 'Documents' },
+        { kind: 'archive', label: 'Archives' },
+        { kind: 'other', label: 'Other' },
+    ];
+    const FILTER_SIZES: readonly number[] = [0, 50 << 20, 100 << 20, 250 << 20, 500 << 20, 1 << 30];
+
+    function toggleFilterKind(kind: ImportFileKind, on: boolean): void {
+        const kinds = on ? [...filter.kinds.filter((entry) => entry !== kind), kind] : filter.kinds.filter((entry) => entry !== kind);
+        filter = { ...filter, kinds };
+    }
+
+    /** What the filter knows about a queued item: name, type and size. */
+    function filterSubject(item: URLImportReviewItem): ImportFilterSubject {
+        if (!('url' in item)) return { name: item.displayName, size: item.size };
+        if (item.archive) return { name: item.archive.name || item.archive.path, size: item.archive.size };
+        const preflight = preflightResults[item.url];
+        if (item.mediaID && preflight?.media) {
+            const media = preflight.media.find((entry) => entry.id === item.mediaID);
+            const variant = media?.variants.find((entry) => entry.id === item.variantID);
+            return {
+                name: media?.name || item.displayName,
+                mediaKind: variant?.audioOnly ? 'audio' : media?.kind,
+                size: variant?.size ?? -1,
+            };
+        }
+        return { name: preflight?.name || item.displayName, contentType: preflight?.content_type, size: preflight?.size ?? -1 };
+    }
+
+    function refreshLinkHistory(): void {
+        linkHistory = importLinkHistory();
+    }
+
+    function addHistoryLink(url: string): void {
+        appendURLs([url]);
+    }
+
+    function clearHistory(): void {
+        clearImportLinkHistory();
+        linkHistory = [];
+    }
+
+    function forgetHistoryLink(url: string): void {
+        forgetImportLink(url);
+        refreshLinkHistory();
+    }
+
+    function formKeydown(event: KeyboardEvent): void {
+        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+            event.preventDefault();
+            void queue();
+        }
     }
 
     function variantLabel(variant: URLImportVariant): string {
@@ -162,14 +313,22 @@
             return selection ? expandArchiveSelection(item, selection) : [];
         }
         if (preflight?.state === 'platform' && preflight.media) {
-            return expandPlatformItem(item, preflight.media, mediaChoices[item.url]);
+            return expandPlatformItem(item, preflight.media, mediaChoices[item.url], presetFor(item.url))
+                .map((entry) => (renames[entry.id] ? { ...entry, name: renames[entry.id], displayName: renames[entry.id] } : entry));
         }
+        if (preflight?.state === 'playlist') return [];
         const safeName = preflight?.name;
-        return [safeName ? { ...item, displayName: safeName } : item];
+        const named = safeName ? { ...item, displayName: safeName } : item;
+        return [renames[item.id] ? { ...named, name: renames[item.id], displayName: renames[item.id] } : named];
+    }
+
+    function expandedItems(): URLImportReviewItem[] {
+        return reviewItems.flatMap(expandItem);
     }
 
     function confirmedItems(): URLImportReviewItem[] {
-        return reviewItems.flatMap(expandItem);
+        const all = expandedItems();
+        return importFilterActive(filter) ? all.filter((item) => matchesImportFilter(filterSubject(item), filter)) : all;
     }
 
     // The dashboard can unmount while a review is open (for example, a drive
@@ -186,6 +345,7 @@
     // queue count can differ from the number of reviewed rows.
     const confirmed = $derived(confirmedItems());
     const queuedCount = $derived(confirmed.length);
+    const filteredOut = $derived(importFilterActive(filter) ? expandedItems().length - confirmed.length : 0);
     // Internet Archive files have their own, larger cap (one item per file).
     const archiveQueuedCount = $derived(confirmed.filter((item) => 'url' in item && item.archive).length);
     const otherQueuedCount = $derived(queuedCount - archiveQueuedCount);
@@ -201,6 +361,7 @@
         && reviewItems.every((item) => {
             if (!('url' in item)) return true;
             const state = preflightResults[item.url]?.state;
+            if (state === 'playlist') return false;
             if (state === 'platform' || state === 'archive') return expandItem(item).length > 0;
             return state === 'valid' || state === 'unknown-size';
         }),
@@ -218,6 +379,10 @@
             fileError = '';
             duplicateIDs = [];
             pendingQueue = [];
+            renames = {};
+            renamingID = null;
+            playlistPicks = {};
+            filter = { ...NO_IMPORT_FILTER };
             if (activePreflightID !== null) {
                 preflightGeneration += 1;
                 activePreflightID = null;
@@ -234,6 +399,7 @@
         if (!wasOpen) {
             value = '';
             offerClipboardLinks(payload.items ?? []);
+            refreshLinkHistory();
         }
         wasOpen = true;
         if (activePreflightID !== payload.preflightID) {
@@ -474,6 +640,7 @@
             autocapitalize="off"
             placeholder="https://example.com/first.mp4&#10;https://example.com/second.zip"
             aria-describedby="url-import-help"
+            onkeydown={formKeydown}
         ></textarea>
         <div class="url-import-tools">
             <input
@@ -493,12 +660,29 @@
                 </span>
             {/if}
         </div>
+        {#if linkHistory.length}
+            <details class="url-import-history" id="url-import-history">
+                <summary>{$desktopCopy('Recent links ({count})', { count: linkHistory.length })}</summary>
+                <ul class="url-import-history-list">
+                    {#each linkHistory.slice(0, 20) as entry (entry.url)}
+                        <li>
+                            <span class="url-import-history-name" title={entry.url}>{entry.name || entry.url}</span>
+                            <button type="button" class="secondary-btn" onclick={() => addHistoryLink(entry.url)}>{$desktopCopy('Add')}</button>
+                            <button type="button" class="remove-item" aria-label={$desktopCopy('Forget {name}', { name: entry.name || entry.url })} onclick={() => forgetHistoryLink(entry.url)}>×</button>
+                        </li>
+                    {/each}
+                </ul>
+                <button type="button" class="secondary-btn" id="url-import-history-clear" onclick={clearHistory}>{$desktopCopy('Clear recent links')}</button>
+            </details>
+        {/if}
         {#if fileNote}<p class="url-import-help" aria-live="polite">{fileNote}</p>{/if}
         {#if fileError}<p class="url-import-error" role="alert">{fileError}</p>{/if}
         <p id="url-import-help" class="url-import-help">
             {$desktopCopy('Up to 20 direct HTTP or HTTPS file links. Private-network addresses and redirects to them are blocked.')}
             {$desktopCopy('File name, type and size are checked before you queue.')}
             {$desktopCopy('X and YouTube post links list their media so you can pick items and formats; YouTube needs yt-dlp installed.')}
+            {$desktopCopy('YouTube playlist and channel links list their videos so you can tick which ones to add.')}
+            {$desktopCopy('Ctrl+Enter queues the list.')}
             {$desktopCopy('Internet Archive item and collection links open a file picker so you can import a whole item, folders or single files.')}
         </p>
         {#if parsed.inputTooLarge}
@@ -533,15 +717,57 @@
             </div>
         {/if}
         {#if reviewItems.length > 0}
+            <details class="url-import-filter" id="url-import-filter">
+                <summary>
+                    {$desktopCopy('Only import…')}
+                    {#if filteredOut > 0}<span class="url-import-metadata"> · {$desktopCopy('{count} skipped by filter', { count: filteredOut })}</span>{/if}
+                </summary>
+                <div class="url-import-filter-kinds" role="group" aria-label={$desktopCopy('File kinds')}>
+                    {#each FILTER_KINDS as option (option.kind)}
+                        <label class="url-import-media-pick">
+                            <input type="checkbox" checked={filter.kinds.includes(option.kind)} onchange={(event) => toggleFilterKind(option.kind, event.currentTarget.checked)} />
+                            <span>{$desktopCopy(option.label)}</span>
+                        </label>
+                    {/each}
+                </div>
+                <label class="url-import-filter-size">
+                    <span>{$desktopCopy('Largest file')}</span>
+                    <select class="url-import-variant" id="url-import-filter-size" value={String(filter.maxBytes)} onchange={(event) => { filter = { ...filter, maxBytes: Number(event.currentTarget.value) || 0 }; }}>
+                        {#each FILTER_SIZES as size (size)}
+                            <option value={String(size)}>{size ? formatBytes(size, $desktopLocale) : $desktopCopy('Any size')}</option>
+                        {/each}
+                    </select>
+                </label>
+                <p class="url-import-help">{$desktopCopy('No ticks means every kind. Files whose size is unknown are not skipped by size.')}</p>
+            </details>
             <section class="url-import-review" aria-label={$desktopCopy('Review files')}>
                 <h4>{$desktopCopy('Review files')} ({reviewItems.length})</h4>
                 {#each reviewItems as item (item.id)}
                     {@const preflight = 'url' in item ? preflightResults[item.url] : undefined}
                     {@const pending = 'url' in item && preflightPending[item.url] === true}
                     {@const displayName = 'url' in item ? (preflight?.name || item.displayName) : item.displayName}
+                    {@const renamable = 'url' in item && (preflight?.state === 'valid' || preflight?.state === 'unknown-size')}
                     <div class="url-import-row">
                         <div class="url-import-item">
-                            <span class="url-import-name" title={displayName}>{displayName}</span>
+                            {#if renamingID === item.id}
+                                <input
+                                    class="url-import-rename"
+                                    type="text"
+                                    aria-label={$desktopCopy('New name for {name}', { name: displayName })}
+                                    bind:value={renameDraft}
+                                    onkeydown={renameKeydown}
+                                    onblur={() => finishRename(true)}
+                                    maxlength="200"
+                                    spellcheck="false"
+                                />
+                            {:else}
+                                <span class="url-import-name-line">
+                                    <span class="url-import-name" title={renames[item.id] ?? displayName}>{renames[item.id] ?? displayName}</span>
+                                    {#if renamable}
+                                        <button type="button" class="url-import-rename-btn" aria-label={$desktopCopy('Rename {name}', { name: displayName })} onclick={() => startRename(item.id, displayName)}>{$desktopCopy('Rename')}</button>
+                                    {/if}
+                                </span>
+                            {/if}
                             {#if 'url' in item}
                                 <div class="url-import-preflight">
                                     <span class="url-import-status" data-state={preflight?.state ?? (pending ? 'checking' : 'waiting')} aria-live="polite">
@@ -565,6 +791,13 @@
                                         <button type="button" class="secondary-btn url-import-archive-open" onclick={() => { activeArchiveURL = item.url; }}>
                                             {$desktopCopy(archive.kind === 'collection' ? 'Choose items…' : 'Choose files…')}
                                         </button>
+                                    {:else if preflight && preflight.state === 'playlist' && preflight.playlist}
+                                        {@const playlist = preflight.playlist}
+                                        <span class="url-import-metadata">
+                                            YouTube · {playlist.truncated
+                                                ? $desktopCopy('First {shown} of {total} videos', { shown: playlist.entries.length, total: playlist.total || $desktopCopy('many') })
+                                                : $desktopCopy('{count} videos', { count: playlist.entries.length })}
+                                        </span>
                                     {:else if preflight && (preflight.state === 'tool-missing' || preflight.state === 'unavailable')}
                                         {#if preflight.message}
                                             <span class="url-import-metadata url-import-message">{preflight.message}</span>
@@ -576,12 +809,59 @@
                                         </span>
                                     {/if}
                                 </div>
+                                {#if preflight?.state === 'playlist' && preflight.playlist}
+                                    {@const picks = playlistPicks[item.url] ?? []}
+                                    {@const capacity = playlistCapacity()}
+                                    <div class="url-import-playlist" data-playlist-url={item.url}>
+                                        <div class="url-import-playlist-actions">
+                                            <button type="button" class="secondary-btn" onclick={() => setPlaylistPicks(item.url, preflight.playlist?.entries.map((entry) => entry.url) ?? [])}>
+                                                {$desktopCopy('Tick first {count}', { count: Math.min(capacity, preflight.playlist.entries.length) })}
+                                            </button>
+                                            <button type="button" class="secondary-btn" disabled={!picks.length} onclick={() => setPlaylistPicks(item.url, [])}>{$desktopCopy('Clear')}</button>
+                                            <button type="button" class="primary-btn url-import-playlist-add" disabled={!picks.length} onclick={() => addPlaylistVideos(item)}>
+                                                {$desktopCopy('Add {count} videos to the list', { count: picks.length })}
+                                            </button>
+                                        </div>
+                                        <p class="url-import-help">{$desktopCopy('Each ticked video becomes its own row, where you choose its format. One import holds up to 20 rows, so up to {count} more videos fit.', { count: capacity })}</p>
+                                        <ul class="url-import-media" aria-label={$desktopCopy('Videos in {name}', { name: displayName })}>
+                                            {#each preflight.playlist.entries as entry (entry.url)}
+                                                {@const ticked = picks.includes(entry.url)}
+                                                <li class="url-import-media-row">
+                                                    <label class="url-import-media-pick">
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={ticked}
+                                                            disabled={!ticked && picks.length >= capacity}
+                                                            onchange={(event) => togglePlaylistPick(item.url, entry.url, event.currentTarget.checked)}
+                                                        />
+                                                        <span class="url-import-media-name" title={entry.title}>{entry.title}</span>
+                                                        {#if entry.durationSeconds}<span class="url-import-media-kind">{durationLabel(entry.durationSeconds)}</span>{/if}
+                                                    </label>
+                                                </li>
+                                            {/each}
+                                        </ul>
+                                    </div>
+                                {/if}
                                 {#if preflight?.state === 'platform' && preflight.media}
                                     <ul class="url-import-media" aria-label={$desktopCopy('Media in {name}', { name: displayName })}>
                                         {#each preflight.media as media (media.id)}
                                             {@const choice = choiceFor(item.url, media)}
                                             {@const selectable = media.variants.some((variant) => variant.available)}
+                                            {@const mediaKey = `${item.id}:${media.id}`}
+                                            {@const mediaName = media.name || media.title || media.id}
                                             <li class="url-import-media-row" data-media-id={media.id}>
+                                                {#if renamingID === mediaKey}
+                                                    <input
+                                                        class="url-import-rename"
+                                                        type="text"
+                                                        aria-label={$desktopCopy('New name for {name}', { name: mediaName })}
+                                                        bind:value={renameDraft}
+                                                        onkeydown={renameKeydown}
+                                                        onblur={() => finishRename(true)}
+                                                        maxlength="200"
+                                                        spellcheck="false"
+                                                    />
+                                                {:else}
                                                 <label class="url-import-media-pick">
                                                     <input
                                                         type="checkbox"
@@ -590,10 +870,14 @@
                                                         onchange={(event) => setChoice(item.url, media, { selected: event.currentTarget.checked })}
                                                     />
                                                     <span class="url-import-media-name" title={media.title || media.name}>
-                                                        {media.name || media.title || media.id}
+                                                        {renames[mediaKey] ?? mediaName}
                                                     </span>
                                                     <span class="url-import-media-kind">{$desktopCopy(media.kind === 'image' ? 'Image' : media.kind === 'audio' ? 'Audio' : 'Video')}</span>
                                                 </label>
+                                                {#if choice.selected && selectable}
+                                                    <button type="button" class="url-import-rename-btn" aria-label={$desktopCopy('Rename {name}', { name: mediaName })} onclick={() => startRename(mediaKey, mediaName)}>{$desktopCopy('Rename')}</button>
+                                                {/if}
+                                                {/if}
                                                 {#if media.variants.length > 1}
                                                     <select
                                                         class="url-import-variant"
@@ -677,6 +961,24 @@
         padding: 2px var(--space-1); background: var(--color-surface-1); color: var(--color-text); font: inherit;
     }
     .url-import-variant:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+    .url-import-name-line { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+    .url-import-rename-btn { flex: none; border: 0; padding: 0 var(--space-1); background: transparent; color: var(--color-accent, var(--color-text-soft)); font-size: var(--type-xs); cursor: pointer; }
+    .url-import-rename {
+        box-sizing: border-box; width: 100%; border: 1px solid var(--color-border); border-radius: var(--radius-sm);
+        padding: 2px var(--space-1); background: var(--color-surface-1); color: var(--color-text); font: inherit; font-size: var(--type-sm);
+    }
+    .url-import-rename:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+    .url-import-history, .url-import-filter { font-size: var(--type-sm); min-width: 0; }
+    .url-import-history summary, .url-import-filter summary { cursor: pointer; color: var(--color-text-soft); }
+    .url-import-history-list { margin: var(--space-1) 0; padding: 0; list-style: none; display: grid; gap: 2px; max-height: 160px; overflow: auto; }
+    .url-import-history-list li { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+    .url-import-history-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-xs); }
+    .url-import-filter-kinds { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-1) 0; }
+    .url-import-filter-kinds .url-import-media-pick { flex: none; }
+    .url-import-filter-size { display: flex; align-items: center; gap: var(--space-2); font-weight: normal; }
+    .url-import-playlist { display: grid; gap: var(--space-1); margin-top: var(--space-1); }
+    .url-import-playlist-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+    .url-import-playlist .url-import-media { max-height: 180px; overflow: auto; }
     .remove-item { flex: none; border: 0; padding: var(--space-1) var(--space-2); background: transparent; color: var(--color-text-muted); cursor: pointer; }
     @media (prefers-reduced-motion: reduce) { textarea { transition: none; } }
 </style>

@@ -21,6 +21,7 @@
     import { activateConnectivityWatch } from '../../modules/connectivity';
     import { activateFolderShortcuts } from '../../modules/folder-shortcuts';
     import { activateRefreshShortcut } from '../../modules/refresh-shortcut';
+    import { activateImportShortcut } from '../../modules/import-shortcut';
     import { activateSearchBar } from '../../modules/search';
     import { activateSelectionBar } from '../../modules/selection';
     import { activateSidebar } from '../../modules/sidebar';
@@ -121,6 +122,7 @@
             activateResumableDownloads(),
             activateSearchBar(),
             activateRefreshShortcut(),
+            activateImportShortcut(),
             activateFolderShortcuts(),
             activateConnectivityWatch(),
             activateLiveSyncEvents(),

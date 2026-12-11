@@ -30,6 +30,15 @@
         setStartImportAtLastDestination,
         startImportAtLastDestination,
     } from '../../modules/import-destination-preferences';
+    import {
+        IMPORT_SPEED_LIMITS,
+        MAX_IMPORT_DOWNLOADS_AT_ONCE,
+        importDownloadsAtOnce,
+        importSpeedLabel,
+        importSpeedLimit,
+        setImportDownloadsAtOnce,
+        setImportSpeedLimit,
+    } from '../../modules/import-download-preferences';
     import { closeSettings, openSettings, settingsView, showSettingsSection, type SettingsSection } from './settings-store';
     import { locale, localePreference, setLocalePreference } from '../i18n/locale-store';
     import { isLocale, localeDirection, localeOptions, translate, type MessageKey } from '../i18n/messages';
@@ -234,6 +243,50 @@
                                 onchange={(checked) => setStartImportAtLastDestination(checked)}
                             />
                         {/if}
+                        <div class="settings-row">
+                            <div class="settings-row-copy">
+                                <label class="settings-row-title" for="import-speed-limit">Import download speed</label>
+                                <div id="import-speed-limit-description" class="settings-row-description">Caps how fast URL, YouTube and Internet Archive imports download, shared by every import running at once. Uploads to Telegram are not affected.</div>
+                            </div>
+                            <div class="settings-language-field">
+                                <select
+                                    id="import-speed-limit"
+                                    class="settings-language-select"
+                                    value={String($importSpeedLimit)}
+                                    aria-describedby="import-speed-limit-description"
+                                    onchange={(event) => setImportSpeedLimit(Number(event.currentTarget.value) || 0)}
+                                >
+                                    {#each IMPORT_SPEED_LIMITS as limit (limit)}
+                                        <option value={String(limit)}>{importSpeedLabel(limit)}</option>
+                                    {/each}
+                                </select>
+                                <span class="settings-language-chevron" aria-hidden="true">
+                                    <ChevronDownIcon size={16} />
+                                </span>
+                            </div>
+                        </div>
+                        <div class="settings-row">
+                            <div class="settings-row-copy">
+                                <label class="settings-row-title" for="import-downloads-at-once">Downloads at once</label>
+                                <div id="import-downloads-at-once-description" class="settings-row-description">With 2 or 3, the next links in an import download while the current file uploads. Files still upload one at a time, in order.</div>
+                            </div>
+                            <div class="settings-language-field">
+                                <select
+                                    id="import-downloads-at-once"
+                                    class="settings-language-select"
+                                    value={String($importDownloadsAtOnce)}
+                                    aria-describedby="import-downloads-at-once-description"
+                                    onchange={(event) => setImportDownloadsAtOnce(Number(event.currentTarget.value) || 1)}
+                                >
+                                    {#each Array.from({ length: MAX_IMPORT_DOWNLOADS_AT_ONCE }, (_, index) => index + 1) as count (count)}
+                                        <option value={String(count)}>{count}</option>
+                                    {/each}
+                                </select>
+                                <span class="settings-language-chevron" aria-hidden="true">
+                                    <ChevronDownIcon size={16} />
+                                </span>
+                            </div>
+                        </div>
                     </div>
                 {:else if current.id === 'appearance'}
                     <AppearancePanel layout="settings" />

@@ -252,7 +252,7 @@ func (d *URLDownloader) downloadWithYTDLP(ctx context.Context, page URLImportRes
 		}
 	}()
 
-	overallTimeout := durationOr(d.OverallTimeout, urlDownloadOverallTimeout)
+	overallTimeout := rateLimitedTimeout(durationOr(d.OverallTimeout, urlDownloadOverallTimeout), d.MaxBytes)
 	runCtx, cancelRun := context.WithCancelCause(ctx)
 	defer cancelRun(nil)
 	runCtx, cancelTimeout := context.WithTimeout(runCtx, overallTimeout)
@@ -300,6 +300,11 @@ func (d *URLDownloader) downloadWithYTDLP(ctx context.Context, page URLImportRes
 			extra = append(extra, "--playlist-items", strconv.Itoa(item.playlistIndex))
 		} else if page.Platform != urlImportPlatformYouTube {
 			extra = append(extra, "--no-playlist")
+		}
+		rateLimit, releaseRate := urlToolRateLimit()
+		defer releaseRate()
+		if rateLimit > 0 {
+			extra = append(extra, "--limit-rate", formatURLRate(rateLimit))
 		}
 		extra = append(extra, "--", page.PageURL)
 		args := d.ytdlpArgs(configPath, page.Platform, extra...)
@@ -648,8 +653,13 @@ func (d *URLDownloader) downloadWithAria2c(ctx context.Context, tool *URLTool, t
 		"--follow-torrent=false",
 		"--follow-metalink=false",
 		"--max-download-result=1",
-		target,
 	}
+	rateLimit, releaseRate := urlToolRateLimit()
+	defer releaseRate()
+	if rateLimit > 0 {
+		args = append(args, "--max-overall-download-limit="+formatURLRate(rateLimit))
+	}
+	args = append(args, target)
 
 	runCtx, cancelRun := context.WithCancelCause(ctx)
 	defer cancelRun(nil)

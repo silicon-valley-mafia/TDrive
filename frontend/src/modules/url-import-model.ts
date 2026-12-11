@@ -13,7 +13,26 @@ export type URLImportPreflightState =
     | 'platform'
     | 'tool-missing'
     | 'unavailable'
-    | 'archive';
+    | 'archive'
+    | 'playlist';
+
+/** One video of a YouTube playlist or channel listing. */
+export interface URLImportPlaylistEntry {
+    /** The video's watch page; adding it reviews it like any YouTube link. */
+    url: string;
+    title: string;
+    durationSeconds: number;
+}
+
+/** A YouTube playlist or channel, listed (never downloaded) during review. */
+export interface URLImportPlaylist {
+    title: string;
+    entries: URLImportPlaylistEntry[];
+    /** Video count YouTube reported; 0 when unknown. */
+    total: number;
+    /** The listing stopped at its cap of 50 videos. */
+    truncated: boolean;
+}
 
 /** How the Internet Archive classifies a file; auxiliary groups start hidden. */
 export type URLImportArchiveGroup = 'original' | 'derivative' | 'metadata' | 'unclassified';
@@ -115,12 +134,16 @@ export interface URLImportPreflightResult {
     message?: string;
     /** Set for Internet Archive items and collections (state "archive"). */
     archive?: URLImportArchive;
+    /** Set for YouTube playlists and channels (state "playlist"). */
+    playlist?: URLImportPlaylist;
 }
 
 export interface URLImportItem {
     id: string;
     url: string;
     displayName: string;
+    /** Name chosen in review; the backend keeps the downloaded extension when it has none. */
+    name?: string;
     /** Platform media selection; absent for direct file URLs. */
     mediaID?: string;
     variantID?: string;
@@ -134,9 +157,17 @@ export interface URLImportMediaChoice {
     variantID: string;
 }
 
-/** The choice a platform media item starts with: selected, default variant. */
-export function defaultMediaChoice(media: URLImportMedia): URLImportMediaChoice {
-    const preferred = media.variants.find((variant) => variant.id === media.defaultVariant && variant.available)
+/**
+ * The choice a platform media item starts with: selected, with the format the
+ * user last picked for this kind of media (presetLabel) when it is offered,
+ * else the backend's default variant.
+ */
+export function defaultMediaChoice(media: URLImportMedia, presetLabel = ''): URLImportMediaChoice {
+    const preset = presetLabel
+        ? media.variants.find((variant) => variant.available && variant.label === presetLabel)
+        : undefined;
+    const preferred = preset
+        ?? media.variants.find((variant) => variant.id === media.defaultVariant && variant.available)
         ?? media.variants.find((variant) => variant.available);
     return { selected: preferred !== undefined, variantID: preferred?.id ?? media.defaultVariant };
 }
@@ -149,10 +180,11 @@ export function expandPlatformItem(
     item: URLImportItem,
     media: readonly URLImportMedia[],
     choices: Readonly<Record<string, URLImportMediaChoice>> | undefined,
+    presetFor: (media: URLImportMedia) => string = () => '',
 ): URLImportItem[] {
     const expanded: URLImportItem[] = [];
     for (const entry of media) {
-        const choice = choices?.[entry.id] ?? defaultMediaChoice(entry);
+        const choice = choices?.[entry.id] ?? defaultMediaChoice(entry, presetFor(entry));
         if (!choice.selected) continue;
         const variant = entry.variants.find((candidate) => candidate.id === choice.variantID);
         if (!variant?.available) continue;

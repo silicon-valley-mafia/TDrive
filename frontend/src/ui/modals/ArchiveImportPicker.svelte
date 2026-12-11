@@ -14,6 +14,8 @@
         filterArchiveTree,
         isAuxiliaryEntry,
         isImportableEntry,
+        keysIncludeDerivative,
+        oneCopyPerFileKeys,
         selectFolderFilesOnly,
         setArchiveKeys,
         toggleArchiveMember,
@@ -86,6 +88,14 @@
 
     function toggleAll(on: boolean): void {
         update({ selected: setArchiveKeys(selection.selected, visibleKeys, on) });
+    }
+
+    function selectOneCopyPerFile(): void {
+        const keys = oneCopyPerFileKeys(selection.sources);
+        update({
+            selected: setArchiveKeys(setArchiveKeys(selection.selected, visibleArchiveKeys({ sources: selection.sources, showAuxiliary: true }), false), keys, true),
+            showAuxiliary: selection.showAuxiliary || keysIncludeDerivative(selection.sources, keys),
+        });
     }
 
     function toggleMember(identifier: string, on: boolean): void {
@@ -251,6 +261,13 @@
                 <input type="checkbox" checked={selection.showAuxiliary} onchange={(event) => update({ showAuxiliary: event.currentTarget.checked })} />
                 <span>{$desktopCopy('Show auxiliary files ({count})', { count: auxiliaryCount })}</span>
             </label>
+            <button
+                type="button"
+                class="secondary-btn"
+                id="archive-one-copy"
+                title={$desktopCopy('Select each original once; where only derivatives exist, select the largest one.')}
+                onclick={selectOneCopyPerFile}
+            >{$desktopCopy('One copy per file')}</button>
         </div>
         <p class="archive-help">
             {$desktopCopy('Derivatives (formats the Archive generated) and Archive metadata start hidden. Files the Archive does not classify stay visible and are marked.')}
