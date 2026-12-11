@@ -152,6 +152,9 @@ func runCache(args []string) error {
 			if value.Portable != "" {
 				fmt.Printf("Portable mode: %s\n", terminalSafeText(value.Portable))
 			}
+			if issue := datadir.PortableIssue(); issue != "" {
+				fmt.Printf("Warning: %s\n", terminalSafeText(issue))
+			}
 			return nil
 		}
 		fmt.Printf("Cache folder: %s\n", terminalSafeText(value.Directory))

@@ -695,6 +695,35 @@ func TestLiveRecordPrunesForgottenNames(t *testing.T) {
 	}
 }
 
+func TestPortableFolderMustBeWritable(t *testing.T) {
+	writable := filepath.Join(t.TempDir(), "data")
+	if err := preparePortableDir(writable); err != nil {
+		t.Fatalf("writable portable folder refused: %v", err)
+	}
+	if entries, _ := os.ReadDir(writable); len(entries) != 0 {
+		t.Fatalf("the writability probe was left behind: %d entries", len(entries))
+	}
+	file := filepath.Join(t.TempDir(), "cache")
+	writeTestFile(t, file, 1, time.Time{})
+	if err := preparePortableDir(file); err == nil {
+		t.Fatal("a file was accepted as a portable folder")
+	}
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		return
+	}
+	locked := t.TempDir()
+	if err := os.Mkdir(filepath.Join(locked, "data"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(locked, "data"), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(locked, "data"), 0o700) })
+	if err := preparePortableDir(filepath.Join(locked, "data")); err == nil {
+		t.Fatal("a read-only portable folder was accepted")
+	}
+}
+
 func TestHealthProbeLeavesNothingBehindOnFailure(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("needs POSIX permissions enforced for this user")

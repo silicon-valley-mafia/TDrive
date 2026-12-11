@@ -655,6 +655,9 @@ func (a *App) GetStorageDiagnostics() StorageDiagnostics {
 		diagnostics.CacheUsageBytes = usage.Bytes
 	}
 	diagnostics.Text = storageDiagnosticsText(diagnostics)
+	if issue := datadir.PortableIssue(); issue != "" {
+		diagnostics.Text += "\nPortable issue: " + issue
+	}
 	return diagnostics
 }
 
