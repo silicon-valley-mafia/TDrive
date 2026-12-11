@@ -167,6 +167,38 @@ export function expandPlatformItem(
     return expanded;
 }
 
+/** Largest text or CSV file the URL dialog reads links from. */
+export const MAX_URL_LIST_FILE_BYTES = 1024 * 1024;
+
+/**
+ * Pulls http(s) links out of free text: a pasted note, a .txt list or a CSV
+ * export. Separators (spaces, commas, semicolons, tabs, quotes, angle
+ * brackets) end a link, and trailing sentence punctuation is dropped. Order
+ * is kept and repeats are removed; at most `max` links are returned.
+ */
+export function extractURLsFromText(text: string, max = 200): string[] {
+    const found: string[] = [];
+    const seen = new Set<string>();
+    const pattern = /https?:\/\/[^\s"'<>,;`|]+/gi;
+    for (const match of text.matchAll(pattern)) {
+        let url = match[0];
+        for (;;) {
+            const trimmed = url.replace(/[.:!?\]}]+$/, '');
+            // A closing parenthesis stays when the link opened it (Wikipedia-style).
+            const unbalanced = trimmed.endsWith(')')
+                && (trimmed.match(/\(/g) ?? []).length < (trimmed.match(/\)/g) ?? []).length;
+            const next = unbalanced ? trimmed.slice(0, -1) : trimmed;
+            if (next === url) break;
+            url = next;
+        }
+        if (url.length <= 'https://'.length || seen.has(url)) continue;
+        seen.add(url);
+        found.push(url);
+        if (found.length >= max) break;
+    }
+    return found;
+}
+
 export interface BrowserFileReviewStage {
     id: string;
     token: string;

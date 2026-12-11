@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
     notify: vi.fn(),
     openURLImportModal: vi.fn(),
     openURLImportReview: vi.fn(),
+    setURLImportDriveSwitcher: vi.fn((_switcher: (driveId: number) => Promise<unknown>) => () => {}),
+    switchActiveChannel: vi.fn(async (_id: number) => true),
     pushTransferStart: vi.fn(),
     updateTransferName: vi.fn(),
     updateTransferProgress: vi.fn(),
@@ -69,6 +71,7 @@ vi.mock('./encryption', () => ({ loadEncryptionStatus: vi.fn() }));
 vi.mock('./modals/url-import', () => ({
     openURLImportModal: mocks.openURLImportModal,
     openURLImportReview: mocks.openURLImportReview,
+    setURLImportDriveSwitcher: mocks.setURLImportDriveSwitcher,
     appendURLImportReviewItems: mocks.appendURLImportReviewItems,
 }));
 vi.mock('./browser-file-import', () => ({
@@ -81,6 +84,7 @@ vi.mock('./browser-file-import', () => ({
     discardBrowserFileReviewStage: vi.fn(),
     takeBrowserFileReviewStage: vi.fn(),
 }));
+vi.mock('./channels', () => ({ switchActiveChannel: mocks.switchActiveChannel }));
 vi.mock('./modals/import-options', () => ({ openImportOptionsModal: vi.fn(), cancelImportOptions: vi.fn() }));
 vi.mock('./modals/upload-options', () => ({ openUploadOptionsModal: vi.fn().mockResolvedValue({ encrypt: false }), cancelUploadOptions: vi.fn() }));
 vi.mock('./modals/encryption-setup', () => ({ openEncryptionSetupModal: vi.fn() }));
@@ -89,6 +93,8 @@ vi.mock('../ui/chrome/UploadMenu.svelte', () => ({ default: {} }));
 vi.mock('../ui/mount', () => ({ mountSvelte: vi.fn() }));
 
 import { activateTransferSurfaces, importURLForCurrentFolder } from './transfers';
+import { retryImport, retryableImports } from './import-retry-store';
+import { recentImportDestinations } from './import-destination';
 
 let deactivateTransfers = () => {};
 
@@ -132,6 +138,8 @@ beforeEach(() => {
 
 afterEach(() => {
     localStorage.removeItem('tdrive.import-choose-destination.v1');
+    localStorage.removeItem('tdrive.import-start-at-last.v1');
+    localStorage.removeItem('tdrive.import-destination-history.v1');
     state.folderPath = [];
     state.activeChannel = null;
     state.transferActivity = idleTransferActivity;
@@ -256,5 +264,99 @@ describe('Import destination choice', () => {
         importURLForCurrentFolder();
         await vi.waitFor(() => expect(get(uploadActivities)[before]?.status).toBe('done'));
         expect(app.ImportArchiveFileToDriveFS.mock.calls[0][5]).toBe('dest');
+    });
+
+    it('remembers the folder an import went to and can start there next time', async () => {
+        localStorage.setItem('tdrive.import-choose-destination.v1', 'ask');
+        mocks.openURLImportReview.mockImplementationOnce(async (payload: Record<string, unknown>) => ({
+            items: [archiveItem('readme.txt', '')],
+            payload: {
+                ...payload,
+                destination: 'Test drive / Archive',
+                destinationChoice: { driveTitle: 'Test drive', parentID: 'archive', path: [{ id: 'archive', name: 'Archive' }] },
+            },
+        }));
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const before = get(uploadActivities).length;
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(get(uploadActivities)[before]?.status).toBe('done'));
+        expect(recentImportDestinations(1)).toEqual([{ parentID: 'archive', path: [{ id: 'archive', name: 'Archive' }] }]);
+
+        localStorage.setItem('tdrive.import-start-at-last.v1', 'last');
+        mocks.openURLImportReview.mockResolvedValueOnce(null);
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(mocks.openURLImportReview).toHaveBeenCalledTimes(2));
+        expect(mocks.openURLImportReview.mock.calls[1][0]).toMatchObject({
+            parentID: 'dest',
+            destinationChoice: { parentID: 'archive', path: [{ id: 'archive', name: 'Archive' }] },
+        });
+    });
+
+    it('moves the review to another drive and queues into it', async () => {
+        localStorage.setItem('tdrive.import-choose-destination.v1', 'ask');
+        mocks.switchActiveChannel.mockImplementationOnce(async (id: number) => {
+            state.activeChannel = { id, title: 'Team', kind: 'shared' };
+            return true;
+        });
+        mocks.openURLImportReview.mockImplementationOnce(async (payload: Record<string, unknown>) => {
+            const switcher = mocks.setURLImportDriveSwitcher.mock.calls.at(-1)?.[0];
+            if (!switcher) throw new Error('no drive switcher registered');
+            const target = await switcher(2) as { driveId: number; driveTitle: string; personal: boolean; choice: { parentID: string } };
+            expect(target).toMatchObject({ driveId: 2, driveTitle: 'Team', personal: false, choice: { driveTitle: 'Team', parentID: '', path: [] } });
+            return {
+                items: [archiveItem('readme.txt', '')],
+                payload: {
+                    ...payload,
+                    expectedChannelID: 2,
+                    personal: false,
+                    destination: 'Team / Shared docs',
+                    destinationChoice: { driveTitle: 'Team', parentID: 'team-docs', path: [{ id: 'team-docs', name: 'Shared docs' }] },
+                },
+            };
+        });
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const before = get(uploadActivities).length;
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(get(uploadActivities)[before]?.status).toBe('done'));
+        expect(mocks.switchActiveChannel).toHaveBeenCalledWith(2);
+        expect(get(uploadActivities)[before]).toMatchObject({ driveId: 2, driveTitle: 'Team', destination: 'Team / Shared docs', encrypt: false });
+        expect(app.ImportArchiveFileToDriveFS).toHaveBeenCalledWith('lectures', 'readme.txt', 10, '', 'readme.txt', 'team-docs', false, 2, 'small-batch');
+        expect(recentImportDestinations(2)[0]?.parentID).toBe('team-docs');
+    });
+
+    it('queues only the failed links again, into the folders the first attempt created', async () => {
+        let failOnce = true;
+        app.ImportArchiveFileToDriveFS.mockImplementation(async (_id: string, path: string, _size: number, _md5: string, name: string) => {
+            if (path === 'Docs/b.pdf' && failOnce) {
+                failOnce = false;
+                throw new Error('connection reset');
+            }
+            return { result: { ok: true }, files: [{ name, size: 10 }], failures: [] };
+        });
+        mocks.openURLImportModal.mockResolvedValueOnce([
+            archiveItem('Docs/a.pdf', 'Lectures/Docs'),
+            archiveItem('Docs/b.pdf', 'Lectures/Docs'),
+        ]);
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const before = get(uploadActivities).length;
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(get(uploadActivities)[before]?.status).toBe('failed'));
+        const first = get(uploadActivities)[before];
+        expect(get(retryableImports)).toContain(first.id);
+        expect(app.CreateImportFolderForDrive).toHaveBeenCalledTimes(2);
+
+        expect(retryImport(first.id)).toBe(true);
+        expect(get(retryableImports)).not.toContain(first.id);
+        await vi.waitFor(() => expect(get(uploadActivities)[0]?.id).not.toBe(first.id));
+        await vi.waitFor(() => expect(get(uploadActivities)[0]?.status).toBe('done'));
+
+        // No "Lectures (2)": the retry reuses the folders and sends only b.pdf.
+        expect(app.CreateImportFolderForDrive).toHaveBeenCalledTimes(2);
+        expect(get(uploadActivities)[0].files.map((file) => file.name)).toEqual(['b.pdf']);
+        const calls = app.ImportArchiveFileToDriveFS.mock.calls.map((call) => [call[1], call[5]]);
+        expect(calls).toEqual([['Docs/a.pdf', 'folder-2'], ['Docs/b.pdf', 'folder-2'], ['Docs/b.pdf', 'folder-2']]);
+        expect(retryImport(first.id)).toBe(false);
     });
 });

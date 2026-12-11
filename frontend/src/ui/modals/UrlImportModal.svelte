@@ -12,14 +12,24 @@
     import { onDestroy } from 'svelte';
     import { SvelteSet } from 'svelte/reactivity';
     import { desktopCopy, desktopLocale } from '../i18n/desktop-copy';
-    import { urlImportModal } from './url-import-modal-store';
-    import { removeURLImportReviewItem, setURLImportDestination } from '../../modules/modals/url-import';
+    import { importDestinationParent, urlImportModal } from './url-import-modal-store';
+    import {
+        canSwitchURLImportDrive,
+        removeURLImportReviewItem,
+        setURLImportDestination,
+        switchURLImportDrive,
+    } from '../../modules/modals/url-import';
+    import { findImportDuplicates, importDuplicateCandidates, type ImportDestinationDrive } from '../../modules/import-destination';
+    import { readClipboardImportLinks } from '../../modules/import-clipboard';
+    import { sidebarState } from '../sidebar/sidebar-store';
     import { resolveURLImports } from '../../api/files';
     import { formatBytes } from '../../utils';
     import {
         MAX_URL_IMPORT_ITEMS,
+        MAX_URL_LIST_FILE_BYTES,
         defaultMediaChoice,
         expandPlatformItem,
+        extractURLsFromText,
         parseURLImportList,
         type URLImportMedia,
         type URLImportMediaChoice,
@@ -46,8 +56,20 @@
     let activeArchiveURL = $state<string | null>(null);
     // The destination folder browser, when Settings allows choosing one.
     let choosingDestination = $state(false);
+    // Links found on the clipboard when the dialog opened; added only on request.
+    let clipboardOffer = $state<string[]>([]);
+    let clipboardToken = 0;
+    // "Load from file" feedback.
+    let fileNote = $state('');
+    let fileError = $state('');
+    let fileInput = $state<HTMLInputElement | null>(null);
+    // Rows that match a file already in the destination, awaiting a decision.
+    let duplicateIDs = $state<string[]>([]);
+    let pendingQueue = $state<URLImportReviewItem[]>([]);
+    let checkingDuplicates = $state(false);
     const requestedURLs = new SvelteSet<string>();
     let activePreflightID: string | null = null;
+    let activePreflightChannel: number | null = null;
     let preflightGeneration = 0;
     let preflightQueue: Promise<void> = Promise.resolve();
     let wasOpen = false;
@@ -190,6 +212,12 @@
         if (!open || !payload) {
             wasOpen = false;
             choosingDestination = false;
+            clipboardToken += 1;
+            clipboardOffer = [];
+            fileNote = '';
+            fileError = '';
+            duplicateIDs = [];
+            pendingQueue = [];
             if (activePreflightID !== null) {
                 preflightGeneration += 1;
                 activePreflightID = null;
@@ -203,17 +231,37 @@
             return;
         }
 
-        if (!wasOpen) value = '';
+        if (!wasOpen) {
+            value = '';
+            offerClipboardLinks(payload.items ?? []);
+        }
         wasOpen = true;
         if (activePreflightID !== payload.preflightID) {
             preflightGeneration += 1;
             activePreflightID = payload.preflightID;
+            activePreflightChannel = payload.expectedChannelID;
             requestedURLs.clear();
             preflightResults = {};
             preflightPending = {};
             mediaChoices = {};
             archiveSelections = {};
             activeArchiveURL = null;
+        } else if (activePreflightChannel !== payload.expectedChannelID) {
+            // The review moved to another drive. Results already in stay
+            // valid; answers still in flight were for the old drive, so drop
+            // them and check those links (and failed ones) again.
+            activePreflightChannel = payload.expectedChannelID;
+            preflightGeneration += 1;
+            // Do not wait behind requests made for the old drive.
+            preflightQueue = Promise.resolve();
+            const pending = { ...preflightPending };
+            for (const url of [...requestedURLs]) {
+                const result = preflightResults[url];
+                if (result && result.state !== 'inaccessible') continue;
+                requestedURLs.delete(url);
+                delete pending[url];
+            }
+            preflightPending = pending;
         }
 
         const newURLs: string[] = [];
@@ -240,8 +288,111 @@
 
     function submit(event: SubmitEvent): void {
         event.preventDefault();
-        if (ready) onConfirm(confirmedItems());
+        void queue();
     }
+
+    function appendURLs(urls: readonly string[]): void {
+        const lines = value.trim() ? value.trimEnd().split('\n') : [];
+        value = [...lines, ...urls].join('\n');
+    }
+
+    function offerClipboardLinks(initial: readonly URLImportReviewItem[]): void {
+        const token = ++clipboardToken;
+        clipboardOffer = [];
+        void readClipboardImportLinks().then((urls) => {
+            if (token !== clipboardToken || !$view.open) return;
+            const present = [...initial, ...reviewItems].flatMap((item) => ('url' in item ? [item.url] : []));
+            clipboardOffer = urls.filter((url) => !present.includes(url));
+        });
+    }
+
+    function useClipboardLinks(): void {
+        appendURLs(clipboardOffer);
+        clipboardOffer = [];
+    }
+
+    function clipboardLabel(urls: readonly string[]): string {
+        if (urls.length !== 1) return $desktopCopy('{count} links on the clipboard', { count: urls.length });
+        const url = urls[0];
+        return $desktopCopy('Link on the clipboard: {url}', { url: url.length > 72 ? `${url.slice(0, 69)}…` : url });
+    }
+
+    async function loadListFile(event: Event & { currentTarget: HTMLInputElement }): Promise<void> {
+        const input = event.currentTarget;
+        const file = input.files?.[0];
+        input.value = '';
+        fileNote = '';
+        fileError = '';
+        if (!file) return;
+        if (file.size > MAX_URL_LIST_FILE_BYTES) {
+            fileError = $desktopCopy('{name} is larger than 1 MB. Split the list and load it in parts.', { name: file.name });
+            return;
+        }
+        let text: string;
+        try {
+            text = await file.text();
+        } catch {
+            fileError = $desktopCopy('Could not read {name}.', { name: file.name });
+            return;
+        }
+        const urls = extractURLsFromText(text);
+        if (!urls.length) {
+            fileError = $desktopCopy('No http or https links were found in {name}.', { name: file.name });
+            return;
+        }
+        appendURLs(urls);
+        fileNote = $desktopCopy('Added {count} links from {name}.', { count: urls.length, name: file.name });
+    }
+
+    /**
+     * Queues the review. Rows that would land next to a file with the same
+     * name and size are shown first so the user can skip them; if that check
+     * cannot run (offline listing), the import goes ahead as before.
+     */
+    async function queue(): Promise<void> {
+        if (!ready || checkingDuplicates || choosingDestination) return;
+        const items = confirmedItems();
+        const payload = $view.payload;
+        const parent = payload ? importDestinationParent(payload) : undefined;
+        if (parent === undefined) {
+            onConfirm(items);
+            return;
+        }
+        checkingDuplicates = true;
+        let duplicates: string[] = [];
+        try {
+            duplicates = await findImportDuplicates(parent, importDuplicateCandidates(items, preflightResults));
+        } catch {
+            duplicates = [];
+        } finally {
+            checkingDuplicates = false;
+        }
+        if (!$view.open || $view.payload !== payload) return;
+        if (!duplicates.length) {
+            onConfirm(items);
+            return;
+        }
+        pendingQueue = items;
+        duplicateIDs = duplicates;
+    }
+
+    function resolveDuplicates(choice: 'skip' | 'import' | 'back'): void {
+        const items = pendingQueue;
+        const skip = duplicateIDs;
+        duplicateIDs = [];
+        pendingQueue = [];
+        if (choice === 'back') return;
+        onConfirm(choice === 'skip' ? items.filter((item) => !skip.includes(item.id)) : items);
+    }
+
+    const duplicateNames = $derived.by(() => {
+        return pendingQueue.filter((item) => duplicateIDs.includes(item.id)).map((item) => ('url' in item && item.archive ? item.archive.name : item.displayName));
+    });
+
+    const driveOptions = $derived<ImportDestinationDrive[]>([
+        ...$sidebarState.personal.map((drive) => ({ id: drive.id, title: drive.title, kind: 'personal' as const })),
+        ...$sidebarState.shared.map((drive) => ({ id: drive.id, title: drive.title, kind: 'shared' as const })),
+    ]);
 </script>
 
 <ModalShell
@@ -258,9 +409,36 @@
     {#if choosingDestination && $view.payload?.destinationChoice}
         <ImportDestinationPicker
             choice={$view.payload.destinationChoice}
+            driveId={$view.payload.expectedChannelID}
+            drives={driveOptions}
+            onSwitchDrive={canSwitchURLImportDrive() ? switchURLImportDrive : undefined}
             onDone={(choice) => { setURLImportDestination(choice); choosingDestination = false; }}
             onCancel={() => { choosingDestination = false; }}
         />
+    {:else if duplicateIDs.length && $view.payload}
+        <section class="url-import-duplicates" id="url-import-duplicates" aria-labelledby="url-import-duplicates-title">
+            <h4 id="url-import-duplicates-title">
+                {duplicateIDs.length === 1
+                    ? $desktopCopy('1 file is already in {destination}', { destination: $view.payload.destination })
+                    : $desktopCopy('{count} files are already in {destination}', { count: duplicateIDs.length, destination: $view.payload.destination })}
+            </h4>
+            <p class="url-import-help">{$desktopCopy('A file with the same name and size is already there.')}</p>
+            <ul class="url-import-duplicate-list">
+                {#each duplicateNames.slice(0, 8) as name, index (index)}
+                    <li title={name}>{name}</li>
+                {/each}
+            </ul>
+            {#if duplicateNames.length > 8}
+                <p class="url-import-help">{$desktopCopy('and {count} more', { count: duplicateNames.length - 8 })}</p>
+            {/if}
+            <div class="url-import-duplicate-actions">
+                <button type="button" class="secondary-btn" id="url-import-duplicates-back" onclick={() => resolveDuplicates('back')}>{$desktopCopy('Back')}</button>
+                <button type="button" class="secondary-btn" id="url-import-duplicates-import" onclick={() => resolveDuplicates('import')}>{$desktopCopy('Import anyway')}</button>
+                <button type="button" class="primary-btn" id="url-import-duplicates-skip" onclick={() => resolveDuplicates('skip')}>
+                    {pendingQueue.length === duplicateIDs.length ? $desktopCopy('Skip all') : $desktopCopy('Skip them and queue {count}', { count: pendingQueue.length - duplicateIDs.length })}
+                </button>
+            </div>
+        </section>
     {:else if activeArchive && activeArchiveURL && $view.payload}
         {@const archiveURL = activeArchiveURL}
         {@const archiveSelection = archiveSelectionFor(archiveURL)}
@@ -290,6 +468,26 @@
             placeholder="https://example.com/first.mp4&#10;https://example.com/second.zip"
             aria-describedby="url-import-help"
         ></textarea>
+        <div class="url-import-tools">
+            <input
+                bind:this={fileInput}
+                id="url-import-file"
+                type="file"
+                accept=".txt,.csv,.tsv,.list,.md,text/plain,text/csv"
+                hidden
+                onchange={(event) => void loadListFile(event)}
+            />
+            <button type="button" class="secondary-btn" id="url-import-load-file" onclick={() => fileInput?.click()}>{$desktopCopy('Load links from file…')}</button>
+            {#if clipboardOffer.length}
+                <span class="url-import-clipboard" id="url-import-clipboard">
+                    <span class="url-import-clipboard-text" title={clipboardOffer.join('\n')}>{clipboardLabel(clipboardOffer)}</span>
+                    <button type="button" class="secondary-btn" id="url-import-clipboard-use" onclick={useClipboardLinks}>{$desktopCopy('Add')}</button>
+                    <button type="button" class="remove-item" aria-label={$desktopCopy('Dismiss clipboard links')} onclick={() => { clipboardOffer = []; }}>×</button>
+                </span>
+            {/if}
+        </div>
+        {#if fileNote}<p class="url-import-help" aria-live="polite">{fileNote}</p>{/if}
+        {#if fileError}<p class="url-import-error" role="alert">{fileError}</p>{/if}
         <p id="url-import-help" class="url-import-help">
             {$desktopCopy('Up to 20 direct HTTP or HTTPS file links. Private-network addresses and redirects to them are blocked.')}
             {$desktopCopy('File name, type and size are checked before you queue.')}
@@ -421,8 +619,8 @@
     {/if}
     {#snippet actions()}
         <button class="secondary-btn" type="button" onclick={onCancel}>{$desktopCopy('Cancel')}</button>
-        <button class="primary-btn" type="button" disabled={!ready || choosingDestination} onclick={() => onConfirm(confirmedItems())}>
-            {$desktopCopy('Queue') } ({queuedCount})
+        <button class="primary-btn" type="button" disabled={!ready || choosingDestination || checkingDuplicates || duplicateIDs.length > 0} onclick={() => void queue()}>
+            {checkingDuplicates ? $desktopCopy('Checking…') : $desktopCopy('Queue') } ({queuedCount})
         </button>
     {/snippet}
 </ModalShell>
@@ -440,6 +638,14 @@
     textarea:focus-visible { outline: none; box-shadow: var(--focus-ring); }
     .url-import-help, .url-import-error { margin: 0; color: var(--color-text-muted); font-size: var(--type-xs); line-height: var(--leading-normal); overflow-wrap: anywhere; }
     .url-import-error { color: var(--color-danger); }
+    .url-import-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+    .url-import-clipboard { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; flex: 1 1 14rem; font-size: var(--type-xs); color: var(--color-text-soft); }
+    .url-import-clipboard-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .url-import-duplicates { display: grid; gap: var(--space-2); min-width: 0; }
+    .url-import-duplicates h4 { margin: 0; font-size: var(--type-sm); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
+    .url-import-duplicate-list { margin: 0; padding-inline-start: var(--space-4); font-size: var(--type-sm); max-height: 160px; overflow: auto; }
+    .url-import-duplicate-list li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .url-import-duplicate-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
     .url-import-destination { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--type-sm); }
     .url-import-destination-label { flex: none; color: var(--color-text-soft); font-weight: var(--weight-medium); }
     .url-import-destination-value { flex: 1 1 10rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

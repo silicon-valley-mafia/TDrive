@@ -32,9 +32,10 @@ import { backendErrorNotice, humanizeBackendError } from './errors';
 import { appActions } from './app-actions';
 import { loadEncryptionStatus } from './encryption';
 import { openUploadOptionsModal, cancelUploadOptions } from './modals/upload-options';
-import { openURLImportModal, openURLImportReview, appendURLImportReviewItems } from './modals/url-import';
-import { getChooseImportDestination } from './import-destination-preferences';
-import { initialImportDestination } from './import-destination';
+import { openURLImportModal, openURLImportReview, appendURLImportReviewItems, setURLImportDriveSwitcher, type URLImportDriveTarget } from './modals/url-import';
+import { getChooseImportDestination, getStartImportAtLastDestination } from './import-destination-preferences';
+import { initialImportDestination, recentImportDestinations, rememberImportDestination } from './import-destination';
+import { setImportRetryHandler, setRetryableImports } from './import-retry-store';
 import { MAX_URL_IMPORT_ITEMS, parseURLImportList, type URLImportReviewItem, type BrowserFileReviewItem } from './url-import-model';
 import { normalizeURLImportFailures } from './url-import-outcomes';
 import { encryptUploads, setEncryptUploads } from './upload-preferences';
@@ -889,23 +890,32 @@ function queueBrowserImportReview(items: URLImportReviewItem[], parentID: string
                 personal: destination.personal,
                 preflightID,
                 expectedChannelID: destination.driveId,
+                parentID,
             };
             const reviewItems = session.items;
             let selected: URLImportReviewItem[] | null;
             let targetParentID = parentID;
             let target = destination;
             if (chooseDestination) {
-                // The picker browses the open drive only: the backend imports
-                // into the active drive, which the destination generation pins.
-                const result = await openURLImportReview({
-                    ...payload,
-                    destinationChoice: initialImportDestination(destination.driveTitle, parentID, state.folderPath),
-                }, reviewItems.length ? reviewItems : undefined);
+                const remembered = getStartImportAtLastDestination() ? recentImportDestinations(destination.driveId)[0] ?? null : null;
+                // The picker may open another drive; the session follows it
+                // so later drops and the final queue use the new drive.
+                const stopSwitching = setURLImportDriveSwitcher((driveId) => switchReviewDrive(session, driveId));
+                let result: Awaited<ReturnType<typeof openURLImportReview>>;
+                try {
+                    result = await openURLImportReview({
+                        ...payload,
+                        destinationChoice: initialImportDestination(destination.driveTitle, parentID, state.folderPath, remembered),
+                    }, reviewItems.length ? reviewItems : undefined);
+                } finally {
+                    stopSwitching();
+                }
                 selected = result?.items ?? null;
-                const chosen = result?.payload.destinationChoice;
-                if (chosen) {
-                    targetParentID = chosen.parentID;
-                    target = { ...destination, destination: result.payload.destination };
+                const choice = result?.payload.destinationChoice;
+                if (result && choice) {
+                    targetParentID = choice.parentID;
+                    target = { ...session.destination, destination: result.payload.destination };
+                    if (selected?.length) rememberImportDestination(target.driveId, { parentID: choice.parentID, path: choice.path });
                 }
             } else {
                 selected = reviewItems.length
@@ -938,7 +948,34 @@ function queueBrowserImportReview(items: URLImportReviewItem[], parentID: string
     });
 }
 
-async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, encrypt: boolean, target: UploadDestination, activityId: string): Promise<void> {
+/**
+ * Opens another drive for the review the picker is showing. Refused while an
+ * upload is running, because that upload must stay on its own drive.
+ */
+async function switchReviewDrive(session: BrowserImportReviewSession, driveId: number): Promise<URLImportDriveTarget> {
+    if (activeBrowserImportReviewSession !== session) throw new Error(desktopText('This import is no longer open.'));
+    if (flowBusy || activeURLImportRun) {
+        throw new Error(desktopText('Wait for the running upload to finish before switching drives.'));
+    }
+    if (state.activeChannel?.id !== driveId) {
+        const { switchActiveChannel } = await import('./channels');
+        await switchActiveChannel(driveId);
+    }
+    if (activeBrowserImportReviewSession !== session) throw new Error(desktopText('This import is no longer open.'));
+    const next = state.activeChannel?.id === driveId ? captureUploadDestination('') : null;
+    if (!next) throw new Error(desktopText('Could not open that drive.'));
+    session.destination = next;
+    session.parentID = '';
+    const remembered = getStartImportAtLastDestination() ? recentImportDestinations(driveId)[0] ?? null : null;
+    return {
+        driveId: next.driveId,
+        driveTitle: next.driveTitle,
+        personal: next.personal,
+        choice: initialImportDestination(next.driveTitle, '', [], remembered),
+    };
+}
+
+async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, encrypt: boolean, target: UploadDestination, activityId: string, seedFolders?: ReadonlyMap<string, string>): Promise<void> {
     const generation = transferSurfaceGeneration;
     let batchID: string;
     try {
@@ -972,7 +1009,9 @@ async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, 
     // Internet Archive trees: each relative folder is created once, parents
     // first, when the first file that needs it starts. A folder that cannot
     // be created fails only the files below it.
-    const folderIDs = new Map<string, string>([['', parentID]]);
+    // A retry passes the folders its first attempt created, so it fills them
+    // instead of making "name (2)" copies.
+    const folderIDs = new Map<string, string>([...(seedFolders ?? []), ['', parentID]]);
     const folderErrors = new Map<string, unknown>();
     const ensureFolder = async (folder: string): Promise<string> => {
         for (const path of archiveFolderPlan([folder])) {
@@ -1135,6 +1174,19 @@ async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, 
 
         const failuresCount = allFailures.filter((failure) => failure.code !== 'canceled').length;
         if (generation === transferSurfaceGeneration) {
+            // Links can be fetched again; browser-staged bytes were consumed.
+            const retryIndexes = [...new Set(allFailures.map((failure) => failure.index))]
+                .filter((index) => items[index]?.sourceKind === 'url')
+                .sort((left, right) => left - right);
+            if (retryIndexes.length) {
+                const created = new Map([...folderIDs].filter(([path]) => path !== ''));
+                rememberImportRetry(activityId, {
+                    items: retryIndexes.map((index) => items[index]),
+                    parentID,
+                    target,
+                    folders: created,
+                });
+            }
             finishUploadActivity(activityId, canceled ? 'canceled' : failuresCount > 0 ? 'failed' : 'done', allFailures);
             markTransferDone({ id: UPLOAD_BATCH_TRANSFER_ID, direction: 'up', status: canceled ? 'canceled' : failuresCount > 0 ? 'failed' : 'done' });
             setTransferDirectionActive('upload', false);
@@ -1173,13 +1225,57 @@ async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, 
     }
 }
 
-function enqueueBrowserImportItems(items: BrowserImportItem[], parentID: string, destination: UploadDestination): void {
+interface ImportRetry {
+    items: BrowserImportItem[];
+    parentID: string;
+    target: UploadDestination;
+    folders: ReadonlyMap<string, string>;
+}
+
+// Finished URL/Archive batches whose failed or cancelled links can be queued
+// again from Activity. Bounded; the oldest offer is dropped first.
+const MAX_IMPORT_RETRIES = 20;
+const importRetries = new Map<string, ImportRetry>();
+
+function publishImportRetries(): void {
+    setRetryableImports([...importRetries.keys()]);
+}
+
+function rememberImportRetry(activityId: string, retry: ImportRetry): void {
+    importRetries.delete(activityId);
+    importRetries.set(activityId, retry);
+    while (importRetries.size > MAX_IMPORT_RETRIES) {
+        const oldest = importRetries.keys().next().value;
+        if (oldest === undefined) break;
+        importRetries.delete(oldest);
+    }
+    publishImportRetries();
+}
+
+/**
+ * Queues the failed and cancelled links of a finished import again, into the
+ * same drive and folder, reusing folders the first attempt created. Returns
+ * false when the batch has nothing left to retry.
+ */
+export function retryFailedImports(activityId: string): boolean {
+    const retry = importRetries.get(activityId);
+    if (!retry) return false;
+    importRetries.delete(activityId);
+    publishImportRetries();
+    if (!isCurrentDestination(retry.target)) return false;
+    enqueueBrowserImportItems(retry.items, retry.parentID, retry.target, retry.folders);
+    return true;
+}
+
+setImportRetryHandler(retryFailedImports);
+
+function enqueueBrowserImportItems(items: BrowserImportItem[], parentID: string, destination: UploadDestination, seedFolders?: ReadonlyMap<string, string>): void {
     if (!items.length || !isCurrentDestination(destination)) return;
     const encrypt = destination.personal ? (get(encryptUploads) ?? false) : false;
     const activity = uploadActivity(destination, items.map((item) => item.name), encrypt, items.length,
         items.map((item, index) => ({ index, name: item.name, size: item.size || undefined, status: 'queued' })));
     try {
-        enqueueUpload(activity, destination, () => uploadBrowserBatch(items, parentID, encrypt, destination, activity.id));
+        enqueueUpload(activity, destination, () => uploadBrowserBatch(items, parentID, encrypt, destination, activity.id, seedFolders));
     } catch (error) {
         if (!isCurrentDestination(destination)) return;
         if (error instanceof UploadQueueFullError) {
@@ -2546,6 +2642,8 @@ export function teardownTransferSurfaces(): void {
     if (get(uploadsPaused)) void resumeUploads().catch(() => {});
     uploadsPaused.set(false);
     androidRun = null;
+    importRetries.clear();
+    publishImportRetries();
     clearUploadActivities();
     flowBusy = false;
     selectionBusy = false;

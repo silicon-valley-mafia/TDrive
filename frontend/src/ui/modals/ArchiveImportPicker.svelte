@@ -11,6 +11,7 @@
         archiveSelectionStats,
         archiveSourceFromListing,
         buildArchiveTree,
+        filterArchiveTree,
         isAuxiliaryEntry,
         isImportableEntry,
         selectFolderFilesOnly,
@@ -45,6 +46,12 @@
     let memberErrors = $state<Record<string, string>>({});
 
     const tree = $derived(buildArchiveTree(selection));
+    // Name or glob filter ("*.mp4 *.mkv"); folders open while it is active.
+    let filter = $state('');
+    const filtering = $derived(filter.trim() !== '');
+    const shownTree = $derived(filtering ? filterArchiveTree(tree, filter) : tree);
+    const matchingKeys = $derived(filtering ? shownTree.flatMap((node) => node.fileKeys) : []);
+    const matchingSelected = $derived(matchingKeys.filter((key) => selection.selected.has(key)).length);
     const stats = $derived(archiveSelectionStats(selection));
     const visibleKeys = $derived(visibleArchiveKeys(selection));
     const auxiliaryCount = $derived(selection.sources.reduce((count, source) => count + source.entries.filter(isAuxiliaryEntry).length, 0));
@@ -53,6 +60,7 @@
     const warnings = $derived([...archive.warnings, ...selection.sources.filter((source) => source.identifier !== archive.identifier).flatMap((source) => source.warnings)]);
 
     function isOpen(node: ArchiveTreeNode): boolean {
+        if (filtering) return true;
         return node.depth === 0 ? !collapsedTop.has(node.key) : expanded.has(node.key);
     }
 
@@ -247,13 +255,34 @@
         <p class="archive-help">
             {$desktopCopy('Derivatives (formats the Archive generated) and Archive metadata start hidden. Files the Archive does not classify stay visible and are marked.')}
         </p>
+        {#if tree.length}
+            <div class="archive-filter">
+                <input
+                    id="archive-filter"
+                    type="search"
+                    class="archive-filter-input"
+                    placeholder={$desktopCopy('Filter files, e.g. *.mp4 *.mkv or chapter 1')}
+                    aria-label={$desktopCopy('Filter files')}
+                    autocomplete="off"
+                    spellcheck="false"
+                    bind:value={filter}
+                />
+                {#if filtering}
+                    <span class="archive-meta" aria-live="polite">{$desktopCopy('{count} match', { count: matchingKeys.length })}</span>
+                    <button type="button" class="secondary-btn" disabled={!matchingKeys.length || matchingSelected === matchingKeys.length} onclick={() => update({ selected: setArchiveKeys(selection.selected, matchingKeys, true) })}>{$desktopCopy('Select matches')}</button>
+                    <button type="button" class="secondary-btn" disabled={!matchingSelected} onclick={() => update({ selected: setArchiveKeys(selection.selected, matchingKeys, false) })}>{$desktopCopy('Clear matches')}</button>
+                {/if}
+            </div>
+        {/if}
         {#if !tree.length}
             <p class="archive-warning" role="note">
                 {$desktopCopy('Every file here is a derivative or Archive metadata. Turn on Show auxiliary files to choose them.')}
             </p>
+        {:else if !shownTree.length}
+            <p class="archive-help" role="note">{$desktopCopy('No files match the filter.')}</p>
         {:else}
             <div class="archive-tree-scroll">
-                {@render branch(tree)}
+                {@render branch(shownTree)}
             </div>
         {/if}
 
@@ -308,6 +337,12 @@
     .archive-summary { color: var(--color-text); font-weight: var(--weight-medium); }
     .archive-warning { margin: 0; color: var(--color-warning, var(--color-danger)); font-size: var(--type-xs); overflow-wrap: anywhere; }
     .archive-toolbar { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+    .archive-filter { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+    .archive-filter-input {
+        flex: 1 1 12rem; min-width: 0; border: 1px solid var(--color-border); border-radius: var(--radius-sm);
+        padding: var(--space-1) var(--space-2); background: var(--color-surface-1); color: var(--color-text); font: inherit; font-size: var(--type-sm);
+    }
+    .archive-filter-input:focus-visible { outline: none; box-shadow: var(--focus-ring); }
     .archive-tree-scroll { max-height: 260px; overflow: auto; border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-1); }
     .archive-tree { margin: 0; padding: 0; list-style: none; }
     .archive-node { display: grid; gap: 2px; }

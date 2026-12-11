@@ -24,6 +24,13 @@ export interface URLImportPayload {
     expectedChannelID: number;
     items?: URLImportReviewItem[];
     destinationChoice?: ImportDestinationChoice;
+    /** Folder the rows go to when no picker is offered; used to spot duplicates. */
+    parentID?: string;
+}
+
+/** Where the review currently imports to. */
+export function importDestinationParent(payload: URLImportPayload): string | undefined {
+    return payload.destinationChoice ? payload.destinationChoice.parentID : payload.parentID;
 }
 
 /** The "Drive / folder / sub-folder" label shown and recorded for a destination. */

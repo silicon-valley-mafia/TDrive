@@ -378,6 +378,51 @@ export function expandArchiveSelection(item: URLImportItem, selection: ArchiveSe
     });
 }
 
+const MAX_FILTER_TERMS = 20;
+
+/**
+ * Compiles the picker's filter. Terms are separated by commas (or by spaces
+ * when every word is a glob, as in `*.mp4 *.mkv`) and any one may match. A
+ * term with `*` or `?` is a glob against the file name or the whole path
+ * (`*.mp4`, `disc?/*`); any other term, spaces included, is a substring of
+ * the path. Matching ignores case. An empty filter returns null.
+ */
+export function archiveFilterMatcher(query: string): ((name: string, path: string) => boolean) | null {
+    const terms = query.split(',').flatMap((part) => {
+        const words = part.trim().split(/\s+/).filter(Boolean);
+        return words.length > 1 && words.every((word) => /[*?]/.test(word)) ? words : [part.trim()];
+    }).map((term) => term.toLowerCase()).filter(Boolean).slice(0, MAX_FILTER_TERMS);
+    if (!terms.length) return null;
+    const tests = terms.map((term) => {
+        if (!/[*?]/.test(term)) return (name: string, path: string) => path.includes(term) || name.includes(term);
+        const source = term.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+        const pattern = new RegExp(`^${source}$`);
+        return (name: string, path: string) => pattern.test(name) || pattern.test(path);
+    });
+    return (name, path) => {
+        const lowerName = name.toLowerCase();
+        const lowerPath = path.toLowerCase();
+        return tests.some((test) => test(lowerName, lowerPath));
+    };
+}
+
+/**
+ * The tree limited to files the filter matches, keeping the folders that lead
+ * to them. Folder file counts and keys cover only the matching files, so a
+ * folder checkbox then selects just those.
+ */
+export function filterArchiveTree(nodes: readonly ArchiveTreeNode[], query: string): ArchiveTreeNode[] {
+    const match = archiveFilterMatcher(query);
+    if (!match) return [...nodes];
+    const walk = (node: ArchiveTreeNode): ArchiveTreeNode | null => {
+        if (node.kind === 'file') return node.entry && match(node.name, node.entry.displayPath) ? node : null;
+        const children = node.children.map(walk).filter((child): child is ArchiveTreeNode => child !== null);
+        if (!children.length) return null;
+        return { ...node, children, fileKeys: children.flatMap((child) => child.fileKeys) };
+    };
+    return nodes.map(walk).filter((node): node is ArchiveTreeNode => node !== null);
+}
+
 /** Folder paths (parents before children) the import has to create. */
 export function archiveFolderPlan(folders: readonly string[]): string[] {
     const all = new Set<string>();

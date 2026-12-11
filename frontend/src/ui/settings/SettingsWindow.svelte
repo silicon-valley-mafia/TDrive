@@ -24,7 +24,12 @@
     import { openAnalyticsPrivacyNotice } from '../../modules/analytics-privacy';
     import { encryptUploads, setEncryptUploads } from '../../modules/upload-preferences';
     import { droppedPasteMode, setDroppedPasteMode } from '../../modules/drop-import-preferences';
-    import { chooseImportDestination, setChooseImportDestination } from '../../modules/import-destination-preferences';
+    import {
+        chooseImportDestination,
+        setChooseImportDestination,
+        setStartImportAtLastDestination,
+        startImportAtLastDestination,
+    } from '../../modules/import-destination-preferences';
     import { closeSettings, openSettings, settingsView, showSettingsSection, type SettingsSection } from './settings-store';
     import { locale, localePreference, setLocalePreference } from '../i18n/locale-store';
     import { isLocale, localeDirection, localeOptions, translate, type MessageKey } from '../i18n/messages';
@@ -217,10 +222,18 @@
                         </div>
                         <SwitchRow
                             title="Choose where imports are saved"
-                            description="Import from URL, Internet Archive and reviewed drops show a Save to picker for any folder in the open drive. Off saves to the open folder."
+                            description="Import from URL, Internet Archive and reviewed drops show a Save to picker: pick or create any folder, in any of your drives. Off saves to the open folder."
                             checked={$chooseImportDestination}
                             onchange={(checked) => setChooseImportDestination(checked)}
                         />
+                        {#if $chooseImportDestination}
+                            <SwitchRow
+                                title="Start at the last folder used"
+                                description="The Save to picker opens at the folder your last import in that drive went to, instead of the open folder."
+                                checked={$startImportAtLastDestination}
+                                onchange={(checked) => setStartImportAtLastDestination(checked)}
+                            />
+                        {/if}
                     </div>
                 {:else if current.id === 'appearance'}
                     <AppearancePanel layout="settings" />
