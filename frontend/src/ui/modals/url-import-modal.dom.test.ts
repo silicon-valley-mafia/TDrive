@@ -104,8 +104,8 @@ describe('mixed URL import review modal', () => {
         await settle();
         await vi.waitFor(() => expect(apiMocks.resolveURLImports).toHaveBeenCalledOnce());
 
-        expect(host.querySelector('[data-state="unsafe"]')?.textContent).toContain('Blocked for safety');
-        expect(host.querySelector('[data-state="too-large"]')?.textContent).toContain('File is too large');
+        await vi.waitFor(() => expect(host.querySelector('[data-state="unsafe"]')?.textContent).toContain('Blocked for safety'));
+        await vi.waitFor(() => expect(host.querySelector('[data-state="too-large"]')?.textContent).toContain('File is too large'));
         const confirm = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Queue'));
         expect(confirm?.disabled).toBe(true);
         expect(onConfirm).not.toHaveBeenCalled();
@@ -126,8 +126,8 @@ describe('mixed URL import review modal', () => {
         await settle();
         await vi.waitFor(() => expect(apiMocks.resolveURLImports).toHaveBeenCalledOnce());
 
-        expect(host.querySelector('[data-state="valid"]')?.textContent).toContain('Ready');
-        expect(host.querySelector('[data-state="unknown-size"]')?.textContent).toContain('Size unknown');
+        await vi.waitFor(() => expect(host.querySelector('[data-state="valid"]')?.textContent).toContain('Ready'));
+        await vi.waitFor(() => expect(host.querySelector('[data-state="unknown-size"]')?.textContent).toContain('Size unknown'));
         const confirm = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Queue'));
         expect(confirm?.disabled).toBe(false);
         confirm?.click();
@@ -148,7 +148,7 @@ describe('mixed URL import review modal', () => {
         await vi.waitFor(() => expect(apiMocks.resolveURLImports).toHaveBeenCalledWith(
             ['https://cdn.test/typed.mp4'], 1, 'test-preflight',
         ));
-        expect(host.querySelector('[data-state="valid"]')?.textContent).toContain('Ready');
+        await vi.waitFor(() => expect(host.querySelector('[data-state="valid"]')?.textContent).toContain('Ready'));
         const confirm = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Queue'));
         expect(confirm?.disabled).toBe(false);
     });
@@ -183,7 +183,7 @@ describe('mixed URL import review modal', () => {
         await vi.waitFor(() => expect(apiMocks.resolveURLImports).toHaveBeenCalledTimes(2));
         expect(apiMocks.resolveURLImports).toHaveBeenNthCalledWith(1, [first.url], 1, 'test-preflight');
         expect(apiMocks.resolveURLImports).toHaveBeenNthCalledWith(2, [second.url], 1, 'test-preflight');
-        expect(host.querySelector('[data-state="valid"]')?.textContent).toContain('Ready');
+        await vi.waitFor(() => expect(host.querySelector('[data-state="valid"]')?.textContent).toContain('Ready'));
     });
 
     it('ignores a resolver response after its review session closes', async () => {
@@ -217,7 +217,7 @@ describe('mixed URL import review modal', () => {
         await settle();
         expect(host.textContent).toContain('new.mp4');
         expect(host.textContent).not.toContain('old.mp4');
-        expect(host.querySelector('[data-state="valid"]')?.textContent).toContain('Ready');
+        await vi.waitFor(() => expect(host.querySelector('[data-state="valid"]')?.textContent).toContain('Ready'));
     });
 
     it('keeps unsupported-scheme URLs visible and prevents confirmation', async () => {
@@ -231,7 +231,7 @@ describe('mixed URL import review modal', () => {
         await settle();
         await vi.waitFor(() => expect(apiMocks.resolveURLImports).toHaveBeenCalledOnce());
 
-        expect(host.querySelector('[data-state="unsupported-scheme"]')?.textContent).toContain('Unsupported URL scheme');
+        await vi.waitFor(() => expect(host.querySelector('[data-state="unsupported-scheme"]')?.textContent).toContain('Unsupported URL scheme'));
         const confirm = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Queue'));
         expect(confirm?.disabled).toBe(true);
     });
