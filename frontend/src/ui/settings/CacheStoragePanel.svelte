@@ -114,7 +114,9 @@
     function clear(category: string): Promise<void> {
         return run(`clear-${category}`, async () => {
             const result = await clearCache(category);
-            status = desktopText('Cleared {size} from {category}.', {
+            status = result.files === 0 && result.bytes === 0
+                ? desktopText('Nothing old enough to clear yet.')
+                : desktopText('Cleared {size} from {category}.', {
                 size: formatStorageBytes(result.bytes),
                 category: categoryLabel(category).toLowerCase(),
             });
