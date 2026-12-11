@@ -766,6 +766,10 @@ export interface URLImportRequest {
     encrypt: boolean;
     expectedChannelID: number;
     batchID: string;
+    /** Unpack a downloaded archive into a folder. */
+    extract?: boolean;
+    /** Embed subtitles and cover art in yt-dlp downloads. */
+    mediaExtras?: boolean;
 }
 
 function urlImportRequestPayload(request: URLImportRequest): Record<string, unknown> {
@@ -778,6 +782,8 @@ function urlImportRequestPayload(request: URLImportRequest): Record<string, unkn
         encrypt: request.encrypt,
         expected_channel_id: request.expectedChannelID,
         batch_id: request.batchID,
+        extract: request.extract === true,
+        media_extras: request.mediaExtras === true,
     };
 }
 

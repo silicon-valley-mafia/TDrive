@@ -36,6 +36,16 @@ import { loadEncryptionStatus } from './encryption';
 import { openUploadOptionsModal, cancelUploadOptions } from './modals/upload-options';
 import { openURLImportModal, openURLImportReview, appendURLImportReviewItems, setURLImportDriveSwitcher, type URLImportDriveTarget } from './modals/url-import';
 import { getChooseImportDestination, getStartImportAtLastDestination } from './import-destination-preferences';
+import {
+    clearPendingImports,
+    finishPendingImport,
+    getImportMediaExtras,
+    getPersistImportQueue,
+    getUnpackImportedArchives,
+    pendingImportURLs,
+    rememberImportSource,
+    trackPendingImport,
+} from './import-extras';
 import { initialImportDestination, recentImportDestinations, rememberImportDestination } from './import-destination';
 import { setImportRetryHandler, setRetryableImports } from './import-retry-store';
 import { MAX_URL_IMPORT_ITEMS, parseURLImportList, type URLImportReviewItem, type BrowserFileReviewItem } from './url-import-model';
@@ -824,6 +834,18 @@ function browserReviewItemToUpload(item: URLImportReviewItem): BrowserImportItem
         const renamed = item.name?.trim() ?? '';
         const variantID = item.mediaID ? item.variantID || 'best' : undefined;
         const isDataURI = /^data:/i.test(item.url.trim());
+        const mediaExtras = Boolean(item.mediaID) && getImportMediaExtras();
+        const extract = getUnpackImportedArchives();
+        // Kept until this item finishes, so a restart can offer it again.
+        const pendingID = isDataURI ? null : trackPendingImport(item.url);
+        const send = (parent: string, encrypt: boolean, driveId: number, batchID: string): Promise<UploadResult> => {
+            if (renamed || mediaExtras || extract) {
+                return importURLWithOptions({ url: item.url, mediaID: item.mediaID, variantID, name: renamed, parentID: parent, encrypt, expectedChannelID: driveId, batchID, extract, mediaExtras });
+            }
+            return item.mediaID
+                ? importURLMediaToDriveFs(item.url, item.mediaID, variantID ?? 'best', parent, encrypt, driveId, batchID)
+                : importURLToDriveFs(item.url, parent, encrypt, driveId, batchID);
+        };
         return {
             name: renamed || item.displayName,
             size: 0,
@@ -834,17 +856,20 @@ function browserReviewItemToUpload(item: URLImportReviewItem): BrowserImportItem
             subscribeStage: (stage) => onRuntimeEvent('url_import_stage', (value) => {
                 stage(String(value ?? ''));
             }),
-            upload: (parent, encrypt, driveId, batchID) => {
-                if (renamed) {
-                    return importURLWithOptions({ url: item.url, mediaID: item.mediaID, variantID, name: renamed, parentID: parent, encrypt, expectedChannelID: driveId, batchID });
+            upload: async (parent, encrypt, driveId, batchID) => {
+                try {
+                    const result = await send(parent, encrypt, driveId, batchID);
+                    if (result.result.ok && !isDataURI) {
+                        for (const file of result.files ?? []) rememberImportSource(driveId, Number(file.id), item.url);
+                    }
+                    return result;
+                } finally {
+                    finishPendingImport(pendingID);
                 }
-                return item.mediaID
-                    ? importURLMediaToDriveFs(item.url, item.mediaID, variantID ?? 'best', parent, encrypt, driveId, batchID)
-                    : importURLToDriveFs(item.url, parent, encrypt, driveId, batchID);
             },
             ...(isDataURI ? {} : {
                 prefetch: (driveId: number, batchID: string) => prefetchURLImport({
-                    url: item.url, mediaID: item.mediaID, variantID, parentID: '', encrypt: false, expectedChannelID: driveId, batchID,
+                    url: item.url, mediaID: item.mediaID, variantID, parentID: '', encrypt: false, expectedChannelID: driveId, batchID, mediaExtras,
                 }),
             }),
         };
@@ -1437,6 +1462,29 @@ export function captureBrowserFileImport(files: File[]): () => void {
 
 export function importBrowserFilesForCurrentFolder(files: File[]): void {
     captureBrowserFileImport(files)();
+}
+
+/**
+ * Offers links that were still queued when the app last closed (only with
+ * "Keep unfinished imports" on). Review opens them in the current folder.
+ */
+export function offerPendingImports(): void {
+    if (!getPersistImportQueue()) return;
+    const urls = pendingImportURLs();
+    if (!urls.length) return;
+    notify({
+        level: 'info',
+        title: desktopText('Unfinished imports'),
+        body: desktopText('{count} links were still queued when TDrive closed. Review them to import into the open folder.', { count: urls.length }),
+        durationMs: 30_000,
+        action: {
+            label: desktopText('Review'),
+            run: () => {
+                clearPendingImports();
+                importURLsForCurrentFolder(urls);
+            },
+        },
+    });
 }
 
 export function importURLsForCurrentFolder(rawURLs: string[]): void {
