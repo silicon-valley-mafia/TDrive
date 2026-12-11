@@ -314,7 +314,14 @@ cleanup is allowed.
 - **Clear.** Thumbnails are cleared through the live `thumbnail.Cache`, so its
   index stays consistent. Temporary files older than 24 hours and update
   downloads older than one hour are removed by `RemoveStaleCacheFiles`, so a
-  running transfer or a just-downloaded update keeps its files. Photo-backup and
+  running transfer or a just-downloaded update keeps its files. Age alone is not
+  enough: a large encrypted upload is written once and may then be read for a
+  day, so every scratch file and workspace this process creates is recorded as
+  live (`live_temps.go`) until `RemoveTempFile`/`RemoveCacheDirIfSame` removes
+  it, and age-based cleaning skips live entries whatever their age. The
+  temporary category also covers the large-temporary-files folder. Clearing
+  updates is refused while an update is downloading, ready to install or
+  installing. Photo-backup and
   mount staging may hold data that has not reached Telegram and are never
   clearable.
 - **Limits.** `cache-maintenance.json` in the data folder stores a thumbnail
@@ -359,17 +366,28 @@ When a `TDrive-portable` directory (a real directory, not a link) sits next to
 the program — next to `TDrive.app` on macOS or next to the AppImage on Linux —
 `ApplyPortableMode` keeps data in `TDrive-portable/data` and the cache in
 `TDrive-portable/cache`. The desktop app and the `tdrive` CLI call it before
-any path is resolved; mobile builds ignore it.
+any path is resolved; mobile builds ignore it. Both folders must accept a
+written and removed probe file; on a locked stick or read-only share TDrive
+keeps the profile folders and `PortableIssue` explains why (storage
+diagnostics and `tdrive cache path`).
 
 ## `tdrive cache`
 
 `tdrive cache path|usage|clear <temporary|updates|thumbnails>` works on local
 files only and never starts the daemon; all three support `--json` and appear
-in `tdrive commands --json`. `clear thumbnails` refuses while a TDrive backend
-holds the process lock (the running app keeps a thumbnail index); use Settings
-> Storage instead.
+in `tdrive commands --json`. Every `clear` refuses with `conflict` while a
+TDrive backend holds the process lock: the running app keeps a thumbnail index,
+knows which scratch files are live and which update payload is waiting, and
+the CLI process cannot see any of that; use Settings > Storage instead.
 
 Tests: `backend/datadir/cache_maintenance_test.go`,
+`backend/datadir/cache_rigor_test.go` (run with `-race`: live scratch survives
+backdated sweeps, crashed workspaces are removed bottom-up, links are never
+followed by cleaning or usage, a removed or swapped volume marker and a base
+replaced by a link fail closed and recover, 16 workers × 40 create/sweep/remove
+rounds leak no files, descriptors, goroutines or live records, selection flips
+during writes never strand files, concurrent preference writes stay valid,
+unsafe staging and read-only portable folders are refused),
 `backend/thumbnail/cache_maintenance_test.go`,
 `internal/app/cache_maintenance_test.go`, `cmd/tdrive/cache_test.go`, the
 Settings DOM tests, and the browser journey in `frontend/e2e/settings.spec.ts`
