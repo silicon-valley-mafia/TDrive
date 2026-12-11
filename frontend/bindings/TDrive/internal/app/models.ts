@@ -502,6 +502,29 @@ export interface TrashEntry {
 }
 
 /**
+ * URLImportRequest describes one queued URL, platform media or Internet
+ * Archive file for ImportURLWithOptions and PrefetchURLImport.
+ */
+export interface URLImportRequest {
+    /**
+     * URL is a direct file URL or a platform page URL (with MediaID/VariantID).
+     */
+    "url": string;
+    "media_id": string;
+    "variant_id": string;
+
+    /**
+     * Name replaces the downloaded file name; empty keeps it. A name without
+     * an extension keeps the downloaded file's extension.
+     */
+    "name": string;
+    "parent_id": string;
+    "encrypt": boolean;
+    "expected_channel_id": number;
+    "batch_id": string;
+}
+
+/**
  * UploadResult adds uploaded file data to the common operation envelope.
  */
 export interface UploadResult {

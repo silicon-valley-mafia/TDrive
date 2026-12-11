@@ -16,6 +16,8 @@ export type {
     URLImportArchiveEntry,
     URLImportArchiveMember,
     URLImportMedia,
+    URLImportPlaylist,
+    URLImportPlaylistEntry,
     URLImportPreflightResult,
     URLImportVariant,
     URLToolStatus,

@@ -206,6 +206,30 @@ export interface URLImportMedia {
     "default_variant": string;
 }
 
+/**
+ * URLImportPlaylist lists the videos of a YouTube playlist or channel.
+ */
+export interface URLImportPlaylist {
+    "title": string;
+    "entries": URLImportPlaylistEntry[] | null;
+
+    /**
+     * Total is the playlist's own video count when YouTube reports it;
+     * Truncated is true when the listing stopped at urlPlaylistMaxEntries.
+     */
+    "total": number;
+    "truncated": boolean;
+}
+
+/**
+ * URLImportPlaylistEntry is one video of a listing; URL is its watch page.
+ */
+export interface URLImportPlaylistEntry {
+    "url": string;
+    "title": string;
+    "duration_seconds": number;
+}
+
 export interface URLImportPreflightResult {
     "url": string;
     "state": URLImportPreflightState;
@@ -226,6 +250,11 @@ export interface URLImportPreflightResult {
      * "archive").
      */
     "archive"?: URLImportArchive | null;
+
+    /**
+     * Playlist is set for YouTube playlists and channels (state "playlist").
+     */
+    "playlist"?: URLImportPlaylist | null;
 }
 
 export enum URLImportPreflightState {
@@ -235,6 +264,11 @@ export enum URLImportPreflightState {
     $zero = "",
 
     URLImportPreflightArchive = "archive",
+
+    /**
+     * URLImportPreflightPlaylist marks a playlist or channel listing.
+     */
+    URLImportPreflightPlaylist = "playlist",
 
     URLImportPreflightValid = "valid",
     URLImportPreflightUnknownSize = "unknown-size",

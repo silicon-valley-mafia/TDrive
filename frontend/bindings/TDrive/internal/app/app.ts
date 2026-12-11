@@ -206,7 +206,8 @@ export function EmptyTrash(): $CancellablePromise<$models.OperationResult> {
 }
 
 /**
- * EndURLImportBatch releases the backend-owned acquisition budget.
+ * EndURLImportBatch releases the backend-owned acquisition budget and removes
+ * downloads made ahead of time that no import used.
  */
 export function EndURLImportBatch(batchID: string): $CancellablePromise<void> {
     return $Call.ByID(933438785, batchID);
@@ -373,6 +374,15 @@ export function ImportURLMediaToDriveFS(pageURL: string, mediaID: string, varian
  */
 export function ImportURLToDriveFS(rawURL: string, parentID: string, encrypt: boolean, expectedChannelID: number, batchID: string): $CancellablePromise<$models.UploadResult> {
     return $Call.ByID(1051156902, rawURL, parentID, encrypt, expectedChannelID, batchID);
+}
+
+/**
+ * ImportURLWithOptions imports one queued URL or platform media item, with an
+ * optional reviewed file name, and uses a finished or running prefetch of the
+ * same item when there is one.
+ */
+export function ImportURLWithOptions(request: $models.URLImportRequest): $CancellablePromise<$models.UploadResult> {
+    return $Call.ByID(1288062096, request);
 }
 
 export function ListMediaFolderPage(folderID: string, cursor: string, limit: number): $CancellablePromise<$models.GalleryPage> {
@@ -555,6 +565,23 @@ export function PauseUploads(): $CancellablePromise<void> {
  */
 export function PlanImport(paths: string[] | null, encrypt: boolean, extractArchives: boolean): $CancellablePromise<file$0.ImportPlan> {
     return $Call.ByID(1091920750, paths, encrypt, extractArchives);
+}
+
+/**
+ * PrefetchArchiveFile starts downloading a reviewed Internet Archive file
+ * ahead of its turn, with the same manifest, size and MD5 checks as the import.
+ */
+export function PrefetchArchiveFile(identifier: string, entryPath: string, expectedSize: number, expectedMD5: string, expectedChannelID: number, batchID: string): $CancellablePromise<void> {
+    return $Call.ByID(2029509285, identifier, entryPath, expectedSize, expectedMD5, expectedChannelID, batchID);
+}
+
+/**
+ * PrefetchURLImport starts downloading a queued URL or media item ahead of
+ * its turn. It reserves the item in the batch budget; the later import of the
+ * same item uses the staged file instead of downloading again.
+ */
+export function PrefetchURLImport(request: $models.URLImportRequest): $CancellablePromise<void> {
+    return $Call.ByID(4081001833, request);
 }
 
 export function PreviewFile(msgID: number): $CancellablePromise<$models.PreviewResult> {
@@ -760,6 +787,14 @@ export function SetPhotoBackupBackgroundLease(active: boolean): $CancellableProm
 
 export function SetPhotoBackupPolicy(policy: $models.PhotoBackupPolicy): $CancellablePromise<void> {
     return $Call.ByID(1685800152, policy);
+}
+
+/**
+ * SetURLImportSpeedLimit caps URL import downloads, in bytes per second
+ * shared by every running download; 0 removes the cap.
+ */
+export function SetURLImportSpeedLimit(bytesPerSecond: number): $CancellablePromise<number> {
+    return $Call.ByID(2602103218, bytesPerSecond);
 }
 
 /**
