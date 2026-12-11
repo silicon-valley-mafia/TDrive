@@ -75,8 +75,12 @@ type URLImportPreflightResult struct {
 	Name string `json:"name"`
 	ContentType string `json:"content_type"`
 	Size int64 `json:"size"`
+	// Platform, Media and Message are set for platform pages (state
+	// "platform") and for platform resolution failures.
+	Platform string           `json:"platform,omitempty"`
+	Media    []URLImportMedia `json:"media,omitempty"`
+	Message  string           `json:"message,omitempty"`
 }
-
 
 type URLIPResolver interface {
 	LookupNetIP(context.Context, string, string) ([]netip.Addr, error)
@@ -99,6 +103,16 @@ type URLDownloader struct {
 	IdleTimeout time.Duration
 	OverallTimeout time.Duration
 	PreflightTimeout time.Duration
+	// Aria2cMinBytes is the smallest direct file handed to aria2c when it
+	// is installed; DisableAria2c keeps every direct file on Go HTTP.
+	Aria2cMinBytes int64
+	DisableAria2c  bool
+	// DisableSyndication skips the unofficial X syndication endpoint and
+	// resolves X posts with yt-dlp only.
+	DisableSyndication bool
+	// syndicationEndpoint and toolWorkDir are test seams.
+	syndicationEndpoint string
+	toolWorkDir         string
 }
 
 // ResolveMany preserves input order while preflighting at most four URLs concurrently.
@@ -173,6 +187,9 @@ func (d *URLDownloader) Resolve(ctx context.Context, rawURL string) URLImportPre
 	if !validDirectURL(source) {
 		return result
 	}
+	if platform, _ := platformURLKind(source); platform != "" {
+		return d.resolvePlatformPreflight(ctx, result)
+	}
 
 	preflightCtx, cancel := context.WithTimeout(ctx, durationOr(d.PreflightTimeout, urlDownloadPreflightTimeout))
 	defer cancel()
@@ -235,6 +252,16 @@ func (d *URLDownloader) Resolve(ctx context.Context, rawURL string) URLImportPre
 		return result
 	}
 
+	// A web page is not a file. When yt-dlp is installed, offer the media it
+	// finds on the page instead; otherwise keep the direct-file result.
+	if mediaType, _, mediaErr := mime.ParseMediaType(response.Header.Get("Content-Type")); mediaErr == nil && (mediaType == "text/html" || mediaType == "application/xhtml+xml") {
+		if _, toolErr := FindURLTool(ctx, URLToolYTDLP); toolErr == nil {
+			if platformResult := d.resolvePlatformPreflight(ctx, result); platformResult.State == URLImportPreflightPlatform {
+				return platformResult
+			}
+		}
+	}
+
 	result.Name = name
 	result.ContentType = response.Header.Get("Content-Type")
 	result.Size = size
@@ -284,10 +311,6 @@ func urlImportPreflightResponseSize(response *http.Response) (int64, bool) {
 // It pins every connection to DNS answers that pass the public-IP policy, and
 // revalidates each redirect before the next connection is made.
 func (d *URLDownloader) newHTTPClient(connectTimeout, headerTimeout time.Duration) (*http.Client, func()) {
-	resolver := d.Resolver
-	if resolver == nil {
-		resolver = net.DefaultResolver
-	}
 	transport := &http.Transport{
 		Proxy:                 nil,
 		DisableCompression:    true,
@@ -295,48 +318,7 @@ func (d *URLDownloader) newHTTPClient(connectTimeout, headerTimeout time.Duratio
 		ForceAttemptHTTP2:     true,
 		TLSHandshakeTimeout:   connectTimeout,
 		ResponseHeaderTimeout: headerTimeout,
-		DialContext: func(dialCtx context.Context, network, address string) (net.Conn, error) {
-			host, port, splitErr := net.SplitHostPort(address)
-			if splitErr != nil {
-				return nil, splitErr
-			}
-			n, portErr := strconv.Atoi(port)
-			if portErr != nil || n < 1 || n > 65535 {
-				return nil, ErrURLDownloadBlocked
-			}
-			host = strings.TrimSuffix(strings.Trim(host, "[]"), ".")
-			resolveCtx, resolveCancel := context.WithTimeout(dialCtx, connectTimeout)
-			defer resolveCancel()
-			ips, resolveErr := resolver.LookupNetIP(resolveCtx, "ip", host)
-			if resolveErr != nil {
-				return nil, resolveErr
-			}
-			if len(ips) == 0 {
-				return nil, ErrURLDownloadBlocked
-			}
-			for _, ip := range ips {
-				if !publicInternetIP(ip) {
-					return nil, ErrURLDownloadBlocked
-				}
-			}
-			dialer := net.Dialer{Timeout: connectTimeout, KeepAlive: -1}
-			var last error
-			for _, ip := range ips {
-				target := net.JoinHostPort(ip.String(), port)
-				var conn net.Conn
-				var dialErr error
-				if d.dialOverride != nil {
-					conn, dialErr = d.dialOverride(dialCtx, "tcp", target)
-				} else {
-					conn, dialErr = dialer.DialContext(dialCtx, "tcp", target)
-				}
-				if dialErr == nil {
-					return conn, nil
-				}
-				last = dialErr
-			}
-			return nil, last
-		},
+		DialContext:           d.policyDialer(connectTimeout),
 	}
 	client := &http.Client{
 		Transport: transport,
@@ -444,12 +426,36 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 		return result, ErrURLDownloadInsufficientStorage
 	}
 
-	stageDir, createErr := os.MkdirTemp(stagingDir, "tdrive-url-import-")
-	if createErr != nil { return result, fmt.Errorf("create private URL staging directory: %w", createErr) }
-	if err = os.Chmod(stageDir, 0o700); err != nil {
-		_ = os.RemoveAll(stageDir)
-		return result, fmt.Errorf("secure URL staging directory: %w", err)
+	stageDir, createErr := makePrivateTempDir(stagingDir, "tdrive-url-import-")
+	if createErr != nil {
+		return result, createErr
 	}
+
+	// Large range-capable files with a validator may be handed to aria2c,
+	// which then becomes the single acquisition owner for this item.
+	if tool, validator, eligible := d.aria2Eligible(ctx, response); eligible {
+		_ = response.Body.Close()
+		path, ariaErr := d.downloadWithAria2c(ctx, tool, response.Request.URL.String(), validator, stageDir, maxBytes, progress)
+		if ariaErr == nil {
+			ariaErr = rejectHTMLPayload(path)
+		}
+		if ariaErr != nil {
+			removeAllQuiet(stageDir)
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return result, ErrURLDownloadTimeout
+			}
+			return result, ariaErr
+		}
+		if progress != nil {
+			progress(validator.length, validator.length)
+		}
+		result.Path = path
+		result.Name = filename
+		result.Size = validator.length
+		result.ContentType = response.Header.Get("Content-Type")
+		return result, nil
+	}
+
 	staged, createErr := os.CreateTemp(stageDir, "payload-*")
 	if createErr != nil {
 		_ = os.RemoveAll(stageDir)
@@ -463,9 +469,15 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 		return result, fmt.Errorf("secure URL staging file: %w", err)
 	}
 	closed := false
+	resumedBodies := []io.Closer{}
 	defer func() {
+		for _, body := range resumedBodies {
+			_ = body.Close()
+		}
 		if !closed {
-			if closeErr := staged.Close(); err == nil && closeErr != nil { err = closeErr }
+			if closeErr := staged.Close(); err == nil && closeErr != nil {
+				err = closeErr
+			}
 		}
 		if err != nil {
 			_ = os.RemoveAll(stageDir)
@@ -473,12 +485,21 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 		}
 	}()
 
-	body := io.MultiReader(bytes.NewReader(prefix[:prefixSize]), reader)
+	// A dropped connection is resumed with Range + If-Range only when the
+	// server advertised byte ranges and a validator; a different
+	// representation restarts the download once from byte zero.
+	validator, resumable := resumeValidatorFor(response)
+	resumeTarget := response.Request.URL.String()
+	expectedLength := response.ContentLength
+	resumeAttempts, restarts := 0, 0
+	var body io.Reader = io.MultiReader(bytes.NewReader(prefix[:prefixSize]), reader)
 	buffer := make([]byte, urlDownloadBufferSize)
 	var written int64
 	for {
 		if err = ctx.Err(); err != nil {
-			if errors.Is(err, context.DeadlineExceeded) { return result, ErrURLDownloadTimeout }
+			if errors.Is(err, context.DeadlineExceeded) {
+				return result, ErrURLDownloadTimeout
+			}
 			return result, err
 		}
 		n, readErr := body.Read(buffer)
@@ -502,21 +523,89 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 			}
 			wn, writeErr := staged.Write(buffer[:n])
 			written += int64(wn)
-			if writeErr != nil { return result, fmt.Errorf("write URL staging file: %w", writeErr) }
-			if wn != n { return result, io.ErrShortWrite }
-			if progress != nil { progress(written, response.ContentLength) }
+			if writeErr != nil {
+				return result, fmt.Errorf("write URL staging file: %w", writeErr)
+			}
+			if wn != n {
+				return result, io.ErrShortWrite
+			}
+			if progress != nil {
+				progress(written, expectedLength)
+			}
 		}
-		if readErr != nil {
-			if errors.Is(readErr, io.EOF) { break }
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(readErr, errURLDownloadIdle) { return result, ErrURLDownloadTimeout }
+		if readErr == nil {
+			continue
+		}
+		if errors.Is(readErr, io.EOF) {
+			if resumable && expectedLength > 0 && written < expectedLength && resumeAttempts < urlResumeMaxAttempts {
+				readErr = io.ErrUnexpectedEOF
+			} else {
+				break
+			}
+		}
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(readErr, errURLDownloadIdle) {
+			return result, ErrURLDownloadTimeout
+		}
+		if ctx.Err() != nil {
+			return result, ctx.Err()
+		}
+		if !resumable || !transientReadError(readErr) || resumeAttempts >= urlResumeMaxAttempts {
+			return result, errors.New("download response could not be read")
+		}
+		resumeAttempts++
+		next, resumeErr := resumeRequest(ctx, client, resumeTarget, validator, written)
+		var restart *errURLResumeRestart
+		switch {
+		case resumeErr == nil:
+			resumedBodies = append(resumedBodies, next)
+			body = &idleTimeoutReader{reader: next, timeout: idleTimeout, cancel: cancel}
+		case errors.As(resumeErr, &restart):
+			resumedBodies = append(resumedBodies, restart.body)
+			if restarts >= urlResumeMaxRestarts {
+				return result, ErrURLSourceChanged
+			}
+			if restart.length > maxBytes {
+				return result, ErrURLDownloadTooLarge
+			}
+			restarts++
+			if err = staged.Truncate(0); err != nil {
+				return result, fmt.Errorf("restart URL staging file: %w", err)
+			}
+			if _, err = staged.Seek(0, io.SeekStart); err != nil {
+				return result, fmt.Errorf("restart URL staging file: %w", err)
+			}
+			written = 0
+			expectedLength = restart.length
+			validator, resumable = restart.validator, restart.resumable
+			body = &idleTimeoutReader{reader: restart.body, timeout: idleTimeout, cancel: cancel}
+		default:
+			if errors.Is(resumeErr, ErrURLSourceChanged) {
+				return result, ErrURLSourceChanged
+			}
+			if errors.Is(resumeErr, ErrURLDownloadBlocked) {
+				return result, ErrURLDownloadBlocked
+			}
 			return result, errors.New("download response could not be read")
 		}
 	}
-	if written == 0 { return result, errors.New("downloaded file is empty") }
-	if response.ContentLength >= 0 && written != response.ContentLength { return result, errors.New("download ended before the advertised content length") }
-	if err = staged.Sync(); err != nil { return result, fmt.Errorf("sync URL staging file: %w", err) }
-	if err = staged.Close(); err != nil { return result, fmt.Errorf("close URL staging file: %w", err) }
+	if written == 0 {
+		return result, errors.New("downloaded file is empty")
+	}
+	if expectedLength >= 0 && written != expectedLength {
+		return result, errors.New("download ended before the advertised content length")
+	}
+	if err = staged.Sync(); err != nil {
+		return result, fmt.Errorf("sync URL staging file: %w", err)
+	}
+	if err = staged.Close(); err != nil {
+		return result, fmt.Errorf("close URL staging file: %w", err)
+	}
 	closed = true
+	if restarts > 0 {
+		if err = rejectHTMLPayload(staged.Name()); err != nil {
+			return result, err
+		}
+	}
 	result.Name = filename
 	result.Size = written
 	result.ContentType = response.Header.Get("Content-Type")
