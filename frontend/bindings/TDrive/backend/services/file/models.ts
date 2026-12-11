@@ -265,11 +265,6 @@ export enum URLImportPreflightState {
 
     URLImportPreflightArchive = "archive",
 
-    /**
-     * URLImportPreflightPlaylist marks a playlist or channel listing.
-     */
-    URLImportPreflightPlaylist = "playlist",
-
     URLImportPreflightValid = "valid",
     URLImportPreflightUnknownSize = "unknown-size",
     URLImportPreflightInvalid = "invalid",
@@ -281,6 +276,7 @@ export enum URLImportPreflightState {
     URLImportPreflightPlatform = "platform",
     URLImportPreflightToolMissing = "tool-missing",
     URLImportPreflightUnavailable = "unavailable",
+    URLImportPreflightPlaylist = "playlist",
 };
 
 /**
