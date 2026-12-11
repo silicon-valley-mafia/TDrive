@@ -255,14 +255,22 @@ func (d *URLDownloader) Resolve(ctx context.Context, rawURL string) URLImportPre
 		return result
 	}
 
-	// A web page is not a file. When yt-dlp is installed, offer the media it
-	// finds on the page instead; otherwise keep the direct-file result.
+	// A web page is not a file, and Download always refuses HTML. When
+	// yt-dlp is installed, offer the media it finds on the page (or its
+	// specific reason); otherwise say so now instead of queueing an import
+	// that is certain to fail.
 	if mediaType, _, mediaErr := mime.ParseMediaType(response.Header.Get("Content-Type")); mediaErr == nil && (mediaType == "text/html" || mediaType == "application/xhtml+xml") {
+		message := "This link opens a web page, not a file. Install yt-dlp to import media from web pages."
 		if _, toolErr := FindURLTool(ctx, URLToolYTDLP); toolErr == nil {
-			if platformResult := d.resolvePlatformPreflight(ctx, result); platformResult.State == URLImportPreflightPlatform {
+			platformResult := d.resolvePlatformPreflight(ctx, result)
+			if platformResult.State == URLImportPreflightPlatform || platformResult.State == URLImportPreflightUnavailable {
 				return platformResult
 			}
+			message = "This link opens a web page, not a file, and no downloadable media was found on it."
 		}
+		result.State = URLImportPreflightInaccessible
+		result.Message = message
+		return result
 	}
 
 	result.Name = name

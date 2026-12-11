@@ -716,6 +716,23 @@ func TestURLDownloaderRejectsHTMLLandingPage(t *testing.T) {
 	}
 }
 
+func TestURLDownloaderResolveReportsWebPageWithoutMedia(t *testing.T) {
+	resetURLToolCache()
+	t.Cleanup(resetURLToolCache)
+	t.Setenv("TDRIVE_YTDLP_PATH", "/definitely/missing/yt-dlp")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, "<!doctype html><html><body>landing page</body></html>")
+	}))
+	defer server.Close()
+	d := testURLDownloader()
+	d.dialOverride = localURLDialer(t, server.Listener)
+	result := d.Resolve(context.Background(), testServerURL(t, server, "page.test")+"/watch")
+	if result.State != URLImportPreflightInaccessible || !strings.Contains(result.Message, "web page") {
+		t.Fatalf("preflight = %+v, want inaccessible web-page message", result)
+	}
+}
+
 func TestURLDownloaderTimeoutsDNSResolution(t *testing.T) {
 	d := NewURLDownloader()
 	d.Resolver = timeoutURLResolver{}
