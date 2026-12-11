@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestPlatformURLKindRecognizesXAndYouTube(t *testing.T) {
@@ -388,6 +389,37 @@ func TestEgressProxyBlocksPrivateDestinationsForTools(t *testing.T) {
 	}
 	if dialed {
 		t.Fatal("proxy dialled a blocked destination")
+	}
+	if !proxy.policyBlocked() {
+		t.Fatal("proxy did not record its policy refusals")
+	}
+}
+
+func TestClassifyYTDLPErrorDoesNotMislabelSiteErrors(t *testing.T) {
+	// A site's own 403 is not a TDrive policy block (the proxy reports those).
+	if err := classifyYTDLPError([]byte("ERROR: [generic] Unable to download webpage: HTTP Error 403: Forbidden")); errors.Is(err, ErrURLDownloadBlocked) || errors.Is(err, ErrURLMediaUnavailable) {
+		t.Fatalf("site 403 error = %v, want a plain read failure", err)
+	}
+	if err := classifyYTDLPError([]byte("ERROR: [generic] the catalog in 2024 moved")); errors.Is(err, ErrURLMediaUnavailable) {
+		t.Fatalf("'catalog in' was classified as sign-in: %v", err)
+	}
+	err := classifyYTDLPError([]byte("ERROR: [youtube] abc: Requested format is not available. Use --list-formats"))
+	if err == nil || errors.Is(err, ErrURLMediaUnavailable) || !strings.Contains(err.Error(), "format") {
+		t.Fatalf("format error = %v, want a format-specific failure", err)
+	}
+	if err := classifyYTDLPError([]byte("ERROR: [youtube] abc: This video is not available")); !errors.Is(err, ErrURLMediaUnavailable) {
+		t.Fatalf("unavailable video error = %v", err)
+	}
+}
+
+func TestToolDiagnosticsStayValidUTF8AndHideCredentials(t *testing.T) {
+	line := strings.Repeat("é", 300)
+	if got := lastToolErrorLine([]byte(line)); !utf8.ValidString(got) || len(got) > 240 {
+		t.Fatalf("diagnostic is %d bytes, valid=%v", len(got), utf8.ValidString(got))
+	}
+	got := redactURLQueries("Unable to connect to http://tdrive:s3cret@127.0.0.1:4000/x?sig=abc")
+	if strings.Contains(got, "s3cret") || strings.Contains(got, "sig=abc") || !strings.Contains(got, "127.0.0.1:4000") {
+		t.Fatalf("redacted = %q", got)
 	}
 }
 

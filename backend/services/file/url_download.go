@@ -208,7 +208,10 @@ func (d *URLDownloader) Resolve(ctx context.Context, rawURL string) URLImportPre
 		result.State = urlImportPreflightErrorState(err)
 		return result
 	}
-	if response.StatusCode == http.StatusMethodNotAllowed || response.StatusCode == http.StatusNotImplemented {
+	// Presigned object-store URLs (S3, GCS, Azure) are signed for GET only
+	// and answer HEAD with 403/400, so retry those with a one-byte GET too.
+	switch response.StatusCode {
+	case http.StatusMethodNotAllowed, http.StatusNotImplemented, http.StatusForbidden, http.StatusBadRequest:
 		_ = response.Body.Close()
 		request, err = http.NewRequestWithContext(preflightCtx, http.MethodGet, source.String(), nil)
 		if err != nil {
@@ -859,6 +862,11 @@ func safeURLDownloadFilename(disposition string, source *url.URL) string {
 	if source != nil {
 		// url.URL.Path is already percent-decoded by url.Parse.
 		fallback = path.Base(source.Path)
+		if fallback == "/" || fallback == "." {
+			// A file served at the site root (https://host/?id=1) is
+			// named after the host rather than failing the import.
+			fallback = source.Hostname()
+		}
 	}
 	if name == "" {
 		name = fallback
@@ -917,7 +925,12 @@ func sanitizeURLDownloadFilename(name string) string {
 			}
 			ext = ext[:len(ext)-width]
 		}
-		name = base + ext
+		// Truncation can expose a trailing dot or space, which Windows
+		// rejects in file names.
+		name = strings.TrimRight(base+ext, ". ")
+		if name == "" || name == "." || name == ".." {
+			return ""
+		}
 	}
 	return name
 }

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // External tools are optional. Direct HTTP(S) imports never need them; they
@@ -376,13 +377,22 @@ func lastToolErrorLine(stderr []byte) string {
 		if line == "" {
 			continue
 		}
-		line = redactURLQueries(line)
-		if len(line) > 240 {
-			line = line[:240]
-		}
-		return line
+		return truncateUTF8(redactURLQueries(line), 240)
 	}
 	return ""
+}
+
+// truncateUTF8 shortens text to at most limit bytes without splitting a
+// multi-byte character, so JSON never carries replacement characters.
+func truncateUTF8(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	text = text[:limit]
+	for len(text) > 0 && !utf8.ValidString(text) {
+		text = text[:len(text)-1]
+	}
+	return text
 }
 
 // redactURLQueries removes query strings from any URL-looking token so
@@ -390,10 +400,16 @@ func lastToolErrorLine(stderr []byte) string {
 func redactURLQueries(text string) string {
 	fields := strings.Fields(text)
 	for index, field := range fields {
-		if strings.Contains(field, "://") {
-			if before, _, found := strings.Cut(field, "?"); found {
-				fields[index] = before + "?…"
+		if scheme, rest, found := strings.Cut(field, "://"); found {
+			// Drop userinfo (the proxy credential could otherwise leak).
+			if at := strings.LastIndexByte(strings.SplitN(rest, "/", 2)[0], '@'); at >= 0 {
+				rest = "…@" + rest[at+1:]
 			}
+			field = scheme + "://" + rest
+			if before, _, found := strings.Cut(field, "?"); found {
+				field = before + "?…"
+			}
+			fields[index] = field
 		}
 	}
 	return strings.Join(fields, " ")

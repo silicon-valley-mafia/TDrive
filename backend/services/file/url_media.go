@@ -215,11 +215,7 @@ func (d *URLDownloader) resolvePlatformPreflight(ctx context.Context, result URL
 		result.State = URLImportPreflightInvalid
 	default:
 		result.State = URLImportPreflightInaccessible
-		message := redactURLQueries(err.Error())
-		if len(message) > 200 {
-			message = message[:200]
-		}
-		result.Message = message
+		result.Message = truncateUTF8(redactURLQueries(err.Error()), 200)
 	}
 	return result
 }
@@ -692,7 +688,15 @@ func (d *URLDownloader) withYTDLPSession(ctx context.Context, workParent string,
 	if err != nil {
 		return err
 	}
-	return fn(tool, workDir, configPath)
+	err = fn(tool, workDir, configPath)
+	// A site's own HTTP 403 and a policy refusal look the same in yt-dlp's
+	// stderr; only the proxy knows which one happened.
+	if err != nil && proxy.policyBlocked() && ctx.Err() == nil &&
+		!errors.Is(err, ErrURLMediaUnavailable) && !errors.Is(err, ErrURLDownloadBlocked) &&
+		!errors.Is(err, ErrURLDownloadTooLarge) {
+		return fmt.Errorf("%w: the network policy blocked a request", ErrURLDownloadBlocked)
+	}
+	return err
 }
 
 func (d *URLDownloader) resolveWithYTDLP(ctx context.Context, source *url.URL, platform string) ([]URLImportMedia, error) {
@@ -758,14 +762,15 @@ var ytdlpUnavailableReasons = []struct {
 	{[]string{"private video", "this video is private"}, "This video is private."},
 	{[]string{"members-only", "join this channel"}, "This video is for channel members only."},
 	{[]string{"age-restricted", "confirm your age"}, "This video is age-restricted and needs a signed-in account."},
-	{[]string{"login required", "requires authentication", "sign in", "log in"}, "This media requires signing in, which TDrive does not do."},
+	{[]string{"login required", "requires authentication", "sign in", "log in to", "log in or sign up", "logged-in"}, "This media requires signing in, which TDrive does not do."},
 	{[]string{"no video could be found", "no media found"}, "No downloadable media was found in this post."},
 	{[]string{"account suspended"}, "The account that posted this is suspended."},
 }
 
 var ytdlpUnavailableMarkers = []string{
 	"private video", "video unavailable", "this video is unavailable", "has been removed",
-	"no video could be found", "not available", "account suspended", "does not exist",
+	"no video could be found", "video is not available", "content isn't available", "content is not available",
+	"not available in your country", "account suspended", "does not exist",
 	"http error 404", "sign in to confirm", "members-only", "this tweet is unavailable",
 	"login required", "requires authentication", "age-restricted",
 }
@@ -787,8 +792,8 @@ func classifyYTDLPError(stderr []byte) error {
 	if strings.Contains(message, "unsupported url") {
 		return fmt.Errorf("%w: no media was found on this page", ErrURLDownloadNotDirectFile)
 	}
-	if strings.Contains(message, "403") || strings.Contains(message, "forbidden") {
-		return fmt.Errorf("%w: the network policy blocked a request", ErrURLDownloadBlocked)
+	if strings.Contains(message, "requested format is not available") {
+		return errors.New("the selected format is no longer offered; review the link again")
 	}
 	if line := lastToolErrorLine(stderr); line != "" {
 		return fmt.Errorf("yt-dlp could not read this page: %s", line)

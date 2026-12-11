@@ -145,6 +145,40 @@ func TestURLDownloaderResolveFallsBackToRangedGETWhenHEADIsRefused(t *testing.T)
 	}
 }
 
+func TestURLDownloaderResolveRetriesPresignedGETOnlyURLs(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			// S3/GCS presigned URLs are signed for GET and refuse HEAD.
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Range", "bytes 0-0/456")
+		w.Header().Set("Content-Length", "1")
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write([]byte("P"))
+	}))
+	defer server.Close()
+	d := testURLDownloader()
+	d.dialOverride = localURLDialer(t, server.Listener)
+	result := d.Resolve(context.Background(), testServerURL(t, server, "bucket.test")+"/obj.zip?X-Amz-Signature=abc")
+	if result.State != URLImportPreflightValid || result.Name != "obj.zip" || result.Size != 456 {
+		t.Fatalf("preflight = %+v, want valid obj.zip size 456", result)
+	}
+}
+
+func TestURLDownloadFilenameEdgeCases(t *testing.T) {
+	root, _ := url.Parse("https://files.example.test/?id=abc")
+	if got := safeURLDownloadFilename("", root); got != "files.example.test" {
+		t.Fatalf("root path name = %q, want the host name", got)
+	}
+	long := "a." + strings.Repeat("x", 175) + strings.Repeat(" ", 10) + "b"
+	got := sanitizeURLDownloadFilename(long)
+	if got == "" || len(got) > 180 || strings.HasSuffix(got, " ") || strings.HasSuffix(got, ".") {
+		t.Fatalf("truncated name = %q (%d bytes), want no trailing dot/space", got, len(got))
+	}
+}
+
 func TestURLDownloaderResolveClassifiesUnsupportedAndInvalidURLs(t *testing.T) {
 	d := testURLDownloader()
 	for _, tc := range []struct {

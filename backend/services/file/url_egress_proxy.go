@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -102,7 +103,14 @@ type urlEgressProxy struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	wg       sync.WaitGroup
+	// blocked counts requests refused by the address policy, so callers can
+	// tell a policy block apart from a site's own HTTP 403.
+	blocked atomic.Int64
 }
+
+// policyBlocked reports whether the proxy refused at least one request
+// because of the public-address policy.
+func (p *urlEgressProxy) policyBlocked() bool { return p.blocked.Load() > 0 }
 
 func randomHexToken(bytes int) (string, error) {
 	buffer := make([]byte, bytes)
@@ -232,6 +240,7 @@ func (p *urlEgressProxy) tunnel(w http.ResponseWriter, r *http.Request) {
 		status := http.StatusBadGateway
 		if errors.Is(err, ErrURLDownloadBlocked) {
 			status = http.StatusForbidden
+			p.blocked.Add(1)
 		}
 		http.Error(w, http.StatusText(status), status)
 		return
@@ -359,6 +368,7 @@ func (p *urlEgressProxy) forward(w http.ResponseWriter, r *http.Request) {
 		status := http.StatusBadGateway
 		if errors.Is(err, ErrURLDownloadBlocked) {
 			status = http.StatusForbidden
+			p.blocked.Add(1)
 		}
 		http.Error(w, http.StatusText(status), status)
 		return
