@@ -21,3 +21,15 @@ func prepareURLToolCommand(cmd *exec.Cmd) {
 		return nil
 	}
 }
+
+// attachURLToolProcessTree runs after Start. When the tool exits, any process
+// still in its group (an orphaned FFmpeg, for example) is killed too.
+func attachURLToolProcessTree(cmd *exec.Cmd) func() {
+	if cmd.Process == nil {
+		return func() {}
+	}
+	pgid := cmd.Process.Pid
+	return func() {
+		_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	}
+}

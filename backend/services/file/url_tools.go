@@ -168,6 +168,11 @@ func FindURLTool(ctx context.Context, name string) (*URLTool, error) {
 		if versionErr == nil {
 			tool = &URLTool{Name: name, Path: path, Version: version}
 		} else {
+			if ctx != nil && ctx.Err() != nil {
+				// A cancelled caller says nothing about the tool; do not
+				// cache it as missing for everyone else.
+				return nil, ctx.Err()
+			}
 			err = fmt.Errorf("%w: %s did not report a version", ErrURLToolMissing, name)
 		}
 	}
@@ -196,7 +201,9 @@ func urlToolVersion(ctx context.Context, name, path string) (string, error) {
 	if name == URLToolFFmpeg {
 		flag = "-version"
 	}
-	result, err := runURLTool(versionCtx, path, []string{flag}, "", nil)
+	// Version probes are short and must not queue behind long downloads that
+	// hold the shared tool slots, or a busy app would report tools missing.
+	result, err := runURLToolWithSlot(versionCtx, path, []string{flag}, "", nil, false)
 	if err != nil {
 		return "", err
 	}
@@ -281,12 +288,18 @@ func urlToolEnvironment(workDir string) []string {
 // process-tree cancellation. onLine, when set, receives stdout lines as they
 // arrive; stdout is then not retained.
 func runURLTool(ctx context.Context, path string, args []string, workDir string, onLine func(string)) (urlToolResult, error) {
-	select {
-	case urlToolSlots <- struct{}{}:
-	case <-ctx.Done():
-		return urlToolResult{}, ctx.Err()
+	return runURLToolWithSlot(ctx, path, args, workDir, onLine, true)
+}
+
+func runURLToolWithSlot(ctx context.Context, path string, args []string, workDir string, onLine func(string), useSlot bool) (urlToolResult, error) {
+	if useSlot {
+		select {
+		case urlToolSlots <- struct{}{}:
+		case <-ctx.Done():
+			return urlToolResult{}, ctx.Err()
+		}
+		defer func() { <-urlToolSlots }()
 	}
-	defer func() { <-urlToolSlots }()
 
 	cmd := exec.CommandContext(ctx, path, args...)
 	if workDir != "" {
@@ -301,34 +314,49 @@ func runURLTool(ctx context.Context, path string, args []string, workDir string,
 	cmd.Stderr = stderr
 	stdout := &boundedBuffer{limit: urlToolMaxStdoutBytes}
 	var lineWG sync.WaitGroup
+	var lineWriter *io.PipeWriter
 	if onLine != nil {
-		pipe, err := cmd.StdoutPipe()
-		if err != nil {
-			return urlToolResult{}, err
-		}
-		if err := cmd.Start(); err != nil {
-			return urlToolResult{}, err
-		}
+		// Lines flow through an io.Pipe set as cmd.Stdout, so exec owns the
+		// copy and cmd.Wait (with WaitDelay) returns even if a grandchild
+		// keeps the inherited stdout handle open after the tool exits.
+		lineReader, writer := io.Pipe()
+		lineWriter = writer
+		cmd.Stdout = writer
 		lineWG.Add(1)
 		go func() {
 			defer lineWG.Done()
-			scanner := bufio.NewScanner(pipe)
+			scanner := bufio.NewScanner(lineReader)
 			scanner.Buffer(make([]byte, 64<<10), 1<<20)
 			for scanner.Scan() {
 				onLine(scanner.Text())
 			}
-			_, _ = io.Copy(io.Discard, pipe)
+			_, _ = io.Copy(io.Discard, lineReader)
 		}()
 	} else {
 		cmd.Stdout = stdout
-		if err := cmd.Start(); err != nil {
-			return urlToolResult{}, err
-		}
 	}
-	lineWG.Wait()
+	if err := cmd.Start(); err != nil {
+		if lineWriter != nil {
+			_ = lineWriter.Close()
+			lineWG.Wait()
+		}
+		return urlToolResult{}, err
+	}
+	releaseTree := attachURLToolProcessTree(cmd)
 	waitErr := cmd.Wait()
+	// Ends any helper processes the tool left behind (process group or job).
+	releaseTree()
+	if errors.Is(waitErr, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
+		// The tool itself succeeded; only an orphaned child held its output
+		// open, and that child has just been terminated.
+		waitErr = nil
+	}
+	if lineWriter != nil {
+		_ = lineWriter.Close()
+		lineWG.Wait()
+	}
 	result := urlToolResult{stdout: stdout.buffer.Bytes(), stderr: stderr.buffer.Bytes()}
-	if ctx.Err() != nil {
+	if waitErr != nil && ctx.Err() != nil {
 		return result, ctx.Err()
 	}
 	if stdout.overflow {

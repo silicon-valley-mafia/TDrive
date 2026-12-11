@@ -465,6 +465,14 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	// which then becomes the single acquisition owner for this item.
 	if tool, validator, eligible := d.aria2Eligible(ctx, response); eligible {
 		_ = response.Body.Close()
+		// aria2c writes outside this loop, so charge the exact, validated
+		// length to the batch budget before it starts.
+		if d.ConsumeBytes != nil {
+			if budgetErr := d.ConsumeBytes(validator.length); budgetErr != nil {
+				removeAllQuiet(stageDir)
+				return result, budgetErr
+			}
+		}
 		path, ariaErr := d.downloadWithAria2c(ctx, tool, response.Request.URL.String(), validator, stageDir, maxBytes, progress)
 		if ariaErr == nil {
 			ariaErr = rejectHTMLPayload(path)

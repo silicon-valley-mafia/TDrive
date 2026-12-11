@@ -143,6 +143,8 @@ func (d *URLDownloader) startEgressProxy(parent context.Context) (*urlEgressProx
 	proxy.server = &http.Server{
 		Handler:           proxy,
 		ReadHeaderTimeout: 15 * time.Second,
+		IdleTimeout:       30 * time.Second,
+		MaxHeaderBytes:    32 << 10,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
 	proxy.wg.Add(1)
@@ -258,7 +260,29 @@ func (p *urlEgressProxy) tunnel(w http.ResponseWriter, r *http.Request) {
 	pipeConnections(client, buffered, upstream)
 }
 
-func pipeConnections(client net.Conn, buffered *bufio.ReadWriter, upstream net.Conn) {
+// urlEgressProxyIdleTimeout ends a tunnel direction that moves no data for
+// this long, so a stalled peer cannot hold a proxy slot forever.
+const urlEgressProxyIdleTimeout = 2 * time.Minute
+
+// idleDeadlineConn refreshes read and write deadlines on every operation.
+type idleDeadlineConn struct {
+	net.Conn
+	idle time.Duration
+}
+
+func (c idleDeadlineConn) Read(p []byte) (int, error) {
+	_ = c.Conn.SetReadDeadline(time.Now().Add(c.idle))
+	return c.Conn.Read(p)
+}
+
+func (c idleDeadlineConn) Write(p []byte) (int, error) {
+	_ = c.Conn.SetWriteDeadline(time.Now().Add(c.idle))
+	return c.Conn.Write(p)
+}
+
+func pipeConnections(rawClient net.Conn, buffered *bufio.ReadWriter, rawUpstream net.Conn) {
+	client := idleDeadlineConn{Conn: rawClient, idle: urlEgressProxyIdleTimeout}
+	upstream := idleDeadlineConn{Conn: rawUpstream, idle: urlEgressProxyIdleTimeout}
 	done := make(chan struct{}, 2)
 	go func() {
 		if buffered != nil && buffered.Reader.Buffered() > 0 {
@@ -266,18 +290,18 @@ func pipeConnections(client net.Conn, buffered *bufio.ReadWriter, upstream net.C
 			_, _ = upstream.Write(pending)
 		}
 		_, _ = io.Copy(upstream, client)
-		closeWrite(upstream)
+		closeWrite(rawUpstream)
 		done <- struct{}{}
 	}()
 	go func() {
 		_, _ = io.Copy(client, upstream)
-		closeWrite(client)
+		closeWrite(rawClient)
 		done <- struct{}{}
 	}()
 	<-done
 	<-done
-	_ = client.Close()
-	_ = upstream.Close()
+	_ = rawClient.Close()
+	_ = rawUpstream.Close()
 }
 
 func closeWrite(conn net.Conn) {
@@ -293,16 +317,35 @@ var hopByHopHeaders = []string{
 	"Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade",
 }
 
+// removeHopByHopHeaders drops the fixed hop-by-hop set and every header the
+// Connection field names (RFC 9110 section 7.6.1).
+func removeHopByHopHeaders(header http.Header) {
+	for _, value := range header.Values("Connection") {
+		for _, name := range strings.Split(value, ",") {
+			if name = strings.TrimSpace(name); name != "" {
+				header.Del(name)
+			}
+		}
+	}
+	for _, name := range hopByHopHeaders {
+		header.Del(name)
+	}
+}
+
 func (p *urlEgressProxy) forward(w http.ResponseWriter, r *http.Request) {
 	if r.URL == nil || !r.URL.IsAbs() || r.URL.Scheme != "http" || r.URL.User != nil {
 		http.Error(w, "only absolute http:// requests may be forwarded", http.StatusBadRequest)
 		return
 	}
-	outbound := r.Clone(p.ctx)
+	// The upstream request ends when either the client goes away or the
+	// proxy closes, so an abandoned request cannot hold a slot.
+	requestCtx, cancelRequest := context.WithCancel(r.Context())
+	defer cancelRequest()
+	stopOnClose := context.AfterFunc(p.ctx, cancelRequest)
+	defer stopOnClose()
+	outbound := r.Clone(requestCtx)
 	outbound.RequestURI = ""
-	for _, header := range hopByHopHeaders {
-		outbound.Header.Del(header)
-	}
+	removeHopByHopHeaders(outbound.Header)
 	transport := &http.Transport{
 		Proxy:                 nil,
 		DialContext:           p.dial,
@@ -321,9 +364,7 @@ func (p *urlEgressProxy) forward(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer response.Body.Close()
-	for _, header := range hopByHopHeaders {
-		response.Header.Del(header)
-	}
+	removeHopByHopHeaders(response.Header)
 	for key, values := range response.Header {
 		for _, value := range values {
 			w.Header().Add(key, value)

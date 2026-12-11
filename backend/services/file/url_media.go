@@ -888,15 +888,33 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
+// ytdlpProxySafeProtocol keeps formats that yt-dlp's native downloaders fetch
+// over HTTP(S) through the policy proxy. RTMP, RTSP, MMS, F4M, websocket and
+// live fragment protocols would need FFmpeg or rtmpdump to open their own
+// connections, bypassing the public-address policy, so they are dropped.
+func ytdlpProxySafeProtocol(protocol string) bool {
+	if protocol == "" {
+		return true
+	}
+	for _, part := range strings.Split(protocol, "+") {
+		switch part {
+		case "http", "https", "m3u8", "m3u8_native", "http_dash_segments", "http_dash_segments_generator":
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 func ytdlpVariants(info *ytdlpInfo, ffmpegAvailable bool) []URLImportVariant {
 	formats := []ytdlpFormat{}
 	for _, format := range info.Formats {
-		if format.FormatID == "" || format.drm() || strings.Contains(format.Protocol, "mhtml") || format.Ext == "mhtml" {
+		if format.FormatID == "" || format.drm() || format.Ext == "mhtml" || !ytdlpProxySafeProtocol(format.Protocol) {
 			continue
 		}
 		formats = append(formats, format)
 	}
-	if len(formats) == 0 && info.URL != "" {
+	if len(formats) == 0 && info.URL != "" && ytdlpProxySafeProtocol(info.Protocol) {
 		formats = append(formats, ytdlpFormat{
 			FormatID: firstNonEmpty(info.ID, "0"), Ext: info.Ext, VCodec: firstNonEmpty(info.VCodec, "unknown"),
 			ACodec: firstNonEmpty(info.ACodec, "unknown"), Width: info.Width, Height: info.Height,

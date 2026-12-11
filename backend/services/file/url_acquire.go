@@ -282,7 +282,11 @@ func (d *URLDownloader) downloadWithYTDLP(ctx context.Context, page URLImportRes
 			"--no-write-thumbnail",
 			"--no-embed-metadata",
 			"--no-exec",
-			"--paths", "temp:" + workDir,
+			// Partial and fragment files stay in stageDir (not the excluded
+			// tool work dir), so the watchdog counts them against the caps.
+			// Only yt-dlp's own HTTP downloaders run: they honor the policy
+			// proxy, unlike FFmpeg or rtmpdump used as downloaders.
+			"--downloader", "native",
 		}
 		if ffmpeg != nil {
 			extra = append(extra, "--ffmpeg-location", ffmpeg.Path)
