@@ -237,6 +237,43 @@ func TestFindVariantUsesDefaultForBest(t *testing.T) {
 	}
 }
 
+func TestNormalizeYTDLPInfoAcceptsFormatsWithUnreportedCodecs(t *testing.T) {
+	info := &ytdlpInfo{ID: "1585341984679469056", Title: "clip", Formats: []ytdlpFormat{
+		{FormatID: "hls-256", Ext: "mp4", Width: 480, Height: 270, TBR: 256, Protocol: "m3u8_native"},
+		{FormatID: "http-2176", Ext: "mp4", Width: 1280, Height: 720, TBR: 2176, Protocol: "https"},
+		{FormatID: "http-10368", Ext: "mp4", Width: 1920, Height: 1080, TBR: 10368, Protocol: "https"},
+	}}
+	media, err := normalizeYTDLPInfo(info, false)
+	if err != nil {
+		t.Fatalf("normalizeYTDLPInfo: %v", err)
+	}
+	variants := media[0].Variants
+	if len(variants) != 3 || variants[0].formatSpec != "http-10368" || variants[0].RequiresProcessing || !variants[0].Available || variants[0].AudioOnly {
+		t.Fatalf("variants = %+v, want three muxed MP4 heights led by 1080p", variants)
+	}
+}
+
+func TestClassifyYTDLPErrorGivesSpecificReasons(t *testing.T) {
+	cases := map[string]string{
+		"ERROR: [youtube] abc: Sign in to confirm you’re not a bot. This helps protect our community.": "not a bot",
+		"ERROR: [youtube] abc: Private video. Sign in if you've been granted access":                     "private",
+		"ERROR: [youtube] abc: Join this channel to get access to members-only content":                  "members only",
+		"ERROR: [twitter] 1: No video could be found in this tweet":                                       "No downloadable media",
+	}
+	for stderr, want := range cases {
+		err := classifyYTDLPError([]byte(stderr))
+		if !errors.Is(err, ErrURLMediaUnavailable) {
+			t.Fatalf("%q: error = %v, want unavailable", stderr, err)
+		}
+		if message := urlMediaUnavailableMessage(err); !strings.Contains(message, want) {
+			t.Fatalf("%q: message = %q, want it to mention %q", stderr, message, want)
+		}
+	}
+	if message := urlMediaUnavailableMessage(ErrURLMediaUnavailable); message != urlMediaUnavailableDefault {
+		t.Fatalf("default message = %q", message)
+	}
+}
+
 func TestClassifyYTDLPErrorRecognizesUnavailablePosts(t *testing.T) {
 	if err := classifyYTDLPError([]byte("ERROR: [youtube] abc: Private video. Sign in if you've been granted access")); !errors.Is(err, ErrURLMediaUnavailable) {
 		t.Fatalf("private video error = %v", err)
