@@ -219,6 +219,13 @@ export interface URLImportPlaylist {
      */
     "total": number;
     "truncated": boolean;
+
+    /**
+     * Start is the 1-based position of the first listed video; NextStart
+     * is where "Load more" continues (0 when the listing is complete).
+     */
+    "start": number;
+    "next_start": number;
 }
 
 /**
@@ -255,6 +262,18 @@ export interface URLImportPreflightResult {
      * Playlist is set for YouTube playlists and channels (state "playlist").
      */
     "playlist"?: URLImportPlaylist | null;
+
+    /**
+     * Provider names the cloud service when a share link (Google Drive,
+     * Dropbox, OneDrive) was rewritten to its direct-download form.
+     */
+    "provider"?: string;
+
+    /**
+     * InsufficientSpace mirrors the no-space state for callers that keep
+     * the original state.
+     */
+    "insufficient_space"?: boolean;
 }
 
 export enum URLImportPreflightState {
@@ -272,6 +291,18 @@ export enum URLImportPreflightState {
     URLImportPreflightUnsafe = "unsafe",
     URLImportPreflightInaccessible = "inaccessible",
     URLImportPreflightTooLarge = "too-large",
+
+    /**
+     * URLImportPreflightNoSpace: the file is known to be larger than the
+     * cache folder can stage while keeping its free-space reserve.
+     */
+    URLImportPreflightNoSpace = "no-space",
+
+    /**
+     * URLImportPreflightTelegram: a public Telegram post whose file is
+     * copied inside Telegram instead of downloaded.
+     */
+    URLImportPreflightTelegram = "telegram",
 
     URLImportPreflightPlatform = "platform",
     URLImportPreflightToolMissing = "tool-missing",

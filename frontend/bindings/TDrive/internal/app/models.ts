@@ -522,6 +522,18 @@ export interface URLImportRequest {
     "encrypt": boolean;
     "expected_channel_id": number;
     "batch_id": string;
+
+    /**
+     * Extract unpacks a downloaded .zip/.tar/.tar.gz/.tgz into a folder
+     * instead of uploading the archive itself.
+     */
+    "extract": boolean;
+
+    /**
+     * MediaExtras embeds subtitles and cover art in media downloaded with
+     * yt-dlp when FFmpeg is installed and the container supports them.
+     */
+    "media_extras": boolean;
 }
 
 /**
