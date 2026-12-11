@@ -166,7 +166,7 @@ func (d *URLDownloader) ResolvePlaylistPage(ctx context.Context, listURL string,
 	resolveCtx, cancel := context.WithTimeout(ctx, urlMediaResolveTimeout)
 	defer cancel()
 	var playlist URLImportPlaylist
-	err := d.withYTDLPSession(resolveCtx, "", func(tool *URLTool, workDir, configPath string) error {
+	err = d.withYTDLPSession(resolveCtx, "", func(tool *URLTool, workDir, configPath string) error {
 		args := []string{
 			"--ignore-config",
 			"--config-locations", configPath,
