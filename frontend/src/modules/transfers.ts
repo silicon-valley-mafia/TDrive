@@ -838,7 +838,7 @@ function browserReviewItemToUpload(item: URLImportReviewItem): BrowserImportItem
         const extract = getUnpackImportedArchives();
         // Kept until this item finishes, so a restart can offer it again.
         const pendingID = isDataURI ? null : trackPendingImport(item.url);
-        const send = (parent: string, encrypt: boolean, driveId: number, batchID: string): Promise<UploadResult> => {
+        const send = (parent: string, encrypt: boolean, driveId: number, batchID: string): ReturnType<typeof importURLToDriveFs> => {
             if (renamed || mediaExtras || extract) {
                 return importURLWithOptions({ url: item.url, mediaID: item.mediaID, variantID, name: renamed, parentID: parent, encrypt, expectedChannelID: driveId, batchID, extract, mediaExtras });
             }

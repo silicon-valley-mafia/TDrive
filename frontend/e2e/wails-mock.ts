@@ -145,6 +145,8 @@ const DEFAULT_METHODS: Record<string, MockPlan> = {
     SetImmersive: resolves(null),
     SetFileDropEnabled: resolves(null),
     SyncChannel: resolves(null),
+    // URL import applies the saved speed limit before every queue run.
+    SetURLImportSpeedLimit: resolves(null),
 };
 
 // The generated bindings call `$Call.ByID(<numeric id>, ...args)` for every
@@ -300,6 +302,11 @@ export async function bootTDrive(
                 return originalFetch(input, init);
             }
 
+            // Clipboard.Text: browser journeys start with an empty clipboard,
+            // so the URL import dialog has nothing to offer from it.
+            if (body.object === 1 && body.method === 1) {
+                return Promise.resolve(jsonResponse(200, ''));
+            }
             if (body.object !== 0) {
                 return ignoredRuntimeCalls.has(`${body.object}:${body.method}`)
                     ? Promise.resolve(jsonResponse(200, {}))
