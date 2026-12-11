@@ -653,7 +653,10 @@ func (d *URLDownloader) downloadWithAria2c(ctx context.Context, tool *URLTool, t
 
 	runCtx, cancelRun := context.WithCancelCause(ctx)
 	defer cancelRun(nil)
-	watchdog := &stagingWatchdog{d: d, root: stageDir, exclude: workDir, maxBytes: maxBytes, cancel: cancelRun}
+	// Download charges the exact validated length before aria2c starts, so
+	// the watchdog only enforces caps and headroom here and charges nothing
+	// unless the stage unexpectedly grows past that length.
+	watchdog := &stagingWatchdog{d: d, root: stageDir, exclude: workDir, maxBytes: maxBytes, cancel: cancelRun, charged: validator.length}
 	watchCtx, stopWatch := context.WithCancel(runCtx)
 	var watchWG sync.WaitGroup
 	watchWG.Add(1)

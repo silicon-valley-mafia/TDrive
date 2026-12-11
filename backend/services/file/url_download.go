@@ -532,7 +532,7 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	resumeAttempts, restarts := 0, 0
 	var body io.Reader = io.MultiReader(bytes.NewReader(prefix[:prefixSize]), reader)
 	buffer := make([]byte, urlDownloadBufferSize)
-	var written int64
+	var written, chargedBytes int64
 	for {
 		if err = ctx.Err(); err != nil {
 			if errors.Is(err, context.DeadlineExceeded) {
@@ -545,10 +545,13 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 			if int64(n) > maxBytes-written {
 				return result, ErrURLDownloadTooLarge
 			}
-			if d.ConsumeBytes != nil {
-				if budgetErr := d.ConsumeBytes(int64(n)); budgetErr != nil {
+			// Charge only bytes beyond the high-water mark: after a restart
+			// from zero, re-downloaded bytes were already counted once.
+			if next := written + int64(n); d.ConsumeBytes != nil && next > chargedBytes {
+				if budgetErr := d.ConsumeBytes(next - chargedBytes); budgetErr != nil {
 					return result, budgetErr
 				}
+				chargedBytes = next
 			}
 			// Re-check before every bounded write: another process can consume
 			// cache space while this response is streaming.

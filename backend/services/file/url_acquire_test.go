@@ -216,3 +216,27 @@ func TestAcquireMediaRejectsUnavailableMergeWithoutFFmpeg(t *testing.T) {
 		t.Fatal("sentinel mismatch")
 	}
 }
+
+func TestURLDownloaderRestartDoesNotDoubleChargeBatchBudget(t *testing.T) {
+	original := bytes.Repeat([]byte("old-version-"), 40_000)
+	replacement := bytes.Repeat([]byte("new-version-data-"), 30_000)
+	var changed atomic.Bool
+	server, _ := resumableTestServer(t, 100_000, func() ([]byte, string) {
+		if changed.Load() {
+			return replacement, `"v2"`
+		}
+		changed.Store(true)
+		return original, `"v1"`
+	})
+	d := testURLDownloader()
+	d.DisableAria2c = true
+	d.dialOverride = localURLDialer(t, server.Listener)
+	var charged int64
+	d.ConsumeBytes = func(n int64) error { charged += n; return nil }
+	if _, err := d.Download(context.Background(), testServerURL(t, server, "cdn.test")+"/movie.bin", t.TempDir(), nil); err != nil {
+		t.Fatalf("Download: %v", err)
+	}
+	if charged != int64(len(replacement)) {
+		t.Fatalf("charged %d bytes, want %d: restarted bytes must not be charged twice", charged, len(replacement))
+	}
+}
