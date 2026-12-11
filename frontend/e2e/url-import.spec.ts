@@ -43,8 +43,12 @@ test('URL import review explains every row and queues only importable links', as
     await expect(dialog.getByText('Free up space or move the cache folder in Settings.', { exact: false })).toBeVisible();
     await expect(dialog.getByText('Google Drive ·', { exact: false })).toBeVisible();
 
+    // A blocked or oversized row holds the whole review until it is removed.
     const queue = dialog.getByRole('button', { name: /^Queue/ });
+    await expect(queue).toBeDisabled();
+    await dialog.getByLabel('File URLs').fill([READY, CLOUD].join('\n'));
     await expect(queue).toHaveText(/\(2\)/);
+    await expect(queue).toBeEnabled();
     await queue.click();
     await expect(dialog).toBeHidden();
 
