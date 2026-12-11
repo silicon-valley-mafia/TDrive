@@ -70,7 +70,7 @@ func TestURLDownloaderRejectsInvalidAndOversizedDataURIs(t *testing.T) {
 	dir := t.TempDir()
 	cases := []struct {
 		name string
-		uri string
+		uri  string
 		want error
 	}{
 		{name: "text payload", uri: "data:text/html,hello", want: ErrURLDataURIInvalid},

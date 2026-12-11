@@ -133,7 +133,6 @@ func TestBrowserFileImportStoreEnforcesDataURLSizeCap(t *testing.T) {
 	}
 }
 
-
 func TestBrowserFileImportStageCleansWhenTransferContextIsCanceled(t *testing.T) {
 	root := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -169,8 +168,6 @@ func TestBrowserFileImportStageCleansWhenTransferContextIsCanceled(t *testing.T)
 		t.Fatal("canceled stage remains registered")
 	}
 }
-
-
 
 func TestBrowserFileImportStageSanitizesBrowserAndDataURINames(t *testing.T) {
 	for _, tc := range []struct {
@@ -262,7 +259,6 @@ func TestEndURLImportBatchAbortsOnlyItsBrowserFileStages(t *testing.T) {
 	}
 }
 
-
 func TestBrowserFileImportStoreCleansWhenSpaceCheckFailsDuringChunking(t *testing.T) {
 	root := t.TempDir()
 	finished := 0
@@ -299,7 +295,6 @@ func TestBrowserFileImportStoreCleansWhenSpaceCheckFailsDuringChunking(t *testin
 		t.Fatalf("finish callbacks = %d, want 1", finished)
 	}
 }
-
 
 func TestTransferDrainWaitsForBrowserStageCleanup(t *testing.T) {
 	root := t.TempDir()

@@ -64,7 +64,7 @@ func (s *Service) UploadWithFailuresNamed(ctx context.Context, channelID int64, 
 	}
 	return s.uploadWithFailures(ctx, channelID, filePaths, parentIDs, encrypt, uploadOptions{
 		resumable: true,
-		pausable: true,
+		pausable:  true,
 		fileNames: names,
 	})
 }

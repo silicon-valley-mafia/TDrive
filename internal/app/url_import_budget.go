@@ -9,8 +9,8 @@ import (
 )
 
 const (
-	urlImportBatchMaxBytes  int64 = 8 << 30
-	urlImportBatchMaxItems        = 20
+	urlImportBatchMaxBytes int64 = 8 << 30
+	urlImportBatchMaxItems       = 20
 )
 
 var (
@@ -20,11 +20,11 @@ var (
 )
 
 type urlImportBatch struct {
-	id       string
-	ctx      context.Context
-	cancel   context.CancelFunc
-	used     int64
-	items    int
+	id     string
+	ctx    context.Context
+	cancel context.CancelFunc
+	used   int64
+	items  int
 }
 
 // urlImportBatchBudget is owned by App. Each batch has its own context and

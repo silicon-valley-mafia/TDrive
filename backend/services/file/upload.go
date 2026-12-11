@@ -801,7 +801,6 @@ func (s *Service) deleteMessagesChunked(ctx context.Context, peer tgclient.Input
 	return firstErr
 }
 
-
 func displayNameForUpload(path string, names []string, index int) string {
 	if index >= 0 && index < len(names) && names[index] != "" {
 		return names[index]

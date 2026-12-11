@@ -106,7 +106,9 @@ func CleanupCacheTemps() error {
 		return fmt.Errorf("datadir: read cache temp directory: %w", err)
 	}
 	for _, entry := range entries {
-		if !isOwnedCacheTemp(entry.Name()) { continue }
+		if !isOwnedCacheTemp(entry.Name()) {
+			continue
+		}
 		path := filepath.Join(dir, entry.Name())
 		var removeErr error
 		if entry.IsDir() && strings.HasPrefix(entry.Name(), "tdrive-url-import-") {

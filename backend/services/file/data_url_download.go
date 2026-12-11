@@ -19,8 +19,8 @@ var (
 )
 
 type percentDataURIReader struct {
-	value string
-	offset int
+	value   string
+	offset  int
 	failure error
 }
 

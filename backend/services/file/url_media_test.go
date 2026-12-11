@@ -256,9 +256,9 @@ func TestNormalizeYTDLPInfoAcceptsFormatsWithUnreportedCodecs(t *testing.T) {
 func TestClassifyYTDLPErrorGivesSpecificReasons(t *testing.T) {
 	cases := map[string]string{
 		"ERROR: [youtube] abc: Sign in to confirm you’re not a bot. This helps protect our community.": "not a bot",
-		"ERROR: [youtube] abc: Private video. Sign in if you've been granted access":                     "private",
-		"ERROR: [youtube] abc: Join this channel to get access to members-only content":                  "members only",
-		"ERROR: [twitter] 1: No video could be found in this tweet":                                       "No downloadable media",
+		"ERROR: [youtube] abc: Private video. Sign in if you've been granted access":                   "private",
+		"ERROR: [youtube] abc: Join this channel to get access to members-only content":                "members only",
+		"ERROR: [twitter] 1: No video could be found in this tweet":                                    "No downloadable media",
 	}
 	for stderr, want := range cases {
 		err := classifyYTDLPError([]byte(stderr))
