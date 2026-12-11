@@ -43,7 +43,7 @@ func (d *URLDownloader) policyDialer(connectTimeout time.Duration) func(context.
 			return nil, ErrURLDownloadBlocked
 		}
 		host = strings.TrimSuffix(strings.Trim(host, "[]"), ".")
-		if host == "" || strings.ContainsAny(host, "\r\n\\/@") {
+		if host == "" || strings.ContainsAny(host, "\r\n\\/@") || numericLookingHost(host) {
 			return nil, ErrURLDownloadBlocked
 		}
 		var ips []netip.Addr
