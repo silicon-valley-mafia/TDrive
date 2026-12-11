@@ -263,12 +263,29 @@ func (a *App) ClearCache(category string) (CacheClearResult, error) {
 		result.Files, result.Bytes = files, bytes
 		return result, err
 	case datadir.CacheCategoryUpdates:
+		if a.updatePayloadInUse() {
+			return result, fmt.Errorf("an update is being downloaded or installed; clear updates after it finishes")
+		}
 		files, bytes, err := datadir.RemoveStaleCacheFiles(category, time.Now().Add(-staleUpdateAge))
 		result.Files, result.Bytes = files, bytes
 		return result, err
 	default:
 		return result, fmt.Errorf("%s cannot be cleared from here", category)
 	}
+}
+
+// updatePayloadInUse reports whether the updater is writing, holding or
+// installing a payload in the updates cache. A verified payload waiting for
+// "Install and restart" can be hours old, so age alone cannot protect it.
+func (a *App) updatePayloadInUse() bool {
+	if a == nil || a.updates == nil || a.updates.service == nil {
+		return false
+	}
+	switch a.updates.service.State().Phase {
+	case updater.PhaseDownloading, updater.PhaseReady, updater.PhaseInstalling:
+		return true
+	}
+	return false
 }
 
 // GetCacheMaintenance returns the cache housekeeping preferences.

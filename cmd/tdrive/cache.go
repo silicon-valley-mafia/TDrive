@@ -88,8 +88,31 @@ func cacheResult(args []string) (any, error) {
 	}
 }
 
+// refuseWhileRunning stops a clear while a TDrive backend runs: the app knows
+// which scratch files, update payloads and thumbnails it still uses, and this
+// process cannot.
+func refuseWhileRunning() error {
+	info, active, err := processlock.ReadActive()
+	if err != nil {
+		return err
+	}
+	if active {
+		return &CLIError{
+			Code:    "conflict",
+			Message: fmt.Sprintf("TDrive (%s, pid %d) is running; clear the cache from Settings > Storage instead", info.Role, info.PID),
+		}
+	}
+	return nil
+}
+
 func clearCLICache(category string) (CacheClearReport, error) {
 	report := CacheClearReport{Category: category}
+	switch category {
+	case datadir.CacheCategoryTemporary, datadir.CacheCategoryUpdates, datadir.CacheCategoryThumbnails:
+		if err := refuseWhileRunning(); err != nil {
+			return report, err
+		}
+	}
 	switch category {
 	case datadir.CacheCategoryTemporary:
 		files, bytes, err := datadir.RemoveStaleCacheFiles(category, time.Now().Add(-datadir.StaleTemporaryAge))
@@ -100,16 +123,6 @@ func clearCLICache(category string) (CacheClearReport, error) {
 		report.Files, report.Bytes = files, bytes
 		return report, err
 	case datadir.CacheCategoryThumbnails:
-		// The running app keeps an index of its thumbnails; only remove the
-		// folder when no TDrive backend is using it.
-		if info, active, err := processlock.ReadActive(); err != nil {
-			return report, err
-		} else if active {
-			return report, &CLIError{
-				Code:    "conflict",
-				Message: fmt.Sprintf("TDrive (%s, pid %d) is running; clear thumbnails from Settings > Storage instead", info.Role, info.PID),
-			}
-		}
 		usage, err := datadir.MeasureCacheUsage()
 		if err == nil {
 			for _, item := range usage.Categories {
