@@ -718,7 +718,7 @@ func TestDaemonUnavailableCustomCacheDoesNotFallbackOrWriteTemp(t *testing.T) {
 	// child path. Both conditions must fail closed rather than fall back.
 	loadErr := datadir.LoadCustomCacheLocation()
 	if runtime.GOOS == "windows" {
-		if loadErr == nil || !strings.Contains(loadErr.Error(), "configured cache directory is not a real directory") {
+		if loadErr == nil || !strings.Contains(loadErr.Error(), "must be a real directory") {
 			t.Fatalf("Windows cache preference load error = %v; want regular-file TDrive child to be rejected", loadErr)
 		}
 	} else if loadErr != nil {
