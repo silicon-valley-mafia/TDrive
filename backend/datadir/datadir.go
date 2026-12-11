@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 )
 
 // appDir is the per-app subdirectory every TDrive file lives under, kept the
@@ -1382,10 +1383,35 @@ func removeCacheDirOnRoot(root *os.Root, cacheDir, name string, validate func() 
 	}
 	// This is deliberately the final filesystem operation. Even if the
 	// pathname is replaced after validation, removal is relative to root.
-	if err := root.RemoveAll(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := removeAllOnRootWithRetry(root, name); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("datadir: remove cache directory: %w", err)
 	}
 	return nil
+}
+
+// cacheRemoveRetryDelays bounds how long removal waits for transient Windows
+// sharing violations. Antivirus and indexer handles commonly keep a just-closed
+// file open for a few milliseconds, which makes the first RemoveAll fail with
+// ERROR_SHARING_VIOLATION or ERROR_ACCESS_DENIED even though nothing in TDrive
+// still holds it. Other platforms do not retry.
+var cacheRemoveRetryDelays = []time.Duration{
+	25 * time.Millisecond, 50 * time.Millisecond, 100 * time.Millisecond,
+	200 * time.Millisecond, 400 * time.Millisecond, 800 * time.Millisecond,
+}
+
+func removeAllOnRootWithRetry(root *os.Root, name string) error {
+	err := root.RemoveAll(name)
+	if runtime.GOOS != "windows" {
+		return err
+	}
+	for _, delay := range cacheRemoveRetryDelays {
+		if err == nil || errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		time.Sleep(delay)
+		err = root.RemoveAll(name)
+	}
+	return err
 }
 
 // cacheLocationUntrusted reports states where the persisted cache location
