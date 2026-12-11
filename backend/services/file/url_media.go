@@ -730,12 +730,18 @@ func normalizeYTDLPInfo(info *ytdlpInfo, ffmpegAvailable bool) ([]URLImportMedia
 	if info == nil {
 		return nil, errors.New("yt-dlp returned no metadata")
 	}
+	// positions keeps each entry's 1-based position in yt-dlp's playlist,
+	// including unavailable (null) entries, because --playlist-items selects
+	// by that original position.
 	entries := []*ytdlpInfo{info}
-	if info.Type == "playlist" || info.Type == "multi_video" || len(info.Entries) > 0 {
-		entries = entries[:0]
-		for _, entry := range info.Entries {
+	positions := []int{0}
+	isPlaylist := info.Type == "playlist" || info.Type == "multi_video" || len(info.Entries) > 0
+	if isPlaylist {
+		entries, positions = entries[:0], positions[:0]
+		for index, entry := range info.Entries {
 			if entry != nil {
 				entries = append(entries, entry)
+				positions = append(positions, index+1)
 			}
 		}
 	}
@@ -762,8 +768,8 @@ func normalizeYTDLPInfo(info *ytdlpInfo, ffmpegAvailable bool) ([]URLImportMedia
 			Variants:        variants,
 			playlistIndex:   0,
 		}
-		if len(entries) > 1 || info.Type == "playlist" || info.Type == "multi_video" {
-			item.playlistIndex = index + 1
+		if isPlaylist {
+			item.playlistIndex = positions[index]
 		}
 		allAudio := true
 		for _, variant := range variants {
