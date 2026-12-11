@@ -24,6 +24,7 @@ async function settle(): Promise<void> {
 beforeEach(() => {
     onCancel.mockClear();
     onConfirm.mockClear();
+    apiMocks.resolveURLImports.mockReset();
     apiMocks.resolveURLImports.mockImplementation(async (urls: string[]) => urls.map((url) => ({
         url, name: url.split('/').pop() || 'download', content_type: 'application/octet-stream', size: 5, state: 'valid',
     })));
