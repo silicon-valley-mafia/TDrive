@@ -308,6 +308,40 @@ characters or encoded separators (`%2F`, `%5C`, `%2E`) is rejected as invalid.
   hints, not proof of origin. Shared-drive write permission is enforced by the
   existing upload path; a failure is reported per file.
 
+#### Playlists, prefetch, speed limits and checksums
+
+- **YouTube playlists and channels.** A `/playlist?list=` link or a channel
+  (`@handle`, `/channel/…`, `/c/…`, `/user/…`, optionally with a tab; the
+  channel root and the Featured tab become `/videos`) preflights as state
+  `playlist`. yt-dlp lists it flat (`--flat-playlist --playlist-end 50`), so
+  nothing is downloaded; private and deleted entries and duplicates are
+  dropped and the list is capped at 50. The review shows a tick list with
+  **Add N videos**; each ticked video becomes an ordinary YouTube row with its
+  own format choice (the format preset picks the default).
+- **Prefetch.** While one file uploads, the next item of the same batch is
+  already downloaded (`PrefetchURLImport` / `PrefetchArchiveFile`, at most two
+  pending per batch, inside the batch byte budget). The import then takes the
+  staged file instead of downloading again; ending or replacing a batch drops
+  its unused prefetches and their staged files.
+- **Speed limit.** Settings > **Import download speed** caps all import
+  downloads together (`SetURLImportSpeedLimit`, minimum 32 KiB/s). The Go
+  reader waits on a shared token bucket, aria2c gets
+  `--max-overall-download-limit` and yt-dlp `--limit-rate`, with the cap split
+  across running helpers; the overall download timeout grows to match.
+  **Downloads at once** (1–3) sets how many items prefetch ahead.
+- **Server checksums.** When a response carries `Repr-Digest`,
+  `Content-Digest`, `Digest` or `Content-MD5` (and no content encoding), the
+  downloaded bytes are verified against it; a mismatch fails the item with a
+  checksum error and discards the staged file. Restarted Go downloads skip the
+  check because the digest describes the whole representation.
+- **Review tools.** Rows can be renamed before queueing (the downloaded
+  extension is kept when the new name has none), **Only import…** filters by
+  kind and size, recent links (50, never signed links) can be re-added,
+  Ctrl/Cmd+Enter queues from the link box, and Ctrl/Cmd+Shift+V outside a
+  text field opens the import with the clipboard links. When a batch
+  finishes, the notification offers **Open folder** unless that folder is
+  already open.
+
 Queued work is session-only. Original source paths and retry actions do not
 enter persisted notification history. The backend only accepts a batch for the
 active drive, so a batch waits while its original drive is not selected. Order
