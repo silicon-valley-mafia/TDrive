@@ -208,7 +208,7 @@ func (d *URLDownloader) resolvePlatformPreflight(ctx context.Context, result URL
 		result.Message = "Install yt-dlp to import videos from this site."
 	case errors.Is(err, ErrURLMediaUnavailable):
 		result.State = URLImportPreflightUnavailable
-		result.Message = "This post or video is private, deleted or otherwise unavailable."
+		result.Message = urlMediaUnavailableMessage(err)
 	case errors.Is(err, ErrURLDownloadBlocked):
 		result.State = URLImportPreflightUnsafe
 	case errors.Is(err, ErrURLDownloadInvalid):
@@ -697,6 +697,48 @@ func (d *URLDownloader) resolveWithYTDLP(ctx context.Context, source *url.URL, p
 	return media, err
 }
 
+// urlMediaUnavailableError wraps ErrURLMediaUnavailable with the user-facing
+// reason, so the review can say why instead of a generic "unavailable".
+type urlMediaUnavailableError struct {
+	reason string
+	detail string
+}
+
+func (e *urlMediaUnavailableError) Error() string {
+	if e.detail == "" {
+		return ErrURLMediaUnavailable.Error()
+	}
+	return ErrURLMediaUnavailable.Error() + ": " + e.detail
+}
+
+func (e *urlMediaUnavailableError) Unwrap() error { return ErrURLMediaUnavailable }
+
+const urlMediaUnavailableDefault = "This post or video is private, deleted or otherwise unavailable."
+
+func urlMediaUnavailableMessage(err error) string {
+	var reasoned *urlMediaUnavailableError
+	if errors.As(err, &reasoned) && reasoned.reason != "" {
+		return reasoned.reason
+	}
+	return urlMediaUnavailableDefault
+}
+
+// ytdlpUnavailableReasons maps yt-dlp error text to a user-facing reason. The
+// first matching group wins, so specific causes come before generic ones.
+var ytdlpUnavailableReasons = []struct {
+	markers []string
+	reason  string
+}{
+	{[]string{"confirm you're not a bot", "confirm you’re not a bot", "confirm you are not a bot"},
+		"The site asked to confirm this is not a bot, which happens on some networks. Try again later or from another network."},
+	{[]string{"private video", "this video is private"}, "This video is private."},
+	{[]string{"members-only", "join this channel"}, "This video is for channel members only."},
+	{[]string{"age-restricted", "confirm your age"}, "This video is age-restricted and needs a signed-in account."},
+	{[]string{"login required", "requires authentication", "sign in", "log in"}, "This media requires signing in, which TDrive does not do."},
+	{[]string{"no video could be found", "no media found"}, "No downloadable media was found in this post."},
+	{[]string{"account suspended"}, "The account that posted this is suspended."},
+}
+
 var ytdlpUnavailableMarkers = []string{
 	"private video", "video unavailable", "this video is unavailable", "has been removed",
 	"no video could be found", "not available", "account suspended", "does not exist",
@@ -706,9 +748,16 @@ var ytdlpUnavailableMarkers = []string{
 
 func classifyYTDLPError(stderr []byte) error {
 	message := strings.ToLower(lastToolErrorLine(stderr))
+	for _, group := range ytdlpUnavailableReasons {
+		for _, marker := range group.markers {
+			if strings.Contains(message, marker) {
+				return &urlMediaUnavailableError{reason: group.reason, detail: lastToolErrorLine(stderr)}
+			}
+		}
+	}
 	for _, marker := range ytdlpUnavailableMarkers {
 		if strings.Contains(message, marker) {
-			return fmt.Errorf("%w: %s", ErrURLMediaUnavailable, lastToolErrorLine(stderr))
+			return &urlMediaUnavailableError{detail: lastToolErrorLine(stderr)}
 		}
 	}
 	if strings.Contains(message, "unsupported url") {
