@@ -257,6 +257,17 @@ export function setArchiveKeys(selected: ReadonlySet<string>, keys: readonly str
     return next;
 }
 
+/**
+ * Selects only the files directly inside a folder: its own files are
+ * selected and everything in its subfolders is cleared. Recursive selection
+ * is the folder checkbox; this is the explicit "contents only" choice.
+ */
+export function selectFolderFilesOnly(selected: ReadonlySet<string>, node: ArchiveTreeNode): Set<string> {
+    const direct = node.children.filter((child) => child.kind === 'file').flatMap((child) => child.fileKeys);
+    const nested = node.children.filter((child) => child.kind === 'folder').flatMap((child) => child.fileKeys);
+    return setArchiveKeys(setArchiveKeys(selected, nested, false), direct, true);
+}
+
 /** Every importable, currently visible file key. */
 export function visibleArchiveKeys(selection: Pick<ArchiveSelection, 'sources' | 'showAuxiliary'>): string[] {
     const keys: string[] = [];

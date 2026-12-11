@@ -11,6 +11,7 @@ import {
     initialArchiveSelection,
     removeArchiveSource,
     safeArchiveFolderName,
+    selectFolderFilesOnly,
     setArchiveKeys,
     visibleArchiveKeys,
     type ArchiveTreeNode,
@@ -82,6 +83,15 @@ describe('Internet Archive selection model', () => {
         selection = { ...selection, selected: setArchiveKeys(selection.selected, [entryKey('lectures', 'Documents/notes/chapter-02.pdf')], false) };
         expect([...selection.selected]).toEqual([entryKey('lectures', 'Documents/notes/chapter-01.pdf')]);
         expect(archiveCheckState(find(buildArchiveTree(selection), 'notes')!, selection.selected)).toBe('some');
+    });
+
+    it('can select a folder\'s own files without its subfolders', () => {
+        const selection = initialArchiveSelection(sample);
+        const documents = find(buildArchiveTree(selection), 'Documents')!;
+        const only = selectFolderFilesOnly(selection.selected, documents);
+        expect(only.has(entryKey('lectures', 'Documents/book.pdf'))).toBe(true);
+        expect(only.has(entryKey('lectures', 'Documents/notes/chapter-01.pdf'))).toBe(false);
+        expect(only.has(entryKey('lectures', 'Media/lecture.mp4'))).toBe(true);
     });
 
     it('never selects empty files', () => {

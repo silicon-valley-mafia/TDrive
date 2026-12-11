@@ -13,6 +13,7 @@
         buildArchiveTree,
         isAuxiliaryEntry,
         isImportableEntry,
+        selectFolderFilesOnly,
         setArchiveKeys,
         toggleArchiveMember,
         visibleArchiveKeys,
@@ -134,6 +135,15 @@
                             <span class="archive-name" title={node.name}>{node.name}/</span>
                             <span class="archive-meta">{$desktopCopy('{count} files', { count: node.fileKeys.length })}</span>
                         </label>
+                        {#if node.children.some((child) => child.kind === 'folder') && node.children.some((child) => child.kind === 'file' && child.fileKeys.length)}
+                            <button
+                                type="button"
+                                class="archive-files-only"
+                                aria-label={$desktopCopy('Select only the files directly in {name}', { name: node.name })}
+                                title={$desktopCopy('Select only the files directly in {name}', { name: node.name })}
+                                onclick={() => update({ selected: selectFolderFilesOnly(selection.selected, node) })}
+                            >{$desktopCopy('Files only')}</button>
+                        {/if}
                     </div>
                     {#if isOpen(node)}
                         {@render branch(node.children)}
@@ -301,6 +311,8 @@
     .archive-pick { display: flex; align-items: center; gap: var(--space-1); min-width: 0; flex: 1; color: var(--color-text); font-size: var(--type-xs); font-weight: normal; }
     .archive-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .archive-pick .archive-meta { flex: none; margin-left: auto; padding-left: var(--space-2); }
+    .archive-files-only { flex: none; border: 0; padding: 0 var(--space-1); background: transparent; color: var(--color-accent, var(--color-text-soft)); font-size: var(--type-xs); cursor: pointer; }
+    .archive-files-only:focus-visible { outline: none; box-shadow: var(--focus-ring); }
     .archive-members { display: grid; gap: var(--space-1); }
     .archive-member-list { display: grid; gap: 2px; max-height: 200px; overflow: auto; margin: 0; padding: 0; list-style: none; }
     .archive-options { display: grid; gap: var(--space-1); margin: 0; padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
