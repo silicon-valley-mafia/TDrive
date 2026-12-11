@@ -458,7 +458,8 @@ pending batches, active work and backend recovery journals.
   between preflight and download is refused.
 - Filenames lose bidi controls, zero-width characters, line/paragraph
   separators and soft hyphens; Windows reserved names and long staging paths
-  are covered by `url_download_windows_test.go`.
+  are covered by `url_download_windows_test.go`, which runs in the Windows CI
+  job.
 - `url_hardening_test.go` runs a misbehaving-server matrix (lying lengths,
   truncated bodies, redirect loops, slow headers, bogus ranges, malformed raw
   responses) and a 33-URL SSRF matrix that asserts no dial happens.
