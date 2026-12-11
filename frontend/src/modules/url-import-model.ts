@@ -35,7 +35,7 @@ export interface URLImportPlaylist {
     /** The listing stopped at its cap of 50 videos. */
     truncated: boolean;
     /** 1-based position where "Load more" continues; 0 when complete. */
-    nextStart: number;
+    nextStart?: number;
 }
 
 /** How the Internet Archive classifies a file; auxiliary groups start hidden. */

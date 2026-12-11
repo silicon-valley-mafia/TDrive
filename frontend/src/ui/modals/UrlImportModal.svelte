@@ -32,7 +32,7 @@
         type ImportFilterSubject,
     } from '../../modules/import-filters';
     import { sidebarState } from '../sidebar/sidebar-store';
-    import { resolveURLImports } from '../../api/files';
+    import { listURLImportPlaylistPage, resolveURLImports } from '../../api/files';
     import { formatBytes } from '../../utils';
     import {
         MAX_URL_IMPORT_ITEMS,
@@ -83,6 +83,9 @@
     let renameDraft = $state('');
     // Playlist and channel rows: ticked video URLs per playlist URL.
     let playlistPicks = $state<Record<string, string[]>>({});
+    // "Load more" requests in flight and their errors, per playlist URL.
+    let playlistLoading = $state<Record<string, boolean>>({});
+    let playlistErrors = $state<Record<string, string>>({});
     // Review-wide filter on file kind and size.
     let filter = $state<ImportFilter>({ ...NO_IMPORT_FILTER });
     // Links queued before, newest first.
@@ -201,6 +204,49 @@
         const current = playlistPicks[url] ?? [];
         const next = on ? (current.includes(videoURL) ? current : [...current, videoURL]) : current.filter((entry) => entry !== videoURL);
         playlistPicks = { ...playlistPicks, [url]: next };
+    }
+
+    /** Appends the next page of a playlist or channel listing. */
+    async function loadMorePlaylist(url: string): Promise<void> {
+        const playlist = preflightResults[url]?.playlist;
+        const start = playlist?.nextStart ?? 0;
+        const preflightID = activePreflightID;
+        const channel = activePreflightChannel;
+        const generation = preflightGeneration;
+        if (!playlist || start < 2 || !preflightID || channel === null || playlistLoading[url]) return;
+        playlistLoading = { ...playlistLoading, [url]: true };
+        const errors = { ...playlistErrors };
+        delete errors[url];
+        playlistErrors = errors;
+        try {
+            const page = await listURLImportPlaylistPage(url, start, channel, preflightID);
+            if (!isCurrentPreflight(preflightID, generation)) return;
+            const current = preflightResults[url];
+            if (!current?.playlist) return;
+            const known = current.playlist.entries.map((entry) => entry.url);
+            const added = page.entries.filter((entry) => !known.includes(entry.url));
+            preflightResults = {
+                ...preflightResults,
+                [url]: {
+                    ...current,
+                    playlist: {
+                        ...current.playlist,
+                        entries: [...current.playlist.entries, ...added],
+                        total: page.total || current.playlist.total,
+                        truncated: page.truncated,
+                        nextStart: page.nextStart ?? 0,
+                    },
+                },
+            };
+        } catch (error) {
+            if (isCurrentPreflight(preflightID, generation)) {
+                playlistErrors = { ...playlistErrors, [url]: error instanceof Error ? error.message : String(error) };
+            }
+        } finally {
+            const loading = { ...playlistLoading };
+            delete loading[url];
+            playlistLoading = loading;
+        }
     }
 
     /** Rows a playlist can add: its own row is replaced by the ticked videos. */
@@ -797,7 +843,7 @@
                                         {@const playlist = preflight.playlist}
                                         <span class="url-import-metadata">
                                             YouTube · {playlist.truncated
-                                                ? $desktopCopy('First {shown} of {total} videos', { shown: playlist.entries.length, total: playlist.total || $desktopCopy('many') })
+                                                ? $desktopCopy('{shown} of {total} videos listed', { shown: playlist.entries.length, total: playlist.total || $desktopCopy('many') })
                                                 : $desktopCopy('{count} videos', { count: playlist.entries.length })}
                                         </span>
                                     {:else if preflight && (preflight.state === 'tool-missing' || preflight.state === 'unavailable')}
@@ -845,6 +891,14 @@
                                                 </li>
                                             {/each}
                                         </ul>
+                                        {#if preflight.playlist.nextStart}
+                                            <button type="button" class="secondary-btn url-import-playlist-more" disabled={playlistLoading[item.url]} onclick={() => void loadMorePlaylist(item.url)}>
+                                                {playlistLoading[item.url] ? $desktopCopy('Loading videos…') : $desktopCopy('Load 50 more videos')}
+                                            </button>
+                                        {/if}
+                                        {#if playlistErrors[item.url]}
+                                            <p class="url-import-help url-import-message" role="alert">{playlistErrors[item.url]}</p>
+                                        {/if}
                                     </div>
                                 {/if}
                                 {#if preflight?.state === 'platform' && preflight.media}
