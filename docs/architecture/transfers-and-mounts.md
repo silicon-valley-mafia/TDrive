@@ -124,6 +124,19 @@ detail retention is bounded separately to 10,000 files across retained batches.
 Older completed detail can be evicted to admit a new selection, while pending
 and active detail is retained.
 
+**Import destination.** The URL / Internet Archive review and the reviewed
+drop/paste flow always show a **Save to** line. By default it is the drive and
+folder that was open when the review started. Settings > Account > *Choose
+where imports are saved* ([preference](../../frontend/src/modules/import-destination-preferences.ts),
+local, off by default) adds **Change…**, which swaps the review for a folder
+browser of the open drive ([picker](../../frontend/src/ui/modals/ImportDestinationPicker.svelte)).
+The confirmed folder becomes the parent for every queued item, and Archive
+folder trees are created under it. The picker does not cross drives: the
+backend imports only into the active drive (`expectedChannelID`), so another
+drive means cancelling and switching first. With the option on, a reviewed drop
+from a different folder of the same drive joins the open review instead of
+being rejected. Immediate-mode drops keep importing into the open folder.
+
 ### URL import review and preflight
 
 Direct HTTP(S) URL rows are inspected before the user confirms a review. Each review
@@ -236,8 +249,8 @@ characters or encoded separators (`%2F`, `%5C`, `%2E`) is rejected as invalid.
   collapsed), selected count, known size plus files of unknown size, and the
   folders that will be created. A linked file or folder is preselected (and
   auxiliary files are revealed when the link points at one). Empty files are
-  listed but cannot be selected. The destination is the drive and folder the
-  dialog was opened from (My TDrive or a shared drive), shown in the picker;
+  listed but cannot be selected. The destination is the review's **Save to**
+  folder (see below), shown in the picker;
   imports create one folder named after the item by default and keep the
   folder structure, or flatten with deterministic `(2)` renames.
 - **Queue.** Each selected file is one queued URL item (up to 1000 per review;
