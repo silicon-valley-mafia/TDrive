@@ -41,6 +41,10 @@ import {
 import type { FileMetaData, Folder, SearchResult } from "../../bindings/TDrive/backend/models";
 import type { TDriveFile } from "../../bindings/TDrive/internal/app/models";
 import type {
+    URLImportArchive,
+    URLImportArchiveEntry,
+    URLImportArchiveGroup,
+    URLImportArchiveMember,
     URLImportMedia,
     URLImportMediaKind,
     URLImportOwner,
@@ -419,7 +423,100 @@ const URL_IMPORT_PREFLIGHT_STATES = new Set<URLImportPreflightState>([
     "platform",
     "tool-missing",
     "unavailable",
+    "archive",
 ]);
+
+// Mirror the backend archive caps so a malformed reply cannot flood the dialog.
+const MAX_ARCHIVE_ENTRIES = 5000;
+const MAX_ARCHIVE_MEMBERS = 200;
+const MAX_ARCHIVE_PATH = 1024;
+const MAX_ARCHIVE_WARNINGS = 20;
+const ARCHIVE_GROUPS = new Set<URLImportArchiveGroup>(["original", "derivative", "metadata", "unclassified"]);
+const ARCHIVE_IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+
+function archiveSize(value: unknown): number {
+    const size = Number(value);
+    return Number.isSafeInteger(size) && size >= 0 ? size : -1;
+}
+
+function archiveWarnings(value: unknown): string[] {
+    return Array.isArray(value) ? value.slice(0, MAX_ARCHIVE_WARNINGS).map(boundedText).filter(Boolean) : [];
+}
+
+function safeArchivePath(value: unknown): string {
+    if (typeof value !== "string" || !value || value.length > MAX_ARCHIVE_PATH) return "";
+    const segments = value.split("/");
+    if (value.startsWith("/") || value.includes("\\")
+        || segments.some((segment) => segment === "" || segment === "." || segment === "..")) return "";
+    return value;
+}
+
+function normalizeArchiveEntry(value: unknown): URLImportArchiveEntry | null {
+    const entry = asRecord(value);
+    const path = safeArchivePath(entry.path);
+    const displayPath = safeArchivePath(entry.display_path);
+    const group = String(entry.group ?? "") as URLImportArchiveGroup;
+    if (!path || !displayPath || !ARCHIVE_GROUPS.has(group)) return null;
+    const md5 = typeof entry.md5 === "string" && /^[0-9a-f]{32}$/.test(entry.md5) ? entry.md5 : "";
+    return {
+        path,
+        displayPath,
+        size: archiveSize(entry.size),
+        format: boundedText(entry.format),
+        md5,
+        group,
+        warnings: archiveWarnings(entry.warnings),
+    };
+}
+
+function normalizeArchiveMember(value: unknown): URLImportArchiveMember | null {
+    const member = asRecord(value);
+    const identifier = typeof member.identifier === "string" ? member.identifier : "";
+    if (!ARCHIVE_IDENTIFIER.test(identifier)) return null;
+    return {
+        identifier,
+        title: boundedText(member.title) || identifier,
+        size: archiveSize(member.size),
+        mediaType: boundedText(member.media_type),
+    };
+}
+
+/** Validates an archive listing from the backend; null when it is unusable. */
+export function normalizeURLImportArchive(value: unknown): URLImportArchive | null {
+    const archive = asRecord(value);
+    const identifier = typeof archive.identifier === "string" ? archive.identifier : "";
+    const kind = archive.kind === "collection" ? "collection" : archive.kind === "item" ? "item" : null;
+    if (!ARCHIVE_IDENTIFIER.test(identifier) || !kind) return null;
+    const seen = new Set<string>();
+    const entries = Array.isArray(archive.entries)
+        ? archive.entries.slice(0, MAX_ARCHIVE_ENTRIES)
+            .map(normalizeArchiveEntry)
+            .filter((entry): entry is URLImportArchiveEntry => {
+                if (!entry || seen.has(entry.path)) return false;
+                seen.add(entry.path);
+                return true;
+            })
+        : [];
+    const members = Array.isArray(archive.members)
+        ? archive.members.slice(0, MAX_ARCHIVE_MEMBERS)
+            .map(normalizeArchiveMember)
+            .filter((member): member is URLImportArchiveMember => member !== null)
+        : [];
+    if (kind === "item" ? !entries.length : !members.length) return null;
+    return {
+        identifier,
+        kind,
+        title: boundedText(archive.title) || identifier,
+        manifestVersion: boundedText(archive.manifest_version),
+        entries: kind === "item" ? entries : [],
+        members: kind === "collection" ? members : [],
+        totalMembers: Math.max(members.length, archiveSize(archive.total_members)),
+        truncated: archive.truncated === true,
+        preselect: safeArchivePath(archive.preselect),
+        rejected: Math.max(0, archiveSize(archive.rejected)),
+        warnings: archiveWarnings(archive.warnings),
+    };
+}
 
 const URL_IMPORT_MEDIA_KINDS = new Set<URLImportMediaKind>(["video", "image", "audio"]);
 const URL_IMPORT_OWNERS = new Set<URLImportOwner>(["go-http", "aria2c", "yt-dlp"]);
@@ -523,8 +620,89 @@ export async function resolveURLImports(
             }
             normalized.media = media;
         }
+        if (state === "archive") {
+            const archive = normalizeURLImportArchive(result.archive);
+            if (!archive) {
+                return { ...normalized, state: "unavailable" as const, message: message || "No importable files were found in this Internet Archive item." };
+            }
+            normalized.archive = archive;
+        }
         return normalized;
     });
+}
+
+type ResolveArchiveItemBinding = (identifier: string, expectedChannelID: number, preflightID: string) => Promise<unknown>;
+type ImportArchiveFileBinding = (
+    identifier: string,
+    entryPath: string,
+    expectedSize: number,
+    expectedMD5: string,
+    name: string,
+    parentID: string,
+    encrypt: boolean,
+    expectedChannelID: number,
+    batchID: string,
+) => ReturnType<typeof rawRetryUploadToDriveFs>;
+type BeginURLImportBatchForBinding = (itemCount: number) => ReturnType<typeof rawSelectFolder>;
+type CreateImportFolderBinding = (name: string, parentID: string, expectedChannelID: number) => ReturnType<typeof rawCreateFolderForDrive>;
+
+// Newer exports resolve lazily: most frontend tests mock the bindings module
+// with only the names they use.
+function appBinding<T>(name: string, unavailable: string): T {
+    const binding = Reflect.get(appBindingNamespace, name);
+    if (typeof binding !== "function") throw new Error(unavailable);
+    return binding as T;
+}
+
+/** Lists one Internet Archive item from a collection review. */
+export async function resolveArchiveItem(identifier: string, expectedChannelID: number, preflightID: string): Promise<URLImportArchive> {
+    const raw = await invokeBackend(
+        appBinding<ResolveArchiveItemBinding>("ResolveArchiveItem", "Internet Archive import is unavailable in this application build."),
+        identifier, expectedChannelID, preflightID,
+    );
+    const archive = normalizeURLImportArchive(raw);
+    if (!archive || archive.kind !== "item") throw new Error("This Internet Archive item has no importable files.");
+    return archive;
+}
+
+/** Imports one reviewed Internet Archive file into parentId. */
+export async function importArchiveFileToDriveFs(
+    identifier: string,
+    entryPath: string,
+    expectedSize: number,
+    expectedMD5: string,
+    name: string,
+    parentId: string,
+    encrypt: boolean,
+    expectedChannelId: number,
+    batchID: string,
+): Promise<UploadResult> {
+    return normalizeUploadResult(
+        await invokeBackend(
+            appBinding<ImportArchiveFileBinding>("ImportArchiveFileToDriveFS", "Internet Archive import is unavailable in this application build."),
+            identifier, entryPath, expectedSize, expectedMD5, name, parentId, encrypt, expectedChannelId, batchID,
+        ),
+        1,
+    );
+}
+
+/** Creates an import destination folder; a taken name becomes "name (2)". */
+export async function createImportFolderForDrive(name: string, parentId: string, expectedChannelId: number): Promise<FolderItem> {
+    return toFolderItem(await invokeBackend(
+        appBinding<CreateImportFolderBinding>("CreateImportFolderForDrive", "Import folders are unavailable in this application build."),
+        name, parentId, expectedChannelId,
+    ));
+}
+
+/** Starts an acquisition batch sized for itemCount queued items. */
+export async function beginURLImportBatchFor(itemCount: number): Promise<string> {
+    if (itemCount <= 20) return beginURLImportBatch();
+    const batchID = await invokeBackend(
+        appBinding<BeginURLImportBatchForBinding>("BeginURLImportBatchFor", "Large imports are unavailable in this application build."),
+        itemCount,
+    );
+    if (typeof batchID !== "string" || !batchID) throw new Error("The backend did not create a URL import batch.");
+    return batchID;
 }
 
 export interface URLImportToolStatus {

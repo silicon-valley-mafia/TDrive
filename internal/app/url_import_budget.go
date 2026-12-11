@@ -5,26 +5,43 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"sync"
 )
 
 const (
 	urlImportBatchMaxBytes int64 = 8 << 30
 	urlImportBatchMaxItems       = 20
+	// Internet Archive imports queue one item per selected file, so their
+	// batches allow more items and bytes. Files are still staged, uploaded
+	// and removed one at a time, and the per-file cap and cache headroom
+	// still apply to every file.
+	archiveImportBatchMaxBytes int64 = 64 << 30
+	archiveImportBatchMaxItems       = 1000
 )
 
 var (
 	errURLImportBatchUnavailable = errors.New("URL import batch is unavailable")
-	errURLImportBatchLimit       = errors.New("URL import batch exceeds its 8 GiB cumulative download limit")
-	errURLImportBatchItemsLimit  = errors.New("URL import batch exceeds its 20-item limit")
+	errURLImportBatchLimit       = errors.New("URL import batch exceeds its cumulative download limit")
+	errURLImportBatchItemsLimit  = errors.New("URL import batch exceeds its item limit")
 )
 
 type urlImportBatch struct {
-	id     string
-	ctx    context.Context
-	cancel context.CancelFunc
-	used   int64
-	items  int
+	id       string
+	ctx      context.Context
+	cancel   context.CancelFunc
+	used     int64
+	items    int
+	maxItems int
+	maxBytes int64
+}
+
+func (batch *urlImportBatch) bytesLimitError() error {
+	return fmt.Errorf("%w of %d GiB", errURLImportBatchLimit, batch.maxBytes>>30)
+}
+
+func (batch *urlImportBatch) itemsLimitError() error {
+	return fmt.Errorf("%w of %d", errURLImportBatchItemsLimit, batch.maxItems)
 }
 
 // urlImportBatchBudget is owned by App. Each batch has its own context and
@@ -48,18 +65,31 @@ func newURLImportBatch(parent context.Context) (*urlImportBatch, error) {
 	}
 	ctx, cancel := context.WithCancel(parent)
 	return &urlImportBatch{
-		id:     hex.EncodeToString(raw[:]),
-		ctx:    ctx,
-		cancel: cancel,
+		id:       hex.EncodeToString(raw[:]),
+		ctx:      ctx,
+		cancel:   cancel,
+		maxItems: urlImportBatchMaxItems,
+		maxBytes: urlImportBatchMaxBytes,
 	}, nil
 }
 
 // replace starts a fresh renderer batch and cancels the previous one. The
 // previous ID lets App synchronously remove any incomplete browser-file stages.
 func (b *urlImportBatchBudget) replace(parent context.Context) (string, string, error) {
+	return b.replaceWithLimits(parent, urlImportBatchMaxItems, urlImportBatchMaxBytes)
+}
+
+// replaceWithLimits is replace with explicit caps (used by archive imports).
+func (b *urlImportBatchBudget) replaceWithLimits(parent context.Context, maxItems int, maxBytes int64) (string, string, error) {
 	batch, err := newURLImportBatch(parent)
 	if err != nil {
 		return "", "", err
+	}
+	if maxItems > 0 {
+		batch.maxItems = maxItems
+	}
+	if maxBytes > 0 {
+		batch.maxBytes = maxBytes
 	}
 	b.mu.Lock()
 	previous := b.active
@@ -121,14 +151,14 @@ func (b *urlImportBatchBudget) acquire(id string) (int64, func(int64) error, con
 		b.mu.Unlock()
 		return 0, nil, nil, err
 	}
-	remaining := urlImportBatchMaxBytes - batch.used
+	remaining := batch.maxBytes - batch.used
 	if remaining <= 0 {
 		b.mu.Unlock()
-		return 0, nil, nil, errURLImportBatchLimit
+		return 0, nil, nil, batch.bytesLimitError()
 	}
-	if batch.items >= urlImportBatchMaxItems {
+	if batch.items >= batch.maxItems {
 		b.mu.Unlock()
-		return 0, nil, nil, errURLImportBatchItemsLimit
+		return 0, nil, nil, batch.itemsLimitError()
 	}
 	batch.items++
 	batchCtx := batch.ctx
@@ -140,8 +170,8 @@ func (b *urlImportBatchBudget) acquire(id string) (int64, func(int64) error, con
 		if b.active != batch || batch.ctx.Err() != nil {
 			return errURLImportBatchUnavailable
 		}
-		if count < 0 || count > urlImportBatchMaxBytes-batch.used {
-			return errURLImportBatchLimit
+		if count < 0 || count > batch.maxBytes-batch.used {
+			return batch.bytesLimitError()
 		}
 		batch.used += count
 		return nil
@@ -158,8 +188,8 @@ func (b *urlImportBatchBudget) reserveItem(id string) (context.Context, error) {
 	if err != nil {
 		return nil, err
 	}
-	if batch.items >= urlImportBatchMaxItems {
-		return nil, errURLImportBatchItemsLimit
+	if batch.items >= batch.maxItems {
+		return nil, batch.itemsLimitError()
 	}
 	batch.items++
 	return batch.ctx, nil
@@ -174,8 +204,8 @@ func (b *urlImportBatchBudget) charge(id string, count int64) error {
 	if err != nil {
 		return err
 	}
-	if count < 0 || count > urlImportBatchMaxBytes-batch.used {
-		return errURLImportBatchLimit
+	if count < 0 || count > batch.maxBytes-batch.used {
+		return batch.bytesLimitError()
 	}
 	batch.used += count
 	return nil

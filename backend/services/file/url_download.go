@@ -80,6 +80,9 @@ type URLImportPreflightResult struct {
 	Platform string           `json:"platform,omitempty"`
 	Media    []URLImportMedia `json:"media,omitempty"`
 	Message  string           `json:"message,omitempty"`
+	// Archive is set for Internet Archive items and collections (state
+	// "archive").
+	Archive *URLImportArchive `json:"archive,omitempty"`
 }
 
 type URLIPResolver interface {
@@ -113,6 +116,11 @@ type URLDownloader struct {
 	// syndicationEndpoint and toolWorkDir are test seams.
 	syndicationEndpoint string
 	toolWorkDir         string
+	// archiveBaseURL is a test seam for https://archive.org.
+	archiveBaseURL string
+	// allowHTML lets Internet Archive acquisition import an item's own HTML
+	// files; ordinary URL imports refuse HTML landing pages.
+	allowHTML bool
 }
 
 // ResolveMany preserves input order while preflighting at most four URLs concurrently.
@@ -186,6 +194,13 @@ func (d *URLDownloader) Resolve(ctx context.Context, rawURL string) URLImportPre
 	}
 	if !validDirectURL(source) {
 		return result
+	}
+	switch identifier, subpath, class := archiveURLKind(source); class {
+	case archiveURLInvalid:
+		result.Message = "This Internet Archive link contains an unsafe path."
+		return result
+	case archiveURLItem:
+		return d.resolveArchivePreflight(ctx, result, identifier, subpath)
 	}
 	if platform, _ := platformURLKind(source); platform != "" {
 		return d.resolvePlatformPreflight(ctx, result)
@@ -451,7 +466,7 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	if prefixSize == 0 {
 		return result, errors.New("downloaded file is empty")
 	}
-	if isHTMLResponse(response.Header.Get("Content-Type"), filename, prefix[:prefixSize]) {
+	if !d.allowHTML && isHTMLResponse(response.Header.Get("Content-Type"), filename, prefix[:prefixSize]) {
 		return result, ErrURLDownloadNotDirectFile
 	}
 

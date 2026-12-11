@@ -12,7 +12,60 @@ export type URLImportPreflightState =
     | 'unknown-size'
     | 'platform'
     | 'tool-missing'
-    | 'unavailable';
+    | 'unavailable'
+    | 'archive';
+
+/** How the Internet Archive classifies a file; auxiliary groups start hidden. */
+export type URLImportArchiveGroup = 'original' | 'derivative' | 'metadata' | 'unclassified';
+
+/** One file of an Internet Archive item. */
+export interface URLImportArchiveEntry {
+    /** Manifest name: the canonical source identity of the file. */
+    path: string;
+    /** Sanitized, collision-free relative path used for destination folders. */
+    displayPath: string;
+    /** -1 when the manifest does not list a usable size. */
+    size: number;
+    format: string;
+    md5: string;
+    group: URLImportArchiveGroup;
+    warnings: string[];
+}
+
+/** One item of an Internet Archive collection. */
+export interface URLImportArchiveMember {
+    identifier: string;
+    title: string;
+    size: number;
+    mediaType: string;
+}
+
+/** Reviewable Internet Archive item (entries) or collection (members). */
+export interface URLImportArchive {
+    identifier: string;
+    kind: 'item' | 'collection';
+    title: string;
+    manifestVersion: string;
+    entries: URLImportArchiveEntry[];
+    members: URLImportArchiveMember[];
+    totalMembers: number;
+    truncated: boolean;
+    preselect: string;
+    rejected: number;
+    warnings: string[];
+}
+
+/** A queued Internet Archive file and where it goes under the destination. */
+export interface URLImportArchiveTarget {
+    identifier: string;
+    path: string;
+    size: number;
+    md5: string;
+    /** Destination folder path relative to the chosen destination; '' = destination itself. */
+    folder: string;
+    /** File name in TDrive (collision-free within its folder). */
+    name: string;
+}
 
 /** Who acquires a variant: TDrive's own HTTP client, aria2c or yt-dlp. */
 export type URLImportOwner = 'go-http' | 'aria2c' | 'yt-dlp';
@@ -60,6 +113,8 @@ export interface URLImportPreflightResult {
     media?: URLImportMedia[];
     /** Human-readable reason for tool-missing and unavailable results. */
     message?: string;
+    /** Set for Internet Archive items and collections (state "archive"). */
+    archive?: URLImportArchive;
 }
 
 export interface URLImportItem {
@@ -69,6 +124,8 @@ export interface URLImportItem {
     /** Platform media selection; absent for direct file URLs. */
     mediaID?: string;
     variantID?: string;
+    /** Internet Archive file selection; absent for other URLs. */
+    archive?: URLImportArchiveTarget;
 }
 
 /** Per-media choice the review dialog keeps for one platform URL. */

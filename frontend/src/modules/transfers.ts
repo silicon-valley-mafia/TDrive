@@ -7,7 +7,8 @@
 
 import { invalidateFolderIndex, state, setTransferDirectionActive, type DownloadQueueItem, type UploadTransfer } from '../state';
 import { cancelUpload, createFolderForDrive, downloadFile, downloadFolder, endURLImportBatch, beginURLImportBatch, flushRuntimeEvents, isAndroidPlatform, isMobilePlatform, onRuntimeEvent, planImport, pauseUploads, resumeUploads, selectFiles, selectFolder, retryUploadToDriveFs, importURLToDriveFs, retryImportedFilesForDrive, importPathsForDrive, releaseUploadSources, type RuntimeEventMap, type RuntimeUnsubscribe } from '../api';
-import { beginURLImportPreflight, endURLImportPreflight, importURLMediaToDriveFs } from '../api/files';
+import { beginURLImportBatchFor, beginURLImportPreflight, createImportFolderForDrive, endURLImportPreflight, importArchiveFileToDriveFs, importURLMediaToDriveFs } from '../api/files';
+import { archiveFolderPlan } from './archive-import-model';
 import { canSaveToDownloads, saveToDownloads } from './android-downloads';
 import { rememberDownloadSharePath } from '../ui/mobile/mobile-shell-store';
 import { get } from 'svelte/store';
@@ -745,6 +746,8 @@ interface BrowserImportItem {
     ) => Promise<BrowserUploadResult>;
     subscribeProgress?: (progress: (received: number, total: number) => void) => RuntimeUnsubscribe;
     subscribeStage?: (stage: (stage: string) => void) => RuntimeUnsubscribe;
+    /** Destination folder relative to the batch destination (Internet Archive trees). */
+    folder?: string;
 }
 
 // Activity labels for backend URL acquisition stages. "uploading" is reported
@@ -780,6 +783,24 @@ function isBrowserReviewItem(item: URLImportReviewItem): item is BrowserFileRevi
 }
 
 function browserReviewItemToUpload(item: URLImportReviewItem): BrowserImportItem | null {
+    if ('url' in item && item.archive) {
+        const target = item.archive;
+        return {
+            name: target.name || item.displayName,
+            size: Math.max(0, target.size),
+            sourceKind: 'url',
+            folder: target.folder,
+            subscribeProgress: (progress) => onRuntimeEvent('url_import_progress', (received, total) => {
+                progress(Math.max(0, Number(received) || 0), Math.max(0, Number(total) || 0));
+            }),
+            subscribeStage: (stage) => onRuntimeEvent('url_import_stage', (value) => {
+                stage(String(value ?? ''));
+            }),
+            upload: (parent, encrypt, driveId, batchID) => importArchiveFileToDriveFs(
+                target.identifier, target.path, target.size, target.md5, target.name, parent, encrypt, driveId, batchID,
+            ),
+        };
+    }
     if ('url' in item) {
         return {
             name: item.displayName,
@@ -897,7 +918,7 @@ async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, 
     const generation = transferSurfaceGeneration;
     let batchID: string;
     try {
-        batchID = await beginURLImportBatch();
+        batchID = await beginURLImportBatchFor(items.length);
     } catch (error) {
         if (generation === transferSurfaceGeneration) {
             notify({ level: 'error', title: desktopText('Browser import failed'), body: backendErrorNotice(error) });
@@ -924,6 +945,29 @@ async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, 
     let done = 0;
     let canceled = false;
     const allFailures: UploadFailure[] = [];
+    // Internet Archive trees: each relative folder is created once, parents
+    // first, when the first file that needs it starts. A folder that cannot
+    // be created fails only the files below it.
+    const folderIDs = new Map<string, string>([['', parentID]]);
+    const folderErrors = new Map<string, unknown>();
+    const ensureFolder = async (folder: string): Promise<string> => {
+        for (const path of archiveFolderPlan([folder])) {
+            if (folderIDs.has(path)) continue;
+            const failed = folderErrors.get(path);
+            if (failed !== undefined) throw failed;
+            const cut = path.lastIndexOf('/');
+            const parentPath = cut < 0 ? '' : path.slice(0, cut);
+            const parent = folderIDs.get(parentPath) ?? parentID;
+            try {
+                const created = await createImportFolderForDrive(path.slice(cut + 1), parent, driveId);
+                folderIDs.set(path, created.id);
+            } catch (error) {
+                folderErrors.set(path, error);
+                throw error;
+            }
+        }
+        return folderIDs.get(folder) ?? parentID;
+    };
     const addCanceled = (index: number) => {
         if (allFailures.some((failure) => failure.index === index)) return;
         allFailures.push({ index, name: items[index].name, message: desktopText('Cancelled'), code: 'canceled', retryable: false });
@@ -982,7 +1026,19 @@ async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, 
             try {
                 offProgress = item.subscribeProgress?.(onProgress);
                 offStage = item.subscribeStage?.(onStage);
-                const result = await withEventsDelivered(item.upload(parentID, encrypt, driveId, batchID, onProgress));
+                let itemParent = parentID;
+                if (item.folder) {
+                    try {
+                        itemParent = await ensureFolder(item.folder);
+                    } catch (error) {
+                        if (generation !== transferSurfaceGeneration) return;
+                        throw new BrowserFileImportError('staging', desktopText('Could not create folder {folder}: {reason}', {
+                            folder: item.folder,
+                            reason: humanizeBackendError(error),
+                        }));
+                    }
+                }
+                const result = await withEventsDelivered(item.upload(itemParent, encrypt, driveId, batchID, onProgress));
                 if (generation !== transferSurfaceGeneration) return;
 
                 const operationCanceled = !result.result.ok && result.result.error.code === 'canceled';

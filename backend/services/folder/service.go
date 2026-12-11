@@ -116,6 +116,25 @@ func (s *Service) CreateContext(ctx context.Context, channelID int64, name strin
 	}, nil
 }
 
+// CreateUniqueContext creates name under parentID, or the first free
+// "name (k)" when a live sibling already uses it. Imports use this so a
+// colliding import becomes a new sibling copy instead of merging into, or
+// failing on, an existing folder (the same rule as folder import).
+func (s *Service) CreateUniqueContext(ctx context.Context, channelID int64, name string, parentID string) (Folder, error) {
+	if err := s.ready(); err != nil {
+		return Folder{}, err
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return Folder{}, fmt.Errorf("folder name can't be empty")
+	}
+	free, err := projection.NextFreeFolderName(s.DB, channelID, normalizeParent(parentID), name)
+	if err != nil {
+		return Folder{}, err
+	}
+	return s.CreateContext(ctx, channelID, free, parentID)
+}
+
 // Delete moves a folder and its whole subtree into the trash with one
 // operation. The subtree is walked here only to gate the delete -- permission
 // and encryption still apply to every file in it -- and no Telegram body is

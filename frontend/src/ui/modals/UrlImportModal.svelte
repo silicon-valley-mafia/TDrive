@@ -1,5 +1,13 @@
 <script lang="ts">
     import ModalShell from './ModalShell.svelte';
+    import ArchiveImportPicker from './ArchiveImportPicker.svelte';
+    import {
+        MAX_ARCHIVE_IMPORT_FILES,
+        archiveSelectionStats,
+        expandArchiveSelection,
+        initialArchiveSelection,
+        type ArchiveSelection,
+    } from '../../modules/archive-import-model';
     import { onDestroy } from 'svelte';
     import { SvelteSet } from 'svelte/reactivity';
     import { desktopCopy, desktopLocale } from '../i18n/desktop-copy';
@@ -31,6 +39,10 @@
     let preflightPending = $state<Record<string, boolean>>({});
     // Platform URLs: per-URL, per-media selection and chosen variant.
     let mediaChoices = $state<Record<string, Record<string, URLImportMediaChoice>>>({});
+    // Internet Archive URLs: per-URL file selection, and the URL whose file
+    // picker is open (it replaces the list view until Done).
+    let archiveSelections = $state<Record<string, ArchiveSelection>>({});
+    let activeArchiveURL = $state<string | null>(null);
     const requestedURLs = new SvelteSet<string>();
     let activePreflightID: string | null = null;
     let preflightGeneration = 0;
@@ -83,6 +95,7 @@
             case 'platform': return 'Choose media';
             case 'tool-missing': return 'Helper tool required';
             case 'unavailable': return 'Media unavailable';
+            case 'archive': return 'Choose files';
             default: return 'Could not access URL';
         }
     }
@@ -106,9 +119,23 @@
         return label;
     }
 
+    function archiveSelectionFor(url: string): ArchiveSelection | undefined {
+        const archive = preflightResults[url]?.archive;
+        if (!archive) return undefined;
+        return archiveSelections[url] ?? initialArchiveSelection(archive);
+    }
+
+    function setArchiveSelection(url: string, selection: ArchiveSelection): void {
+        archiveSelections = { ...archiveSelections, [url]: selection };
+    }
+
     function expandItem(item: URLImportReviewItem): URLImportReviewItem[] {
         if (!('url' in item)) return [item];
         const preflight = preflightResults[item.url];
+        if (preflight?.state === 'archive') {
+            const selection = archiveSelectionFor(item.url);
+            return selection ? expandArchiveSelection(item, selection) : [];
+        }
         if (preflight?.state === 'platform' && preflight.media) {
             return expandPlatformItem(item, preflight.media, mediaChoices[item.url]);
         }
@@ -132,18 +159,24 @@
     const reviewItems = $derived([...( $view.payload?.items ?? []), ...parsed.items]);
     // Platform URLs expand to one queued item per selected media item, so the
     // queue count can differ from the number of reviewed rows.
-    const queuedCount = $derived(confirmedItems().length);
+    const confirmed = $derived(confirmedItems());
+    const queuedCount = $derived(confirmed.length);
+    // Internet Archive files have their own, larger cap (one item per file).
+    const archiveQueuedCount = $derived(confirmed.filter((item) => 'url' in item && item.archive).length);
+    const otherQueuedCount = $derived(queuedCount - archiveQueuedCount);
+    const activeArchive = $derived(activeArchiveURL ? preflightResults[activeArchiveURL]?.archive : undefined);
     const ready = $derived(
         reviewItems.length > 0
         && reviewItems.length <= MAX_URL_IMPORT_ITEMS
         && queuedCount > 0
-        && queuedCount <= MAX_URL_IMPORT_ITEMS
+        && otherQueuedCount <= MAX_URL_IMPORT_ITEMS
+        && archiveQueuedCount <= MAX_ARCHIVE_IMPORT_FILES
         && !parsed.exceededLimit
         && !parsed.inputTooLarge
         && reviewItems.every((item) => {
             if (!('url' in item)) return true;
             const state = preflightResults[item.url]?.state;
-            if (state === 'platform') return expandItem(item).length > 0;
+            if (state === 'platform' || state === 'archive') return expandItem(item).length > 0;
             return state === 'valid' || state === 'unknown-size';
         }),
     );
@@ -160,6 +193,8 @@
                 preflightResults = {};
                 preflightPending = {};
                 mediaChoices = {};
+                archiveSelections = {};
+                activeArchiveURL = null;
             }
             return;
         }
@@ -173,6 +208,8 @@
             preflightResults = {};
             preflightPending = {};
             mediaChoices = {};
+            archiveSelections = {};
+            activeArchiveURL = null;
         }
 
         const newURLs: string[] = [];
@@ -190,6 +227,8 @@
     });
 
     function removeItem(id: string): void {
+        const removed = reviewItems.find((item) => item.id === id);
+        if (removed && 'url' in removed && removed.url === activeArchiveURL) activeArchiveURL = null;
         if (removeURLImportReviewItem(id)) return;
         const remaining = parsed.items.filter((item) => item.id !== id);
         value = remaining.map((item) => item.url).join('\n');
@@ -212,6 +251,22 @@
     restoreFocus="#upload-menu"
     onClose={onCancel}
 >
+    {#if activeArchive && activeArchiveURL && $view.payload}
+        {@const archiveURL = activeArchiveURL}
+        {@const archiveSelection = archiveSelectionFor(archiveURL)}
+        {#if archiveSelection}
+            <ArchiveImportPicker
+                archive={activeArchive}
+                selection={archiveSelection}
+                destination={$view.payload.destination}
+                personal={$view.payload.personal}
+                expectedChannelID={$view.payload.expectedChannelID}
+                preflightID={$view.payload.preflightID}
+                onChange={(selection) => setArchiveSelection(archiveURL, selection)}
+                onDone={() => { activeArchiveURL = null; }}
+            />
+        {/if}
+    {:else}
     <form class="url-import-form" onsubmit={submit}>
         <label for="url-import-value">{$desktopCopy('File URLs')}</label>
         <textarea
@@ -228,6 +283,7 @@
             {$desktopCopy('Up to 20 direct HTTP or HTTPS file links. Private-network addresses and redirects to them are blocked.')}
             {$desktopCopy('File name, type and size are checked before you queue.')}
             {$desktopCopy('X and YouTube post links list their media so you can pick items and formats; YouTube needs yt-dlp installed.')}
+            {$desktopCopy('Internet Archive item and collection links open a file picker so you can import a whole item, folders or single files.')}
         </p>
         {#if parsed.inputTooLarge}
             <p class="url-import-error" role="alert">{$desktopCopy('The pasted URL list exceeds the text limit.')}</p>
@@ -243,8 +299,11 @@
         {#if parsed.duplicates > 0}
             <p class="url-import-help">{$desktopCopy('Duplicate URLs are removed from this list.')}</p>
         {/if}
-        {#if parsed.exceededLimit || reviewItems.length > MAX_URL_IMPORT_ITEMS || queuedCount > MAX_URL_IMPORT_ITEMS}
+        {#if parsed.exceededLimit || reviewItems.length > MAX_URL_IMPORT_ITEMS || otherQueuedCount > MAX_URL_IMPORT_ITEMS}
             <p class="url-import-error" role="alert">{$desktopCopy('The import list is limited to 20 URLs.')}</p>
+        {/if}
+        {#if archiveQueuedCount > MAX_ARCHIVE_IMPORT_FILES}
+            <p class="url-import-error" role="alert">{$desktopCopy('One import can queue up to {max} Internet Archive files. Select fewer files.', { max: MAX_ARCHIVE_IMPORT_FILES })}</p>
         {/if}
         {#if reviewItems.length > 0}
             <section class="url-import-review" aria-label={$desktopCopy('Review files')}>
@@ -266,6 +325,19 @@
                                             {preflight.platform === 'x' ? 'X' : preflight.platform === 'youtube' ? 'YouTube' : $desktopCopy('Web page')}
                                             · {$desktopCopy('{count} media', { count: preflight.media?.length ?? 0 })}
                                         </span>
+                                    {:else if preflight && preflight.state === 'archive' && preflight.archive}
+                                        {@const archive = preflight.archive}
+                                        {@const archiveStats = archiveSelectionStats(archiveSelectionFor(item.url) ?? initialArchiveSelection(archive))}
+                                        <span class="url-import-metadata">
+                                            {$desktopCopy('Internet Archive')}
+                                            · {archive.kind === 'collection'
+                                                ? $desktopCopy('Collection of {count} items', { count: archive.totalMembers })
+                                                : $desktopCopy('{count} files', { count: archive.entries.length })}
+                                            · {$desktopCopy('{count} selected', { count: archiveStats.files })}
+                                        </span>
+                                        <button type="button" class="secondary-btn url-import-archive-open" onclick={() => { activeArchiveURL = item.url; }}>
+                                            {$desktopCopy(archive.kind === 'collection' ? 'Choose items…' : 'Choose files…')}
+                                        </button>
                                     {:else if preflight && (preflight.state === 'tool-missing' || preflight.state === 'unavailable')}
                                         {#if preflight.message}
                                             <span class="url-import-metadata url-import-message">{preflight.message}</span>
@@ -324,6 +396,7 @@
             </section>
         {/if}
     </form>
+    {/if}
     {#snippet actions()}
         <button class="secondary-btn" type="button" onclick={onCancel}>{$desktopCopy('Cancel')}</button>
         <button class="primary-btn" type="button" disabled={!ready} onclick={() => onConfirm(confirmedItems())}>
