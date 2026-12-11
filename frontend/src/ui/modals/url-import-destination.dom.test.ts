@@ -53,6 +53,15 @@ function open(withChoice: boolean): void {
     });
 }
 
+// A dropped link, as transfers hands it over: its id cannot clash with the
+// "url-N" ids the dialog gives typed or loaded lines.
+function openDropped(): void {
+    urlImportModal.open({
+        destination: 'Personal / Inbox', personal: true, preflightID: 'pre', expectedChannelID: 1,
+        items: [{ id: 'drop-url-1', url, displayName: 'file.bin' }],
+    });
+}
+
 beforeEach(() => {
     onCancel.mockClear();
     onConfirm.mockClear();
@@ -263,7 +272,7 @@ describe('URL import destination', () => {
 
     it('offers links from the clipboard and adds them only on request', async () => {
         mocks.readClipboardImportLinks.mockResolvedValue([url, 'https://example.com/clip.mp4']);
-        open(false);
+        openDropped();
         await settle();
         const offer = host.querySelector('#url-import-clipboard');
         // The row already in the review is not offered again.
@@ -276,11 +285,12 @@ describe('URL import destination', () => {
     });
 
     it('loads links from a text or CSV file', async () => {
-        open(false);
+        openDropped();
         await settle();
         const input = host.querySelector<HTMLInputElement>('#url-import-file');
         if (!input) throw new Error('file input did not render');
-        const file = new File(['name,link\n"Talk","https://example.com/a.mp4"\nnotes https://example.com/b.pdf.\n'], 'links.csv', { type: 'text/csv' });
+        // The dropped link already in the review is not added twice.
+        const file = new File([`name,link\n"Talk","https://example.com/a.mp4"\nnotes https://example.com/b.pdf.\n${url}\n`], 'links.csv', { type: 'text/csv' });
         Object.defineProperty(input, 'files', { value: [file], configurable: true });
         input.dispatchEvent(new Event('change', { bubbles: true }));
         await vi.waitFor(() => expect(host.querySelector<HTMLTextAreaElement>('#url-import-value')?.value).toBe('https://example.com/a.mp4\nhttps://example.com/b.pdf'));

@@ -291,9 +291,14 @@
         void queue();
     }
 
-    function appendURLs(urls: readonly string[]): void {
+    /** Adds links to the text box, skipping ones the review already lists. Returns how many were added. */
+    function appendURLs(urls: readonly string[]): number {
+        const present = reviewItems.flatMap((item) => ('url' in item ? [item.url] : []));
+        const added = urls.filter((url) => !present.includes(url));
+        if (!added.length) return 0;
         const lines = value.trim() ? value.trimEnd().split('\n') : [];
-        value = [...lines, ...urls].join('\n');
+        value = [...lines, ...added].join('\n');
+        return added.length;
     }
 
     function offerClipboardLinks(initial: readonly URLImportReviewItem[]): void {
@@ -340,8 +345,10 @@
             fileError = $desktopCopy('No http or https links were found in {name}.', { name: file.name });
             return;
         }
-        appendURLs(urls);
-        fileNote = $desktopCopy('Added {count} links from {name}.', { count: urls.length, name: file.name });
+        const added = appendURLs(urls);
+        fileNote = added
+            ? $desktopCopy('Added {count} links from {name}.', { count: added, name: file.name })
+            : $desktopCopy('Every link in {name} is already in the list.', { name: file.name });
     }
 
     /**
