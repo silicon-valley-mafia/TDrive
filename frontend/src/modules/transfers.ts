@@ -32,7 +32,9 @@ import { backendErrorNotice, humanizeBackendError } from './errors';
 import { appActions } from './app-actions';
 import { loadEncryptionStatus } from './encryption';
 import { openUploadOptionsModal, cancelUploadOptions } from './modals/upload-options';
-import { openURLImportModal, appendURLImportReviewItems } from './modals/url-import';
+import { openURLImportModal, openURLImportReview, appendURLImportReviewItems } from './modals/url-import';
+import { getChooseImportDestination } from './import-destination-preferences';
+import { initialImportDestination } from './import-destination';
 import { MAX_URL_IMPORT_ITEMS, parseURLImportList, type URLImportReviewItem, type BrowserFileReviewItem } from './url-import-model';
 import { normalizeURLImportFailures } from './url-import-outcomes';
 import { encryptUploads, setEncryptUploads } from './upload-preferences';
@@ -762,6 +764,9 @@ interface BrowserImportReviewSession {
     parentID: string;
     destination: UploadDestination;
     items: URLImportReviewItem[];
+    // Settings let the review pick the folder, so a later drop from another
+    // folder of the same drive can join it.
+    chooseDestination: boolean;
 }
 
 let activeBrowserImportReviewSession: BrowserImportReviewSession | null = null;
@@ -839,7 +844,7 @@ function browserReviewItemToUpload(item: URLImportReviewItem): BrowserImportItem
 function queueBrowserImportReview(items: URLImportReviewItem[], parentID: string, destination: UploadDestination): void {
     const current = activeBrowserImportReviewSession;
     if (current) {
-        const sameDestination = current.parentID === parentID
+        const sameDestination = (current.chooseDestination || current.parentID === parentID)
             && current.destination.driveId === destination.driveId
             && current.destination.personal === destination.personal
             && current.destination.generation === destination.generation;
@@ -870,7 +875,8 @@ function queueBrowserImportReview(items: URLImportReviewItem[], parentID: string
         return;
     }
 
-    const session: BrowserImportReviewSession = { parentID, destination, items: [...items] };
+    const chooseDestination = getChooseImportDestination();
+    const session: BrowserImportReviewSession = { parentID, destination, items: [...items], chooseDestination };
     activeBrowserImportReviewSession = session;
     void withUploadSelection(async () => {
         let preflightID = '';
@@ -885,15 +891,33 @@ function queueBrowserImportReview(items: URLImportReviewItem[], parentID: string
                 expectedChannelID: destination.driveId,
             };
             const reviewItems = session.items;
-            const selected = reviewItems.length
-                ? await openURLImportModal(payload, reviewItems)
-                : await openURLImportModal(payload);
+            let selected: URLImportReviewItem[] | null;
+            let targetParentID = parentID;
+            let target = destination;
+            if (chooseDestination) {
+                // The picker browses the open drive only: the backend imports
+                // into the active drive, which the destination generation pins.
+                const result = await openURLImportReview({
+                    ...payload,
+                    destinationChoice: initialImportDestination(destination.driveTitle, parentID, state.folderPath),
+                }, reviewItems.length ? reviewItems : undefined);
+                selected = result?.items ?? null;
+                const chosen = result?.payload.destinationChoice;
+                if (chosen) {
+                    targetParentID = chosen.parentID;
+                    target = { ...destination, destination: result.payload.destination };
+                }
+            } else {
+                selected = reviewItems.length
+                    ? await openURLImportModal(payload, reviewItems)
+                    : await openURLImportModal(payload);
+            }
             if (!selected?.length || !isCurrentDestination(destination)) return;
 
             const selectedIDs = new Set(selected.map((item) => item.id));
             discardReviewSources(session.items.filter((item) => isBrowserReviewItem(item) && !selectedIDs.has(item.id)));
             const uploads = selected.map(browserReviewItemToUpload).filter((item): item is BrowserImportItem => item !== null);
-            if (uploads.length) enqueueBrowserImportItems(uploads, parentID, destination);
+            if (uploads.length) enqueueBrowserImportItems(uploads, targetParentID, target);
         } finally {
             if (preflightID) {
                 try {

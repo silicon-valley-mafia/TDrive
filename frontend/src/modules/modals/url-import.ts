@@ -1,16 +1,22 @@
 import { get } from 'svelte/store';
-import { urlImportModal, type URLImportPayload } from '../../ui/modals/url-import-modal-store';
+import { importDestinationLabel, urlImportModal, type ImportDestinationChoice, type URLImportPayload } from '../../ui/modals/url-import-modal-store';
 import type { URLImportReviewItem } from '../url-import-model';
 import { discardBrowserFileReviewStage } from '../browser-file-import';
 
 export type URLImportChoice = URLImportReviewItem[] | null;
-let pending: ((result: URLImportChoice) => void) | null = null;
+/** The confirmed rows plus the payload as the review left it (its destination may have changed). */
+export interface URLImportReviewResult {
+    items: URLImportReviewItem[];
+    payload: URLImportPayload;
+}
+let pending: ((result: URLImportReviewResult | null) => void) | null = null;
 
-function finish(result: URLImportChoice): void {
+function finish(items: URLImportReviewItem[] | null): void {
+    const payload = get(urlImportModal.state).payload;
     urlImportModal.close();
     const resolve = pending;
     pending = null;
-    resolve?.(result);
+    resolve?.(items && payload ? { items, payload } : null);
 }
 
 export function cancelURLImport(): void {
@@ -21,12 +27,24 @@ export function confirmURLImport(items: URLImportReviewItem[]): void {
     finish(items);
 }
 
-export function openURLImportModal(payload: URLImportPayload, initialItems?: URLImportReviewItem[]): Promise<URLImportChoice> {
+/** Open the review and settle with the confirmed rows and the final destination. */
+export function openURLImportReview(payload: URLImportPayload, initialItems?: URLImportReviewItem[]): Promise<URLImportReviewResult | null> {
     if (pending) finish(null);
     return new Promise((resolve) => {
         pending = resolve;
         urlImportModal.open(initialItems?.length ? { ...payload, items: initialItems } : payload);
     });
+}
+
+export function openURLImportModal(payload: URLImportPayload, initialItems?: URLImportReviewItem[]): Promise<URLImportChoice> {
+    return openURLImportReview(payload, initialItems).then((result) => result?.items ?? null);
+}
+
+/** Point the open review at another folder of the same drive. */
+export function setURLImportDestination(choice: ImportDestinationChoice): void {
+    const view = get(urlImportModal.state);
+    if (!view.open || !view.payload?.destinationChoice) return;
+    urlImportModal.setPayload({ ...view.payload, destinationChoice: choice, destination: importDestinationLabel(choice) });
 }
 
 /** Append intake from a later drop/paste to the currently open review without opening a second modal. */

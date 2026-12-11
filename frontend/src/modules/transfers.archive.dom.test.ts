@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     markTransferDone: vi.fn(),
     notify: vi.fn(),
     openURLImportModal: vi.fn(),
+    openURLImportReview: vi.fn(),
     pushTransferStart: vi.fn(),
     updateTransferName: vi.fn(),
     updateTransferProgress: vi.fn(),
@@ -67,6 +68,7 @@ vi.mock('./notif-bell', () => ({
 vi.mock('./encryption', () => ({ loadEncryptionStatus: vi.fn() }));
 vi.mock('./modals/url-import', () => ({
     openURLImportModal: mocks.openURLImportModal,
+    openURLImportReview: mocks.openURLImportReview,
     appendURLImportReviewItems: mocks.appendURLImportReviewItems,
 }));
 vi.mock('./browser-file-import', () => ({
@@ -129,6 +131,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    localStorage.removeItem('tdrive.import-choose-destination.v1');
+    state.folderPath = [];
     state.activeChannel = null;
     state.transferActivity = idleTransferActivity;
     deactivateTransfers();
@@ -195,5 +199,62 @@ describe('Internet Archive import queue', () => {
         expect(app.BeginURLImportBatchFor).toHaveBeenCalledWith(25);
         expect(app.BeginURLImportBatch).not.toHaveBeenCalled();
         expect(app.ImportArchiveFileToDriveFS).toHaveBeenCalledTimes(25);
+    });
+});
+
+describe('Import destination choice', () => {
+    it('keeps the plain review when Settings does not ask for a destination', async () => {
+        mocks.openURLImportModal.mockResolvedValueOnce(null);
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+        expect(mocks.openURLImportReview).not.toHaveBeenCalled();
+        expect(mocks.openURLImportModal.mock.calls[0][0]).not.toHaveProperty('destinationChoice');
+    });
+
+    it('offers the open folder as the starting point and imports into the folder picked in the review', async () => {
+        localStorage.setItem('tdrive.import-choose-destination.v1', 'ask');
+        state.folderPath = [{ id: 'dest', name: 'Dest' }];
+        mocks.openURLImportReview.mockImplementationOnce(async (payload: Record<string, unknown>) => ({
+            items: [archiveItem('Documents/book.pdf', 'Lectures/Documents'), archiveItem('readme.txt', '')],
+            payload: {
+                ...payload,
+                destination: 'Test drive / Archive / 2024',
+                destinationChoice: { driveTitle: 'Test drive', parentID: 'picked', path: [{ id: 'archive', name: 'Archive' }, { id: 'picked', name: '2024' }] },
+            },
+        }));
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const before = get(uploadActivities).length;
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(get(uploadActivities)[before]?.status).toBe('done'));
+
+        expect(mocks.openURLImportModal).not.toHaveBeenCalled();
+        expect(mocks.openURLImportReview.mock.calls[0][0]).toMatchObject({
+            destination: 'Test drive / Dest',
+            expectedChannelID: 1,
+            destinationChoice: { driveTitle: 'Test drive', parentID: 'dest', path: [{ id: 'dest', name: 'Dest' }] },
+        });
+        // Folders are created under the picked folder and loose files land in it.
+        expect(app.CreateImportFolderForDrive.mock.calls[0]).toEqual(['Lectures', 'picked', 1]);
+        const parents = app.ImportArchiveFileToDriveFS.mock.calls.map((call) => [call[1], call[5]]);
+        expect(parents).toEqual([
+            ['Documents/book.pdf', 'folder-2'],
+            ['readme.txt', 'picked'],
+        ]);
+        expect(JSON.stringify(get(uploadActivities)[before])).toContain('Test drive / Archive / 2024');
+    });
+
+    it('imports into the open folder when the destination is left unchanged', async () => {
+        localStorage.setItem('tdrive.import-choose-destination.v1', 'ask');
+        mocks.openURLImportReview.mockImplementationOnce(async (payload: Record<string, unknown>) => ({
+            items: [archiveItem('readme.txt', '')],
+            payload,
+        }));
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const before = get(uploadActivities).length;
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(get(uploadActivities)[before]?.status).toBe('done'));
+        expect(app.ImportArchiveFileToDriveFS.mock.calls[0][5]).toBe('dest');
     });
 });

@@ -27,13 +27,15 @@
         selection: ArchiveSelection;
         destination: string;
         personal: boolean;
+        // True when Settings lets the review's "Save to" pick another folder.
+        canChangeDestination?: boolean;
         expectedChannelID: number;
         preflightID: string;
         onChange: (selection: ArchiveSelection) => void;
         onDone: () => void;
     }
 
-    let { archive, selection, destination, personal, expectedChannelID, preflightID, onChange, onDone }: Props = $props();
+    let { archive, selection, destination, personal, canChangeDestination = false, expectedChannelID, preflightID, onChange, onDone }: Props = $props();
 
     // Folders start collapsed below the first level so a 5000-file item
     // renders only what the user opens.
@@ -259,7 +261,11 @@
             <legend>{$desktopCopy('Destination')}</legend>
             <p class="archive-help">
                 {$desktopCopy(personal ? 'My TDrive' : 'Shared drive')}: <strong>{destination}</strong>.
-                {$desktopCopy('To import somewhere else, cancel and open that drive or folder first. Uploading to a shared drive needs permission to post there.')}
+                {#if canChangeDestination}
+                    {$desktopCopy('To import somewhere else, choose Done, then Change… next to Save to. Uploading to a shared drive needs permission to post there.')}
+                {:else}
+                    {$desktopCopy('To import somewhere else, cancel and open that drive or folder first, or turn on Choose where imports are saved in Settings. Uploading to a shared drive needs permission to post there.')}
+                {/if}
             </p>
             <label class="archive-pick">
                 <input type="checkbox" checked={selection.createRootFolder} onchange={(event) => update({ createRootFolder: event.currentTarget.checked })} />

@@ -1,6 +1,7 @@
 <script lang="ts">
     import ModalShell from './ModalShell.svelte';
     import ArchiveImportPicker from './ArchiveImportPicker.svelte';
+    import ImportDestinationPicker from './ImportDestinationPicker.svelte';
     import {
         MAX_ARCHIVE_IMPORT_FILES,
         archiveSelectionStats,
@@ -12,7 +13,7 @@
     import { SvelteSet } from 'svelte/reactivity';
     import { desktopCopy, desktopLocale } from '../i18n/desktop-copy';
     import { urlImportModal } from './url-import-modal-store';
-    import { removeURLImportReviewItem } from '../../modules/modals/url-import';
+    import { removeURLImportReviewItem, setURLImportDestination } from '../../modules/modals/url-import';
     import { resolveURLImports } from '../../api/files';
     import { formatBytes } from '../../utils';
     import {
@@ -43,6 +44,8 @@
     // picker is open (it replaces the list view until Done).
     let archiveSelections = $state<Record<string, ArchiveSelection>>({});
     let activeArchiveURL = $state<string | null>(null);
+    // The destination folder browser, when Settings allows choosing one.
+    let choosingDestination = $state(false);
     const requestedURLs = new SvelteSet<string>();
     let activePreflightID: string | null = null;
     let preflightGeneration = 0;
@@ -186,6 +189,7 @@
         const payload = $view.payload;
         if (!open || !payload) {
             wasOpen = false;
+            choosingDestination = false;
             if (activePreflightID !== null) {
                 preflightGeneration += 1;
                 activePreflightID = null;
@@ -251,7 +255,13 @@
     restoreFocus="#upload-menu"
     onClose={onCancel}
 >
-    {#if activeArchive && activeArchiveURL && $view.payload}
+    {#if choosingDestination && $view.payload?.destinationChoice}
+        <ImportDestinationPicker
+            choice={$view.payload.destinationChoice}
+            onDone={(choice) => { setURLImportDestination(choice); choosingDestination = false; }}
+            onCancel={() => { choosingDestination = false; }}
+        />
+    {:else if activeArchive && activeArchiveURL && $view.payload}
         {@const archiveURL = activeArchiveURL}
         {@const archiveSelection = archiveSelectionFor(archiveURL)}
         {#if archiveSelection}
@@ -260,6 +270,7 @@
                 selection={archiveSelection}
                 destination={$view.payload.destination}
                 personal={$view.payload.personal}
+                canChangeDestination={Boolean($view.payload.destinationChoice)}
                 expectedChannelID={$view.payload.expectedChannelID}
                 preflightID={$view.payload.preflightID}
                 onChange={(selection) => setArchiveSelection(archiveURL, selection)}
@@ -304,6 +315,17 @@
         {/if}
         {#if archiveQueuedCount > MAX_ARCHIVE_IMPORT_FILES}
             <p class="url-import-error" role="alert">{$desktopCopy('One import can queue up to {max} Internet Archive files. Select fewer files.', { max: MAX_ARCHIVE_IMPORT_FILES })}</p>
+        {/if}
+        {#if $view.payload}
+            <div class="url-import-destination" id="url-import-destination">
+                <span class="url-import-destination-label">{$desktopCopy('Save to')}</span>
+                <span class="url-import-destination-value" title={$view.payload.destination}>{$view.payload.destination}</span>
+                {#if $view.payload.destinationChoice}
+                    <button type="button" class="secondary-btn url-import-destination-change" id="url-import-destination-change" onclick={() => { activeArchiveURL = null; choosingDestination = true; }}>
+                        {$desktopCopy('Change…')}
+                    </button>
+                {/if}
+            </div>
         {/if}
         {#if reviewItems.length > 0}
             <section class="url-import-review" aria-label={$desktopCopy('Review files')}>
@@ -399,7 +421,7 @@
     {/if}
     {#snippet actions()}
         <button class="secondary-btn" type="button" onclick={onCancel}>{$desktopCopy('Cancel')}</button>
-        <button class="primary-btn" type="button" disabled={!ready} onclick={() => onConfirm(confirmedItems())}>
+        <button class="primary-btn" type="button" disabled={!ready || choosingDestination} onclick={() => onConfirm(confirmedItems())}>
             {$desktopCopy('Queue') } ({queuedCount})
         </button>
     {/snippet}
@@ -418,6 +440,10 @@
     textarea:focus-visible { outline: none; box-shadow: var(--focus-ring); }
     .url-import-help, .url-import-error { margin: 0; color: var(--color-text-muted); font-size: var(--type-xs); line-height: var(--leading-normal); overflow-wrap: anywhere; }
     .url-import-error { color: var(--color-danger); }
+    .url-import-destination { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--type-sm); }
+    .url-import-destination-label { flex: none; color: var(--color-text-soft); font-weight: var(--weight-medium); }
+    .url-import-destination-value { flex: 1 1 10rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .url-import-destination-change { flex: none; }
     .url-import-review { display: grid; gap: var(--space-1); max-height: 220px; overflow: auto; }
     .url-import-review h4 { margin: 0; font-size: var(--type-sm); font-weight: var(--weight-semibold); }
     .url-import-row { display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0; padding: var(--space-2) 0; border-bottom: 1px solid var(--color-border); }

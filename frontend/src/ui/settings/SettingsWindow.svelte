@@ -24,6 +24,7 @@
     import { openAnalyticsPrivacyNotice } from '../../modules/analytics-privacy';
     import { encryptUploads, setEncryptUploads } from '../../modules/upload-preferences';
     import { droppedPasteMode, setDroppedPasteMode } from '../../modules/drop-import-preferences';
+    import { chooseImportDestination, setChooseImportDestination } from '../../modules/import-destination-preferences';
     import { closeSettings, openSettings, settingsView, showSettingsSection, type SettingsSection } from './settings-store';
     import { locale, localePreference, setLocalePreference } from '../i18n/locale-store';
     import { isLocale, localeDirection, localeOptions, translate, type MessageKey } from '../i18n/messages';
@@ -214,6 +215,12 @@
                                 </span>
                             </div>
                         </div>
+                        <SwitchRow
+                            title="Choose where imports are saved"
+                            description="Import from URL, Internet Archive and reviewed drops show a Save to picker for any folder in the open drive. Off saves to the open folder."
+                            checked={$chooseImportDestination}
+                            onchange={(checked) => setChooseImportDestination(checked)}
+                        />
                     </div>
                 {:else if current.id === 'appearance'}
                     <AppearancePanel layout="settings" />
