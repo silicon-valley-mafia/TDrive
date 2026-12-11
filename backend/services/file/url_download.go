@@ -434,9 +434,6 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errURLDownloadIdle) || isURLTimeout(err) {
 			return result, ErrURLDownloadTimeout
 		}
-		if errors.Is(err, ErrURLDownloadBlocked) {
-			return result, ErrURLDownloadBlocked
-		}
 		if errors.Is(err, ErrURLDownloadTooManyRedirects) {
 			return result, ErrURLDownloadTooManyRedirects
 		}
