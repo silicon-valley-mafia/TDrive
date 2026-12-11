@@ -415,6 +415,60 @@ the start. Older finished batches give up their
 detail first when a growing import needs the session's file budget. Clearing completed display history must preserve
 pending batches, active work and backend recovery journals.
 
+#### More sources, the CLI and optional extras
+
+- **Telegram posts.** `https://t.me/<channel>/<post>` (also `telegram.me`,
+  `www.` and the `/s/` web form) is reviewed as state `telegram`. Preflight
+  only resolves the public channel and finds the post; it never connects the
+  channel. Queueing connects it and saves the post's media as a source copy
+  (`SaveSourceCopies`), which can only land in My Drive, so a post queued while
+  another drive is open goes to the My Drive root. Encryption is refused for
+  posts. Private links (`/c/`, `+invite`, `joinchat`) and padded or out-of-range
+  post IDs are rejected.
+- **Cloud share links.** `url_cloud_share.go` rewrites Google Drive files,
+  Google Docs/Sheets/Slides (exported as docx/xlsx/pptx), Dropbox (`dl=1`),
+  OneDrive `1drv.ms` (shares API) and SharePoint `/:x:/` links to direct
+  downloads in both preflight and download. Rows show the provider; a share
+  that still answers with HTML (private, quota exceeded) gets a
+  provider-specific message instead of importing a web page.
+- **Space check.** Preflight marks a link `no-space` when its known size does
+  not fit the cache folder's free space minus a 1 GiB reserve.
+- **Playlists.** Long playlists list 50 videos at a time;
+  `ListURLImportPlaylistPage(listURL, start, …)` loads the next page (start
+  1..2000) and the review shows "Load 50 more videos".
+- **Extras (Settings, all off by default).** Unpack imported archives (an
+  archive is staged under its display name and run through `RunImport` with
+  extraction), embed subtitles and the cover in downloaded media (needs FFmpeg;
+  mp4/m4v/mov/mkv/m4a/mka/mp3), remember the source link (context menu "Copy
+  source link"; links with credentials or signed query keys are never stored;
+  at most 2000 entries) and keep unfinished imports (offered again after the
+  next sign-in with a "Review" action).
+- **CLI.** `tdrive import [-e] [--extract] [-d folder] [--preset
+  best|smallest|audio|<h>p] [-k] <url>...` resolves, downloads and uploads each
+  link; `--json` needs `--drive-id` and reports per-link results. Queries and
+  credentials are redacted from its log. Telegram posts, Internet Archive items
+  and playlists stay app-only.
+
+#### Hardening and tests
+
+- A 206 answer to a plain GET must cover the whole file; header and TLS
+  timeouts map to the timeout error; numeric-looking hosts in inet_aton forms
+  (`0x7f.1`, `2130706433`, `127.1`) are refused before any dial, in preflight,
+  download and the egress proxy; a DNS answer that changes to a private address
+  between preflight and download is refused.
+- Filenames lose bidi controls, zero-width characters, line/paragraph
+  separators and soft hyphens; Windows reserved names and long staging paths
+  are covered by `url_download_windows_test.go`.
+- `url_hardening_test.go` runs a misbehaving-server matrix (lying lengths,
+  truncated bodies, redirect loops, slow headers, bogus ranges, malformed raw
+  responses) and a 33-URL SSRF matrix that asserts no dial happens.
+  `url_fuzz_test.go` fuzzes filename sanitising, Content-Range parsing, URL
+  validation and the public-address check. `url_stress_test.go` imports 200
+  files with failures, drops and cancels and checks goroutines, file
+  descriptors and staging afterwards. `frontend/e2e/url-import.spec.ts` covers
+  the review (blocked, no-space and cloud rows), a Telegram post and playlist
+  paging.
+
 ## Folder import collisions
 
 The desktop import dialog defaults to creating separate folders with numbered
