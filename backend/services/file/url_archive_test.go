@@ -290,9 +290,9 @@ func TestAcquireArchiveFileVerifiesManifestAndChecksum(t *testing.T) {
 			{"name":"site/index.html","size":"%d","source":"original"},
 			{"name":"bad.bin","size":"3","md5":"%s","source":"original"}]}`, len(book), md5Hex(book), len(page), strings.Repeat("0", 32)),
 	}, map[string][]byte{
-		"item1/Docs/book.pdf":    book,
-		"item1/site/index.html":  page,
-		"item1/bad.bin":          []byte("abc"),
+		"item1/Docs/book.pdf":   book,
+		"item1/site/index.html": page,
+		"item1/bad.bin":         []byte("abc"),
 	})
 	staging := t.TempDir()
 

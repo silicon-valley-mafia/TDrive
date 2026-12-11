@@ -60,6 +60,16 @@ export function BeginURLImportBatch(): $CancellablePromise<string> {
 }
 
 /**
+ * BeginURLImportBatchFor starts an acquisition batch sized for itemCount
+ * queued items. Up to 20 items it is the ordinary 8 GiB URL batch; larger
+ * Internet Archive selections get up to 1000 items and 64 GiB. Files are
+ * still acquired one at a time and every per-file cap still applies.
+ */
+export function BeginURLImportBatchFor(itemCount: number): $CancellablePromise<string> {
+    return $Call.ByID(848907540, itemCount);
+}
+
+/**
  * BeginURLImportPreflight creates a cancellable review session without
  * replacing or consuming the separate URL acquisition budget.
  */
@@ -132,6 +142,15 @@ export function CreateFolder(foldername: string, parentID: string): $Cancellable
  */
 export function CreateFolderForDrive(foldername: string, parentID: string, expectedChannelID: number): $CancellablePromise<backend$0.Folder> {
     return $Call.ByID(453123593, foldername, parentID, expectedChannelID);
+}
+
+/**
+ * CreateImportFolderForDrive creates a destination folder for an import. A
+ * name already used by a sibling becomes "name (2)", "name (3)" and so on, so
+ * an import never merges into or fails on an existing folder.
+ */
+export function CreateImportFolderForDrive(name: string, parentID: string, expectedChannelID: number): $CancellablePromise<backend$0.Folder> {
+    return $Call.ByID(4117126048, name, parentID, expectedChannelID);
 }
 
 export function DeleteFile(msgID: number): $CancellablePromise<$models.OperationResult> {
@@ -287,6 +306,18 @@ export function GetPhotoBackupState(): $CancellablePromise<$models.PhotoBackupSt
 
 export function GetStorageUsed(): $CancellablePromise<number> {
     return $Call.ByID(1501433628);
+}
+
+/**
+ * ImportArchiveFileToDriveFS imports one reviewed Internet Archive file. The
+ * backend re-reads the item manifest, refuses an entry that disappeared or
+ * changed size/checksum since review, downloads it through the URL policy
+ * client, verifies it, and hands it to the same upload path as any URL import.
+ * name is the reviewed TDrive file name (collision-free within its folder);
+ * an empty name keeps the item's own file name.
+ */
+export function ImportArchiveFileToDriveFS(identifier: string, entryPath: string, expectedSize: number, expectedMD5: string, name: string, parentID: string, encrypt: boolean, expectedChannelID: number, batchID: string): $CancellablePromise<$models.UploadResult> {
+    return $Call.ByID(2752491921, identifier, entryPath, expectedSize, expectedMD5, name, parentID, encrypt, expectedChannelID, batchID);
 }
 
 /**
@@ -565,6 +596,14 @@ export function RenameFolder(folderID: string, newName: string): $CancellablePro
 
 export function ResetPhotoBackupScan(sourceID: string): $CancellablePromise<void> {
     return $Call.ByID(2079426614, sourceID);
+}
+
+/**
+ * ResolveArchiveItem lists one Internet Archive item for a collection review.
+ * Like ResolveURLImports it runs inside the review's preflight session.
+ */
+export function ResolveArchiveItem(identifier: string, expectedChannelID: number, preflightID: string): $CancellablePromise<file$0.URLImportArchive> {
+    return $Call.ByID(2907520613, identifier, expectedChannelID, preflightID);
 }
 
 export function ResolvePhotoBackupResource(token: string, path: string, errorMessage: string): $CancellablePromise<void> {

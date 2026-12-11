@@ -131,6 +131,67 @@ export interface SourceCopyResult {
 }
 
 /**
+ * URLImportArchive is the reviewable listing of an Internet Archive item or
+ * collection. Entries are set for items, Members for collections.
+ */
+export interface URLImportArchive {
+    "identifier": string;
+    "kind": string;
+    "title": string;
+
+    /**
+     * ManifestVersion fingerprints the listed entries (path, size, MD5).
+     */
+    "manifest_version": string;
+    "entries"?: URLImportArchiveEntry[] | null;
+    "members"?: URLImportArchiveMember[] | null;
+
+    /**
+     * TotalMembers is the collection size the search reported, which may be
+     * larger than len(Members) when Truncated is set.
+     */
+    "total_members"?: number;
+    "truncated"?: boolean;
+
+    /**
+     * Preselect is the validated item-relative path from a /download/ or
+     * /details/ URL; it names a file or folder the dialog selects first.
+     */
+    "preselect"?: string;
+
+    /**
+     * Rejected counts manifest records that were unsafe or restricted.
+     */
+    "rejected"?: number;
+    "warnings"?: string[] | null;
+}
+
+/**
+ * URLImportArchiveEntry is one file of an item. Path is the manifest name
+ * (the canonical source identity); DisplayPath is the sanitized,
+ * collision-free relative path used for destination folders and names.
+ */
+export interface URLImportArchiveEntry {
+    "path": string;
+    "display_path": string;
+    "size": number;
+    "format"?: string;
+    "md5"?: string;
+    "group": string;
+    "warnings"?: string[] | null;
+}
+
+/**
+ * URLImportArchiveMember is one item of a collection.
+ */
+export interface URLImportArchiveMember {
+    "identifier": string;
+    "title": string;
+    "size": number;
+    "media_type"?: string;
+}
+
+/**
  * URLImportMedia is one normalized media object on a page or post.
  */
 export interface URLImportMedia {
@@ -159,6 +220,12 @@ export interface URLImportPreflightResult {
     "platform"?: string;
     "media"?: URLImportMedia[] | null;
     "message"?: string;
+
+    /**
+     * Archive is set for Internet Archive items and collections (state
+     * "archive").
+     */
+    "archive"?: URLImportArchive | null;
 }
 
 export enum URLImportPreflightState {
@@ -166,6 +233,8 @@ export enum URLImportPreflightState {
      * The Go zero value for the underlying type of the enum.
      */
     $zero = "",
+
+    URLImportPreflightArchive = "archive",
 
     URLImportPreflightValid = "valid",
     URLImportPreflightUnknownSize = "unknown-size",
