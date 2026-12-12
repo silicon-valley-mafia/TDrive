@@ -23,11 +23,6 @@ import (
 // never stored in the review, Activity or history.
 
 const (
-	URLImportPreflightPlatform    URLImportPreflightState = "platform"
-	URLImportPreflightToolMissing URLImportPreflightState = "tool-missing"
-	URLImportPreflightUnavailable URLImportPreflightState = "unavailable"
-	URLImportPreflightPlaylist    URLImportPreflightState = "playlist"
-
 	URLImportOwnerGoHTTP = "go-http"
 	URLImportOwnerAria2c = "aria2c"
 	URLImportOwnerYTDLP  = "yt-dlp"
