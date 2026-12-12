@@ -278,6 +278,15 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: TEMP resolve dependency bump
+        run: |
+          go get golang.org/x/net@v0.64.0
+          go mod tidy
+          echo '=====BEGIN-GOMOD-DIFF====='
+          git diff go.mod go.sum
+          echo '=====END-GOMOD-DIFF====='
+          exit 1
+
       - name: Setup Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
