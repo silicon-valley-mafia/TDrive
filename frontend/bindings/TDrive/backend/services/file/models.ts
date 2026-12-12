@@ -308,6 +308,7 @@ export enum URLImportPreflightState {
     URLImportPreflightToolMissing = "tool-missing",
     URLImportPreflightUnavailable = "unavailable",
     URLImportPreflightPlaylist = "playlist",
+    URLImportPreflightArchive = "archive",
 };
 
 /**

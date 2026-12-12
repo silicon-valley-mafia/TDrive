@@ -39,8 +39,6 @@ import (
 )
 
 const (
-	URLImportPreflightArchive URLImportPreflightState = "archive"
-
 	URLImportArchiveKindItem       = "item"
 	URLImportArchiveKindCollection = "collection"
 

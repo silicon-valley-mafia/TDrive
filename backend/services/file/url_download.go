@@ -60,6 +60,9 @@ type URLDownloadResult struct {
 
 type URLImportPreflightState string
 
+// Every URLImportPreflightState value is declared in this one block: the
+// bindings generator orders enum members from several files differently on
+// each run, which made the generated-bindings check flaky.
 const (
 	URLImportPreflightValid             URLImportPreflightState = "valid"
 	URLImportPreflightUnknownSize       URLImportPreflightState = "unknown-size"
@@ -74,6 +77,12 @@ const (
 	// URLImportPreflightTelegram: a public Telegram post whose file is
 	// copied inside Telegram instead of downloaded.
 	URLImportPreflightTelegram URLImportPreflightState = "telegram"
+
+	URLImportPreflightPlatform    URLImportPreflightState = "platform"
+	URLImportPreflightToolMissing URLImportPreflightState = "tool-missing"
+	URLImportPreflightUnavailable URLImportPreflightState = "unavailable"
+	URLImportPreflightPlaylist    URLImportPreflightState = "playlist"
+	URLImportPreflightArchive     URLImportPreflightState = "archive"
 )
 
 type URLImportPreflightResult struct {
