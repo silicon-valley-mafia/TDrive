@@ -131,6 +131,230 @@ export interface SourceCopyResult {
 }
 
 /**
+ * URLImportArchive is the reviewable listing of an Internet Archive item or
+ * collection. Entries are set for items, Members for collections.
+ */
+export interface URLImportArchive {
+    "identifier": string;
+    "kind": string;
+    "title": string;
+
+    /**
+     * ManifestVersion fingerprints the listed entries (path, size, MD5).
+     */
+    "manifest_version": string;
+    "entries"?: URLImportArchiveEntry[] | null;
+    "members"?: URLImportArchiveMember[] | null;
+
+    /**
+     * TotalMembers is the collection size the search reported, which may be
+     * larger than len(Members) when Truncated is set.
+     */
+    "total_members"?: number;
+    "truncated"?: boolean;
+
+    /**
+     * Preselect is the validated item-relative path from a /download/ or
+     * /details/ URL; it names a file or folder the dialog selects first.
+     */
+    "preselect"?: string;
+
+    /**
+     * Rejected counts manifest records that were unsafe or restricted.
+     */
+    "rejected"?: number;
+    "warnings"?: string[] | null;
+}
+
+/**
+ * URLImportArchiveEntry is one file of an item. Path is the manifest name
+ * (the canonical source identity); DisplayPath is the sanitized,
+ * collision-free relative path used for destination folders and names.
+ */
+export interface URLImportArchiveEntry {
+    "path": string;
+    "display_path": string;
+    "size": number;
+    "format"?: string;
+    "md5"?: string;
+    "group": string;
+    "warnings"?: string[] | null;
+}
+
+/**
+ * URLImportArchiveMember is one item of a collection.
+ */
+export interface URLImportArchiveMember {
+    "identifier": string;
+    "title": string;
+    "size": number;
+    "media_type"?: string;
+}
+
+/**
+ * URLImportMedia is one normalized media object on a page or post.
+ */
+export interface URLImportMedia {
+    "id": string;
+    "kind": string;
+    "title": string;
+    "name": string;
+    "duration_seconds": number;
+    "width": number;
+    "height": number;
+    "variants": URLImportVariant[] | null;
+    "default_variant": string;
+}
+
+/**
+ * URLImportPlaylist lists the videos of a YouTube playlist or channel.
+ */
+export interface URLImportPlaylist {
+    "title": string;
+    "entries": URLImportPlaylistEntry[] | null;
+
+    /**
+     * Total is the playlist's own video count when YouTube reports it;
+     * Truncated is true when the listing stopped at urlPlaylistMaxEntries.
+     */
+    "total": number;
+    "truncated": boolean;
+
+    /**
+     * Start is the 1-based position of the first listed video; NextStart
+     * is where "Load more" continues (0 when the listing is complete).
+     */
+    "start": number;
+    "next_start": number;
+}
+
+/**
+ * URLImportPlaylistEntry is one video of a listing; URL is its watch page.
+ */
+export interface URLImportPlaylistEntry {
+    "url": string;
+    "title": string;
+    "duration_seconds": number;
+}
+
+export interface URLImportPreflightResult {
+    "url": string;
+    "state": URLImportPreflightState;
+    "name": string;
+    "content_type": string;
+    "size": number;
+
+    /**
+     * Platform, Media and Message are set for platform pages (state
+     * "platform") and for platform resolution failures.
+     */
+    "platform"?: string;
+    "media"?: URLImportMedia[] | null;
+    "message"?: string;
+
+    /**
+     * Archive is set for Internet Archive items and collections (state
+     * "archive").
+     */
+    "archive"?: URLImportArchive | null;
+
+    /**
+     * Playlist is set for YouTube playlists and channels (state "playlist").
+     */
+    "playlist"?: URLImportPlaylist | null;
+
+    /**
+     * Provider names the cloud service when a share link (Google Drive,
+     * Dropbox, OneDrive) was rewritten to its direct-download form.
+     */
+    "provider"?: string;
+
+    /**
+     * InsufficientSpace mirrors the no-space state for callers that keep
+     * the original state.
+     */
+    "insufficient_space"?: boolean;
+}
+
+export enum URLImportPreflightState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    URLImportPreflightArchive = "archive",
+
+    URLImportPreflightValid = "valid",
+    URLImportPreflightUnknownSize = "unknown-size",
+    URLImportPreflightInvalid = "invalid",
+    URLImportPreflightUnsupportedScheme = "unsupported-scheme",
+    URLImportPreflightUnsafe = "unsafe",
+    URLImportPreflightInaccessible = "inaccessible",
+    URLImportPreflightTooLarge = "too-large",
+
+    /**
+     * URLImportPreflightNoSpace: the file is known to be larger than the
+     * cache folder can stage while keeping its free-space reserve.
+     */
+    URLImportPreflightNoSpace = "no-space",
+
+    /**
+     * URLImportPreflightTelegram: a public Telegram post whose file is
+     * copied inside Telegram instead of downloaded.
+     */
+    URLImportPreflightTelegram = "telegram",
+
+    URLImportPreflightPlatform = "platform",
+    URLImportPreflightToolMissing = "tool-missing",
+    URLImportPreflightUnavailable = "unavailable",
+    URLImportPreflightPlaylist = "playlist",
+};
+
+/**
+ * URLImportVariant is one real, selectable format of a media item.
+ */
+export interface URLImportVariant {
+    "id": string;
+    "label": string;
+    "container": string;
+    "width": number;
+    "height": number;
+
+    /**
+     * Size is -1 when the resolver did not report a size.
+     */
+    "size": number;
+
+    /**
+     * Bitrate is in bits per second; 0 when unknown.
+     */
+    "bitrate": number;
+    "audio_only": boolean;
+
+    /**
+     * RequiresProcessing is true when separate video and audio streams must
+     * be merged with FFmpeg after acquisition.
+     */
+    "requires_processing": boolean;
+
+    /**
+     * Available is false when a required helper (FFmpeg) is missing.
+     */
+    "available": boolean;
+    "owner": string;
+}
+
+/**
+ * URLToolStatus is the user-visible availability of one optional helper.
+ */
+export interface URLToolStatus {
+    "name": string;
+    "available": boolean;
+    "version": string;
+    "purpose": string;
+}
+
+/**
  * UploadFailure identifies one input in a batch, even when names repeat.
  * Retryable permits a new upload only when no visible send remains unresolved.
  */

@@ -639,6 +639,41 @@ export interface TrashEntry {
 }
 
 /**
+ * URLImportRequest describes one queued URL, platform media or Internet
+ * Archive file for ImportURLWithOptions and PrefetchURLImport.
+ */
+export interface URLImportRequest {
+    /**
+     * URL is a direct file URL or a platform page URL (with MediaID/VariantID).
+     */
+    "url": string;
+    "media_id": string;
+    "variant_id": string;
+
+    /**
+     * Name replaces the downloaded file name; empty keeps it. A name without
+     * an extension keeps the downloaded file's extension.
+     */
+    "name": string;
+    "parent_id": string;
+    "encrypt": boolean;
+    "expected_channel_id": number;
+    "batch_id": string;
+
+    /**
+     * Extract unpacks a downloaded .zip/.tar/.tar.gz/.tgz into a folder
+     * instead of uploading the archive itself.
+     */
+    "extract": boolean;
+
+    /**
+     * MediaExtras embeds subtitles and cover art in media downloaded with
+     * yt-dlp when FFmpeg is installed and the container supports them.
+     */
+    "media_extras": boolean;
+}
+
+/**
  * UploadResult adds uploaded file data to the common operation envelope.
  */
 export interface UploadResult {

@@ -3,18 +3,35 @@ import { get } from 'svelte/store';
 import type { TransferItem } from '../ui/notifications/notif-store';
 import { idleTransferActivity, state } from '../state';
 import { sidebarState } from '../ui/sidebar/sidebar-store';
+import type { URLImportReviewItem } from './url-import-model';
 
 const mocks = vi.hoisted(() => ({
     dismissNotification: vi.fn(),
     markTransferDone: vi.fn(),
     notify: vi.fn(),
     openImportOptionsModal: vi.fn(),
+    openURLImportModal: vi.fn(),
     pushTransferStart: vi.fn(),
     updateTransferName: vi.fn(),
     updateTransferProgress: vi.fn(),
     refreshFiles: vi.fn(),
     wasUploadCanceled: vi.fn(() => false),
     cancelSingleUpload: vi.fn(),
+    BrowserFileImportError: class extends Error {
+        readonly phase: 'staging' | 'upload';
+        constructor(phase: 'staging' | 'upload', message: string) {
+            super(message);
+            this.phase = phase;
+        }
+    },
+    importBrowserFile: vi.fn(),
+    importBrowserDataURI: vi.fn(),
+    inspectBrowserDataURI: vi.fn(),
+    stageBrowserFileForReview: vi.fn(),
+    stageBrowserDataURIForReview: vi.fn(),
+    discardBrowserFileReviewStage: vi.fn(),
+    takeBrowserFileReviewStage: vi.fn(),
+    appendURLImportReviewItems: vi.fn(),
 }));
 
 // Go always emits an event's payload as a JSON array of its original args
@@ -28,6 +45,16 @@ const eventsOn = vi.hoisted(() => vi.fn((eventName: string, callback: (event: { 
 const app = vi.hoisted(() => ({
     DownloadFile: vi.fn(),
     ImportPathsWithRetryForDrive: vi.fn(),
+    ImportURLToDriveFS: vi.fn(),
+    BeginURLImportPreflight: vi.fn(),
+    EndURLImportPreflight: vi.fn(),
+    AbortBrowserFileImport: vi.fn(),
+    BeginBrowserFileImport: vi.fn(),
+    ImportBrowserFileToDriveFS: vi.fn(),
+    WriteBrowserFileImportChunk: vi.fn(),
+    BeginURLImportBatch: vi.fn(),
+    EndURLImportBatch: vi.fn(),
+    CancelUpload: vi.fn(),
     RetryImportedFilesForDrive: vi.fn(),
     ReleaseUploadSources: vi.fn(),
     PlanImport: vi.fn(),
@@ -59,6 +86,20 @@ vi.mock('./notif-bell', () => ({
     cancelSingleUpload: mocks.cancelSingleUpload,
 }));
 vi.mock('./encryption', () => ({ loadEncryptionStatus: vi.fn() }));
+vi.mock('./modals/url-import', () => ({
+    openURLImportModal: mocks.openURLImportModal,
+    appendURLImportReviewItems: mocks.appendURLImportReviewItems,
+}));
+vi.mock('./browser-file-import', () => ({
+    BrowserFileImportError: mocks.BrowserFileImportError,
+    importBrowserFile: mocks.importBrowserFile,
+    importBrowserDataURI: mocks.importBrowserDataURI,
+    inspectBrowserDataURI: mocks.inspectBrowserDataURI,
+    stageBrowserFileForReview: mocks.stageBrowserFileForReview,
+    stageBrowserDataURIForReview: mocks.stageBrowserDataURIForReview,
+    discardBrowserFileReviewStage: mocks.discardBrowserFileReviewStage,
+    takeBrowserFileReviewStage: mocks.takeBrowserFileReviewStage,
+}));
 vi.mock('./modals/import-options', () => ({
     openImportOptionsModal: mocks.openImportOptionsModal, cancelImportOptions: vi.fn(),
 }));
@@ -68,10 +109,20 @@ vi.mock('./modals/encryption-password', () => ({ openEncryptionPasswordModal: vi
 vi.mock('../ui/chrome/UploadMenu.svelte', () => ({ default: {} }));
 vi.mock('../ui/mount', () => ({ mountSvelte: vi.fn() }));
 
-import { activateTransferSurfaces, importFolderWithParentID, uploadWithParentID } from './transfers';
+import {
+    activateTransferSurfaces,
+    captureBrowserFileImport,
+    importBrowserFilesForCurrentFolder,
+    importDataURLForCurrentFolder,
+    importURLsForCurrentFolder,
+    importFolderWithParentID,
+    importURLForCurrentFolder,
+    uploadWithParentID,
+} from './transfers';
 import { activateResumableUploads, resumeUpload } from './resumable-uploads';
 import { englishCopy } from '../ui/i18n/desktop-copy';
 import { renderNoticeText, type NoticeText } from '../ui/notifications/notice-copy';
+import { consumeNativeFileDropMatch, resetNativeFileDropState } from './native-file-drop-state';
 
 interface TestNotice {
     level?: string;
@@ -95,8 +146,12 @@ let deactivateTransfers = () => {};
 
 beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.removeItem('tdrive.dropped-paste-mode.v1');
     handlers.clear();
+    resetNativeFileDropState();
     state.activeChannel = { id: 1, title: 'Test drive', kind: 'shared' };
+    state.currentFolderId = '';
+    state.virtualView = null;
     state.transferActivity = idleTransferActivity;
     state.cancelingUpload = false;
     state.importBatch = null;
@@ -105,6 +160,22 @@ beforeEach(() => {
     mocks.wasUploadCanceled.mockReturnValue(false);
     // The backend answers a flush with its token once earlier events are out.
     app.FlushEvents.mockImplementation(async (token: string) => { eventListeners.get('events_flushed')?.(token); });
+    app.ImportURLToDriveFS.mockResolvedValue({ result: { ok: true }, files: [], failures: [] });
+    app.BeginURLImportBatch.mockResolvedValue('test-url-batch-id');
+    app.EndURLImportBatch.mockResolvedValue(undefined);
+    app.BeginURLImportPreflight.mockResolvedValue('test-url-preflight-id');
+    app.EndURLImportPreflight.mockResolvedValue(undefined);
+    app.CancelUpload.mockResolvedValue(undefined);
+    mocks.inspectBrowserDataURI.mockReturnValue({ name: 'Dropped image.png', size: 5 });
+    mocks.importBrowserFile.mockImplementation(async (file: File, _parent: string, _encrypt: boolean, _drive: number, _batch: string, progress: (received: number, total: number) => void) => {
+        progress(file.size, file.size);
+        return { result: { ok: true }, files: [{ name: '', size: file.size }], failures: [] };
+    });
+    mocks.importBrowserDataURI.mockImplementation(async (_raw: string, _parent: string, _encrypt: boolean, _drive: number, _batch: string, progress: (received: number, total: number) => void) => {
+        progress(5, 5);
+        return { result: { ok: true }, files: [{ name: 'Dropped image.png', size: 5 }], failures: [] };
+    });
+    mocks.openURLImportModal.mockResolvedValue(null);
 
     mocks.openImportOptionsModal.mockResolvedValue({ encrypt: false, extract: false });
     app.SelectFolder.mockResolvedValue('/tmp/empty-folder');
@@ -135,6 +206,7 @@ beforeEach(() => {
 
 afterEach(() => {
     state.activeChannel = null;
+    resetNativeFileDropState();
     state.transferActivity = idleTransferActivity;
     state.cancelingUpload = false;
     state.importBatch = null;
@@ -556,6 +628,20 @@ describe('native file drop', () => {
 
         Reflect.deleteProperty(document, 'elementFromPoint');
         state.currentFolderId = '';
+    });
+
+    it('does not leave a native-drop marker for a drop outside the import surface', () => {
+        state.dragState = null;
+        document.body.innerHTML = '<div id="file-list"></div><div id="sidebar"></div>';
+        Object.defineProperty(document, 'elementFromPoint', {
+            configurable: true,
+            value: () => document.getElementById('sidebar'),
+        });
+
+        handlers.get('files_dropped')?.({ x: 40, y: 80, paths: ['/tmp/outside.txt'] });
+
+        expect(consumeNativeFileDropMatch(40, 80)).toBe(false);
+        Reflect.deleteProperty(document, 'elementFromPoint');
     });
 
     it('ignores native drops while internal drag, virtual views or malformed payloads are active', async () => {
@@ -1267,5 +1353,803 @@ describe('interactive upload FIFO ownership', () => {
         expect(app.ReleaseUploadSources).toHaveBeenCalledWith(['/cache/selected.txt']);
         expect(app.PlanImport).not.toHaveBeenCalled();
         expect(app.RetryUploadToDriveFS).not.toHaveBeenCalled();
+    });
+});
+
+
+describe('URL import item cancellation and upload event identity', () => {
+    const items = [
+        { id: 'url-1', url: 'https://example.test/one.mp4', displayName: 'one.mp4' },
+        { id: 'url-2', url: 'https://example.test/two.mp4', displayName: 'two.mp4' },
+    ];
+    const canceledBeforeSend = {
+        index: 0, name: 'one.mp4', message: 'context canceled', code: 'not_sent', retryable: true,
+    };
+    const canceledDuringSend = {
+        index: 0, name: 'one.mp4', message: 'upload canceled', code: 'canceled', retryable: false,
+    };
+
+    it('keeps URL progress subscribed until the runtime event flush completes', async () => {
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        mocks.openURLImportModal.mockResolvedValueOnce([items[0]]);
+        app.FlushEvents.mockImplementationOnce(async (token: string) => {
+            handlers.get('url_import_progress')?.(50, 100);
+            handlers.get('events_flushed')?.(token);
+        });
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(get(uploadActivities)[0]?.status).toBe('done'));
+
+        const updates = mocks.updateTransferProgress.mock.calls.map(([payload]) => payload as { bytes?: number });
+        expect(updates.some((update) => update.bytes === 50)).toBe(true);
+    });
+
+    it('warns without adding an Activity when the waiting URL queue is full', async () => {
+        let finishFirst = (_result: unknown) => {};
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        mocks.openURLImportModal.mockResolvedValueOnce([items[0]]);
+        app.ImportURLToDriveFS.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }));
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(1));
+
+        for (let waiting = 0; waiting < 10; waiting += 1) {
+            mocks.openURLImportModal.mockResolvedValueOnce([items[0]]);
+            importURLForCurrentFolder();
+            await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledTimes(waiting + 2));
+            await vi.waitFor(() => expect(get(uploadActivities)).toHaveLength(waiting + 2));
+        }
+
+        expect(get(uploadActivities)).toHaveLength(11);
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledOnce();
+
+        mocks.openURLImportModal.mockResolvedValueOnce([items[0]]);
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledTimes(12));
+        await vi.waitFor(() => expect(renderedNotices()).toContainEqual(expect.objectContaining({
+            level: 'warning',
+            title: 'Upload queue is full',
+            body: 'Finish or remove a waiting batch before adding another.',
+        })));
+
+        // Overflow rejection leaves no Activity row and does not start a
+        // second backend call while the running batch occupies the worker.
+        expect(get(uploadActivities)).toHaveLength(11);
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledOnce();
+
+        finishFirst({ result: { ok: true }, files: [], failures: [] });
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(11));
+        await vi.waitFor(() => expect(get(uploadActivities).every(({ status }) => status === 'done')).toBe(true));
+        expect(get(uploadActivities)).toHaveLength(11);
+    });
+
+    it('skips a queued URL canceled while the previous URL is running', async () => {
+        let finishFirst = (_result: unknown) => {};
+        mocks.openURLImportModal.mockResolvedValueOnce(items);
+        app.ImportURLToDriveFS.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }));
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(1));
+        handlers.get('url_import_progress')?.(12, 100);
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const [batch] = get(uploadActivities);
+
+        const { cancelActivityFile } = await import('./transfers');
+        cancelActivityFile(batch.id, batch.files[1]);
+        expect(get(uploadActivities)[0].files.map((file) => file.status)).toEqual(['active', 'canceled']);
+        expect(app.CancelUpload).not.toHaveBeenCalled();
+
+        finishFirst({ result: { ok: true }, files: [], failures: [] });
+        await vi.waitFor(() => expect(get(uploadActivities)[0].status).toBe('done'));
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledOnce();
+        expect(get(uploadActivities)[0].files.map((file) => file.status)).toEqual(['done', 'canceled']);
+    });
+
+    it('cancels only the active URL download and proceeds with the next URL', async () => {
+        let finishFirst = (_result: unknown) => {};
+        mocks.openURLImportModal.mockResolvedValueOnce(items);
+        app.ImportURLToDriveFS.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }));
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(1));
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const { cancelActivityFile } = await import('./transfers');
+        const [batch] = get(uploadActivities);
+
+        cancelActivityFile(batch.id, batch.files[0]);
+        await vi.waitFor(() => expect(app.CancelUpload).toHaveBeenCalledOnce());
+        finishFirst({
+            result: { ok: false, error: { code: 'canceled', message: 'Canceled' } },
+            files: [],
+            failures: [canceledBeforeSend],
+        });
+        await vi.waitFor(() => expect(get(uploadActivities)[0].status).toBe('done'));
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(2);
+        expect(get(uploadActivities)[0].files.map((file) => file.status)).toEqual(['canceled', 'done']);
+    });
+
+    it('honors a canceled upload failure even when the operation envelope is OK', async () => {
+        let finishFirst = (_result: unknown) => {};
+        mocks.openURLImportModal.mockResolvedValueOnce(items);
+        app.ImportURLToDriveFS.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }));
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(1));
+        handlers.get('url_import_progress')?.(12, 100);
+        handlers.get('upload_start')?.(0, 'one.mp4', 400, '');
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const { cancelActivityFile } = await import('./transfers');
+        const [batch] = get(uploadActivities);
+
+        cancelActivityFile(batch.id, batch.files[0]);
+        await vi.waitFor(() => expect(app.CancelUpload).toHaveBeenCalledOnce());
+        finishFirst({ result: { ok: true }, files: [], failures: [canceledDuringSend] });
+
+        await vi.waitFor(() => expect(get(uploadActivities)[0].status).toBe('done'));
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(2);
+        expect(get(uploadActivities)[0].files.map((file) => file.status)).toEqual(['canceled', 'done']);
+    });
+
+
+    it('keeps direction-wide cancellation stopping the remaining URLs', async () => {
+        let finishFirst = (_result: unknown) => {};
+        mocks.openURLImportModal.mockResolvedValueOnce(items);
+        app.ImportURLToDriveFS.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }));
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(1));
+        handlers.get('url_import_progress')?.(12, 100);
+        state.cancelingUpload = true;
+        void app.CancelUpload();
+        finishFirst({
+            result: { ok: false, error: { code: 'canceled', message: 'Canceled' } },
+            files: [],
+            failures: [canceledBeforeSend],
+        });
+
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        await vi.waitFor(() => expect(get(uploadActivities)[0].status).toBe('canceled'));
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledOnce();
+        expect(app.CancelUpload).toHaveBeenCalledOnce();
+        expect(get(uploadActivities)[0].files.map((file) => file.status)).toEqual(['canceled', 'canceled']);
+    });
+
+    it('cancels a URL run on dashboard teardown and holds new uploads until it settles', async () => {
+        state.currentFolderId = '';
+        let finishFirst = (_result: unknown) => {};
+        mocks.openURLImportModal.mockResolvedValueOnce(items).mockResolvedValueOnce([items[1]]);
+        app.BeginURLImportBatch.mockResolvedValueOnce('first-url-batch').mockResolvedValueOnce('second-url-batch');
+        app.ImportURLToDriveFS.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }))
+            .mockResolvedValue({ result: { ok: true }, files: [], failures: [] });
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(1));
+
+        deactivateTransfers();
+        await vi.waitFor(() => expect(app.CancelUpload).toHaveBeenCalledOnce());
+        deactivateTransfers = activateTransferSurfaces();
+
+        const { tryWithTransferFlow } = await import('./transfers');
+        const recovery = vi.fn(async () => {});
+        await expect(tryWithTransferFlow(recovery)).resolves.toBe(false);
+        expect(recovery).not.toHaveBeenCalled();
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledTimes(2));
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(1);
+
+        finishFirst({
+            result: { ok: false, error: { code: 'canceled', message: 'Canceled' } },
+            files: [],
+            failures: [canceledBeforeSend],
+        });
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(2));
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        await vi.waitFor(() => expect(get(uploadActivities)[0]?.status).toBe('done'));
+        expect(app.BeginURLImportBatch).toHaveBeenCalledTimes(2);
+        expect(app.EndURLImportBatch).toHaveBeenCalledTimes(2);
+        expect(app.ImportURLToDriveFS).toHaveBeenNthCalledWith(2, items[1].url, '', false, 1, 'second-url-batch');
+        expect(app.BeginURLImportBatch).toHaveBeenCalledTimes(2);
+        expect(app.EndURLImportBatch).toHaveBeenCalledTimes(2);
+        expect(app.EndURLImportBatch.mock.invocationCallOrder[0]).toBeLessThan(app.BeginURLImportBatch.mock.invocationCallOrder[1]);
+        expect(mocks.markTransferDone).toHaveBeenCalledWith(expect.objectContaining({ direction: 'up', status: 'canceled' }));
+    });
+
+    it('continues after one URL fails and renders the partial-result counts', async () => {
+        mocks.openURLImportModal.mockResolvedValueOnce(items);
+        app.ImportURLToDriveFS
+            .mockResolvedValueOnce({
+                result: { ok: false, error: { code: 'not_found', message: 'The direct file was not found.' } },
+                files: [],
+                failures: [{ index: 0, name: 'one.mp4', message: 'The direct file was not found.', code: 'not_sent', retryable: true }],
+            })
+            .mockResolvedValueOnce({ result: { ok: true }, files: [], failures: [] });
+
+        importURLForCurrentFolder();
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(2));
+        await vi.waitFor(() => expect(get(uploadActivities)[0].status).toBe('failed'));
+
+        expect(get(uploadActivities)[0].files.map((file) => file.status)).toEqual(['failed', 'done']);
+        expect(renderedNotices()).toContainEqual(expect.objectContaining({
+            level: 'error',
+            body: '1 of 2 URLs could not be imported.',
+        }));
+    });
+
+    it('maps upload progress ID zero to the current URL, not the first Activity file', async () => {
+        let finishSecond = (_result: unknown) => {};
+        mocks.openURLImportModal.mockResolvedValueOnce(items);
+        app.ImportURLToDriveFS.mockResolvedValueOnce({ result: { ok: true }, files: [], failures: [] })
+            .mockImplementationOnce(() => new Promise((resolve) => { finishSecond = resolve; }));
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(2));
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        handlers.get('upload_start')?.(0, 'two.mp4', 400, '');
+        handlers.get('upload_progress')?.(0, 45);
+
+        const [batch] = get(uploadActivities);
+        expect(batch.files[0]).toMatchObject({ status: 'done', name: 'one.mp4', progress: 100 });
+        expect(batch.files[1]).toMatchObject({ status: 'active', name: 'two.mp4', size: 400, progress: 72.5 });
+        expect(mocks.pushTransferStart).not.toHaveBeenCalledWith(expect.objectContaining({ id: 0, direction: 'up' }));
+
+        finishSecond({ result: { ok: true }, files: [], failures: [] });
+        await vi.waitFor(() => expect(get(uploadActivities)[0].status).toBe('done'));
+    });
+
+    it('reports file counts instead of item counts masquerading as bytes after an immediate failure', async () => {
+        let finishSecond = (_result: unknown) => {};
+        mocks.openURLImportModal.mockResolvedValueOnce(items);
+        app.ImportURLToDriveFS
+            .mockResolvedValueOnce({
+                result: { ok: false, error: { code: 'not_found', message: 'Not found' } },
+                files: [],
+                failures: [{ index: 0, name: 'one.mp4', message: 'Not found', code: 'not_sent', retryable: true }],
+            })
+            .mockImplementationOnce(() => new Promise((resolve) => { finishSecond = resolve; }));
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(2));
+
+        const progressCalls = mocks.updateTransferProgress.mock.calls.map(([value]) => value as Record<string, unknown>);
+        const firstSettled = progressCalls.filter((value) => value.itemsDone === 1 && value.itemsTotal === 2).pop();
+        expect(firstSettled).toMatchObject({ progress: 50, bytes: 0, itemsDone: 1, itemsTotal: 2 });
+        expect(firstSettled).not.toHaveProperty('total');
+
+        const { transferDetail } = await import('../ui/notifications/transfer-view');
+        const detail = transferDetail({
+            kind: 'transfer',
+            id: String(firstSettled?.id ?? 'xfer:up:test'),
+            direction: 'up',
+            name: '2 URL imports',
+            progress: 50,
+            total: 0,
+            bytes: 0,
+            speed: 0,
+            status: 'active',
+            startedAt: 1,
+            finishedAt: 0,
+            itemsDone: 1,
+            itemsTotal: 2,
+        });
+        expect(detail).toContain('1 of 2 files');
+        expect(detail).not.toMatch(/\d+ B of \d+ B/);
+        finishSecond({ result: { ok: true }, files: [], failures: [] });
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        await vi.waitFor(() => expect(get(uploadActivities)[0].files[1]?.status).toBe('done'));
+        const [activity] = get(uploadActivities);
+        expect(activity.status).toBe('failed');
+        expect(activity.files.map((file) => file.status)).toEqual(['failed', 'done']);
+        const finalProgress = mocks.updateTransferProgress.mock.calls
+            .map(([value]) => value as Record<string, unknown>)
+            .filter((value) => value.itemsDone === 2 && value.itemsTotal === 2)
+            .pop();
+        expect(finalProgress).toMatchObject({ progress: 100, itemsDone: 2, itemsTotal: 2 });
+    });
+
+    it('keeps URL batch byte totals cumulative and advances aggregate progress during Telegram upload', async () => {
+        let finishSecond = (_result: unknown) => {};
+        mocks.openURLImportModal.mockResolvedValueOnce(items);
+        app.ImportURLToDriveFS
+            .mockImplementationOnce(async () => {
+                handlers.get('url_import_progress')?.(100, 100);
+                handlers.get('upload_start')?.(0, 'one.mp4', 100, '');
+                handlers.get('upload_progress')?.(0, 100);
+                return { result: { ok: true }, files: [], failures: [] };
+            })
+            .mockImplementationOnce(() => new Promise((resolve) => { finishSecond = resolve; }));
+
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(2));
+        handlers.get('url_import_progress')?.(200, 500);
+        handlers.get('url_import_progress')?.(500, 500);
+        const afterAcquisition = mocks.updateTransferProgress.mock.calls
+            .map(([value]) => value as Record<string, unknown>)
+            .filter((value) => value.itemsDone === 1 && value.itemsTotal === 2)
+            .pop();
+        handlers.get('upload_start')?.(0, 'two.mp4', 500, '');
+        handlers.get('upload_progress')?.(0, 45);
+
+        const afterUpload = mocks.updateTransferProgress.mock.calls
+            .map(([value]) => value as Record<string, unknown>)
+            .filter((value) => value.itemsDone === 1 && value.itemsTotal === 2)
+            .pop();
+        expect(afterAcquisition).toMatchObject({ bytes: 600, itemsDone: 1, itemsTotal: 2 });
+        expect(afterUpload).toMatchObject({ bytes: 600, itemsDone: 1, itemsTotal: 2, progress: 86.25 });
+        expect(afterUpload?.progress as number).toBeGreaterThan(afterAcquisition?.progress as number);
+        expect(afterUpload).not.toHaveProperty('total');
+
+        finishSecond({ result: { ok: true }, files: [], failures: [] });
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        await vi.waitFor(() => expect(get(uploadActivities)[0].status).toBe('done'));
+    });
+});
+
+
+
+describe('review before importing dropped browser files', () => {
+    it('stages a dropped File for review and removes the stage when the user cancels', async () => {
+        window.localStorage.removeItem('tdrive.dropped-paste-mode.v1');
+        const file = new File(['photo'], 'browser-photo.png', { type: 'image/png' });
+        const stage = { id: 'review-file-1', token: 'review-file-stage-1', name: file.name, size: file.size };
+        mocks.stageBrowserFileForReview.mockResolvedValueOnce(stage);
+        mocks.openURLImportModal.mockResolvedValueOnce(null);
+
+        importBrowserFilesForCurrentFolder([file]);
+
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+        expect(mocks.stageBrowserFileForReview).toHaveBeenCalledOnce();
+        expect(mocks.stageBrowserFileForReview).toHaveBeenCalledWith(file, expect.anything());
+        expect(mocks.importBrowserFile).not.toHaveBeenCalled();
+        expect(mocks.importBrowserDataURI).not.toHaveBeenCalled();
+
+        await vi.waitFor(() => expect(mocks.discardBrowserFileReviewStage).toHaveBeenCalledWith(stage));
+        expect(app.ImportBrowserFileToDriveFS).not.toHaveBeenCalled();
+        expect(app.ImportURLToDriveFS).not.toHaveBeenCalled();
+    });
+
+
+    it('starts acquiring a dropped File only after the review modal confirms it', async () => {
+        window.localStorage.removeItem('tdrive.dropped-paste-mode.v1');
+        const file = new File(['photo'], 'confirmed-photo.png', { type: 'image/png' });
+        const stage = { id: 'review-file-confirmed', token: 'review-file-confirmed-token', name: file.name, size: file.size };
+        let confirmReview: (items: unknown[]) => void = () => {};
+        mocks.stageBrowserFileForReview.mockResolvedValueOnce(stage);
+        mocks.takeBrowserFileReviewStage.mockReturnValueOnce({ kind: 'file', file });
+        mocks.openURLImportModal.mockImplementationOnce(() => new Promise((resolve) => {
+            confirmReview = resolve;
+        }));
+
+        importBrowserFilesForCurrentFolder([file]);
+
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+        expect(mocks.importBrowserFile).not.toHaveBeenCalled();
+        confirmReview([stage]);
+
+        await vi.waitFor(() => expect(mocks.importBrowserFile).toHaveBeenCalledOnce());
+        expect(mocks.importBrowserFile).toHaveBeenCalledWith(
+            file, '', false, 1, 'test-url-batch-id', expect.any(Function),
+        );
+    });
+
+    it('stages a pasted image data URL for review and removes it when the user cancels', async () => {
+        window.localStorage.removeItem('tdrive.dropped-paste-mode.v1');
+        const dataURI = 'data:image/png;base64,SGVsbG8=';
+        const stage = { id: 'review-data-1', token: 'review-data-stage-1', name: 'Dropped image', size: 5 };
+        mocks.inspectBrowserDataURI.mockReturnValueOnce({ name: stage.name, size: stage.size });
+        mocks.stageBrowserDataURIForReview.mockResolvedValueOnce(stage);
+        mocks.openURLImportModal.mockResolvedValueOnce(null);
+
+        importDataURLForCurrentFolder(dataURI);
+
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+        expect(mocks.stageBrowserDataURIForReview).toHaveBeenCalledWith(dataURI, expect.anything());
+        expect(mocks.importBrowserDataURI).not.toHaveBeenCalled();
+        await vi.waitFor(() => expect(mocks.discardBrowserFileReviewStage).toHaveBeenCalledWith(stage));
+    });
+
+
+    it('keeps pasted URL lists in review mode even when dropped files are set to import immediately', async () => {
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
+        mocks.openURLImportModal.mockResolvedValueOnce(null);
+
+        importURLsForCurrentFolder(['https://cdn.test/pasted-list.mp4']);
+
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+        expect(app.ImportURLToDriveFS).not.toHaveBeenCalled();
+    });
+
+    it('includes a URL appended while the independent preflight session is being created', async () => {
+        let finishPreflight: ((value: string) => void) | undefined;
+        app.BeginURLImportPreflight.mockImplementationOnce(() => new Promise<string>((resolve) => {
+            finishPreflight = resolve;
+        }));
+        mocks.openURLImportModal.mockResolvedValueOnce(null);
+
+        importURLsForCurrentFolder(['https://cdn.test/first-before-open.mp4']);
+        await vi.waitFor(() => expect(app.BeginURLImportPreflight).toHaveBeenCalledOnce());
+
+        importURLsForCurrentFolder(['https://cdn.test/second-before-open.mp4']);
+        expect(mocks.appendURLImportReviewItems).toHaveBeenCalledOnce();
+        if (!finishPreflight) throw new Error('Preflight session creation did not start');
+        finishPreflight('delayed-preflight-session');
+
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+        expect(mocks.openURLImportModal).toHaveBeenCalledWith(
+            expect.objectContaining({
+                preflightID: 'delayed-preflight-session',
+                expectedChannelID: 1,
+            }),
+            expect.arrayContaining([
+                expect.objectContaining({ url: 'https://cdn.test/first-before-open.mp4' }),
+                expect.objectContaining({ url: 'https://cdn.test/second-before-open.mp4' }),
+            ]),
+        );
+        await vi.waitFor(() => expect(app.EndURLImportPreflight).toHaveBeenCalledWith('delayed-preflight-session'));
+    });
+
+    it('appends a second pasted URL list to the open review instead of opening another modal', async () => {
+        let finishReview: (items: unknown[]) => void = () => {};
+        mocks.openURLImportModal.mockImplementationOnce(() => new Promise((resolve) => {
+            finishReview = resolve;
+        }));
+
+        importURLsForCurrentFolder(['https://cdn.test/first-list.mp4']);
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+
+        importURLsForCurrentFolder(['https://cdn.test/second-list.mp4']);
+
+        await vi.waitFor(() => expect(mocks.appendURLImportReviewItems).toHaveBeenCalledOnce());
+        expect(mocks.openURLImportModal).toHaveBeenCalledOnce();
+        expect(app.ImportURLToDriveFS).not.toHaveBeenCalled();
+
+        finishReview([]);
+    });
+
+    it('reuses a slot freed by removing a row from the open review', async () => {
+        const { urlImportModal } = await import('../ui/modals/url-import-modal-store');
+        let finishReview: (items: unknown[] | null) => void = () => {};
+        mocks.openURLImportModal.mockImplementationOnce((
+            payload: { destination: string; personal: boolean; preflightID: string; expectedChannelID: number },
+            initialItems: URLImportReviewItem[],
+        ) => {
+            urlImportModal.open({ ...payload, items: initialItems });
+            return new Promise((resolve) => { finishReview = resolve; });
+        });
+        const firstURLs = Array.from({ length: 20 }, (_, index) => `https://cdn.test/first-${index}.mp4`);
+
+        try {
+            importURLsForCurrentFolder(firstURLs);
+            await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+            const view = get(urlImportModal.state);
+            if (!view.payload?.items) throw new Error('Review payload did not retain the initial URL list');
+            urlImportModal.setPayload({ ...view.payload, items: view.payload.items.slice(1) });
+
+            importURLsForCurrentFolder(['https://cdn.test/replacement.mp4']);
+            await vi.waitFor(() => expect(mocks.appendURLImportReviewItems).toHaveBeenCalledOnce());
+            expect(mocks.appendURLImportReviewItems).toHaveBeenCalledWith([
+                expect.objectContaining({ url: 'https://cdn.test/replacement.mp4' }),
+            ]);
+            expect(mocks.openURLImportModal).toHaveBeenCalledOnce();
+            expect(app.ImportURLToDriveFS).not.toHaveBeenCalled();
+        } finally {
+            finishReview([]);
+            urlImportModal.close();
+            await Promise.resolve();
+        }
+    });
+
+    it('does not acquire a URL removed from the review selection before confirmation', async () => {
+        const urls = ['https://cdn.test/keep.mp4', 'https://cdn.test/remove.mp4'];
+        const selected = [{
+            id: 'url-1', url: urls[0], displayName: 'keep.mp4',
+        }];
+        mocks.openURLImportModal.mockResolvedValueOnce(selected);
+
+        importURLsForCurrentFolder(urls);
+
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledOnce());
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledWith(urls[0], '', false, 1, 'test-url-batch-id');
+        expect(app.ImportURLToDriveFS).not.toHaveBeenCalledWith(urls[1], '', false, 1, 'test-url-batch-id');
+    });
+
+    it('never acquires a staged File removed from a mixed review selection', async () => {
+        let finishReview: (items: URLImportReviewItem[] | null) => void = () => {};
+        let retainedURL: URLImportReviewItem | undefined;
+        mocks.openURLImportModal.mockImplementationOnce((
+            _payload: { destination: string; personal: boolean },
+            initialItems: URLImportReviewItem[],
+        ) => {
+            retainedURL = initialItems[0];
+            return new Promise((resolve) => { finishReview = resolve; });
+        });
+
+        const file = new File(['removed photo'], 'removed-from-review.png', { type: 'image/png' });
+        const stage = {
+            id: 'review-file-removed',
+            token: 'review-file-removed-token',
+            name: file.name,
+            size: file.size,
+            sourceKind: 'file' as const,
+        };
+        mocks.stageBrowserFileForReview.mockResolvedValueOnce(stage);
+
+        importURLsForCurrentFolder(['https://cdn.test/keep.mp4']);
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+        importBrowserFilesForCurrentFolder([file]);
+        await vi.waitFor(() => expect(mocks.appendURLImportReviewItems).toHaveBeenCalledOnce());
+        expect(mocks.openURLImportModal).toHaveBeenCalledOnce();
+
+        if (!retainedURL) throw new Error('Initial URL was not added to the mixed review');
+        finishReview([retainedURL]);
+
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledOnce());
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledWith('https://cdn.test/keep.mp4', '', false, 1, 'test-url-batch-id');
+        expect(mocks.discardBrowserFileReviewStage).toHaveBeenCalledWith(stage);
+        expect(mocks.takeBrowserFileReviewStage).not.toHaveBeenCalled();
+        expect(mocks.importBrowserFile).not.toHaveBeenCalled();
+        expect(app.ImportBrowserFileToDriveFS).not.toHaveBeenCalled();
+    });
+
+    it('confirms one mixed URL, File, and data-URI review with only selected sources acquired', async () => {
+        let finishReview: (items: URLImportReviewItem[] | null) => void = () => {};
+        let retainedURL: URLImportReviewItem | undefined;
+        mocks.openURLImportModal.mockImplementationOnce((
+            _payload: { destination: string; personal: boolean },
+            initialItems: URLImportReviewItem[],
+        ) => {
+            retainedURL = initialItems[0];
+            return new Promise((resolve) => { finishReview = resolve; });
+        });
+
+        const file = new File(['removed photo'], 'remove-this.png', { type: 'image/png' });
+        const fileStage = {
+            id: 'mixed-file-stage',
+            token: 'mixed-file-token',
+            name: file.name,
+            size: file.size,
+            sourceKind: 'file' as const,
+        };
+        const dataURI = 'data:image/png;base64,SGVsbG8=';
+        const dataStage = {
+            id: 'mixed-data-stage',
+            token: 'mixed-data-token',
+            name: 'Dropped image',
+            size: 5,
+            sourceKind: 'data-uri' as const,
+        };
+        mocks.stageBrowserFileForReview.mockResolvedValueOnce(fileStage);
+        mocks.stageBrowserDataURIForReview.mockResolvedValueOnce(dataStage);
+        mocks.takeBrowserFileReviewStage.mockReturnValueOnce({ kind: 'data-uri', dataURI });
+
+        importURLsForCurrentFolder(['https://cdn.test/keep.mp4']);
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+
+        importBrowserFilesForCurrentFolder([file]);
+        await vi.waitFor(() => expect(mocks.appendURLImportReviewItems).toHaveBeenCalledTimes(1));
+        importDataURLForCurrentFolder(dataURI);
+        await vi.waitFor(() => expect(mocks.appendURLImportReviewItems).toHaveBeenCalledTimes(2));
+
+        const appendedFile = mocks.appendURLImportReviewItems.mock.calls[0]?.[0]?.[0] as URLImportReviewItem | undefined;
+        const appendedData = mocks.appendURLImportReviewItems.mock.calls[1]?.[0]?.[0] as URLImportReviewItem | undefined;
+        expect(appendedFile).toMatchObject({ sourceKind: 'file', stage: fileStage });
+        expect(appendedData).toMatchObject({ sourceKind: 'data-uri', stage: dataStage });
+        expect(mocks.openURLImportModal).toHaveBeenCalledOnce();
+
+        if (!retainedURL || !appendedData) throw new Error('Mixed review did not retain its selected items');
+        finishReview([retainedURL, appendedData]);
+
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(mocks.importBrowserDataURI).toHaveBeenCalledOnce());
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledWith(
+            'https://cdn.test/keep.mp4', '', false, 1, 'test-url-batch-id',
+        );
+        expect(mocks.importBrowserDataURI).toHaveBeenCalledWith(
+            dataURI, '', false, 1, 'test-url-batch-id', expect.any(Function),
+        );
+        expect(mocks.discardBrowserFileReviewStage).toHaveBeenCalledWith(fileStage);
+        expect(mocks.takeBrowserFileReviewStage).toHaveBeenCalledOnce();
+        expect(mocks.takeBrowserFileReviewStage).toHaveBeenCalledWith(dataStage);
+        expect(mocks.importBrowserFile).not.toHaveBeenCalled();
+    });
+
+    it('appends a second dropped File to the open review instead of opening another modal', async () => {
+        let finishReview: (items: unknown[]) => void = () => {};
+        mocks.openURLImportModal.mockImplementationOnce(() => new Promise((resolve) => {
+            finishReview = resolve;
+        }));
+        const file = new File(['photo'], 'second-drop.png', { type: 'image/png' });
+        const stage = { id: 'review-file-2', token: 'review-file-stage-2', name: file.name, size: file.size };
+        mocks.stageBrowserFileForReview.mockResolvedValueOnce(stage);
+
+        importURLsForCurrentFolder(['https://cdn.test/first.mp4']);
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+
+        importBrowserFilesForCurrentFolder([file]);
+
+        await vi.waitFor(() => expect(mocks.appendURLImportReviewItems).toHaveBeenCalledOnce());
+        expect(mocks.stageBrowserFileForReview).toHaveBeenCalledWith(file, expect.anything());
+        expect(mocks.openURLImportModal).toHaveBeenCalledOnce();
+        expect(app.ImportURLToDriveFS).not.toHaveBeenCalled();
+        expect(mocks.importBrowserFile).not.toHaveBeenCalled();
+
+        finishReview([]);
+    });
+
+
+
+    it('keeps the existing immediate data-URI import path when that Settings mode is selected', async () => {
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
+        const dataURI = 'data:image/png;base64,SGVsbG8=';
+        mocks.inspectBrowserDataURI.mockReturnValueOnce({ name: 'Dropped image', size: 5 });
+
+        importDataURLForCurrentFolder(dataURI);
+
+        await vi.waitFor(() => expect(mocks.importBrowserDataURI).toHaveBeenCalledOnce());
+        expect(mocks.openURLImportModal).not.toHaveBeenCalled();
+        expect(mocks.stageBrowserDataURIForReview).not.toHaveBeenCalled();
+    });
+
+    it('keeps the existing immediate File import path when that Settings mode is selected', async () => {
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
+        const file = new File(['photo'], 'immediate-photo.png', { type: 'image/png' });
+
+        importBrowserFilesForCurrentFolder([file]);
+
+        await vi.waitFor(() => expect(mocks.importBrowserFile).toHaveBeenCalledOnce());
+        expect(mocks.openURLImportModal).not.toHaveBeenCalled();
+        expect(mocks.stageBrowserFileForReview).not.toHaveBeenCalled();
+    });
+
+});
+
+describe('browser drop and paste imports', () => {
+    it('opens URL-list drops in the review modal before starting any acquisition', async () => {
+        const urls = ['https://cdn.test/lecture.mp4', 'https://cdn.test/slides.pdf'];
+        mocks.openURLImportModal.mockResolvedValueOnce(null);
+
+        importURLsForCurrentFolder(urls);
+
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+        expect(mocks.openURLImportModal).toHaveBeenCalledWith(
+            expect.objectContaining({
+                preflightID: 'test-url-preflight-id',
+                expectedChannelID: 1,
+            }),
+            expect.arrayContaining([
+                expect.objectContaining({ url: urls[0] }),
+                expect.objectContaining({ url: urls[1] }),
+            ]),
+        );
+        await vi.waitFor(() => expect(app.EndURLImportPreflight).toHaveBeenCalledWith('test-url-preflight-id'));
+        expect(app.BeginURLImportPreflight).toHaveBeenCalledOnce();
+        expect(app.EndURLImportPreflight).toHaveBeenCalledOnce();
+        expect(app.ImportURLToDriveFS).not.toHaveBeenCalled();
+        expect(app.BeginURLImportBatch).not.toHaveBeenCalled();
+    });
+
+    it('uploads dropped File bytes through the shared upload queue and Activity row', async () => {
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
+        const file = new File(['photo'], 'browser-photo.png', { type: 'image/png' });
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const before = get(uploadActivities).length;
+
+        importBrowserFilesForCurrentFolder([file]);
+
+        await vi.waitFor(() => expect(mocks.importBrowserFile).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(get(uploadActivities)[before]?.status).toBe('done'));
+
+        expect(mocks.importBrowserFile).toHaveBeenCalledWith(
+            file, '', false, 1, 'test-url-batch-id', expect.any(Function),
+        );
+        expect(app.BeginURLImportBatch).toHaveBeenCalledOnce();
+        expect(app.EndURLImportBatch).toHaveBeenCalledOnce();
+        expect(get(uploadActivities)[before]?.files[0]).toMatchObject({
+            name: 'browser-photo.png', size: 5, status: 'done', progress: 100,
+        });
+    });
+
+    it('queues two browser drops captured close together without losing the second batch', async () => {
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
+        const first = new File(['first'], 'first.png', { type: 'image/png' });
+        const second = new File(['second'], 'second.png', { type: 'image/png' });
+
+        const enqueueFirst = captureBrowserFileImport([first]);
+        const enqueueSecond = captureBrowserFileImport([second]);
+        enqueueFirst();
+        enqueueSecond();
+
+        await vi.waitFor(() => expect(mocks.importBrowserFile).toHaveBeenCalledTimes(2));
+        expect(mocks.importBrowserFile).toHaveBeenNthCalledWith(
+            1, first, '', false, 1, 'test-url-batch-id', expect.any(Function),
+        );
+        expect(mocks.importBrowserFile).toHaveBeenNthCalledWith(
+            2, second, '', false, 1, 'test-url-batch-id', expect.any(Function),
+        );
+        expect(app.BeginURLImportBatch).toHaveBeenCalledTimes(2);
+        expect(app.EndURLImportBatch).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not redirect a delayed browser drop after the selected folder changes', () => {
+        state.currentFolderId = 'folder-before-drop';
+        const enqueueDrop = captureBrowserFileImport([
+            new File(['photo'], 'photo.png', { type: 'image/png' }),
+        ]);
+
+        state.currentFolderId = 'folder-after-drop';
+        enqueueDrop();
+
+        expect(mocks.importBrowserFile).not.toHaveBeenCalled();
+        expect(app.BeginURLImportBatch).not.toHaveBeenCalled();
+        expect(renderedNotices()).toContainEqual(expect.objectContaining({
+            level: 'warning',
+            title: 'Browser item cannot be imported',
+            body: 'The drop destination changed before the file could be imported. Drop it again in the intended folder.',
+        }));
+    });
+
+    it('uses the bounded browser staging path for a valid pasted image data URL', async () => {
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
+        mocks.inspectBrowserDataURI.mockReturnValueOnce({ name: 'clipboard-image.png', size: 5 });
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const before = get(uploadActivities).length;
+
+        importDataURLForCurrentFolder('data:image/png;base64,SGVsbG8=');
+
+        await vi.waitFor(() => expect(mocks.importBrowserDataURI).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(get(uploadActivities)[before]?.status).toBe('done'));
+        expect(mocks.importBrowserDataURI).toHaveBeenCalledWith(
+            'data:image/png;base64,SGVsbG8=', '', false, 1, 'test-url-batch-id', expect.any(Function),
+        );
+        expect(get(uploadActivities)[before]?.files[0]).toMatchObject({
+            name: 'Dropped image.png', size: 5, status: 'done',
+        });
+    });
+
+    it('rejects unsupported pasted data before creating an Activity row', async () => {
+        mocks.inspectBrowserDataURI.mockImplementationOnce(() => { throw new Error('Only image and video data can be imported.'); });
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const before = get(uploadActivities).length;
+
+        importDataURLForCurrentFolder('data:text/html;base64,SGVsbG8=');
+
+        expect(renderedNotices()).toContainEqual(expect.objectContaining({
+            level: 'warning', title: 'Browser item cannot be imported',
+        }));
+        expect(get(uploadActivities)).toHaveLength(before);
+        expect(mocks.importBrowserDataURI).not.toHaveBeenCalled();
+    });
+
+    it('skips empty and over-limit browser drops without starting an upload batch', () => {
+        const emptyFiles = Array.from({ length: 21 }, (_, index) => new File([], `empty-${index}.png`, { type: 'image/png' }));
+        const oversized = { name: 'large.bin', size: 2_000_000_001 } as File;
+
+        importBrowserFilesForCurrentFolder([...emptyFiles, oversized]);
+
+        expect(renderedNotices()).toContainEqual(expect.objectContaining({
+            level: 'warning', title: 'Some dropped items were skipped',
+        }));
+        expect(app.BeginURLImportBatch).not.toHaveBeenCalled();
+        expect(mocks.importBrowserFile).not.toHaveBeenCalled();
+    });
+
+    it('reports a staging failure as a failed browser import and still releases its batch', async () => {
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
+        const file = new File(['photo'], 'disk-full.png', { type: 'image/png' });
+        mocks.importBrowserFile.mockRejectedValueOnce(new mocks.BrowserFileImportError('staging', 'disk full'));
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const before = get(uploadActivities).length;
+
+        importBrowserFilesForCurrentFolder([file]);
+
+        await vi.waitFor(() => expect(mocks.importBrowserFile).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(get(uploadActivities)[before]?.status).toBe('failed'));
+        expect(app.EndURLImportBatch).toHaveBeenCalledOnce();
+        expect(renderedNotices()).toContainEqual(expect.objectContaining({
+            level: 'error', title: 'Some browser imports failed',
+        }));
     });
 });

@@ -70,5 +70,6 @@ export type {
     TDriveFile,
     ThumbnailCopyResult,
     TrashEntry,
+    URLImportRequest,
     UploadResult
 } from "./models.js";

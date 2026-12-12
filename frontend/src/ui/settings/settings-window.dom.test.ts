@@ -303,6 +303,64 @@ describe('SettingsWindow', () => {
         expect(onEncryptionSettings).not.toHaveBeenCalled();
     });
 
+
+    it('defaults dropped and pasted files to review and persists Import immediately across remounts', async () => {
+        const key = 'tdrive.dropped-paste-mode.v1';
+        window.localStorage.removeItem(key);
+        setup();
+        openSettings('account');
+        await settle();
+
+        const mode = host?.querySelector<HTMLSelectElement>('#dropped-paste-mode');
+        if (!mode) throw new Error('Dropped and pasted files setting did not render');
+        expect(mode.value).toBe('review');
+        expect([...mode.options].map((option) => option.value)).toEqual(['review', 'immediate']);
+
+        mode.value = 'immediate';
+        mode.dispatchEvent(new Event('change', { bubbles: true }));
+        await settle();
+        expect(window.localStorage.getItem(key)).toBe('immediate');
+
+        if (component) await unmount(component);
+        host?.remove();
+        component = null;
+        host = null;
+
+        setup();
+        openSettings('account');
+        await settle();
+        const restoredHost = document.getElementById('settings-modal');
+        expect(restoredHost?.querySelector<HTMLSelectElement>('#dropped-paste-mode')?.value).toBe('immediate');
+    });
+
+    it('re-hydrates the dropped and pasted mode after a fresh module load', async () => {
+        const storage = new Map<string, string>();
+        vi.stubGlobal('localStorage', {
+            getItem: (key: string) => storage.get(key) ?? null,
+            setItem: (key: string, value: string) => storage.set(key, String(value)),
+            removeItem: (key: string) => storage.delete(key),
+            clear: () => storage.clear(),
+        });
+
+        try {
+            vi.resetModules();
+            const firstLoad = await import('../../modules/drop-import-preferences');
+            expect(get(firstLoad.droppedPasteMode)).toBe('review');
+
+            firstLoad.setDroppedPasteMode('immediate');
+            expect(storage.get('tdrive.dropped-paste-mode.v1')).toBe('immediate');
+
+            // A fresh module instance represents the app restarting in a new renderer.
+            vi.resetModules();
+            const restarted = await import('../../modules/drop-import-preferences');
+            expect(get(restarted.droppedPasteMode)).toBe('immediate');
+            expect(restarted.getDroppedPasteMode()).toBe('immediate');
+        } finally {
+            vi.unstubAllGlobals();
+            vi.resetModules();
+        }
+    });
+
     it('saves the Windows drive letter from the Mount section', async () => {
         setup();
         openSettings('mount');

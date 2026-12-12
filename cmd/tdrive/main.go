@@ -134,6 +134,8 @@ func run(args []string) error {
 		return runMount(args[1:])
 	case "put":
 		return runPut(args[1:])
+	case "import":
+		return runImport(args[1:])
 	case "get":
 		return runGet(args[1:])
 	case "cat":
@@ -160,7 +162,7 @@ func stripCommandTerminator(args []string) []string {
 
 func supportsExplicitDrive(command string) bool {
 	switch command {
-	case "ls", "find", "mkdir", "rm", "mv", "put", "get", "cat", "sync", "rebuild":
+	case "ls", "find", "mkdir", "rm", "mv", "put", "import", "get", "cat", "sync", "rebuild":
 		return true
 	default:
 		return false
@@ -892,6 +894,7 @@ Usage:
   tdrive vault status       Show vault state
   tdrive unlock             Unlock the vault in the daemon
   tdrive put [-e] [--extract] <local> [remote-path]
+  tdrive import [-e] [--extract] [--dest folder] [--preset P] <url>...
   tdrive get <remote> [local]
   tdrive cat <remote>
   tdrive sync [name|id]

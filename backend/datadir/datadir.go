@@ -53,6 +53,7 @@ var cacheTempPrefixes = [...]string{
 	"tdrive-enc-",
 	"tdrive-mountdav-put-",
 	"tdrive-health-",
+	"tdrive-url-import-",
 }
 
 var (
@@ -1543,7 +1544,10 @@ func CleanupCacheTemps() error {
 		return fmt.Errorf("datadir: read cache temp directory: %w", err)
 	}
 	for _, entry := range entries {
-		if entry.IsDir() || !isOwnedCacheTemp(entry.Name()) {
+		// URL import workspaces are the only owned directories; any other
+		// directory with an owned-looking name is never removed recursively.
+		urlImportDir := entry.IsDir() && strings.HasPrefix(entry.Name(), "tdrive-url-import-")
+		if (entry.IsDir() && !urlImportDir) || !isOwnedCacheTemp(entry.Name()) {
 			continue
 		}
 		if err := ValidateCacheVolume(); err != nil {
@@ -1565,8 +1569,16 @@ func CleanupCacheTemps() error {
 		if err := ValidateCacheVolume(); err != nil {
 			return fmt.Errorf("datadir: cache volume became unavailable during cleanup: %w", err)
 		}
-		if err := root.Remove(entry.Name()); err != nil && !os.IsNotExist(err) {
-			slog.Debug("datadir: cache temp left in place", "name", entry.Name(), "error", err)
+		// Both removals stay relative to the pinned cache root, so a volume
+		// swapped after validation cannot redirect them.
+		removeErr := error(nil)
+		if urlImportDir {
+			removeErr = removeAllOnRootWithRetry(root, entry.Name())
+		} else {
+			removeErr = root.Remove(entry.Name())
+		}
+		if removeErr != nil && !os.IsNotExist(removeErr) {
+			slog.Debug("datadir: cache temp left in place", "name", entry.Name(), "error", removeErr)
 		}
 	}
 	return nil

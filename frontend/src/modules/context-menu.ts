@@ -16,6 +16,8 @@ import { canOpenFileViewer, isImageFile, isVideoFile } from './media-types';
 import { openImagePreview } from './image-preview';
 import { appActions } from './app-actions';
 import { openSharedDriveCopy, type SharedCopyFile } from './source-copies';
+import { importSourceFor } from './import-extras';
+import { notify } from './notifications';
 import {
     hideContextMenu,
     showContextMenu,
@@ -135,6 +137,10 @@ export function buildFileContextMenuItems(row: FileListFileRow, { folderGroup = 
     items.push({ label: `${desktopMenuText('moveTo')}…`, icon: 'move', primary: tile, action: () => openMoveModal(fileTarget) });
     const copy = sharedDriveCopyAction([row], tile);
     if (copy) items.push(copy);
+    const sourceURL = importSourceFor(Number(sourceChannelId), fileID);
+    if (sourceURL) {
+        items.push({ label: desktopText('Copy source link'), icon: 'external', action: () => { void copySourceLink(sourceURL); } });
+    }
 
     // Upload/new-folder/refresh belong to the folder background, not to the
     // item's own menu; Delete sits apart behind a quiet separator.
@@ -142,6 +148,15 @@ export function buildFileContextMenuItems(row: FileListFileRow, { folderGroup = 
         items.push({ type: "divider" }, { label: desktopText('Delete'), icon: 'delete', danger: true, shortcut: DELETE_SHORTCUT, action: () => { void moveToTrash({ ...fileTarget, parentId: row.parentId, channelId: Number(sourceChannelId) }); } });
     }
     return items;
+}
+
+async function copySourceLink(url: string): Promise<void> {
+    try {
+        await navigator.clipboard.writeText(url);
+        notify({ level: 'success', title: desktopText('Source link copied') });
+    } catch {
+        notify({ level: 'warning', title: desktopText('Could not copy the link'), body: url });
+    }
 }
 
 function backgroundContextMenuItems(): ContextMenuItem[] {

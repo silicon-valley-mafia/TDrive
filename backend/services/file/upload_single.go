@@ -55,11 +55,18 @@ func (s *Service) uploadSingle(ctx context.Context, uploadID int, filePath strin
 }
 
 func (s *Service) uploadSingleWithObserver(ctx context.Context, uploadID int, filePath string, parentID string, channelID int64, wantEncrypted bool, peer tgclient.InputPeer, observer uploadObserver, resumable bool, expected *ImportRetryFile) (Metadata, projection.Op, string, error) {
+	return s.uploadSingleWithObserverNamed(ctx, uploadID, filePath, "", parentID, channelID, wantEncrypted, peer, observer, resumable, expected)
+}
+
+func (s *Service) uploadSingleWithObserverNamed(ctx context.Context, uploadID int, filePath, displayName, parentID string, channelID int64, wantEncrypted bool, peer tgclient.InputPeer, observer uploadObserver, resumable bool, expected *ImportRetryFile) (Metadata, projection.Op, string, error) {
 	if channelID == 0 {
 		return Metadata{}, projection.Op{}, "", fmt.Errorf("drive channel id not found")
 	}
 
 	filename := filepath.Base(filePath)
+	if displayName != "" {
+		filename = displayName
+	}
 	sourceStarted := time.Now()
 
 	var checked os.FileInfo

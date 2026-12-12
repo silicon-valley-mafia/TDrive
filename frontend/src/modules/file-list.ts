@@ -1261,6 +1261,21 @@ function handleListDblClick(e: MouseEvent) {
     activateRow(element, row);
 }
 
+const INTERNAL_ROW_DRAG_TYPE = 'application/x-tdrive-row-move';
+const INTERNAL_ROW_DRAG_VALUE = '1';
+const INTERNAL_ROW_DRAG_TEXT = 'tdrive-move';
+
+function hasInternalRowDragMarker(event: DragEvent): boolean {
+    const types = event.dataTransfer?.types;
+    return Boolean(types && Array.from(types).some((type) => type.toLowerCase() === INTERNAL_ROW_DRAG_TYPE));
+}
+
+function isInternalRowDrop(event: DragEvent): boolean {
+    if (!hasInternalRowDragMarker(event)) return false;
+    return event.dataTransfer?.getData(INTERNAL_ROW_DRAG_TYPE) === INTERNAL_ROW_DRAG_VALUE
+        && event.dataTransfer?.getData('text/plain') === INTERNAL_ROW_DRAG_TEXT;
+}
+
 function handleListDragStart(e: DragEvent) {
     const handle = (e.target as HTMLElement | null)?.closest?.(".row-name[draggable='true']") as HTMLElement | null;
     const element = handle?.closest(".drive-row") as HTMLElement | null;
@@ -1273,7 +1288,8 @@ function handleListDragStart(e: DragEvent) {
     if (e.dataTransfer) {
         e.dataTransfer.effectAllowed = "move";
         try {
-            e.dataTransfer.setData("text/plain", "tdrive-move");
+            e.dataTransfer.setData('text/plain', INTERNAL_ROW_DRAG_TEXT);
+            e.dataTransfer.setData(INTERNAL_ROW_DRAG_TYPE, INTERNAL_ROW_DRAG_VALUE);
         } catch {}
     }
 
@@ -1297,7 +1313,7 @@ function dropTargetFolder(target: EventTarget | null): { element: HTMLElement; f
 }
 
 function handleListDragOver(e: DragEvent) {
-    if (!state.dragState) return;
+    if (!state.dragState || !hasInternalRowDragMarker(e)) return;
     const over = dropTargetFolder(e.target);
     if (!over) return;
     const allowed = canDropOnFolder(over.folder.id);
@@ -1318,7 +1334,9 @@ function handleListDragLeave(e: DragEvent) {
 }
 
 async function handleListDrop(e: DragEvent) {
-    if (!state.dragState) return;
+    // A stale row selection must not consume an external browser File/URL drop.
+    // Only this app's private MIME marker plus the plain-text sentinel claims a row move.
+    if (!state.dragState || !isInternalRowDrop(e)) return;
     const over = dropTargetFolder(e.target);
     if (!over || !canDropOnFolder(over.folder.id)) return;
     e.preventDefault();

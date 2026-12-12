@@ -32,6 +32,16 @@ func (a *App) Logout(mode string) error {
 	if m != auth.LogoutSoft && m != auth.LogoutFull {
 		return fmt.Errorf("logout: unknown mode %q", mode)
 	}
+
+	// Stop admitting transfers and let every active owner finish its cleanup
+	// before full logout sweeps temporary cache directories or either mode quits.
+	transferCtx, cancelTransfers := context.WithTimeout(context.Background(), transferShutdownTimeout)
+	resumeTransfers, err := a.transfers.stopAndWait(transferCtx)
+	cancelTransfers()
+	if err != nil {
+		return fmt.Errorf("logout: stop active transfers: %w", err)
+	}
+
 	a.closePhotoBackup()
 	var resumeCopies func()
 	if a.drives != nil {
@@ -57,6 +67,7 @@ func (a *App) Logout(mode string) error {
 
 		return nil
 	}); err != nil {
+		resumeTransfers()
 		if resumeCopies != nil {
 			resumeCopies()
 		}

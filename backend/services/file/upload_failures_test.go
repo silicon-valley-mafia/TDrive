@@ -31,6 +31,42 @@ func (c *batchFailureClient) SendFileWithRandomID(ctx context.Context, peer tgcl
 	return tgclient.SendFileResult{}, c.err
 }
 
+func TestUploadWithFailuresNamedKeepsDisplayNameSeparateFromStagingPath(t *testing.T) {
+	svc, db, fakeTG, _ := newTestService(t)
+	stagePath := writeTempNamedFile(t, "payload-random-7f3c", []byte("video"))
+	const displayName = "conference-recording.mp4"
+
+	files, failures, err := svc.UploadWithFailuresNamed(t.Context(), personalChannelID,
+		[]string{stagePath}, []string{""}, []string{displayName}, false)
+	if err != nil || len(files) != 1 || len(failures) != 0 {
+		t.Fatalf("files=%v failures=%v err=%v, want one successful named upload", files, failures, err)
+	}
+	if files[0].Name != displayName {
+		t.Fatalf("projected name = %q, want %q", files[0].Name, displayName)
+	}
+	if !projection.FileExists(db, personalChannelID, int64(files[0].MsgID)) {
+		t.Fatalf("named upload %d missing from projection", files[0].MsgID)
+	}
+	if sent := fakeTG.SentFiles(); len(sent) != 1 {
+		t.Fatalf("sent files = %d, want 1", len(sent))
+	}
+}
+
+func TestUploadWithFailuresNamedReportsTheDisplayNameOnFailure(t *testing.T) {
+	svc, _, fakeTG, _ := newTestService(t)
+	svc.TG = &batchFailureClient{Fake: fakeTG, name: "poster.png", err: tgclient.ErrInjectedTransport}
+	stagePath := writeTempNamedFile(t, "payload-random-93bc", []byte("image"))
+
+	_, failures, err := svc.UploadWithFailuresNamed(t.Context(), personalChannelID,
+		[]string{stagePath}, []string{""}, []string{"poster.png"}, false)
+	if err == nil || len(failures) != 1 {
+		t.Fatalf("failures=%v err=%v, want one named failure", failures, err)
+	}
+	if failure := failures[0]; failure.Name != "poster.png" || failure.Code != "temporary_failure" || !failure.Retryable {
+		t.Fatalf("failure = %+v, want display name, temporary failure and retryable", failure)
+	}
+}
+
 func TestUploadWithFailuresPartialBatch(t *testing.T) {
 	svc, db, fake, _ := newTestService(t)
 	svc.FloodWaitRetry = instantRetryPolicy()

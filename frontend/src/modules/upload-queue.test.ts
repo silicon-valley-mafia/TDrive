@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 import { clearUploadActivities, uploadActivities } from '../ui/notifications/upload-activity-store';
-import { createUploadQueue, removeQueuedUpload } from './upload-queue';
+import { createUploadQueue, removeQueuedUpload, UploadQueueFullError } from './upload-queue';
 
 afterEach(clearUploadActivities);
 const metadata = (id: string, driveId = 1) => ({ id, name: id, driveId, driveTitle: 'Personal', destination: 'Photos', encrypt: false, fileCount: 1,
@@ -73,8 +73,9 @@ describe('interactive upload queue', () => {
     it('bounds waiting batches and leaves accepted selections intact when full', async () => {
         const queue = createUploadQueue({ canRun: () => false });
         for (let index = 0; index < 10; index++) await queue.add({ activity: metadata(`queued-${index}`), run: async () => {} });
-        expect(() => queue.add({ activity: metadata('overflow'), run: async () => {} })).toThrow('10 waiting batches');
+        expect(() => queue.add({ activity: metadata('overflow'), run: async () => {} })).toThrow(UploadQueueFullError);
         expect(get(uploadActivities)).toHaveLength(10);
+        expect(get(uploadActivities).some(({ id }) => id === 'overflow')).toBe(false);
         queue.dispose();
         expect(() => queue.add({ activity: metadata('late'), run: async () => {} })).toThrow('session has ended');
     });
