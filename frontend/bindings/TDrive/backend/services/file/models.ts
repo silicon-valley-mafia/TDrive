@@ -282,8 +282,6 @@ export enum URLImportPreflightState {
      */
     $zero = "",
 
-    URLImportPreflightArchive = "archive",
-
     URLImportPreflightValid = "valid",
     URLImportPreflightUnknownSize = "unknown-size",
     URLImportPreflightInvalid = "invalid",
@@ -303,6 +301,8 @@ export enum URLImportPreflightState {
      * copied inside Telegram instead of downloaded.
      */
     URLImportPreflightTelegram = "telegram",
+
+    URLImportPreflightArchive = "archive",
 
     URLImportPreflightPlatform = "platform",
     URLImportPreflightToolMissing = "tool-missing",
