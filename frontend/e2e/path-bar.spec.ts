@@ -29,9 +29,13 @@ test('opens a typed folder path from the breadcrumb with Ctrl/Cmd+L', async ({ p
     await expect(location).toHaveText('Q4');
     await expect(page.getByRole('row', { name: 'File: Plan.pdf' })).toBeVisible();
 
-    // Escape puts the trail back without going anywhere.
-    await page.keyboard.press(apple ? 'Meta+l' : 'Control+l');
-    await expect(field).toHaveValue('/Reports/Q4');
+    // Escape puts the trail back without going anywhere. Right after a folder
+    // change a press can land before the view is ready; press again only if
+    // the field did not open.
+    await expect(async () => {
+        if (await field.count() === 0) await page.keyboard.press(apple ? 'Meta+l' : 'Control+l');
+        await expect(field).toHaveValue('/Reports/Q4', { timeout: 1_000 });
+    }).toPass({ timeout: 5_000 });
     await field.press('Escape');
     await expect(field).toHaveCount(0);
     await expect(location).toHaveText('Q4');

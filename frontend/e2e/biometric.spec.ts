@@ -317,7 +317,9 @@ test('canceled enrollment saves cleanup guidance that follows the selected deskt
     await expect.poll(() => page.evaluate(() => localStorage.getItem('tdrive.transfers.v1'))).toContain(hindiDetail);
 
     await page.locator('#profile-trigger').click();
-    await page.locator('#profile-menu-settings').click();
+    // The cleanup error toast is still showing and can cover the menu item;
+    // a pointer click would wait for the toast to leave. Pick it by keyboard.
+    await page.locator('#profile-menu-settings').press('Enter');
     await page.locator('#settings-nav-language').click();
     await page.locator('#settings-language').selectOption('en');
     await page.reload();
