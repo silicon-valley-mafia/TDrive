@@ -82,8 +82,13 @@ so reviewing it cannot resend files that have since succeeded.
 Desktop folder imports also expose a bulk retry in Activity for eligible
 failed files from the current session. Each retry uses the original local
 file, resolved destination folder and encryption choice. It checks the
-source size and modification time before sending. Extracted archive entries
-are temporary, and sends with uncertain outcomes stay ineligible. Imports
+source size and modification time before sending. Archive extraction uses a
+private 0700 workspace under the selected TDrive cache root; extracted entries
+remain temporary plaintext until the normal upload pipeline consumes them.
+The workspace remains available through the queued upload flush and is then
+removed by directory identity. If the selected cache or volume is unavailable,
+extraction fails before any entry is sent rather than falling back to OS temp.
+Sends with uncertain outcomes stay ineligible. Imports
 that skip matching filenames keep that policy on retry. A window that stops
 before sending still reports its eligible local files for retry. If the
 import ends early, Activity and the retry dialog show an estimate of the
@@ -492,9 +497,12 @@ system-managed `/Volumes` mount had not fixed the original numeric sidebar label
 The [WebDAV Content-Range handler](../../backend/mountdav/writes.go) implements a
 specific macOS client behavior: follow-up PUTs send
 `Content-Range: bytes start-end/total`. The
-[resume store](../../backend/mountdav/resume.go) accumulates these chunks in
-private temporary files keyed by resource path. It can seed a new sequence from
-already committed content when that content's size exactly matches `start`.
+[resume store](../../backend/mountdav/resume.go) accumulates these chunks in a
+private 0700 workspace under the selected TDrive cache root, keyed by resource
+path. It opens that child relative to a validated cache-root handle and retains
+the pinned directory handle for all chunk creation and cleanup. It can seed a
+new sequence from already committed content when that content's size exactly
+matches `start`.
 
 Non-final chunks return 204 after buffering and never reach the coordinator.
 The final chunk passes the assembled source through the ordinary mounted `Put`
@@ -504,9 +512,13 @@ from committed content. Invalid syntax returns 400, an offset
 conflict 409, and size/quota rejection 413.
 
 Defaults are an 8 GiB per-object cap, 16 GiB aggregate reservations and two minutes
-of idle retention. Idle cleanup runs lazily on later access; server stop removes
-the scratch root. The entry map is process-local, so this is transient chunk
-assembly, not durable upload continuation after restart. It is also distinct
+of idle retention. Idle cleanup runs lazily on later access. Server stop closes
+the pinned scratch handle and removes only the original workspace identity;
+when the selected cache volume is unavailable or its path has been replaced,
+the old or replacement directory is left untouched. Writable mountdav startup
+fails closed if the selected cache cannot be validated. The entry map is
+process-local, so this is transient chunk assembly, not durable upload
+continuation after restart. It is also distinct
 from mount-journal recovery, which aborts unfinished precommit uploads.
 
 Encrypted coordinator staging stores ciphertext and excludes transient master
@@ -518,6 +530,25 @@ Private scratch permissions do not encrypt those bytes. See
 This mechanism is independent of the large-upload journal above. Downloads and
 uploads outside that journal's eligibility retain transport retries without
 persisted restart continuation. Range reads for media are a separate read path.
+
+## Transfer working-set admission
+
+Each active resumable-download worker reserves its 1 MiB buffer before
+allocation. Recovery reserves the same bounded buffer while re-hashing
+checkpoint blocks; both reservations end with the worker or caller context.
+Mounted plaintext staging reserves one 256 KiB copy buffer before reading.
+Encrypted TDE1 staging reserves the bounded plaintext and ciphertext chunk
+surfaces before reading, and staged-file hash verification reserves its copy
+buffer before scanning. File contents remain file-backed; these reservations
+cover the bounded working buffers, not whole-file contents.
+
+A blocking `Reserve` validates that a requested working set fits the limit
+when the request is admitted. If `SetLimit` later lowers the ceiling while that
+request is waiting, the waiter remains queued rather than being reclassified as
+an impossible request. It is admitted only when both current usage and the
+current limit permit it, or returns when its context is cancelled. Requests
+started after a reduction are checked against the reduced limit and still fail
+immediately when they are individually too large.
 
 ## Source and regression map
 

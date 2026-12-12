@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -108,12 +107,18 @@ type PhotoBackupPolicy struct {
 
 func (a *App) initPhotoBackup() error {
 	// No worker exists yet; remove only this feature's private crash leftovers.
-	cache, err := datadir.CacheDir()
-	if err != nil {
-		return err
-	}
-	if err := os.RemoveAll(filepath.Join(cache, "photo-backup-desktop")); err != nil {
-		return fmt.Errorf("photo backup: clean interrupted staging: %w", err)
+	cache, cacheErr := datadir.CacheDir()
+	if cacheErr != nil {
+		if !datadir.CustomCacheConfigured() {
+			return cacheErr
+		}
+		slog.Warn("photo backup: skip interrupted staging cleanup because the selected cache volume is unavailable", "error", cacheErr)
+	} else if err := removePhotoBackupCacheRoot(cache); err != nil {
+		if datadir.CustomCacheConfigured() && datadir.ValidateCacheVolume() != nil {
+			slog.Warn("photo backup: skip interrupted staging cleanup because the selected cache volume is unavailable", "error", err)
+		} else {
+			return fmt.Errorf("photo backup: clean interrupted staging: %w", err)
+		}
 	}
 	dir, err := datadir.Dir()
 	if err != nil {
@@ -733,7 +738,11 @@ func (a *App) discoverDesktopPhotoBackup(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
-	cache, _ := datadir.CacheDir()
+	cache, err := datadir.CacheDir()
+	if err != nil {
+		slog.Warn("photo backup: skip source discovery because cache storage is unavailable", "error", err)
+		return false
+	}
 	return a.discoverDesktopSources(ctx, engine, scope, sources, cache)
 }
 

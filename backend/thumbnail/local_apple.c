@@ -4,6 +4,8 @@
 #include <CoreGraphics/CoreGraphics.h>
 #include <ImageIO/ImageIO.h>
 #include <stdlib.h>
+#include <stdint.h>
+#include <stdbool.h>
 #include <string.h>
 
 #include "apple_image.h"
@@ -40,6 +42,14 @@ int tdrive_encode_jpeg(CGImageRef image, void **bytes, size_t *length) {
     return *bytes ? 0 : 1;
 }
 
+static bool source_supports_decode_time_sampling(CGImageSourceRef source) {
+    if (!source) return false;
+    CFStringRef type = CGImageSourceGetType(source);
+    return type && (CFEqual(type, CFSTR("public.jpeg")) ||
+                    CFEqual(type, CFSTR("public.heic")) ||
+                    CFEqual(type, CFSTR("public.heif")));
+}
+
 // ImageIO's thumbnail API downsamples during decoding. Drawing a full UIImage
 // into a smaller canvas would allocate the very bitmap this path avoids.
 static int sample_source(CGImageSourceRef source, int edge, void **bytes, size_t *length) {
@@ -59,8 +69,7 @@ static int sample_source(CGImageSourceRef source, int edge, void **bytes, size_t
     if (width > 200000000 / height) { CFRelease(source); return 2; }
     // Large photographic codecs support decode-time subsampling. Other formats
     // may still expand the full raster internally, so admit only a small source.
-    CFStringRef type = CGImageSourceGetType(source);
-    bool sampled = type && (CFEqual(type, CFSTR("public.jpeg")) || CFEqual(type, CFSTR("public.heic")) || CFEqual(type, CFSTR("public.heif")));
+    bool sampled = source_supports_decode_time_sampling(source);
     if (!sampled && width > 12000000 / height) { CFRelease(source); return 2; }
     CFNumberRef size = CFNumberCreate(NULL, kCFNumberIntType, &edge);
     const void *keys[] = { kCGImageSourceCreateThumbnailFromImageAlways, kCGImageSourceThumbnailMaxPixelSize, kCGImageSourceCreateThumbnailWithTransform, kCGImageSourceShouldCacheImmediately };
@@ -92,6 +101,53 @@ static CFDictionaryRef source_options(void) {
     const void *values[] = { kCFBooleanFalse };
     return CFDictionaryCreate(NULL, keys, values, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 }
+
+// Metadata-only probes used to reserve the decoded pixel surface before
+// ImageIO's thumbnail decoder allocates any bitmap storage.
+static int image_source_dimensions(CGImageSourceRef source, uint64_t *width, uint64_t *height, int *sampled) {
+    *width = 0;
+    *height = 0;
+    *sampled = 0;
+    if (!source) return 1;
+    *sampled = source_supports_decode_time_sampling(source) ? 1 : 0;
+    CFDictionaryRef properties = CGImageSourceCopyPropertiesAtIndex(source, 0, NULL);
+    int64_t w = 0, h = 0;
+    if (properties) {
+        CFNumberRef widthNumber = CFDictionaryGetValue(properties, kCGImagePropertyPixelWidth);
+        CFNumberRef heightNumber = CFDictionaryGetValue(properties, kCGImagePropertyPixelHeight);
+        if (widthNumber && CFGetTypeID(widthNumber) == CFNumberGetTypeID()) CFNumberGetValue(widthNumber, kCFNumberSInt64Type, &w);
+        if (heightNumber && CFGetTypeID(heightNumber) == CFNumberGetTypeID()) CFNumberGetValue(heightNumber, kCFNumberSInt64Type, &h);
+        CFRelease(properties);
+    }
+    CFRelease(source);
+    if (w <= 0 || h <= 0) return 1;
+    if (w > 200000000 / h) return 2;
+    *width = (uint64_t)w;
+    *height = (uint64_t)h;
+    return 0;
+}
+
+int tdrive_image_dimensions(const char *path, uint64_t *width, uint64_t *height, int *sampled) {
+    CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)path, strlen(path), false);
+    if (!url) return 1;
+    CFDictionaryRef options = source_options();
+    CGImageSourceRef source = CGImageSourceCreateWithURL(url, options);
+    CFRelease(url);
+    CFRelease(options);
+    return image_source_dimensions(source, width, height, sampled);
+}
+
+int tdrive_image_dimensions_data(const void *input, size_t count, uint64_t *width, uint64_t *height, int *sampled) {
+    CFDataRef data = CFDataCreateWithBytesNoCopy(NULL, input, count, kCFAllocatorNull);
+    if (!data) return 1;
+    CFDictionaryRef options = source_options();
+    CGImageSourceRef source = CGImageSourceCreateWithData(data, options);
+    CFRelease(options);
+    int result = image_source_dimensions(source, width, height, sampled);
+    CFRelease(data);
+    return result;
+}
+
 
 int tdrive_image_thumbnail(const char *path, int edge, void **bytes, size_t *length) {
     CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)path, strlen(path), false);

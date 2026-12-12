@@ -94,6 +94,37 @@ const DEFAULT_METHODS: Record<string, MockPlan> = {
     GetFolderContents: resolves({ folders: [], files: [] }),
     GetFolderStats: resolves([]),
     GetStorageUsed: resolves(0),
+    GetCacheLocation: resolves({ directory: '/home/test/.cache/TDrive', base: '' }),
+    GetCacheLocationStartupIssue: resolves(''),
+    SelectCacheLocation: resolves({ directory: '', base: '' }),
+    UseDefaultCacheLocation: resolves(null),
+    OpenCacheLocation: resolves(null),
+    GetCacheUsage: resolves({
+        directory: '/home/test/.cache/TDrive',
+        categories: [
+            { category: 'thumbnails', bytes: 52428800, files: 400, clearable: true },
+            { category: 'updates', bytes: 0, files: 0, clearable: true },
+            { category: 'temporary', bytes: 0, files: 0, clearable: true },
+            { category: 'photo-backup', bytes: 0, files: 0, clearable: false },
+            { category: 'mount', bytes: 0, files: 0, clearable: false },
+            { category: 'other', bytes: 0, files: 0, clearable: false },
+        ],
+        total_bytes: 52428800,
+        free_bytes: 107374182400,
+        low_space: false,
+        thumbnail_limit_bytes: 1073741824,
+        truncated: false,
+    }),
+    ClearCache: resolves({ category: 'thumbnails', files: 400, bytes: 52428800 }),
+    GetCacheMaintenance: resolves({ thumbnail_limit_bytes: 0, default_thumbnail_limit_bytes: 1073741824, max_age_days: 0, clear_on_logout: false }),
+    SetCacheMaintenance: resolves({ thumbnail_limit_bytes: 0, default_thumbnail_limit_bytes: 1073741824, max_age_days: 0, clear_on_logout: false }),
+    TestCacheLocation: resolves({ directory: '/home/test/.cache/TDrive', ok: true, write_mbps: 500, read_mbps: 1200, free_bytes: 107374182400, low_space: false, probe_size_bytes: 8388608 }),
+    RestartApp: resolves(null),
+    CopyThumbnailsToSelectedLocation: resolves({ files: 0, bytes: 0, skipped: 0 }),
+    GetStagingLocation: resolves({ base: '', directory: '', pending_restart: false, free_bytes: -1 }),
+    SelectStagingLocation: resolves({ base: '', directory: '', pending_restart: false, free_bytes: -1 }),
+    UseDefaultStagingLocation: resolves({ base: '', directory: '', pending_restart: false, free_bytes: -1 }),
+    GetStorageDiagnostics: resolves({ text: 'TDrive storage diagnostics', portable: false }),
     GetGalleryStorage: resolves({ cache_bytes: 1024, cache_limit: 268435456, cache_entries: 1, catalog_bytes: 2048 }),
     ClearGalleryCache: resolves({ cache_bytes: 0, cache_limit: 268435456, cache_entries: 0, catalog_bytes: 2048 }),
     GetUpdateState: resolves({ phase: 'idle', current_version: '0.0.0-test' }),
@@ -258,7 +289,7 @@ export async function bootTDrive(
         const RUNTIME_PATH = '/wails/runtime';
         const originalFetch = window.fetch.bind(window);
 
-        const jsonResponse = (status: number, body: unknown): Response => new Response(JSON.stringify(body), {
+        const jsonResponse = (status: number, body: unknown): Response => new Response(JSON.stringify(body === undefined ? null : body), {
             status,
             headers: { 'Content-Type': 'application/json' },
         });

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"TDrive/backend/memorylimit"
 	"TDrive/backend/tgclient"
 
 	"github.com/gotd/td/tgerr"
@@ -292,13 +293,13 @@ func TestRangeReaderForegroundJoinsBackgroundFlightOnTheWire(t *testing.T) {
 	}
 
 	type result struct {
-		block []byte
+		block *blockLease
 		err   error
 	}
 	foreground := make(chan result, 1)
 	go func() {
-		block, err := reader.block(context.Background(), ref, 0)
-		foreground <- result{block: block, err: err}
+		lease, err := reader.fetch(context.Background(), ref, blockKey(ref, 0), 0, blockLimit(ref.Size, 0))
+		foreground <- result{block: lease, err: err}
 	}()
 
 	select {
@@ -316,9 +317,14 @@ func TestRangeReaderForegroundJoinsBackgroundFlightOnTheWire(t *testing.T) {
 		if res.err != nil {
 			t.Fatalf("foreground block: %v", res.err)
 		}
-		if !bytes.Equal(res.block, data) {
+		if res.block == nil {
+			t.Fatal("foreground block lease is nil")
+		}
+		if !bytes.Equal(res.block.data, data) {
+			res.block.Release()
 			t.Fatal("foreground block bytes mismatch")
 		}
+		res.block.Release()
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for foreground block")
 	}
@@ -682,4 +688,118 @@ func (f *largeSparseRangeFake) calls() []rangeCall {
 
 func sparseByte(offset int64) byte {
 	return byte((offset * 31) % 251)
+}
+
+
+func TestRangeReaderReservesBlockBeforeFetching(t *testing.T) {
+	data := testBytes(tgclient.RangeReadMaxBytes * 2)
+	fake := newStrictRangeFake(data)
+	budget := memorylimit.NewBudget(uint64(tgclient.RangeReadMaxBytes - 1))
+	cache := newBudgetedBlockCache(defaultRangeCacheBytes, budget)
+	reader := NewRangeReader(RangeReaderConfig{Client: fake, Cache: cache})
+	defer reader.Close()
+
+	ref := fake.ref()
+	offset := int64(tgclient.RangeReadMaxBytes + 64)
+	_, err := reader.ReadStoredAt(context.Background(), ref, make([]byte, 64), offset)
+	if !errors.Is(err, memorylimit.ErrReservationTooLarge) {
+		t.Fatalf("ReadStoredAt error = %v, want ErrReservationTooLarge", err)
+	}
+	if calls := fake.calls(); len(calls) != 0 {
+		t.Fatalf("remote reads = %+v, want no fetch before memory admission", calls)
+	}
+	if got := budget.Used(); got != 0 {
+		t.Fatalf("budget use after rejected fetch = %d, want 0", got)
+	}
+}
+
+func TestRangeReaderEvictsCachedBlockBeforeReservingFetch(t *testing.T) {
+	data := testBytes(tgclient.RangeReadMaxBytes * 2)
+	fake := newStrictRangeFake(data)
+	budget := memorylimit.NewBudget(uint64(tgclient.RangeReadMaxBytes))
+	cache := newBudgetedBlockCache(defaultRangeCacheBytes, budget)
+	ref := fake.ref()
+	oldKey := blockKey(ref, 0)
+	cache.put(oldKey, data[:tgclient.RangeReadMaxBytes])
+	if got := budget.Used(); got != uint64(tgclient.RangeReadMaxBytes) {
+		t.Fatalf("initial cache reservation = %d, want %d", got, tgclient.RangeReadMaxBytes)
+	}
+
+	reader := NewRangeReader(RangeReaderConfig{Client: fake, Cache: cache})
+	defer reader.Close()
+	offset := int64(tgclient.RangeReadMaxBytes + 64)
+	buf := make([]byte, 64)
+	if n, err := reader.ReadStoredAt(context.Background(), ref, buf, offset); err != nil || n != len(buf) {
+		t.Fatalf("ReadStoredAt = (%d, %v), want (%d, nil)", n, err, len(buf))
+	}
+	if _, ok := cache.get(oldKey); ok {
+		t.Fatal("least-recently-used cached block was not evicted for the active fetch")
+	}
+	if !bytes.Equal(buf, data[offset:offset+int64(len(buf))]) {
+		t.Fatal("fetched block bytes mismatch")
+	}
+	if got := budget.Used(); got != uint64(tgclient.RangeReadMaxBytes) {
+		t.Fatalf("budget use after fetch = %d, want %d for the retained block", got, tgclient.RangeReadMaxBytes)
+	}
+	if calls := fake.calls(); len(calls) != 1 || calls[0].offset != int64(tgclient.RangeReadMaxBytes) {
+		t.Fatalf("remote reads = %+v, want one second-block fetch", calls)
+	}
+	cache.clear()
+	if got := budget.Used(); got != 0 {
+		t.Fatalf("budget use after cache clear = %d, want 0", got)
+	}
+}
+
+func TestRangeReaderCancellationWhileWaitingForBudgetDoesNotFetch(t *testing.T) {
+	data := testBytes(tgclient.RangeReadMaxBytes * 2)
+	fake := newStrictRangeFake(data)
+	budget := memorylimit.NewBudget(uint64(tgclient.RangeReadMaxBytes))
+	held, ok := budget.TryReserve(uint64(tgclient.RangeReadMaxBytes))
+	if !ok {
+		t.Fatal("initial reservation did not fit")
+	}
+	defer held.Release()
+	cache := newBudgetedBlockCache(defaultRangeCacheBytes, budget)
+	readerCtx, cancelReader := context.WithCancel(context.Background())
+	reader := NewRangeReader(RangeReaderConfig{Client: fake, Cache: cache, Context: readerCtx})
+	defer reader.Close()
+
+	result := make(chan error, 1)
+	go func() {
+		_, err := reader.ReadStoredAt(context.Background(), fake.ref(), make([]byte, 64), int64(tgclient.RangeReadMaxBytes+64))
+		result <- err
+	}()
+	deadline := time.Now().Add(time.Second)
+	for reader.Stats().PeakInFlight == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if reader.Stats().PeakInFlight == 0 {
+		t.Fatal("range fetch did not start")
+	}
+	// Keep the full budget occupied long enough to prove this flight is
+	// blocked on admission, rather than merely cancelling before it runs.
+	select {
+	case err := <-result:
+		t.Fatalf("range read completed while the budget was full: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if calls := fake.calls(); len(calls) != 0 {
+		t.Fatalf("remote reads while waiting for budget = %+v, want none", calls)
+	}
+	cancelReader()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("ReadStoredAt error = %v, want context.Canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("range fetch did not stop after reader cancellation")
+	}
+	reader.Close()
+	if calls := fake.calls(); len(calls) != 0 {
+		t.Fatalf("remote reads = %+v, want no fetch after cancellation", calls)
+	}
+	if got := budget.Used(); got != uint64(tgclient.RangeReadMaxBytes) {
+		t.Fatalf("budget use after cancelled wait = %d, want the existing reservation only", got)
+	}
 }

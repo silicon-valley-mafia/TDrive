@@ -201,6 +201,12 @@ reads, waits for them, clears the retained key and rejects future reads. `Clone`
 copies authenticated metadata and the file key for another source without
 re-reading the header or tail; it is for the same stream, not arbitrary objects.
 
+The random-access reader reserves its exact final-chunk scratch before open
+authentication. Each `ReadAt` reserves one maximum TDE1 ciphertext chunk before
+storage I/O and releases it on success, error or cancellation. Clones share the
+same process budget, so concurrent readers cannot multiply unaccounted chunk
+buffers.
+
 ## Vault transitions and publication races
 
 The [engine](../../backend/core/engine.go) combines a generation counter with a

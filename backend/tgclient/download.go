@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"TDrive/backend/memorylimit"
+
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
 )
@@ -82,6 +84,11 @@ func (d *documentDownload) parallel(ctx context.Context, w io.WriterAt, threads 
 	grp, ctx := errgroup.WithContext(ctx)
 	for i := int64(0); i < int64(threads) && i < blocks; i++ {
 		grp.Go(func() error {
+			reservation, err := memorylimit.ProcessBudget().Reserve(ctx, uint64(downloadBlockBytes))
+			if err != nil {
+				return fmt.Errorf("tgclient: reserve download block buffer: %w", err)
+			}
+			defer reservation.Release()
 			buf := make([]byte, downloadBlockBytes)
 			for {
 				block := next.Add(1) - 1
@@ -105,6 +112,11 @@ func (d *documentDownload) parallel(ctx context.Context, w io.WriterAt, threads 
 // stream writes the document to w in order, one block in flight.
 func (d *documentDownload) stream(ctx context.Context, w io.Writer) error {
 	size := d.current().Size
+	reservation, err := memorylimit.ProcessBudget().Reserve(ctx, uint64(downloadBlockBytes))
+	if err != nil {
+		return fmt.Errorf("tgclient: reserve download stream buffer: %w", err)
+	}
+	defer reservation.Release()
 	buf := make([]byte, downloadBlockBytes)
 	for offset := int64(0); offset < size; offset += downloadBlockBytes {
 		want := buf[:min(downloadBlockBytes, size-offset)]

@@ -51,6 +51,9 @@ func (a *App) Logout(mode string) error {
 		if err := auth.ClearUserData(m); err != nil {
 			return err
 		}
+		if m == auth.LogoutSoft {
+			a.clearCacheOnSoftLogout()
+		}
 
 		return nil
 	}); err != nil {

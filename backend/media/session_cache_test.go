@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"TDrive/backend/memorylimit"
 	"TDrive/backend/tgclient"
 	"TDrive/backend/thumbnail"
 )
@@ -113,5 +114,33 @@ func TestProtectedVideoSessionCannotCreateThumbnailFiles(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Fatalf("protected session wrote %d temporary files", len(entries))
+	}
+}
+
+func TestSessionOptionsReusesServiceRangeCacheAcrossSessions(t *testing.T) {
+	const size int64 = 4 * 1024 * 1024
+	rangesA := newRecordingRangeClient(size)
+	rangesB := newRecordingRangeClient(size)
+	fileA := LogicalFile{ChannelID: 1, FileID: 2, Name: "clip.mp4", StoredSize: size, PlaintextSize: size}
+	fileB := LogicalFile{ChannelID: 1, FileID: 3, Name: "clip.mkv", StoredSize: size, PlaintextSize: size}
+	segmentsA := []resolvedSegment{{size: size, ref: tgclient.DocumentRef{DocumentID: 9, MsgID: 1, Size: size}}}
+	segmentsB := []resolvedSegment{{size: size, ref: tgclient.DocumentRef{DocumentID: 9, MsgID: 2, Size: size}}}
+	shared := newBudgetedBlockCache(defaultRangeCacheBytes, memorylimit.NewBudget(defaultRangeCacheBytes*2))
+	first, err := newSession(fileA, segmentsA, rangesA, nil, nil, SessionOptions{RangeCache: shared})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	second, err := newSession(fileB, segmentsB, rangesB, nil, nil, SessionOptions{RangeCache: shared})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+
+	if first.reader.cache != shared || second.reader.cache != shared {
+		t.Fatal("sessions do not share the same service-owned range cache")
+	}
+	if first.reader.cache != second.reader.cache {
+		t.Fatal("session range caches differ")
 	}
 }

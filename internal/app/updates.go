@@ -2,9 +2,12 @@ package app
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	goruntime "runtime"
 	"strings"
 
+	"TDrive/backend/datadir"
 	"TDrive/backend/updater"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -91,7 +94,40 @@ func (s *UpdateService) initUpdater() {
 	if s.storeManaged || application.System.IsMobile() {
 		return
 	}
+	cacheDir, cacheErr := datadir.CacheDir()
+	if cacheErr != nil {
+		// Do not let updater.New select its own os.UserCacheDir fallback when
+		// TDrive's default cache is unavailable either. On Windows, APPDATA and
+		// LOCALAPPDATA can be overridden by launchers or service managers; if
+		// those roots overlap, the datadir guard must remain authoritative.
+		fmt.Printf("Warning: automatic updates disabled because the cache location is unavailable: %v\n", cacheErr)
+		return
+	}
+	var validateCache func() error
+	if datadir.CustomCacheConfigured() {
+		cacheDir = filepath.Join(cacheDir, "updates")
+		validateCache = func() error {
+			if err := datadir.ValidateCacheVolume(); err != nil {
+				return err
+			}
+			want := filepath.Join(datadir.CacheBase(), "TDrive", "updates")
+			if !datadir.SameCacheDirectoryPath(cacheDir, want) {
+				return fmt.Errorf("configured update cache directory changed from %q to %q", cacheDir, want)
+			}
+			if info, err := os.Lstat(cacheDir); err == nil && !info.IsDir() {
+				return fmt.Errorf("configured update cache path is not a real directory")
+			} else if err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("inspect configured update cache path: %w", err)
+			}
+			return nil
+		}
+	} else if cacheDir != "" {
+		cacheDir = filepath.Join(cacheDir, "updates")
+	}
+
 	s.service = updater.New(updater.Options{
+		CacheDir:       cacheDir,
+		CacheValidator: validateCache,
 		CurrentVersion: s.version,
 		Source:         updater.NewGitHubSource(updateRepo, "TDrive/"+s.version, nil),
 		UserAgent:      "TDrive/" + s.version,
