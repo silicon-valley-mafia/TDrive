@@ -13,6 +13,9 @@ import * as backend$0 from "../../backend/models.js";
 import * as galleryimage$0 from "../../backend/galleryimage/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as memorylimit$0 from "../../backend/memorylimit/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as projection$0 from "../../backend/projection/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -77,6 +80,15 @@ export function CheckSystemStatus(): $CancellablePromise<string> {
     return $Call.ByID(2310536583);
 }
 
+/**
+ * ClearCache removes one clearable category. Thumbnails are cleared through
+ * the live cache so its index stays consistent; temporary files and updates
+ * only lose entries old enough that no running transfer can still use them.
+ */
+export function ClearCache(category: string): $CancellablePromise<$models.CacheClearResult> {
+    return $Call.ByID(1419713521, category);
+}
+
 export function ClearGalleryCache(): $CancellablePromise<$models.GalleryStorage> {
     return $Call.ByID(1344318353);
 }
@@ -91,6 +103,15 @@ export function CloseGalleryImages(token: string): $CancellablePromise<void> {
  */
 export function CommitPhotoBackupScanPage(sourceID: string, previousCursor: string, nextCursor: string, values: $models.PhotoBackupAsset[] | null): $CancellablePromise<number> {
     return $Call.ByID(2766461163, sourceID, previousCursor, nextCursor, values);
+}
+
+/**
+ * CopyThumbnailsToSelectedLocation copies the current thumbnails into the
+ * folder chosen earlier in this session, so the gallery stays fast after the
+ * restart. Existing files in the new folder are kept.
+ */
+export function CopyThumbnailsToSelectedLocation(): $CancellablePromise<$models.ThumbnailCopyResult> {
+    return $Call.ByID(3685119039);
 }
 
 export function CreateFolder(foldername: string, parentID: string): $CancellablePromise<backend$0.Folder> {
@@ -180,6 +201,35 @@ export function GetAllFsMsgIDs(): $CancellablePromise<number[] | null> {
     return $Call.ByID(670393433);
 }
 
+/**
+ * GetCacheLocation reports the cache directory currently used by this process.
+ */
+export function GetCacheLocation(): $CancellablePromise<$models.CacheLocation> {
+    return $Call.ByID(2676678801);
+}
+
+/**
+ * GetCacheLocationStartupIssue reports why the configured cache folder could
+ * not be loaded during startup. An empty string means startup accepted it.
+ */
+export function GetCacheLocationStartupIssue(): $CancellablePromise<string> {
+    return $Call.ByID(4065844621);
+}
+
+/**
+ * GetCacheMaintenance returns the cache housekeeping preferences.
+ */
+export function GetCacheMaintenance(): $CancellablePromise<$models.CacheMaintenanceSettings> {
+    return $Call.ByID(1770338357);
+}
+
+/**
+ * GetCacheUsage measures the cache folder by category.
+ */
+export function GetCacheUsage(): $CancellablePromise<$models.CacheUsageReport> {
+    return $Call.ByID(4221070669);
+}
+
 export function GetFileList(): $CancellablePromise<$models.TDriveFile[] | null> {
     return $Call.ByID(563907866);
 }
@@ -233,12 +283,35 @@ export function GetMediaTimelineSummary(): $CancellablePromise<projection$0.Gall
     return $Call.ByID(3648692089);
 }
 
+/**
+ * GetMemoryLimit returns the persisted memory preference resolved against this
+ * device's physical RAM. A failed hardware query uses the calculator's safe
+ * platform fallback rather than preventing the app from starting.
+ */
+export function GetMemoryLimit(): $CancellablePromise<memorylimit$0.Effective> {
+    return $Call.ByID(638071014);
+}
+
 export function GetMountDriveLetter(): $CancellablePromise<$models.MountDriveLetterView> {
     return $Call.ByID(2224456067);
 }
 
 export function GetPhotoBackupState(): $CancellablePromise<$models.PhotoBackupState> {
     return $Call.ByID(3024515271);
+}
+
+/**
+ * GetStagingLocation reports the folder for large temporary files.
+ */
+export function GetStagingLocation(): $CancellablePromise<$models.StagingLocation> {
+    return $Call.ByID(318202826);
+}
+
+/**
+ * GetStorageDiagnostics gathers the storage facts useful in a bug report.
+ */
+export function GetStorageDiagnostics(): $CancellablePromise<$models.StorageDiagnostics> {
+    return $Call.ByID(1103338363);
 }
 
 export function GetStorageUsed(): $CancellablePromise<number> {
@@ -404,6 +477,13 @@ export function MyUserID(): $CancellablePromise<number> {
 }
 
 /**
+ * OpenCacheLocation opens the active cache directory in the system file manager.
+ */
+export function OpenCacheLocation(): $CancellablePromise<void> {
+    return $Call.ByID(3312916397);
+}
+
+/**
  * OpenGalleryImages creates one capability for a gallery and its viewer. The
  * expected channel prevents a late bridge response from opening a new drive's
  * images under an old UI. Individual binary requests carry their own cancel.
@@ -507,6 +587,14 @@ export function ResolveUsernames(userIDs: number[] | null): $CancellablePromise<
 }
 
 /**
+ * RestartApp starts a fresh TDrive that waits for this one to exit, then
+ * quits. Used after changing folders that apply on restart.
+ */
+export function RestartApp(): $CancellablePromise<void> {
+    return $Call.ByID(1792656978);
+}
+
+/**
  * RestoreFromTrash puts one object back in the specified drive. It lands under
  * its original parent, or under the drive root if that parent is gone, and takes
  * a numbered name if the original is occupied. A stale UI request cannot
@@ -586,6 +674,16 @@ export function Search(query: string, limit: number): $CancellablePromise<backen
     return $Call.ByID(2835473520, query, limit);
 }
 
+/**
+ * SelectCacheLocation opens the native directory picker and persists a custom
+ * cache base. The active cache objects capture their path at startup, so the
+ * new location is applied after restarting TDrive. Existing cache contents are
+ * left at their old location and are regenerated on demand.
+ */
+export function SelectCacheLocation(): $CancellablePromise<$models.CacheLocation> {
+    return $Call.ByID(3097749893);
+}
+
 export function SelectFiles(): $CancellablePromise<string[] | null> {
     return $Call.ByID(1881825507);
 }
@@ -598,12 +696,28 @@ export function SelectFolder(): $CancellablePromise<string> {
     return $Call.ByID(3788887392);
 }
 
+/**
+ * SelectStagingLocation lets the user choose a folder for large temporary
+ * files (uploads, encryption output). It applies after restart.
+ */
+export function SelectStagingLocation(): $CancellablePromise<$models.StagingLocation> {
+    return $Call.ByID(95195782);
+}
+
 export function SendHint(hint: string): $CancellablePromise<void> {
     return $Call.ByID(3322236671, hint);
 }
 
 export function SetActiveChannel(channelID: number): $CancellablePromise<void> {
     return $Call.ByID(1062144257, channelID);
+}
+
+/**
+ * SetCacheMaintenance saves the preferences and applies the thumbnail limit
+ * and age cleanup right away.
+ */
+export function SetCacheMaintenance(settings: $models.CacheMaintenanceSettings): $CancellablePromise<$models.CacheMaintenanceSettings> {
+    return $Call.ByID(3440901441, settings);
 }
 
 /**
@@ -619,6 +733,14 @@ export function SetFileDropEnabled(enabled: boolean): $CancellablePromise<void> 
 
 export function SetFileSortPreference(preference: $models.FileSortPreference): $CancellablePromise<void> {
     return $Call.ByID(2611395859, preference);
+}
+
+/**
+ * SetMemoryLimit validates and atomically persists a memory preference, then
+ * applies the new Go soft memory limit immediately in this process.
+ */
+export function SetMemoryLimit(preference: memorylimit$0.Preference): $CancellablePromise<memorylimit$0.Effective> {
+    return $Call.ByID(2475059586, preference);
 }
 
 /**
@@ -667,6 +789,14 @@ export function SyncChannel(channelID: number): $CancellablePromise<void> {
     return $Call.ByID(2067229710, channelID);
 }
 
+/**
+ * TestCacheLocation writes and reads a probe file in the cache folder and
+ * reports its speed and free space.
+ */
+export function TestCacheLocation(): $CancellablePromise<$models.CacheHealthReport> {
+    return $Call.ByID(4026686817);
+}
+
 export function UnmountDrive(): $CancellablePromise<$models.MountView> {
     return $Call.ByID(1851039664);
 }
@@ -681,6 +811,22 @@ export function UploadToDriveFS(filePaths: string[] | null, parentIDs: string[] 
 
 export function UpsertPhotoBackupSource(value: $models.PhotoBackupSource): $CancellablePromise<$models.PhotoBackupSource> {
     return $Call.ByID(1576926270, value);
+}
+
+/**
+ * UseDefaultCacheLocation removes the custom cache preference. The
+ * operating-system cache location takes effect after TDrive restarts.
+ */
+export function UseDefaultCacheLocation(): $CancellablePromise<void> {
+    return $Call.ByID(2843505049);
+}
+
+/**
+ * UseDefaultStagingLocation keeps large temporary files in the cache folder
+ * again after restart.
+ */
+export function UseDefaultStagingLocation(): $CancellablePromise<$models.StagingLocation> {
+    return $Call.ByID(1767412770);
 }
 
 /**

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"TDrive/backend/auth"
+	"TDrive/backend/memorylimit"
 
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/downloader"
@@ -28,6 +29,10 @@ import (
 // it, instead of dialing a fresh connection per call. The scope starts lazily
 // on first use and is torn down by Close.
 type Gotd struct {
+	// uploadPartBudget overrides the process budget in isolated tests. A nil
+	// value uses memorylimit.ProcessBudget in production.
+	uploadPartBudget *memorylimit.Budget
+
 	connect func() (*telegram.Client, error)
 	conn    *liveConn
 	writes  *writeCoordinator
@@ -295,6 +300,11 @@ func (g *Gotd) sendFileWithThumbnail(ctx context.Context, peer InputPeer, r io.R
 	if sendRandomID <= 0 {
 		return SendFileResult{}, fmt.Errorf("tgclient: random id must be positive")
 	}
+	reservation, err := g.reserveUploadPartWorkingSet(ctx, totalSize, len(thumbnail))
+	if err != nil {
+		return SendFileResult{}, fmt.Errorf("tgclient: reserve upload part buffers: %w", err)
+	}
+	defer reservation.Release()
 	// The uploader keeps each 512 KiB request buffer alive until its RPC
 	// returns. Reacquiring inside retryingUploadClient therefore retries only
 	// the failed Telegram part after a connection restart, rather than rereading
@@ -320,7 +330,6 @@ func (g *Gotd) sendFileWithThumbnail(ctx context.Context, peer InputPeer, r io.R
 		}
 	}
 	var uploadResult tg.InputFileClass
-	var err error
 	if totalSize > 0 {
 		uploadResult, err = u.Upload(ctx, uploader.NewUpload(name, src, totalSize))
 	} else {

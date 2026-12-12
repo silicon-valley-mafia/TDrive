@@ -11,6 +11,7 @@ export const asianCatalogs = {
             encryption: 'एन्क्रिप्शन',
             mount: 'ड्राइव माउंट',
             updates: 'अपडेट',
+            storage: '\u0938\u094d\u091f\u094b\u0930\u0947\u091c',
             updateReady: 'अपडेट तैयार है',
             language: 'भाषा',
             languageDescription: 'TDrive के अनुवादित हिस्सों के लिए भाषा चुनें।',
@@ -37,6 +38,7 @@ export const asianCatalogs = {
             photoBackup: 'ছবির ব্যাকআপ',
             encryption: 'এনক্রিপশন',
             mount: 'ড্রাইভ মাউন্ট',
+            storage: '\u09b8\u09cd\u099f\u09cb\u09b0\u09c7\u099c',
             updates: 'আপডেট',
             updateReady: 'আপডেট প্রস্তুত',
             language: 'ভাষা',
@@ -64,6 +66,7 @@ export const asianCatalogs = {
             appearance: 'ظاہری شکل',
             photoBackup: 'تصاویر کا بیک اپ',
             encryption: 'خفیہ کاری',
+            storage: '\u0627\u0633\u0679\u0648\u0631\u06cc\u062c',
             mount: 'ڈرائیو ماؤنٹ کریں',
             updates: 'اپ ڈیٹس',
             updateReady: 'اپ ڈیٹ تیار ہے',
@@ -90,6 +93,7 @@ export const asianCatalogs = {
             account: 'Akun',
             appearance: 'Tampilan',
             photoBackup: 'Cadangan foto',
+            storage: 'Penyimpanan',
             encryption: 'Enkripsi',
             mount: 'Pasang drive',
             updates: 'Pembaruan',
@@ -116,6 +120,7 @@ export const asianCatalogs = {
             settings: 'Cài đặt',
             account: 'Tài khoản',
             appearance: 'Giao diện',
+            storage: 'B\u1ed9 nh\u1edb',
             photoBackup: 'Sao lưu ảnh',
             encryption: 'Mã hóa',
             mount: 'Gắn ổ đĩa',
@@ -142,6 +147,7 @@ export const asianCatalogs = {
         messages: {
             settings: 'การตั้งค่า',
             account: 'บัญชี',
+            storage: '\u0e1e\u0e37\u0e49\u0e19\u0e17\u0e35\u0e48\u0e08\u0e31\u0e14\u0e40\u0e01\u0e47\u0e1a',
             appearance: 'รูปลักษณ์',
             photoBackup: 'สำรองรูปภาพ',
             encryption: 'การเข้ารหัส',
@@ -168,6 +174,7 @@ export const asianCatalogs = {
         name: '日本語',
         messages: {
             settings: '設定',
+            storage: '\u30b9\u30c8\u30ec\u30fc\u30b8',
             account: 'アカウント',
             appearance: '外観',
             photoBackup: '写真のバックアップ',
@@ -194,6 +201,7 @@ export const asianCatalogs = {
     ko: {
         name: '한국어',
         messages: {
+            storage: '\uc800\uc7a5 \uacf5\uac04',
             settings: '설정',
             account: '계정',
             appearance: '모양',

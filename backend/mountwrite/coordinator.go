@@ -46,6 +46,9 @@ type Coordinator struct {
 	accepting   bool
 	active      int
 	idle        chan struct{}
+
+	closeOnce sync.Once
+	closeErr  error
 }
 
 // NewCoordinator constructs an online-only writable coordinator. Schema and
@@ -119,7 +122,15 @@ func (c *Coordinator) Drain(ctx context.Context) error {
 
 // Close drains the coordinator. It is safe to call more than once.
 func (c *Coordinator) Close(ctx context.Context) error {
-	return c.Drain(ctx)
+	if err := c.Drain(ctx); err != nil {
+		return err
+	}
+	c.closeOnce.Do(func() {
+		if closer, ok := c.staging.(interface{ Close() error }); ok {
+			c.closeErr = closer.Close()
+		}
+	})
+	return c.closeErr
 }
 
 func (c *Coordinator) begin(ctx context.Context) (func(), error) {

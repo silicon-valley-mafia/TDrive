@@ -40,6 +40,8 @@ package daemon
 import (
 	"TDrive/backend/applog"
 	"TDrive/backend/core"
+	"TDrive/backend/datadir"
+	"TDrive/backend/memorylimit"
 	"TDrive/backend/mountlifecycle"
 	"TDrive/backend/processlock"
 	"context"
@@ -47,6 +49,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -103,6 +106,25 @@ type Server struct {
 	wg       sync.WaitGroup
 }
 
+func applyMemoryLimitPreference(dataDir string) (memorylimit.Effective, error) {
+	return memorylimit.ApplyFromFile(filepath.Join(dataDir, memorylimit.PreferenceFileName), false)
+}
+
+// loadDaemonCacheLocation uses the same persisted cache preference as the GUI.
+// An unavailable selected volume is reported but remains an explicit override,
+// so later cache writes fail closed rather than spilling to the OS cache.
+func loadDaemonCacheLocation(warnf func(format string, args ...any)) error {
+	err := datadir.LoadCustomCacheLocation()
+	if err != nil && warnf != nil {
+		warnf("daemon: configured cache location could not be loaded: %v\n", err)
+	}
+	if stagingErr := datadir.LoadStagingLocation(); stagingErr != nil && warnf != nil {
+		warnf("daemon: %v\n", stagingErr)
+	}
+	datadir.LogCacheConfiguration("daemon")
+	return err
+}
+
 func Run(ctx context.Context, cfg ServerConfig) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -138,12 +160,24 @@ func Run(ctx context.Context, cfg ServerConfig) error {
 	applog.Init()
 	defer applog.Close()
 
+	_ = loadDaemonCacheLocation(s.warnf)
+
 	engine, err := core.New(runCtx, cfg.CoreConfig)
 	if err != nil {
 		return err
 	}
 	s.engine = engine
 	defer s.engine.Close()
+
+	// Database and core service construction must complete before applying the
+	// process-wide heap target. It governs subsequent daemon work.
+	if dataDir, err := datadir.Dir(); err != nil {
+		s.warnf("daemon: resolve memory preference directory: %v\n", err)
+	} else if effective, err := applyMemoryLimitPreference(dataDir); err != nil {
+		s.warnf("daemon: failed to apply memory limit (%s): %v\n", effective.Reason, err)
+	} else {
+		s.warnf("daemon: memory limit applied: %s\n", effective.Reason)
+	}
 	defer s.wg.Wait()
 	defer func() {
 		stopCtx, stopCancel := context.WithTimeout(context.Background(), daemonMountShutdownTimeout)

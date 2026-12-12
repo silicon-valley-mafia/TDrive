@@ -158,6 +158,7 @@ export async function openFileViewer(target: FileViewerTarget, sourceOpener?: ()
             error: '',
             readOnly: Boolean(sourceOpener),
             protected: activeTarget.protected,
+            imagePreview: Boolean(opened.imagePreview),
         });
     } catch (error) {
         if (seq !== openSeq) return;

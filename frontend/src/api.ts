@@ -11,6 +11,8 @@ export * from "./api/renditions";
 export * from "./api/mount";
 export * from "./api/operation";
 export * from "./api/runtime";
+export * from "./api/cache-location";
+export * from "./api/memory-limit";
 export { BackendInvocationError } from "./api/gateway";
 export * from "./api/session";
 export * from "./api/updates";

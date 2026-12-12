@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"sync/atomic"
 	"time"
 
@@ -68,8 +67,13 @@ func (s *Service) uploadBackup(ctx context.Context, channelID int64, path, paren
 	}
 	var reservation *backupRenditionReservation
 	if worker != nil && encrypt && thumbnail.IsImage(path) {
-		info, err := os.Stat(path)
+		source, _, err := openUploadSource(path)
 		if err != nil {
+			return Metadata{}, err
+		}
+		info, statErr := source.Stat()
+		closeErr := source.Close()
+		if err := errors.Join(statErr, closeErr); err != nil {
 			return Metadata{}, err
 		}
 		if info.Size() > 0 && info.Size() <= backupRenditionSnapshotBytes {

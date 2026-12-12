@@ -211,8 +211,9 @@ still cannot be opened in-app. The UI links to a Telegram post for channels and
 supergroups where a post link is
 available; a public user handle can open its chat. Telegram does not define a
 message-specific link for ordinary DMs, bots or basic groups. External HTTP
-responses use `no-store`, and unprotected generated thumbnails remain in session
-temporary storage. Disconnect, logout and normal close revoke loopback URLs and
+responses use `no-store`, and unprotected generated thumbnails use private
+session workspaces under the selected TDrive cache root rather than the OS
+temporary directory. Disconnect, logout and normal close revoke loopback URLs and
 attached native players. Every uncached range fetch rechecks local account and
 connection generation. Peer and message protection are checked on file
 reference refresh and at most 30 seconds after the previous successful remote
@@ -559,10 +560,29 @@ below 20 seconds, and defer even hover work below the eight-second emergency
 threshold. A sparse anchor pass precedes coarse/fine timeline filling; flood
 waits pause background work.
 
-Generated encrypted-video frames are plaintext in private session temporary
-files, not in the persistent thumbnail cache. Session close removes them, and
-startup sweeps abandoned directories. This differs from encrypted photo
-rendition caches, which store ciphertext. Do not collapse those two policies.
+Generated encrypted-video frames are plaintext in private 0700 workspaces
+under the selected TDrive cache root, not in the persistent thumbnail cache or
+the OS temporary directory. The frame workspace and Unix mpv IPC socket are
+created only after the selected cache root and volume marker validate. Session
+close removes the same directory identity, and startup sweeps abandoned
+profile-scoped frame workspaces after 24 hours. If the selected volume is
+unavailable, thumbnail generation fails rather than spilling plaintext into
+system temp. This differs from encrypted photo rendition caches, which store
+ciphertext. Do not collapse those two policies.
+
+Desktop video-poster extraction keeps the mpv frame file-backed until it enters
+the shared local-image decoder. That path checks the compressed-source limit and
+reserves its decoded pixel surface before reading or decoding the frame; poster
+extraction shares the single local-decode slot.
+
+The Windows native seek-preview overlay also treats the frame as untrusted input
+at the app boundary. Its base64 payload is capped before decoding; the native
+decoder accepts JPEG/PNG only, reads image dimensions before pixel decode, and
+reserves both the source surface and output DIB plus compressed bytes from the
+process budget. Source frames above 24 MP, overlays above 2048 px per side, or
+frames that cannot reserve memory are rejected without affecting playback. The
+overlay is an optional enhancement to scrubbing, not a second unbounded decode
+path.
 
 ## Local access boundary and validation
 

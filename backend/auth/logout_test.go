@@ -3,8 +3,111 @@ package auth
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
+
+	"TDrive/backend/datadir"
 )
+
+func TestClearUserDataFullLogoutCustomCacheKeepsDefaultAndForeignFiles(t *testing.T) {
+	datadir.Set("")
+	datadir.SetCache("")
+	dir := setupConfigDir(t, "session.json", "config.json", "tdrive.db", "imp_config.json")
+	t.Cleanup(func() {
+		datadir.Set("")
+		datadir.SetCache("")
+	})
+
+	defaultCacheDir, err := datadir.DefaultCachePath()
+	if err != nil {
+		t.Fatalf("resolve OS-default cache: %v", err)
+	}
+	if err := os.MkdirAll(defaultCacheDir, 0o700); err != nil {
+		t.Fatalf("create OS-default cache sentinel root: %v", err)
+	}
+	defaultSentinel := filepath.Join(defaultCacheDir, "default.keep")
+	if err := os.WriteFile(defaultSentinel, []byte("default cache belongs to the OS profile"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	customBase := t.TempDir()
+	marker := "logout-selected-volume-token"
+	markerPath := filepath.Join(customBase, datadir.CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	foreignBase := filepath.Join(customBase, "foreign-base.keep")
+	if err := os.WriteFile(foreignBase, []byte("unrelated base file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	datadir.SetCustomCache(customBase, marker)
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve selected custom cache: %v", err)
+	}
+
+	foreignCache := filepath.Join(cacheDir, "foreign-cache.keep")
+	if err := os.WriteFile(foreignCache, []byte("unrelated cache-root file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{
+		"tdrive-rendition-source-logout",
+		"tdrive-upload-logout",
+		".tdrive-upload-part-logout",
+		"tdrive-enc-logout",
+		"tdrive-mountdav-put-logout",
+	} {
+		if err := os.WriteFile(filepath.Join(cacheDir, name), []byte("owned temporary data"), 0o600); err != nil {
+			t.Fatalf("create owned cache temp %q: %v", name, err)
+		}
+	}
+	stagingFiles := []string{
+		filepath.Join("thumbnails", "cached.bin"),
+		filepath.Join("mount-staging", "42", "pending.stage"),
+		filepath.Join("photo-backup-stage", "resource-1", "source.jpg"),
+		filepath.Join("photo-backup-desktop", "resource-1", "source.jpg"),
+	}
+	for _, relative := range stagingFiles {
+		path := filepath.Join(cacheDir, relative)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatalf("create owned staging parent for %q: %v", relative, err)
+		}
+		if err := os.WriteFile(path, []byte("owned staged content"), 0o600); err != nil {
+			t.Fatalf("create owned staging file %q: %v", relative, err)
+		}
+	}
+
+	if err := ClearUserData(LogoutFull); err != nil {
+		t.Fatalf("full logout with a custom cache: %v", err)
+	}
+	assertGone(t, dir, "session.json", "config.json", "tdrive.db", "imp_config.json")
+	for _, name := range []string{
+		"tdrive-rendition-source-logout",
+		"tdrive-upload-logout",
+		".tdrive-upload-part-logout",
+		"tdrive-enc-logout",
+		"tdrive-mountdav-put-logout",
+		"thumbnails",
+		"mount-staging",
+		"photo-backup-stage",
+		"photo-backup-desktop",
+	} {
+		if _, err := os.Lstat(filepath.Join(cacheDir, name)); !os.IsNotExist(err) {
+			t.Errorf("owned custom-cache entry %q survived full logout (err=%v)", name, err)
+		}
+	}
+	for path, want := range map[string]string{
+		markerPath:      marker + "\n",
+		foreignBase:     "unrelated base file",
+		foreignCache:    "unrelated cache-root file",
+		defaultSentinel: "default cache belongs to the OS profile",
+	} {
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != want {
+			t.Errorf("unrelated file %q = (%q, %v), want unchanged bytes %q", path, got, err, want)
+		}
+	}
+}
 
 func TestClearUserData(t *testing.T) {
 	t.Run("soft keeps everything but session", func(t *testing.T) {
@@ -20,11 +123,25 @@ func TestClearUserData(t *testing.T) {
 		dir := setupConfigDir(t, "session.json", "config.json", "tdrive.db", "imp_config.json", "photo-backup.db", "photo-backup.db-wal", "photo-backup.db-shm")
 		cacheDir := setupThumbnailCache(t)
 		cacheRoot := filepath.Dir(cacheDir)
+		stagingRoots := []string{filepath.Join(cacheRoot, "photo-backup-stage"), filepath.Join(cacheRoot, "photo-backup-desktop")}
 		nativeCache, err := os.UserCacheDir()
 		if err != nil {
 			t.Fatal(err)
 		}
-		stagingRoots := []string{filepath.Join(cacheRoot, "photo-backup-stage"), filepath.Join(cacheRoot, "photo-backup-desktop"), filepath.Join(nativeCache, "TDrivePhotoBackup")}
+		nativePhotoStage := filepath.Join(nativeCache, "TDrivePhotoBackup")
+		if runtime.GOOS == "ios" {
+			stagingRoots = append(stagingRoots, nativePhotoStage)
+		} else {
+			// Only the iOS native bridge owns this system-cache directory. A
+			// desktop full logout must not remove a same-named directory from
+			// %LOCALAPPDATA% or another OS cache root.
+			if err := os.MkdirAll(nativePhotoStage, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(nativePhotoStage, "keep.jpg"), []byte("not ours on desktop"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
 		for _, root := range stagingRoots {
 			if err := os.MkdirAll(root, 0o700); err != nil {
 				t.Fatal(err)
@@ -54,6 +171,47 @@ func TestClearUserData(t *testing.T) {
 			if _, err := os.Stat(root); !os.IsNotExist(err) {
 				t.Errorf("native staging survives full logout: %s, %v", root, err)
 			}
+		}
+		if runtime.GOOS != "ios" {
+			if _, err := os.Stat(filepath.Join(nativePhotoStage, "keep.jpg")); err != nil {
+				t.Errorf("desktop full logout removed an unrelated system-cache directory: %v", err)
+			}
+		}
+	})
+
+	t.Run("full logout completes when the selected cache volume is unavailable", func(t *testing.T) {
+		dir := setupConfigDir(t, "session.json", "config.json", "tdrive.db", "imp_config.json")
+		selected := filepath.Join(t.TempDir(), "removed-cache-volume")
+		if err := os.MkdirAll(selected, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		marker := "selected-volume-token"
+		if err := os.WriteFile(filepath.Join(selected, datadir.CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(selected, "TDrive", "thumbnails"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(selected, "TDrive", "thumbnails", "private.bin"), []byte("private"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// This subtest intentionally poisons the selected volume after logout.
+		// Restore the package's default data/cache overrides for subsequent tests.
+		t.Cleanup(func() {
+			datadir.Set("")
+			datadir.SetCache("")
+		})
+		datadir.SetCustomCache(selected, marker)
+		if err := os.RemoveAll(selected); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := ClearUserData(LogoutFull); err != nil {
+			t.Fatalf("full logout must complete despite unavailable cache volume: %v", err)
+		}
+		assertGone(t, dir, "session.json", "config.json", "tdrive.db", "imp_config.json")
+		if !datadir.CustomCacheConfigured() {
+			t.Fatal("logout unexpectedly reset the missing custom cache preference")
 		}
 	})
 
@@ -85,11 +243,11 @@ func TestClearUserData(t *testing.T) {
 
 func setupThumbnailCache(t *testing.T) string {
 	t.Helper()
-	base, err := os.UserCacheDir()
+	cacheRoot, err := datadir.CacheDir()
 	if err != nil {
-		t.Fatalf("UserCacheDir: %v", err)
+		t.Fatalf("CacheDir: %v", err)
 	}
-	dir := filepath.Join(base, "TDrive", "thumbnails")
+	dir := filepath.Join(cacheRoot, "thumbnails")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -101,20 +259,22 @@ func setupThumbnailCache(t *testing.T) string {
 
 // setupConfigDir points os.UserConfigDir at a fresh temp directory and
 // seeds the given files inside its TDrive subfolder. Returns the TDrive
-// dir itself. The override mirrors the platform conventions os.UserConfigDir
-// itself follows so the production code stays untouched.
+// dir itself. It also supplies separate cache roots so production's data/cache
+// overlap guard remains active during logout tests.
 func setupConfigDir(t *testing.T, files ...string) string {
 	t.Helper()
-	root := t.TempDir()
+	dataRoot := t.TempDir()
+	cacheRoot := t.TempDir()
 
-	// Linux + freebsd consult XDG_CONFIG_HOME; darwin synthesises
-	// $HOME/Library/Application Support; windows uses %AppData%. Setting
-	// all three lets the same test pass on every supported platform.
-	t.Setenv("XDG_CONFIG_HOME", root)
-	t.Setenv("XDG_CACHE_HOME", root)
-	t.Setenv("HOME", root)
-	t.Setenv("AppData", root)
-	t.Setenv("LOCALAPPDATA", root)
+	// Keep persistent data and disposable cache roots distinct. Windows reads
+	// %AppData% for UserConfigDir and %LocalAppData% for UserCacheDir; pointing
+	// both at one fixture would now (correctly) trip the production overlap
+	// guard instead of exercising logout behavior.
+	t.Setenv("XDG_CONFIG_HOME", dataRoot)
+	t.Setenv("XDG_CACHE_HOME", cacheRoot)
+	t.Setenv("HOME", dataRoot)
+	t.Setenv("APPDATA", dataRoot)
+	t.Setenv("LOCALAPPDATA", cacheRoot)
 
 	base, err := os.UserConfigDir()
 	if err != nil {

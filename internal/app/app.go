@@ -54,6 +54,10 @@ type App struct {
 	backendStartupComplete bool
 	backendStartupErr      error
 	backendStopped         bool
+	// cacheLocationStartupIssue is read under backendStartupMu after startup completes.
+	cacheLocationStartupIssue string
+	// cacheMaint holds the live thumbnail cache and cache housekeeping state.
+	cacheMaint cacheMaintenanceState
 
 	// mountMu protects lazy controller construction. A transient construction
 	// failure stays retryable for a later mount request.
@@ -73,9 +77,8 @@ type App struct {
 	mountLifecycle         mountlifecycle.Gate
 	mountLifecycleTerminal bool // guarded by mountLifecycle
 
-	// trashSweepStop ends the background retention sweep. The sweep is the
-	// only thing that ever destroys trashed bytes without the user asking, so
-	// it is owned here and stopped with the rest of the process.
+	// trashSweepStop ends the background retention sweep. The worker captures
+	// its channel at startup so shutdown cannot replace it underneath the loop.
 	trashSweepStop chan struct{}
 
 	// fileDropEnabled tracks whether the native OS file-drop handler is
@@ -802,6 +805,7 @@ func (a *App) ServiceShutdown() error {
 	}
 	cancel()
 	a.stopTrashSweep()
+	a.stopCacheMaintenance()
 	a.media.closeAllNativeMedia()
 	a.closeGalleryImages()
 	a.closePhotoBackup()
@@ -853,7 +857,6 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 			}
 		}
 	}
-
 	lock, err := processlock.Acquire("gui")
 	if err != nil {
 		a.finishBackendStartup(fmt.Errorf("acquire backend lock: %w", err))
@@ -867,6 +870,15 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 	}
 	a.backendLock = lock
 	applog.Init()
+	if err := loadCacheLocation(); err != nil {
+		a.backendStartupMu.Lock()
+		a.cacheLocationStartupIssue = err.Error()
+		a.backendStartupMu.Unlock()
+		fmt.Printf("Warning: configured cache location could not be loaded: %v\n", err)
+	}
+	a.loadStagingLocation()
+	datadir.LogCacheConfiguration("gui")
+
 	a.updates.initUpdater()
 
 	// Native file drop: hand the dropped absolute paths to the frontend, which
@@ -880,7 +892,7 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 		Warnf: func(format string, args ...any) {
 			fmt.Printf(format, args...)
 		},
-		Thumbs: newThumbnailCache(),
+		Thumbs: a.newManagedThumbnailCache(),
 	})
 	if err != nil {
 		a.finishBackendStartup(fmt.Errorf("initialize backend: %w", err))
@@ -895,6 +907,12 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 	}
 	a.engine = engine
 	a.Client = engine.RawClient()
+	// Apply the saved Go heap target only after core initialization has
+	// completed. Database and service construction need their normal bootstrap
+	// headroom; the preference governs the running backend after readiness.
+	if err := applyMemoryLimitPreference(application.System.IsMobile()); err != nil {
+		fmt.Printf("Warning: failed to apply memory limit preference: %v\n", err)
+	}
 	if application.System.IsMobile() {
 		a.sweepUnreferencedUploadSources()
 	}
@@ -906,6 +924,7 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 		fmt.Printf("Warning: Failed to initialize TDrive mount: %v\n", mountInitErr)
 	}
 	a.startTrashSweep()
+	a.startCacheMaintenance()
 
 	fmt.Println("TDrive DB ready!")
 	a.updates.finishCleanup(mountInitErr)

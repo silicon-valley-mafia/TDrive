@@ -9,6 +9,8 @@ import (
 	"image/jpeg"
 	"image/png"
 	"testing"
+
+	"TDrive/backend/memorylimit"
 )
 
 func TestIsImage(t *testing.T) {
@@ -185,4 +187,54 @@ func pngHeader(w, h uint32) []byte {
 	buf.Write(sum)
 
 	return buf.Bytes()
+}
+
+func TestGenerateRefusesDecodeWhenPixelSurfaceExceedsBudget(t *testing.T) {
+	budget := memorylimit.ProcessBudget()
+	previousLimit := budget.Limit()
+	previousUsed := budget.Used()
+	budget.SetLimit(1 << 20)
+	t.Cleanup(func() { budget.SetLimit(previousLimit) })
+
+	// The PNG header is enough for DecodeConfig: 1024x1024 requires a 4 MiB
+	// RGBA surface, which cannot fit in this 1 MiB budget.
+	if _, err := Generate(pngHeader(1024, 1024), 128); err != ErrMemoryBudgetExceeded {
+		t.Fatalf("Generate error = %v, want ErrMemoryBudgetExceeded", err)
+	}
+	if got := budget.Used(); got != previousUsed {
+		t.Fatalf("budget use after refused decode = %d, want baseline %d", got, previousUsed)
+	}
+}
+
+func TestGenerateReleasesDecodeReservationAfterDecodeFailure(t *testing.T) {
+	budget := memorylimit.ProcessBudget()
+	previousLimit := budget.Limit()
+	previousUsed := budget.Used()
+	budget.SetLimit(16 << 20)
+	t.Cleanup(func() { budget.SetLimit(previousLimit) })
+
+	// A valid header passes DecodeConfig, reserves its surface, and then fails
+	// the full decode because the PNG has no image data.
+	if _, err := Generate(pngHeader(256, 256), 128); err != ErrUnsupported {
+		t.Fatalf("Generate error = %v, want ErrUnsupported", err)
+	}
+	if got := budget.Used(); got != previousUsed {
+		t.Fatalf("budget use after failed decode = %d, want baseline %d", got, previousUsed)
+	}
+}
+
+func TestGenerateReleasesDecodeReservationAfterSuccess(t *testing.T) {
+	budget := memorylimit.ProcessBudget()
+	previousLimit := budget.Limit()
+	previousUsed := budget.Used()
+	budget.SetLimit(16 << 20)
+	t.Cleanup(func() { budget.SetLimit(previousLimit) })
+
+	source := encodePNG(t, image.NewRGBA(image.Rect(0, 0, 64, 48)))
+	if _, err := Generate(source, 32); err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if got := budget.Used(); got != previousUsed {
+		t.Fatalf("budget use after successful decode = %d, want baseline %d", got, previousUsed)
+	}
 }

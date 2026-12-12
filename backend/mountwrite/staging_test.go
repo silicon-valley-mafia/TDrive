@@ -355,3 +355,164 @@ func (r *blockingReader) unblock() {
 func plaintextStageRequest(operationID string, plaintextSize, maxBytes int64) StageRequest {
 	return StageRequest{OperationID: operationID, PlaintextSize: plaintextSize, MaxBytes: maxBytes}
 }
+
+
+func TestDiskStagingStoreRecoversAndRemovesLegacyStagedFiles(t *testing.T) {
+	legacyRoot := filepath.Join(t.TempDir(), "old-cache", "TDrive", "mount-staging", "42")
+	newRoot := filepath.Join(t.TempDir(), "selected-cache", "TDrive", "mount-staging", "42")
+	if err := os.MkdirAll(legacyRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("staged before cache-location upgrade")
+	key := stagingKey("pending-upgrade")
+	legacyPath := filepath.Join(legacyRoot, key)
+	if err := os.WriteFile(legacyPath, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(payload)
+	store, err := NewDiskStagingStore(DiskStagingConfig{
+		Root:              newRoot,
+		LegacyRoots:       []string{legacyRoot},
+		MaxObjectBytes:    1 << 20,
+		MaxAggregateBytes: 2 << 20,
+		MaxConcurrent:     1,
+	})
+	if err != nil {
+		t.Fatalf("new staging store: %v", err)
+	}
+	if got := store.UsedBytes(); got != int64(len(payload)) {
+		t.Fatalf("used bytes = %d, want legacy staged size %d", got, len(payload))
+	}
+	staged := StagedObject{
+		Key: key, Path: legacyPath,
+		PlaintextSize: int64(len(payload)), StoredSize: int64(len(payload)),
+		SHA256: digest, StoredSHA256: digest,
+	}
+	reader, err := store.Open(staged)
+	if err != nil {
+		t.Fatalf("open legacy stage: %v", err)
+	}
+	got, err := io.ReadAll(reader)
+	closeErr := reader.Close()
+	if err != nil || closeErr != nil {
+		t.Fatalf("read legacy stage: read=%v close=%v", err, closeErr)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatal("legacy staged content changed")
+	}
+	if err := store.Remove(context.Background(), staged); err != nil {
+		t.Fatalf("remove legacy stage: %v", err)
+	}
+	if _, err := os.Lstat(legacyPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("legacy staged file remains: %v", err)
+	}
+	if got := store.UsedBytes(); got != 0 {
+		t.Fatalf("used bytes after legacy cleanup = %d, want 0", got)
+	}
+}
+
+func TestDiskStagingStoreRejectsSymlinkedLegacyStageFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks may require elevated privileges on Windows")
+	}
+	legacyRoot := filepath.Join(t.TempDir(), "legacy")
+	newRoot := filepath.Join(t.TempDir(), "current")
+	if err := os.MkdirAll(legacyRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := os.WriteFile(outside, []byte("outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	key := stagingKey("symlinked")
+	legacyPath := filepath.Join(legacyRoot, key)
+	if err := os.Symlink(outside, legacyPath); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	store, err := NewDiskStagingStore(DiskStagingConfig{
+		Root:              newRoot,
+		LegacyRoots:       []string{legacyRoot},
+		MaxObjectBytes:    1024,
+		MaxAggregateBytes: 2048,
+		MaxConcurrent:     1,
+	})
+	if err != nil {
+		t.Fatalf("new staging store: %v", err)
+	}
+	staged := StagedObject{Key: key, Path: legacyPath, PlaintextSize: 7, StoredSize: 7}
+	if _, err := store.Open(staged); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("open symlinked legacy stage = %v, want ErrInvalidRequest", err)
+	}
+	if _, err := os.Stat(outside); err != nil {
+		t.Fatalf("outside target was affected: %v", err)
+	}
+}
+
+func TestDiskStagingStoreKeepsWritesOnOpenedRootAfterPathReplacement(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming an opened cache directory is not supported on Windows")
+	}
+	cacheRoot := filepath.Join(t.TempDir(), "TDrive")
+	if err := os.Mkdir(cacheRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	parent, err := os.OpenRoot(cacheRoot)
+	if err != nil {
+		t.Fatalf("open cache root: %v", err)
+	}
+	stagingRoot := filepath.Join(cacheRoot, "mount-staging", "42")
+	store, err := NewDiskStagingStore(DiskStagingConfig{
+		Root:              stagingRoot,
+		ParentRoot:        parent,
+		RootRelative:      filepath.Join("mount-staging", "42"),
+		MaxObjectBytes:    1024,
+		MaxAggregateBytes: 2048,
+		MaxConcurrent:     1,
+	})
+	if err != nil {
+		_ = parent.Close()
+		t.Fatalf("new pinned staging store: %v", err)
+	}
+	if err := parent.Close(); err != nil {
+		t.Fatalf("close borrowed cache root: %v", err)
+	}
+	defer store.Close()
+
+	movedRoot := cacheRoot + "-opened"
+	if err := os.Rename(cacheRoot, movedRoot); err != nil {
+		t.Fatalf("move opened cache root: %v", err)
+	}
+	if err := os.MkdirAll(stagingRoot, 0o700); err != nil {
+		t.Fatalf("replace staging path: %v", err)
+	}
+
+	payload := []byte("must remain on the opened cache volume")
+	staged, err := store.Stage(context.Background(), plaintextStageRequest("root-replaced", int64(len(payload)), 0), bytes.NewReader(payload))
+	if err != nil {
+		t.Fatalf("stage after root replacement: %v", err)
+	}
+	pinnedPath := filepath.Join(movedRoot, "mount-staging", "42", staged.Key)
+	if got, err := os.ReadFile(pinnedPath); err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("staged data on originally opened root = %q, %v; want %q", got, err, payload)
+	}
+	replacementPath := filepath.Join(stagingRoot, staged.Key)
+	if _, err := os.Lstat(replacementPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("staging wrote through replaced path %q: %v", replacementPath, err)
+	}
+
+	reader, err := store.Open(staged)
+	if err != nil {
+		t.Fatalf("open stage after root replacement: %v", err)
+	}
+	got, readErr := io.ReadAll(reader)
+	closeErr := reader.Close()
+	if readErr != nil || closeErr != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("read stage after root replacement: got=%q read=%v close=%v", got, readErr, closeErr)
+	}
+	if err := store.Remove(context.Background(), staged); err != nil {
+		t.Fatalf("remove stage after root replacement: %v", err)
+	}
+	if _, err := os.Lstat(pinnedPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stage remained on opened root after removal: %v", err)
+	}
+}

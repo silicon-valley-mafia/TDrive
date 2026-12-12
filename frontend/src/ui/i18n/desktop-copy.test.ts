@@ -4,7 +4,7 @@ import catalogs from './catalogs/desktop';
 import { workspaceEnglish } from './catalogs/workspace/en';
 import { desktopCopy, desktopCopyFor, desktopText, englishCopy } from './desktop-copy';
 import { setLocalePreference } from './locale-store';
-import { localeOptions } from './messages';
+import { localeOptions, translate } from './messages';
 
 afterEach(() => setLocalePreference('system'));
 
@@ -22,6 +22,56 @@ describe('desktop copy', () => {
                 expect(translated?.trim(), `${language}: ${source}`).toBeTruthy();
                 expect(placeholders(translated), `${language}: ${source}`).toEqual(placeholders(source));
             }
+        }
+    });
+
+    it('localizes the unavailable cache-folder message and preserves its folder placeholder in every locale', () => {
+        const source = 'The cache folder {folder} is unavailable.';
+        const folder = `D:\\cache\\日本語\\${'x'.repeat(180)}\\{literal}`;
+        for (const { id } of localeOptions) {
+            if (id !== 'en') {
+                expect(catalogs[id][source], `${id}: missing cache folder translation`).toBeTruthy();
+            }
+            const translated = desktopCopyFor(id)(source, { folder });
+            expect(translated, id).toContain(folder);
+            expect(translated, id).not.toContain('{folder}');
+        }
+    });
+
+
+    it('localizes memory-limit settings across every desktop locale and preserves their placeholders', () => {
+        const sources = [
+            'Memory limit',
+            'Choose how much memory TDrive can use for managed work.',
+            "This setting limits TDrive's own working memory. WebView, mpv, and native decoders can use additional memory outside this limit.",
+            'Memory profile',
+            'Auto',
+            'Low',
+            'Balanced',
+            'High',
+            'Custom',
+            'Custom limit (MiB)',
+            'Enter a whole number from {minimum} to {maximum} MiB.',
+            'Effective limit: {effective} MiB',
+            'Maximum: {maximum} MiB',
+            'Physical RAM: {physical} MiB',
+            'Physical memory unavailable; using safe default.',
+            'Save memory limit',
+            'Memory limit saved and applied to this process.',
+            'This setting applies now. The background service uses it after restart.',
+        ];
+        const placeholders = (value: string) => (value.match(/\\{[a-zA-Z][a-zA-Z0-9_]*\\}/g) ?? []).sort();
+
+        for (const { id } of localeOptions) {
+            if (id === 'en') continue;
+            const messages: Readonly<Record<string, string>> = catalogs[id];
+            for (const source of sources) {
+                const translated = messages[source];
+                expect(translated?.trim(), `${id}: ${source}`).toBeTruthy();
+                expect(translated, `${id}: English fallback for ${source}`).not.toBe(source);
+                expect(placeholders(translated), `${id}: ${source}`).toEqual(placeholders(source));
+            }
+            expect(translate('storage', id), `${id}: Storage navigation label`).not.toBe('Storage');
         }
     });
 

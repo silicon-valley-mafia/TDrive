@@ -2,6 +2,7 @@ package remux
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -427,4 +428,35 @@ func packetTimes(t *testing.T, path, stream string) []float64 {
 		times = append(times, at)
 	}
 	return times
+}
+
+func TestSegmentRangeBytesValidatesBoundsAndCap(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		rng  Range
+		want uint64
+		err  bool
+	}{
+		{name: "valid", rng: Range{Start: 10, End: 110}, want: 100},
+		{name: "empty", rng: Range{Start: 10, End: 10}, err: true},
+		{name: "reversed", rng: Range{Start: 20, End: 10}, err: true},
+		{name: "negative start", rng: Range{Start: -1, End: 10}, err: true},
+		{name: "over cap", rng: Range{Start: 0, End: int64(maxMediaSegmentBytes) + 1}, err: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := segmentRangeBytes(tc.rng)
+			if tc.err {
+				if !errors.Is(err, ErrSegmentTooLarge) {
+					t.Fatalf("error = %v, want ErrSegmentTooLarge", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Fatalf("length = %d, want %d", got, tc.want)
+			}
+		})
+	}
 }

@@ -163,6 +163,9 @@ var machineCommands = []machineCommandSpec{
 	{"sync", "sync [drive-id]", nil, true, true},
 	{"rebuild", "rebuild [drive-id]", []string{"--yes"}, true, true},
 	{"mount status", "mount status", nil, false, false},
+	{"cache path", "cache path", nil, false, false},
+	{"cache usage", "cache usage", nil, false, false},
+	{"cache clear", "cache clear <temporary|updates|thumbnails>", nil, true, false},
 }
 
 func machineManifest() any {
@@ -201,6 +204,14 @@ func runMachine(args []string, opts cliOptions) error {
 			return jsonSuccess(command, cliBuildInfo())
 		}
 		return jsonSuccess(command, machineManifest())
+	}
+	if command == "cache" {
+		// Local-only: never starts or contacts the daemon.
+		data, err := cacheResult(args[1:])
+		if err != nil {
+			return err
+		}
+		return jsonSuccess("cache "+args[1], data)
 	}
 	if err := validateMachineCommand(args); err != nil {
 		return err

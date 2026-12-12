@@ -170,7 +170,7 @@ func (application *readApplication) servePutResume(
 		response.WriteHeader(http.StatusNoContent)
 		return
 	}
-	defer closeAndRemoveResumeFile(assembled)
+	defer application.resume.closeAndRemoveResumeFile(assembled)
 
 	operationID, err := randomOperationID()
 	if err != nil {
