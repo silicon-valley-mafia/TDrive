@@ -1,0 +1,34 @@
+[WebServer] [INEFFECTIVE_DYNAMIC_IMPORT] src/modules/transfers.ts is dynamically imported by src/main.ts, src/modules/auth.ts, src/modules/import-shortcut.ts but also statically imported by src/modules/context-menu.ts, src/modules/drop-overlay.ts, src/modules/file-list.ts, src/modules/modals/file-viewer.ts, src/modules/modals/preview.ts, ..., dynamic import will not move module into another chunk.
+[WebServer] 
+[WebServer] [plugin builtin:vite-reporter] 
+[WebServer] (!) Some chunks are larger than 500 kB after minification. Consider:
+[WebServer] - Using dynamic import() to code-split the application
+[WebServer] - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+[WebServer] - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[WebServer] [INEFFECTIVE_DYNAMIC_IMPORT] src/modules/channels.ts is dynamically imported by src/modules/transfers.ts but also statically imported by src/main.ts, src/modules/auth.ts, src/modules/modals/join-drive.ts, src/modules/modals/join-requests.ts, src/modules/modals/leave-drive.ts, ..., dynamic import will not move module into another chunk.
+[WebServer] 
+[WebServer] [INEFFECTIVE_DYNAMIC_IMPORT] src/api/cache-maintenance.ts is dynamically imported by src/ui/settings/SettingsWindow.svelte but also statically imported by src/ui/settings/CacheStoragePanel.svelte, dynamic import will not move module into another chunk.
+[WebServer] 
+[WebServer] [INEFFECTIVE_DYNAMIC_IMPORT] src/modules/import-clipboard.ts is dynamically imported by src/modules/import-shortcut.ts but also statically imported by src/ui/modals/UrlImportModal.svelte, dynamic import will not move module into another chunk.
+[WebServer] 
+[WebServer] [PLUGIN_TIMINGS] Your build spent significant time in plugins. Here is a breakdown:
+[WebServer]   - wails-typed-events (88%)
+[WebServer]   - vite-plugin-svelte:compile (6%)
+[WebServer] See https://rolldown.rs/reference/InputOptions.checks#plugintimings for more details.
+[WebServer] 
+
+Running 11 tests using 1 worker
+
+  ✓   1 [chromium] › e2e/pr4-screenshots.spec.ts:81:5 › 01 upload menu: Import from URL entry (1.2s)
+  ✓   2 [chromium] › e2e/pr4-screenshots.spec.ts:90:5 › 02 URL import dialog: empty (1.6s)
+  ✓   3 [chromium] › e2e/pr4-screenshots.spec.ts:96:5 › 03 URL import review: valid, cloud, blocked and no-space rows (3.1s)
+  ✓   4 [chromium] › e2e/pr4-screenshots.spec.ts:122:5 › 05 URL import review: public Telegram post (1.6s)
+  ✓   5 [chromium] › e2e/pr4-screenshots.spec.ts:138:5 › 06 URL import review: YouTube playlist (1.7s)
+  ✓   6 [chromium] › e2e/pr4-screenshots.spec.ts:156:5 › 07 Internet Archive item review and file picker (2.1s)
+  ✓   7 [chromium] › e2e/pr4-screenshots.spec.ts:174:5 › 09 Internet Archive collection picker (2.2s)
+  ✓   8 [chromium] › e2e/pr4-screenshots.spec.ts:197:5 › 11 Import destination picker (2.7s)
+  ✓   9 [chromium] › e2e/pr4-screenshots.spec.ts:238:5 › 13 Settings > Storage: cache location, cache storage panel (3.9s)
+  ✓  10 [chromium] › e2e/pr4-screenshots.spec.ts:274:5 › 16 Settings > Storage: cache health check (2.1s)
+  ✓  11 [chromium] › e2e/pr4-screenshots.spec.ts:287:5 › 17 Startup notice: cache folder unavailable (1.7s)
+
+  11 passed (30.0s)
