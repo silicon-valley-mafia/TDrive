@@ -11,24 +11,22 @@
 [WebServer] 
 [WebServer] [INEFFECTIVE_DYNAMIC_IMPORT] src/modules/import-clipboard.ts is dynamically imported by src/modules/import-shortcut.ts but also statically imported by src/ui/modals/UrlImportModal.svelte, dynamic import will not move module into another chunk.
 [WebServer] 
-[WebServer] [PLUGIN_TIMINGS] Your build spent significant time in plugins. Here is a breakdown:
-[WebServer]   - wails-typed-events (88%)
-[WebServer]   - vite-plugin-svelte:compile (6%)
-[WebServer] See https://rolldown.rs/reference/InputOptions.checks#plugintimings for more details.
-[WebServer] 
 
-Running 11 tests using 1 worker
+Running 14 tests using 1 worker
 
-  ✓   1 [chromium] › e2e/pr4-screenshots.spec.ts:81:5 › 01 upload menu: Import from URL entry (1.2s)
-  ✓   2 [chromium] › e2e/pr4-screenshots.spec.ts:90:5 › 02 URL import dialog: empty (1.6s)
-  ✓   3 [chromium] › e2e/pr4-screenshots.spec.ts:96:5 › 03 URL import review: valid, cloud, blocked and no-space rows (3.1s)
-  ✓   4 [chromium] › e2e/pr4-screenshots.spec.ts:122:5 › 05 URL import review: public Telegram post (1.6s)
-  ✓   5 [chromium] › e2e/pr4-screenshots.spec.ts:138:5 › 06 URL import review: YouTube playlist (1.7s)
-  ✓   6 [chromium] › e2e/pr4-screenshots.spec.ts:156:5 › 07 Internet Archive item review and file picker (2.1s)
-  ✓   7 [chromium] › e2e/pr4-screenshots.spec.ts:174:5 › 09 Internet Archive collection picker (2.2s)
-  ✓   8 [chromium] › e2e/pr4-screenshots.spec.ts:197:5 › 11 Import destination picker (2.7s)
-  ✓   9 [chromium] › e2e/pr4-screenshots.spec.ts:238:5 › 13 Settings > Storage: cache location, cache storage panel (3.9s)
-  ✓  10 [chromium] › e2e/pr4-screenshots.spec.ts:274:5 › 16 Settings > Storage: cache health check (2.1s)
-  ✓  11 [chromium] › e2e/pr4-screenshots.spec.ts:287:5 › 17 Startup notice: cache folder unavailable (1.7s)
+  ✓   1 [chromium] › e2e/pr4-screenshots.spec.ts:81:5 › 01 upload menu: Import from URL entry (1.0s)
+  ✓   2 [chromium] › e2e/pr4-screenshots.spec.ts:90:5 › 02 URL import dialog: empty (1.4s)
+  ✓   3 [chromium] › e2e/pr4-screenshots.spec.ts:96:5 › 03 URL import review: valid, cloud, blocked and no-space rows (2.8s)
+  ✓   4 [chromium] › e2e/pr4-screenshots.spec.ts:122:5 › 05 URL import review: public Telegram post (1.4s)
+  ✓   5 [chromium] › e2e/pr4-screenshots.spec.ts:138:5 › 06 URL import review: YouTube playlist (1.5s)
+  ✓   6 [chromium] › e2e/pr4-screenshots.spec.ts:156:5 › 07 Internet Archive item review and file picker (1.9s)
+  ✓   7 [chromium] › e2e/pr4-screenshots.spec.ts:174:5 › 09 Internet Archive collection picker (1.9s)
+  ✓   8 [chromium] › e2e/pr4-screenshots.spec.ts:197:5 › 11 Import destination picker (2.5s)
+  ✓   9 [chromium] › e2e/pr4-screenshots.spec.ts:238:5 › 13 Settings > Storage: cache location, cache storage panel (3.4s)
+  ✓  10 [chromium] › e2e/pr4-screenshots.spec.ts:274:5 › 16 Settings > Storage: cache health check (1.8s)
+  ✓  11 [chromium] › e2e/pr4-screenshots.spec.ts:287:5 › 17 Startup notice: cache folder unavailable (1.5s)
+  ✓  12 [chromium] › e2e/pr4-screenshots.spec.ts:300:5 › 08b Internet Archive file picker in a tall window (1.6s)
+  ✓  13 [chromium] › e2e/pr4-screenshots.spec.ts:316:5 › 10b Internet Archive collection picker in a tall window (1.6s)
+  ✓  14 [chromium] › e2e/pr4-screenshots.spec.ts:337:5 › 18 Settings > Account: import options (2.3s)
 
-  11 passed (30.0s)
+  14 passed (31.3s)
