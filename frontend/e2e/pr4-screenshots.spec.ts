@@ -296,3 +296,60 @@ test('17 Startup notice: cache folder unavailable', async ({ page }) => {
     await shot(page, '17-startup-cache-folder-unavailable-notice');
     await shot(page, '17b-startup-cache-folder-unavailable-notice-closeup', page.locator('.cache-location-notice'));
 });
+
+test('08b Internet Archive file picker in a tall window', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    await bootTDrive(page, {
+        ...urlImportBase,
+        ResolveURLImports: resolves([{ url: ARCHIVE_ITEM, name: 'Lectures', content_type: '', size: -1, state: 'archive', platform: 'archive', archive: itemArchive }]),
+    });
+    const dialog = await openURLDialog(page);
+    await step(page, '08b-archive-picker-tall', async () => {
+        await dialog.getByLabel('File URLs').fill(ARCHIVE_ITEM);
+        await dialog.locator('[data-state="archive"]').waitFor();
+        await page.getByRole('button', { name: /Choose files/ }).first().click();
+        await page.getByText('Select entire item').waitFor();
+    });
+    await shot(page, '08b-archive-import-picker-files-tall-window');
+});
+
+test('10b Internet Archive collection picker in a tall window', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    const members = Array.from({ length: 12 }, (_, i) => ({ identifier: `talk${i + 1}`, title: `Talk ${i + 1}`, size: 104_857_600 * (i + 1), media_type: 'movies' }));
+    await bootTDrive(page, {
+        ...urlImportBase,
+        ResolveURLImports: resolves([{
+            url: ARCHIVE_COLLECTION, name: 'Talks', content_type: '', size: -1, state: 'archive', platform: 'archive',
+            archive: { ...itemArchive, identifier: 'talks', kind: 'collection', title: 'Talks', entries: [], members, total_members: 340, truncated: true },
+        }]),
+        ResolveArchiveItem: resolves({ ...itemArchive, identifier: 'talk1', title: 'Talk 1', entries: [archiveEntry('talk.mp4', 104_857_600)] }),
+    });
+    const dialog = await openURLDialog(page);
+    await step(page, '10b-collection-picker-tall', async () => {
+        await dialog.getByLabel('File URLs').fill(ARCHIVE_COLLECTION);
+        await dialog.getByText('Collection of 340 items', { exact: false }).waitFor();
+        await page.getByRole('button', { name: /Choose items/ }).first().click();
+        await page.getByText('Showing', { exact: false }).first().waitFor();
+    });
+    await shot(page, '10b-archive-import-picker-collection-tall-window');
+});
+
+test('18 Settings > Account: import options', async ({ page }) => {
+    await bootTDrive(page);
+    const settings = await openSettingsSection(page, 'Account');
+    await shot(page, '18-settings-account-top', settings);
+    for (let index = 1; index <= 8; index += 1) {
+        const moved = await page.evaluate((idx) => {
+            const dialog = document.querySelector('#settings-modal [role="dialog"]');
+            if (!dialog) return false;
+            const candidates = [...dialog.querySelectorAll<HTMLElement>('*')].filter((node) => node.scrollHeight > node.clientHeight + 20 && getComputedStyle(node).overflowY !== 'visible');
+            const target = candidates.sort((a, b) => b.scrollHeight - a.scrollHeight)[0];
+            if (!target) return false;
+            const before = target.scrollTop;
+            target.scrollTop = Math.min(target.scrollHeight, target.clientHeight * 0.85 * idx);
+            return target.scrollTop !== before;
+        }, index);
+        if (!moved) break;
+        await shot(page, `18-settings-account-import-options-scroll-${index}`, settings);
+    }
+});
