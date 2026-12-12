@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 )
 
@@ -223,9 +224,26 @@ func cleanupStagingTemps() {
 		return
 	}
 	for _, entry := range entries {
-		if entry.IsDir() || !isOwnedCacheTemp(entry.Name()) {
+		urlImportDir := entry.IsDir() && strings.HasPrefix(entry.Name(), "tdrive-url-import-")
+		if (entry.IsDir() && !urlImportDir) || !isOwnedCacheTemp(entry.Name()) {
+			continue
+		}
+		if urlImportDir {
+			_ = removeAllOnRootWithRetry(root, entry.Name())
 			continue
 		}
 		_ = root.Remove(entry.Name())
 	}
+}
+
+// LargeTempDir is where large scratch data that is not created through
+// CreateCacheTemp is staged (URL import downloads, browser drops): the
+// large-temporary-files folder when it is active and still the folder that
+// was opened at startup, otherwise the cache directory.
+func LargeTempDir() (string, error) {
+	if root, dir := openStagingRoot(); root != nil {
+		_ = root.Close()
+		return dir, nil
+	}
+	return CacheDir()
 }

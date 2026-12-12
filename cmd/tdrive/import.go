@@ -238,7 +238,12 @@ func importURLs(args []string) ([]importResult, error) {
 	if err != nil {
 		return nil, &CLIError{Code: "invalid_argument", Message: err.Error()}
 	}
-	cacheDir, err := datadir.CacheDir()
+	// Downloads follow the user's cache and large-temporary-files folders,
+	// like the app does, instead of the system cache.
+	if err := loadCLICacheLocation(); err != nil {
+		return nil, err
+	}
+	cacheDir, err := datadir.LargeTempDir()
 	if err != nil {
 		return nil, err
 	}

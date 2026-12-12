@@ -415,7 +415,7 @@ func (a *App) ResolveURLImports(rawURLs []string, expectedChannelID int64, prefl
 	for position, result := range downloader.ResolveMany(preflightCtx, direct) {
 		results[directIndex[position]] = result
 	}
-	if cacheDir, cacheErr := datadir.CacheDir(); cacheErr == nil {
+	if cacheDir, cacheErr := datadir.LargeTempDir(); cacheErr == nil {
 		fileservice.AnnotateURLImportSpace(results, cacheDir)
 	}
 	return results, nil
@@ -526,7 +526,7 @@ func (a *App) importURLSourceWithUpload(rawURL, prefetchKey, nameOverride, paren
 		if err := ctx.Err(); err != nil {
 			return urlImportFailure(rawURL, err)
 		}
-		cacheDir, err := datadir.CacheDir()
+		cacheDir, err := datadir.LargeTempDir()
 		if err != nil {
 			return urlImportFailure(rawURL, err)
 		}
@@ -596,7 +596,7 @@ func (a *App) BeginBrowserFileImport(name string, size int64, expectedChannelID 
 	if dataURI && size > browserDataImportMaxBytes {
 		return "", errBrowserFileImportDataCap
 	}
-	cacheDir, err := datadir.CacheDir()
+	cacheDir, err := datadir.LargeTempDir()
 	if err != nil {
 		return "", err
 	}

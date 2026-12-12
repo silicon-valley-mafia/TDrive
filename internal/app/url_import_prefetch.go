@@ -280,7 +280,7 @@ func (a *App) startURLPrefetch(batchID string, expectedChannelID int64, key stri
 		if err != nil {
 			return fileservice.URLDownloadResult{}, err
 		}
-		cacheDir, err := datadir.CacheDir()
+		cacheDir, err := datadir.LargeTempDir()
 		if err != nil {
 			return fileservice.URLDownloadResult{}, err
 		}
