@@ -5,10 +5,15 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
+	"unicode/utf8"
 
 	"TDrive/backend"
 	"TDrive/backend/applog"
@@ -84,7 +89,11 @@ type App struct {
 	fileDropMu      sync.Mutex
 	fileDropEnabled bool
 
-	transfers transferState
+	transfers                  transferState
+	urlImportBatchBudget       urlImportBatchBudget
+	urlImportPreflightSessions urlImportPreflightSessionManager
+	browserFileImports         browserFileImportStore
+	urlPrefetch                urlImportPrefetcher
 
 	// The domains lifted out of App into their own bound services. They are
 	// built once in initServices; see services.go for the graph and for
@@ -306,6 +315,369 @@ func (a *App) CancelDownload() {
 	a.transfers.cancel(downloadTransfer)
 }
 
+func urlFailureName(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if len(trimmed) >= len("data:video/") && strings.EqualFold(trimmed[:len("data:video/")], "data:video/") {
+		return "Dropped video"
+	}
+	if len(trimmed) >= len("data:image/") && strings.EqualFold(trimmed[:len("data:image/")], "data:image/") {
+		return "Dropped image"
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return "URL import"
+	}
+	name := filepath.Base(u.Path)
+	if name == "." || name == "/" || name == "" {
+		name = u.Hostname()
+	}
+	name = strings.ReplaceAll(name, "\\", "/")
+	name = filepath.Base(name)
+	name = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r == '/' || r == '\\' {
+			return -1
+		}
+		return r
+	}, name)
+	if name == "" || name == "." || name == ".." {
+		return "URL import"
+	}
+	for len(name) > 160 {
+		_, width := utf8.DecodeLastRuneInString(name)
+		if width <= 0 {
+			break
+		}
+		name = name[:len(name)-width]
+	}
+	return name
+}
+
+// BeginURLImportBatch creates a backend-owned 8 GiB cumulative acquisition budget.
+func (a *App) BeginURLImportBatch() (string, error) {
+	batchID, previousID, err := a.urlImportBatchBudget.replace(a.appContext())
+	if err != nil {
+		return "", err
+	}
+	if previousID != "" {
+		a.browserFileImports.abortBatch(previousID)
+		a.urlPrefetch.dropBatch(previousID)
+	}
+	return batchID, nil
+}
+
+// EndURLImportBatch releases the backend-owned acquisition budget and removes
+// downloads made ahead of time that no import used.
+func (a *App) EndURLImportBatch(batchID string) {
+	a.browserFileImports.abortBatch(batchID)
+	a.urlImportBatchBudget.end(batchID)
+	a.urlPrefetch.dropBatch(batchID)
+}
+
+// BeginURLImportPreflight creates a cancellable review session without
+// replacing or consuming the separate URL acquisition budget.
+func (a *App) BeginURLImportPreflight() (string, error) {
+	return a.urlImportPreflightSessions.begin(a.appContext())
+}
+
+// EndURLImportPreflight cancels only the specified review's outstanding metadata requests.
+func (a *App) EndURLImportPreflight(preflightID string) {
+	a.urlImportPreflightSessions.end(preflightID)
+}
+
+// ResolveURLImports inspects direct HTTP(S) URL metadata for the current review.
+// The preflight session owns cancellation but never reserves upload quota.
+func (a *App) ResolveURLImports(rawURLs []string, expectedChannelID int64, preflightID string) ([]fileservice.URLImportPreflightResult, error) {
+	if len(rawURLs) > urlImportBatchMaxItems {
+		return nil, errURLImportBatchItemsLimit
+	}
+	if expectedChannelID == 0 || a.ActiveChannelID() != expectedChannelID {
+		return nil, errors.New("upload destination changed")
+	}
+	preflightCtx, err := a.urlImportPreflightSessions.contextFor(preflightID)
+	if err != nil {
+		return nil, err
+	}
+	results := make([]fileservice.URLImportPreflightResult, len(rawURLs))
+	direct := make([]string, 0, len(rawURLs))
+	directIndex := make([]int, 0, len(rawURLs))
+	for index, raw := range rawURLs {
+		if isTelegramPostURL(raw) {
+			results[index] = a.resolveTelegramPostPreflight(preflightCtx, raw)
+			continue
+		}
+		direct = append(direct, raw)
+		directIndex = append(directIndex, index)
+	}
+	downloader := fileservice.NewURLDownloader()
+	for position, result := range downloader.ResolveMany(preflightCtx, direct) {
+		results[directIndex[position]] = result
+	}
+	if cacheDir, cacheErr := datadir.CacheDir(); cacheErr == nil {
+		fileservice.AnnotateURLImportSpace(results, cacheDir)
+	}
+	return results, nil
+}
+
+// ImportURLToDriveFS acquires one direct HTTP(S) resource and sends it through
+// the same upload service as a locally selected file. The upload cancellation
+// slot covers acquisition and Telegram transfer so CancelUpload stops either.
+// batchID is an opaque token returned by BeginURLImportBatch.
+func (a *App) ImportURLToDriveFS(rawURL, parentID string, encrypt bool, expectedChannelID int64, batchID string) UploadResult {
+	return a.ImportURLWithOptions(URLImportRequest{URL: rawURL, ParentID: parentID, Encrypt: encrypt, ExpectedChannelID: expectedChannelID, BatchID: batchID})
+}
+
+// ImportURLMediaToDriveFS imports one media item chosen from a platform page
+// (an X post, a YouTube video, or another page yt-dlp understands). The page
+// is resolved again so short-lived CDN links are fresh, the selected variant
+// is acquired by its single owner (Go HTTP, aria2c or yt-dlp), and the staged
+// file then follows exactly the same upload path as a direct URL import.
+func (a *App) ImportURLMediaToDriveFS(pageURL, mediaID, variantID, parentID string, encrypt bool, expectedChannelID int64, batchID string) UploadResult {
+	return a.ImportURLWithOptions(URLImportRequest{URL: pageURL, MediaID: mediaID, VariantID: variantID, ParentID: parentID, Encrypt: encrypt, ExpectedChannelID: expectedChannelID, BatchID: batchID})
+}
+
+// URLImportTools reports which optional import helpers (yt-dlp, aria2c,
+// FFmpeg) are installed, for Settings.
+func (a *App) URLImportTools() []fileservice.URLToolStatus {
+	return fileservice.URLImportToolStatuses(a.appContext())
+}
+
+type urlImportAcquirer func(ctx context.Context, downloader *fileservice.URLDownloader, cacheDir string, progress func(int64, int64), stage func(string)) (fileservice.URLDownloadResult, error)
+
+func urlImportFailure(rawURL string, err error) UploadResult {
+	return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
+}
+
+// importURLSourceWith owns the drive check, batch budget, cancellation slot,
+// private staging lifetime and upload hand-off shared by every URL source.
+// When the batch already downloaded (or is downloading) this item ahead of
+// time under prefetchKey, that staged file is used instead of a second
+// download. nameOverride, when set, replaces the downloaded file name.
+func (a *App) importURLSourceWith(rawURL, prefetchKey, nameOverride, parentID string, encrypt bool, expectedChannelID int64, batchID string, acquire urlImportAcquirer) UploadResult {
+	return a.importURLSourceWithUpload(rawURL, prefetchKey, nameOverride, parentID, encrypt, expectedChannelID, batchID, acquire, false)
+}
+
+// importURLSourceWithUpload is importURLSourceWith with an option to unpack
+// a downloaded archive into a folder instead of uploading the archive.
+func (a *App) importURLSourceWithUpload(rawURL, prefetchKey, nameOverride, parentID string, encrypt bool, expectedChannelID int64, batchID string, acquire urlImportAcquirer, extract bool) UploadResult {
+	if expectedChannelID == 0 || a.ActiveChannelID() != expectedChannelID {
+		err := errors.New("upload destination changed")
+		return UploadResult{Result: operationFailureMessage(err, "Switch back to the original drive before importing this URL"), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
+	}
+	svc, err := a.requireFileService()
+	if err != nil {
+		return urlImportFailure(rawURL, err)
+	}
+
+	lastProgressAt := time.Time{}
+	progress := func(received, total int64) {
+		now := time.Now()
+		if !lastProgressAt.IsZero() && now.Sub(lastProgressAt) < 200*time.Millisecond && (total <= 0 || received < total) {
+			return
+		}
+		lastProgressAt = now
+		a.emit("url_import_progress", received, total)
+	}
+	stage := func(stage string) { a.emit("url_import_stage", stage) }
+
+	var download fileservice.URLDownloadResult
+	var ctx context.Context
+	if prefetched := a.urlPrefetch.take(batchID, prefetchKey); prefetched != nil {
+		// The prefetch already reserved this item in the batch budget.
+		batchCtx, err := a.urlImportBatchBudget.contextFor(batchID)
+		if err != nil {
+			prefetched.cancel()
+			go func() { <-prefetched.done; discardURLPrefetchStaging(prefetched.result) }()
+			return urlImportFailure(rawURL, err)
+		}
+		runCtx, finish := a.transfers.begin(batchCtx, uploadTransfer)
+		defer finish()
+		ctx = runCtx
+		progressMu := sync.Mutex{}
+		prefetched.attach(func(received, total int64) {
+			progressMu.Lock()
+			defer progressMu.Unlock()
+			progress(received, total)
+		}, stage)
+		select {
+		case <-prefetched.done:
+		case <-ctx.Done():
+			// Cancel stops the download ahead as well as this import.
+			prefetched.cancel()
+			<-prefetched.done
+			discardURLPrefetchStaging(prefetched.result)
+			return urlImportFailure(rawURL, ctx.Err())
+		}
+		if prefetched.err != nil {
+			discardURLPrefetchStaging(prefetched.result)
+			return urlImportFailure(rawURL, prefetched.err)
+		}
+		download = prefetched.result
+	} else {
+		remaining, consumeBatchBytes, batchCtx, err := a.urlImportBatchBudget.acquire(batchID)
+		if err != nil {
+			return urlImportFailure(rawURL, err)
+		}
+		runCtx, finish := a.transfers.begin(batchCtx, uploadTransfer)
+		defer finish()
+		ctx = runCtx
+		if err := ctx.Err(); err != nil {
+			return urlImportFailure(rawURL, err)
+		}
+		cacheDir, err := datadir.CacheDir()
+		if err != nil {
+			return urlImportFailure(rawURL, err)
+		}
+		downloader := fileservice.NewURLDownloader()
+		if remaining < fileservice.URLDownloadMaxBytes {
+			downloader.MaxBytes = remaining
+		}
+		downloader.ConsumeBytes = consumeBatchBytes
+		download, err = acquire(ctx, downloader, cacheDir, progress, stage)
+		if err != nil {
+			if remaining < fileservice.URLDownloadMaxBytes && errors.Is(err, fileservice.ErrURLDownloadTooLarge) {
+				err = errURLImportBatchLimit
+			}
+			return urlImportFailure(rawURL, err)
+		}
+	}
+	download.Name = urlImportName(nameOverride, download.Name)
+	a.emit("url_import_progress", download.Size, download.Size)
+	a.emit("url_import_stage", "uploading")
+	defer func() {
+		checkCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		retained, checkErr := svc.StagedSourceReferenced(checkCtx, download.Path)
+		if checkErr != nil {
+			slog.Warn("could not check URL import staging ownership", "name", filepath.Base(download.Path), "error", checkErr)
+			return
+		}
+		if retained {
+			return
+		}
+		if removeErr := os.RemoveAll(filepath.Dir(download.Path)); removeErr != nil && !os.IsNotExist(removeErr) {
+			slog.Warn("remove URL import staging directory", "error", removeErr)
+		}
+	}()
+	if err := ctx.Err(); err != nil {
+		return urlImportFailure(rawURL, err)
+	}
+	a.sweepOrphanParts(ctx, expectedChannelID)
+	if extract && fileservice.IsArchive(download.Name) {
+		// The importer names the folder after the archive, so the private
+		// staged payload takes its display name first (same directory).
+		named := filepath.Join(filepath.Dir(download.Path), filepath.Base(download.Name))
+		if named != download.Path {
+			if err := os.Rename(download.Path, named); err != nil {
+				return urlImportFailure(rawURL, err)
+			}
+			download.Path = named
+		}
+		if err := svc.RunImport(ctx, expectedChannelID, []string{download.Path}, parentID, encrypt, true); err != nil {
+			return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{download.Name}, err)}
+		}
+		return UploadResult{Result: operationSuccess()}
+	}
+	files, failures, uploadErr := svc.UploadWithFailuresNamed(ctx, expectedChannelID, []string{download.Path}, []string{parentID}, []string{download.Name}, encrypt)
+	return uploadOperationResult(files, failures, uploadErr)
+}
+
+// BeginBrowserFileImport opens backend-owned private staging for one browser
+// File. Its size, item count, cache headroom and drive are checked in Go.
+func (a *App) BeginBrowserFileImport(name string, size int64, expectedChannelID int64, batchID string, dataURI bool) (string, error) {
+	if expectedChannelID <= 0 || a.ActiveChannelID() != expectedChannelID {
+		return "", errors.New("upload destination changed")
+	}
+	if size <= 0 || size > fileservice.URLDownloadMaxBytes {
+		return "", fileservice.ErrURLDownloadTooLarge
+	}
+	if dataURI && size > browserDataImportMaxBytes {
+		return "", errBrowserFileImportDataCap
+	}
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		return "", err
+	}
+	if err := fileservice.CheckURLImportStagingSpace(cacheDir, uint64(size)); err != nil {
+		return "", err
+	}
+	batchCtx, err := a.urlImportBatchBudget.reserveItem(batchID)
+	if err != nil {
+		return "", err
+	}
+	ctx, finish := a.transfers.begin(batchCtx, uploadTransfer)
+	if err := ctx.Err(); err != nil {
+		finish()
+		return "", err
+	}
+	token, err := a.browserFileImports.begin(cacheDir, name, size, dataURI, batchID, expectedChannelID, ctx, finish)
+	if err != nil {
+		finish()
+		return "", err
+	}
+	return token, nil
+}
+
+// WriteBrowserFileImportChunk appends one strict base64 chunk at an exact byte
+// offset. The decoded size is capped at 128 KiB and charged before disk write.
+func (a *App) WriteBrowserFileImportChunk(token string, offset int64, chunkBase64 string) (int64, error) {
+	stage, ok := a.browserFileImports.lookup(token)
+	if !ok {
+		return 0, errBrowserFileImportUnknown
+	}
+	return a.browserFileImports.write(
+		token,
+		offset,
+		chunkBase64,
+		func(count int64) error {
+			return a.urlImportBatchBudget.charge(stage.batchID, count)
+		},
+		func(count uint64) error {
+			return fileservice.CheckURLImportStagingSpace(stage.dir, count)
+		},
+	)
+}
+
+// ImportBrowserFileToDriveFS uploads a complete browser-file stage with the
+// normal uploader, preserving the original safe display name and destination.
+func (a *App) ImportBrowserFileToDriveFS(token, parentID string, encrypt bool, expectedChannelID int64, batchID string) UploadResult {
+	stage, err := a.browserFileImports.takeComplete(token)
+	if err != nil {
+		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{"Browser file"}, err)}
+	}
+	if stage.batchID != batchID || stage.channelID != expectedChannelID || expectedChannelID <= 0 || a.ActiveChannelID() != expectedChannelID {
+		destinationErr := errors.New("upload destination changed")
+		stage.cleanup(true)
+		return UploadResult{Result: operationFailureMessage(destinationErr, "Switch back to the original drive before importing this file"), Failures: fileservice.NotSentFailures([]string{stage.name}, destinationErr)}
+	}
+	svc, err := a.requireFileService()
+	if err != nil {
+		stage.cleanup(true)
+		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{stage.name}, err)}
+	}
+	defer func() {
+		checkCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		retained, checkErr := svc.StagedSourceReferenced(checkCtx, stage.path)
+		if checkErr != nil {
+			slog.Warn("could not check browser file staging ownership", "name", stage.name, "error", checkErr)
+			stage.cleanup(false)
+			return
+		}
+		stage.cleanup(!retained)
+	}()
+	if err := stage.ctx.Err(); err != nil {
+		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{stage.name}, err)}
+	}
+	a.sweepOrphanParts(stage.ctx, expectedChannelID)
+	files, failures, uploadErr := svc.UploadWithFailuresNamed(stage.ctx, expectedChannelID, []string{stage.path}, []string{parentID}, []string{stage.name}, encrypt)
+	return uploadOperationResult(files, failures, uploadErr)
+}
+
+// AbortBrowserFileImport discards an incomplete stage. It is safe after upload.
+func (a *App) AbortBrowserFileImport(token string) {
+	a.browserFileImports.abort(token)
+}
+
 // UploadToDriveFS uploads the selected batch. Encryption is chosen per batch;
 // encrypted uploads require an already unlocked vault.
 func (a *App) UploadToDriveFS(filePaths []string, parentIDs []string, encrypt bool) UploadResult {
@@ -344,6 +716,9 @@ func (a *App) uploadToDriveFS(filePaths []string, parentIDs []string, encrypt bo
 	// Finished attempts retain their readable source bytes for safe manual
 	// retries, but no longer own disposable queued picker entries.
 	defer a.transfers.forgetPickerSources(sources)
+	if err := ctx.Err(); err != nil {
+		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures(sources, err)}
+	}
 	filePaths, staged, err := a.stageMobileUploadPaths(ctx, filePaths, encrypt)
 	if err != nil {
 		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures(sources, err)}
@@ -495,6 +870,9 @@ func (a *App) importPaths(paths []string, parentID string, encrypt bool, extract
 	}
 	defer finish()
 	defer a.transfers.forgetPickerSources(paths)
+	if err := ctx.Err(); err != nil {
+		return operationFailure(err)
+	}
 	a.sweepOrphanParts(ctx, channelID)
 	if retryFiles != nil {
 		sources, err := svc.RunImportWithRetry(ctx, channelID, paths, parentID, encrypt, extractArchives, fileConflict)
@@ -793,6 +1171,17 @@ func (a *App) ServiceShutdown() error {
 	a.backendStopped = true
 	a.backendStartupMu.Unlock()
 	a.finishBackendStartup(context.Canceled)
+
+	// ServiceStartup's lifecycle context is canceled immediately before this
+	// hook. Drain tracked operations before Engine.Close so their deferred
+	// staging and database cleanup still has live services to use.
+	shutdownCtx, cancelTransfers := context.WithTimeout(context.Background(), transferShutdownTimeout)
+	_, transferErr := a.transfers.stopAndWait(shutdownCtx)
+	cancelTransfers()
+	if transferErr != nil && !errors.Is(transferErr, errTransferStopping) {
+		fmt.Printf("Warning: Failed to drain transfers before shutdown: %v\n", transferErr)
+	}
+
 	if a.drives != nil {
 		a.drives.sourceCopies.suspend()
 	}

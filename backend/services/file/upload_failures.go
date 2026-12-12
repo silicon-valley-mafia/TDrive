@@ -3,6 +3,7 @@ package file
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"path/filepath"
 	"sync"
@@ -46,6 +47,28 @@ func (s *Service) UploadWithFailures(ctx context.Context, channelID int64, fileP
 	return s.uploadWithFailures(ctx, channelID, filePaths, parentIDs, encrypt, uploadOptions{resumable: true, pausable: true})
 }
 
+// UploadWithFailuresNamed keeps the caller's logical display name separate
+// from the local staging basename while using the same upload and outcome path.
+func (s *Service) UploadWithFailuresNamed(ctx context.Context, channelID int64, filePaths, parentIDs, displayNames []string, encrypt bool) ([]Metadata, []UploadFailure, error) {
+	if len(filePaths) != len(displayNames) {
+		err := errors.New("filepaths and display names length mismatch")
+		return nil, NotSentFailures(filePaths, err), err
+	}
+	names := make([]string, len(displayNames))
+	for index, name := range displayNames {
+		names[index] = safeURLImportDisplayName(name)
+		if names[index] == "" {
+			err := fmt.Errorf("invalid display name for upload %d", index+1)
+			return nil, NotSentFailures(filePaths, err), err
+		}
+	}
+	return s.uploadWithFailures(ctx, channelID, filePaths, parentIDs, encrypt, uploadOptions{
+		resumable: true,
+		pausable:  true,
+		fileNames: names,
+	})
+}
+
 func (s *Service) uploadWithFailures(ctx context.Context, channelID int64, filePaths, parentIDs []string, encrypt bool, options uploadOptions) ([]Metadata, []UploadFailure, error) {
 	if options.observer == nil {
 		options.observer = detailedUploadObserver{service: s}
@@ -61,10 +84,11 @@ func (s *Service) uploadWithFailures(ctx context.Context, channelID int64, fileP
 		} else if err != nil && !observer.completed[index] {
 			// Started precedes every send, so an input without it never left
 			// the machine. One that started and reported nothing stays closed.
-			failure := classifyUploadFailure(ctx, index, filepath.Base(path), err)
+			name := displayNameForUpload(path, options.fileNames, i)
+			failure := classifyUploadFailure(ctx, index, name, err)
 			failure.Retryable = false
 			if !observer.started[index] {
-				failure = notSentFailure(index, filepath.Base(path), err)
+				failure = notSentFailure(index, name, err)
 			}
 			failures = append(failures, failure)
 		}

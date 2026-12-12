@@ -23,6 +23,32 @@
     import { checkForUpdates } from '../../modules/updates';
     import { openAnalyticsPrivacyNotice } from '../../modules/analytics-privacy';
     import { encryptUploads, setEncryptUploads } from '../../modules/upload-preferences';
+    import { droppedPasteMode, setDroppedPasteMode } from '../../modules/drop-import-preferences';
+    import {
+        chooseImportDestination,
+        setChooseImportDestination,
+        setStartImportAtLastDestination,
+        startImportAtLastDestination,
+    } from '../../modules/import-destination-preferences';
+    import {
+        importMediaExtras,
+        persistImportQueue,
+        rememberImportSources,
+        setImportMediaExtras,
+        setPersistImportQueue,
+        setRememberImportSources,
+        setUnpackImportedArchives,
+        unpackImportedArchives,
+    } from '../../modules/import-extras';
+    import {
+        IMPORT_SPEED_LIMITS,
+        MAX_IMPORT_DOWNLOADS_AT_ONCE,
+        importDownloadsAtOnce,
+        importSpeedLabel,
+        importSpeedLimit,
+        setImportDownloadsAtOnce,
+        setImportSpeedLimit,
+    } from '../../modules/import-download-preferences';
     import { closeSettings, openSettings, settingsView, showSettingsSection, type SettingsSection } from './settings-store';
     import { locale, localePreference, setLocalePreference } from '../i18n/locale-store';
     import { isLocale, localeDirection, localeOptions, translate, type MessageKey } from '../i18n/messages';
@@ -186,6 +212,114 @@
                                 <div class="settings-row-title">Usage privacy</div>
                             </div>
                             <button class="secondary-btn" type="button" onclick={openAnalyticsPrivacyNotice}>Privacy details</button>
+                        </div>
+                    </div>
+                    <div class="settings-group">
+                        <div class="settings-row">
+                            <div class="settings-row-copy">
+                                <label class="settings-row-title" for="dropped-paste-mode">Dropped and pasted files</label>
+                                <div id="dropped-paste-mode-description" class="settings-row-description">Choose whether browser files start importing immediately or wait for your review.</div>
+                            </div>
+                            <div class="settings-language-field">
+                                <select
+                                    id="dropped-paste-mode"
+                                    class="settings-language-select"
+                                    value={$droppedPasteMode}
+                                    aria-describedby="dropped-paste-mode-description"
+                                    onchange={(event) => {
+                                        const value = event.currentTarget.value;
+                                        if (value === 'review' || value === 'immediate') setDroppedPasteMode(value);
+                                    }}
+                                >
+                                    <option value="review">Review before importing</option>
+                                    <option value="immediate">Import immediately</option>
+                                </select>
+                                <span class="settings-language-chevron" aria-hidden="true">
+                                    <ChevronDownIcon size={16} />
+                                </span>
+                            </div>
+                        </div>
+                        <SwitchRow
+                            title="Choose where imports are saved"
+                            description="Import from URL, Internet Archive and reviewed drops show a Save to picker: pick or create any folder, in any of your drives. Off saves to the open folder."
+                            checked={$chooseImportDestination}
+                            onchange={(checked) => setChooseImportDestination(checked)}
+                        />
+                        {#if $chooseImportDestination}
+                            <SwitchRow
+                                title="Start at the last folder used"
+                                description="The Save to picker opens at the folder your last import in that drive went to, instead of the open folder."
+                                checked={$startImportAtLastDestination}
+                                onchange={(checked) => setStartImportAtLastDestination(checked)}
+                            />
+                        {/if}
+                        <SwitchRow
+                            title="Unpack downloaded archives"
+                            description="A .zip, .tar, .tar.gz or .tgz file imported from a link is unpacked into a folder of the same name instead of being saved as one file."
+                            checked={$unpackImportedArchives}
+                            onchange={(checked) => setUnpackImportedArchives(checked)}
+                        />
+                        <SwitchRow
+                            title="Embed subtitles and cover art"
+                            description="Videos and audio imported with yt-dlp keep their subtitles and thumbnail inside the file. Needs FFmpeg; MP4, MKV, M4A and MP3 only."
+                            checked={$importMediaExtras}
+                            onchange={(checked) => setImportMediaExtras(checked)}
+                        />
+                        <SwitchRow
+                            title="Remember where imports came from"
+                            description="Adds Copy source link to files imported from a link. Kept on this device only; signed or expiring links are never stored. Turning this off forgets them."
+                            checked={$rememberImportSources}
+                            onchange={(checked) => setRememberImportSources(checked)}
+                        />
+                        <SwitchRow
+                            title="Keep unfinished imports"
+                            description="Links still queued when TDrive closes are offered again at the next start. Signed or expiring links are never kept."
+                            checked={$persistImportQueue}
+                            onchange={(checked) => setPersistImportQueue(checked)}
+                        />
+                        <div class="settings-row">
+                            <div class="settings-row-copy">
+                                <label class="settings-row-title" for="import-speed-limit">Import download speed</label>
+                                <div id="import-speed-limit-description" class="settings-row-description">Caps how fast URL, YouTube and Internet Archive imports download, shared by every import running at once. Uploads to Telegram are not affected.</div>
+                            </div>
+                            <div class="settings-language-field">
+                                <select
+                                    id="import-speed-limit"
+                                    class="settings-language-select"
+                                    value={String($importSpeedLimit)}
+                                    aria-describedby="import-speed-limit-description"
+                                    onchange={(event) => setImportSpeedLimit(Number(event.currentTarget.value) || 0)}
+                                >
+                                    {#each IMPORT_SPEED_LIMITS as limit (limit)}
+                                        <option value={String(limit)}>{importSpeedLabel(limit)}</option>
+                                    {/each}
+                                </select>
+                                <span class="settings-language-chevron" aria-hidden="true">
+                                    <ChevronDownIcon size={16} />
+                                </span>
+                            </div>
+                        </div>
+                        <div class="settings-row">
+                            <div class="settings-row-copy">
+                                <label class="settings-row-title" for="import-downloads-at-once">Downloads at once</label>
+                                <div id="import-downloads-at-once-description" class="settings-row-description">With 2 or 3, the next links in an import download while the current file uploads. Files still upload one at a time, in order.</div>
+                            </div>
+                            <div class="settings-language-field">
+                                <select
+                                    id="import-downloads-at-once"
+                                    class="settings-language-select"
+                                    value={String($importDownloadsAtOnce)}
+                                    aria-describedby="import-downloads-at-once-description"
+                                    onchange={(event) => setImportDownloadsAtOnce(Number(event.currentTarget.value) || 1)}
+                                >
+                                    {#each Array.from({ length: MAX_IMPORT_DOWNLOADS_AT_ONCE }, (_, index) => index + 1) as count (count)}
+                                        <option value={String(count)}>{count}</option>
+                                    {/each}
+                                </select>
+                                <span class="settings-language-chevron" aria-hidden="true">
+                                    <ChevronDownIcon size={16} />
+                                </span>
+                            </div>
                         </div>
                     </div>
                 {:else if current.id === 'appearance'}

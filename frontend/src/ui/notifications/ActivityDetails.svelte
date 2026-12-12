@@ -6,6 +6,7 @@
     import { cancelTransfersInDirection, cancelUploadFile } from '../../modules/notif-bell';
     import { cancelActivityFile, downloadRetryFor, reviewFailedUploads, setUploadsPaused } from '../../modules/transfers';
     import { switchActiveChannel } from '../../modules/channels';
+    import { retryImport, retryableImports } from '../../modules/import-retry-store';
     import { activeCopyChecks, checkSourceCopy } from '../../modules/source-copies';
     import { formatBytes } from '../../utils';
     import { failedUploadReports } from '../modals/failed-uploads-store';
@@ -67,6 +68,8 @@
     const destinationPath = $derived(batch && batch.destination !== batch.driveTitle ? batch.destination.replace(`${batch.driveTitle} / `, '') : '');
     const paused = $derived(batch ? isBatchPaused(batch, activeDriveId) : false);
     const report = $derived(batch ? $failedUploadReports.find((candidate) => candidate.activityId === batch.id) : undefined);
+    // URL / Internet Archive batches keep their failed links for one retry.
+    const importRetry = $derived(Boolean(batch && !batch.restored && $retryableImports.includes(batch.id)));
     const jobDrive = $derived(entry.kind === 'upload' || entry.kind === 'download'
         ? [...$sidebarState.personal, ...$sidebarState.shared].find((drive) => drive.id === entry.job.channelId)?.title : undefined);
     const clock = readable(Date.now(), (set) => {
@@ -188,7 +191,7 @@
                     <h3>{headline}</h3>
                     <p class="batch-meta">{meta}</p>
                 </div>
-                {#if running || batch.status === 'queued' || report}
+                {#if running || batch.status === 'queued' || report || importRetry}
                     <div class="batch-actions">
                         {#if running}
                             <button type="button" class="pill" onclick={() => void setUploadsPaused(!$uploadsPaused)}>
@@ -198,6 +201,7 @@
                         {/if}
                         {#if paused}<button type="button" class="pill accent" onclick={() => void switchActiveChannel(batch.driveId)}>{$desktopCopy('Open {drive}', { drive: batch.driveTitle })}</button>{/if}
                         {#if report}<button type="button" class="pill accent" onclick={() => reviewFailedUploads(report)}>{$desktopCopy('Review failed files')}</button>{/if}
+                        {#if importRetry && !running}<button type="button" class="pill accent" data-testid="retry-failed-imports" onclick={() => retryImport(batch.id)}>{$desktopCopy('Retry failed links')}</button>{/if}
                         {#if batch.status === 'queued'}<button type="button" class="pill quiet" onclick={() => removeQueuedUpload(batch.id)}><XIcon size={14} aria-hidden="true" />{$desktopCopy('Remove from queue')}</button>{/if}
                     </div>
                 {/if}

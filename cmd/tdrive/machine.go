@@ -159,6 +159,7 @@ var machineCommands = []machineCommandSpec{
 	{"vault lock", "vault lock", nil, true, false},
 	{"vault unlock", "vault unlock --password-stdin", []string{"--password-stdin"}, true, false},
 	{"put", "put [--encrypt] <local-file> <absolute-remote-path>", []string{"--encrypt"}, true, true},
+	{"import", "import [--encrypt] [--extract] [--dest <absolute-remote-folder>] [--preset best|smallest|audio|<height>p] [--keep-going] <url>...", []string{"--encrypt", "--extract", "--dest", "--preset", "--keep-going"}, true, true},
 	{"get", "get <absolute-remote-file> <local-file>", []string{"--yes"}, true, true},
 	{"sync", "sync [drive-id]", nil, true, true},
 	{"rebuild", "rebuild [drive-id]", []string{"--yes"}, true, true},
@@ -201,6 +202,9 @@ func runMachine(args []string, opts cliOptions) error {
 			return jsonSuccess(command, cliBuildInfo())
 		}
 		return jsonSuccess(command, machineManifest())
+	}
+	if command == "import" {
+		return runMachineImport(args[1:], opts)
 	}
 	if err := validateMachineCommand(args); err != nil {
 		return err

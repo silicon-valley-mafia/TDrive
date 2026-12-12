@@ -448,6 +448,29 @@ Notes:
   Folder and archive imports require the destination folder to exist first.
   Single-file uploads can create or rename the final file path.
 `,
+	"import": `
+tdrive import [-e|--encrypt] [--extract] [--dest remote-folder] [--preset P] [-k|--keep-going] <url>...
+
+Download links on this computer and upload them like "tdrive put".
+
+Links can be direct files, Google Drive / Dropbox / OneDrive share links, or
+media pages (YouTube, X and other yt-dlp sites; yt-dlp must be installed).
+Downloads use the app's URL import rules: public addresses only, checked
+redirects, the 2 GB file limit and 1 GiB of free cache space kept.
+
+Options:
+  -e, --encrypt      Encrypt uploads in My Drive
+  --extract          Unpack .zip/.tar/.tar.gz/.tgz downloads into a folder
+  -d, --dest FOLDER  Upload into this existing remote folder (default: cwd)
+  --preset P         Media format: best (default), smallest, audio, or a
+                     maximum height such as 720p
+  -k, --keep-going   Continue with the next link after a failure
+
+Notes:
+  Telegram post links, Internet Archive items and YouTube playlists are
+  imported from the app. Signed query strings are never printed.
+  JSON mode (--json --drive-id ID) prints one result per staged file.
+`,
 	"get": `
 tdrive get <remote-file> [local-path]
 

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	encservice "TDrive/backend/services/encryption"
+	fileservice "TDrive/backend/services/file"
 )
 
 func TestOperationErrorCodes(t *testing.T) {
@@ -23,10 +24,14 @@ func TestOperationErrorCodes(t *testing.T) {
 		{name: "wrong password", err: encservice.ErrWrongPassword, code: OperationCodeInvalidEncryptionPassword},
 		{name: "canceled", err: context.Canceled, code: OperationCodeCanceled},
 		{name: "deadline", err: context.DeadlineExceeded, code: OperationCodeDeadlineExceeded},
+		{name: "URL timeout", err: fileservice.ErrURLDownloadTimeout, code: OperationCodeDeadlineExceeded},
+		{name: "URL blocked", err: fileservice.ErrURLDownloadBlocked, code: OperationCodePermissionDenied},
+		{name: "URL too large", err: fileservice.ErrURLDownloadTooLarge, code: OperationCodeFileTooLarge},
 		{name: "missing", err: fs.ErrNotExist, code: OperationCodeNotFound},
 		{name: "permission", err: fs.ErrPermission, code: OperationCodePermissionDenied},
 		{name: "collision", err: fs.ErrExist, code: OperationCodeAlreadyExists},
 		{name: "disk full", err: syscall.ENOSPC, code: OperationCodeInsufficientStorage},
+		{name: "URL cache headroom", err: fileservice.ErrURLDownloadInsufficientStorage, code: OperationCodeInsufficientStorage},
 		{name: "unknown", err: errors.New("localized display text"), code: OperationCodeFailed},
 	}
 

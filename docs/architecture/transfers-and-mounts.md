@@ -124,6 +124,224 @@ detail retention is bounded separately to 10,000 files across retained batches.
 Older completed detail can be evicted to admit a new selection, while pending
 and active detail is retained.
 
+**Import destination.** The URL / Internet Archive review and the reviewed
+drop/paste flow always show a **Save to** line. By default it is the drive and
+folder that was open when the review started. Settings > Account > *Choose
+where imports are saved* ([preference](../../frontend/src/modules/import-destination-preferences.ts),
+local, off by default) adds **Change…**, which swaps the review for a folder
+browser ([picker](../../frontend/src/ui/modals/ImportDestinationPicker.svelte)):
+
+- **New folder** creates a folder where you are browsing (`CreateFolderForDrive`)
+  and opens it.
+- **Recent** lists the last five folders imports went to in that drive
+  ([history](../../frontend/src/modules/import-destination.ts), local storage,
+  validated on read, at most 50 drives). *Start at the last folder used* opens
+  the picker there instead of at the open folder.
+- **Drive** opens another of your drives (`switchActiveChannel`) and keeps the
+  review: rows, media and Archive selections and results stay; links still
+  being checked are checked again for the new drive. Imports run only on the
+  active drive (`expectedChannelID`), so the switch is refused while an upload
+  is running. The review session follows the switch, so later drops in the new
+  drive join it.
+
+The confirmed folder becomes the parent for every queued item, and Archive
+folder trees are created under it. With the option on, a reviewed drop from a
+different folder of the same drive joins the open review instead of being
+rejected. Immediate-mode drops keep importing into the open folder.
+
+**Before queueing**, the review lists the destination folder and flags rows
+whose name (ignoring case) and size match a file already there: direct links
+with a known size, chosen media variants, staged browser files, and Archive
+files that land directly in the destination (files in a new import folder
+cannot collide). The user can skip them, import anyway or go back. If the
+listing fails, the import is queued as before.
+
+**Retry.** When a URL / Archive batch finishes with failed or cancelled links,
+Activity offers **Retry failed links**. It queues only those links again, into
+the same drive and folder, and reuses the folders the first attempt created,
+so a retry never makes `name (2)` copies. Browser-staged bytes were consumed
+by the first attempt and are not retried. At most 20 batches keep an offer;
+they are dropped when the dashboard closes.
+
+**Adding links.** *Load links from file…* reads a `.txt`/`.csv` list (up to
+1 MB) and adds the http(s) links it finds; separators, quotes and trailing
+sentence punctuation are dropped. On the desktop, links found on the clipboard
+when the dialog opens are offered ("Link on the clipboard: … Add"); nothing
+is fetched until the user adds them. Phones and browser previews do not read
+the clipboard. Links already in the review are not added twice.
+
+### URL import review and preflight
+
+Direct HTTP(S) URL rows are inspected before the user confirms a review. Each review
+owns an independent preflight-session ID and cancellation context; adding a URL to
+an open review reuses that session. Syntactically valid URLs with unsupported
+schemes remain visible so the resolver can classify them without making a
+network request; malformed or credentialed lines are rejected by the parser and
+reported as invalid input. The resolver uses the same pinned DNS/IP validation
+and redirect policy as the downloader, tries HEAD first, and falls back to a
+one-byte ranged GET when HEAD is refused. A response supplies the sanitized
+display name, content type, known size (or unknown-size state), and a per-URL
+classification. At most four URL checks are outstanding at once, and each check
+has a ten-second deadline.
+
+Only `valid` and `unknown-size` URL rows can be queued. Unsupported, unsafe,
+inaccessible and too-large rows remain visible but cannot be confirmed. Closing
+or replacing a review ends its preflight session, invalidating any late results.
+Preflight does not reserve acquisition quota or stage content; after confirmation,
+the existing upload batch begins the streamed download and accounts actual bytes
+against its cumulative budget.
+
+### Platform URLs, helper tools and acquisition owners
+
+X (`x.com`, `twitter.com` status links) and YouTube (`watch`, `shorts`, `live`,
+`embed` and `youtu.be` links) are routed to a resolver registry instead of the
+direct-file path. A direct URL whose preflight answers `text/html` is also offered
+to yt-dlp when it is installed. A resolved page becomes a `platform` row with up
+to 20 normalized media items; each item lists up to 10 real variants (container,
+dimensions, size when known, bitrate, audio-only, needs-processing, available,
+owner). The review shows a checkbox per media item and a format selector; the
+queue expands one platform row into one item per selected media. Rows that need a
+missing tool are `tool-missing`; private, deleted, sign-in-only, members-only,
+age-restricted or bot-checked media are `unavailable` with the specific reason.
+Neither state can be queued. Signed media URLs never reach the frontend: the
+acquisition call (`ImportURLMediaToDriveFS(page, mediaID, variantID, ...)`)
+re-resolves the page and selects the variant by ID, so expiring CDN URLs are
+never replayed. Thumbnails are not fetched or rendered.
+
+- **X** is resolved first through the public syndication endpoint (best effort,
+  unofficial; only `https` media on `twimg.com` hosts is accepted; photos use the
+  `orig` rendition and videos the MP4 variants sorted by bitrate). When it fails
+  or reports nothing, yt-dlp is used if installed.
+- **YouTube** and other pages are resolved with `yt-dlp --dump-single-json
+  --skip-download`. Muxed formats are offered per height; separate video+audio
+  pairs are offered as merged variants that are only `available` when FFmpeg is
+  found; audio-only formats are offered; DRM and storyboard formats are dropped;
+  live and upcoming streams are rejected. Current yt-dlp releases also want a
+  JavaScript runtime (deno) for full YouTube format lists, and YouTube may ask
+  datacenter or VPN networks for a bot check, which is reported as unavailable.
+
+Every item has exactly one acquisition owner: TDrive's Go HTTP client, aria2c or
+yt-dlp. Helper tools are optional and discovered at runtime
+(`TDRIVE_YTDLP_PATH`, `TDRIVE_ARIA2C_PATH`, `TDRIVE_FFMPEG_PATH`, then `PATH`
+and well-known install directories) with a version probe and a 30-second cache;
+`URLImportTools` reports them. Tools are started with an argument vector (no
+shell), a minimal environment without proxy variables, bounded output, at most
+three concurrent processes, and their own process group (Unix) or a hidden
+process tree (Windows, `taskkill /T`), so cancellation kills the whole tree.
+Tools reach the network only through an authenticated loopback proxy that
+applies the same public-address policy, redirect revalidation and NAT64 rules as
+the Go client; its credential lives in a 0600 config file in a private staging
+directory, never in argv. Signed query strings are redacted from tool errors.
+
+Direct files of 64 MiB or more that advertise byte ranges and a strong validator
+are handed to aria2c when it is installed (4 segments, `If-Match` /
+`If-Unmodified-Since` pinned, exact-length check); set
+`TDRIVE_URL_IMPORT_ARIA2C=0` to keep everything on Go HTTP. Go HTTP resumes a
+dropped connection with `Range` + `If-Range` (up to 3 attempts); a changed
+representation restarts once from zero and otherwise fails as source-changed.
+yt-dlp downloads stream progress lines, are capped with `--max-filesize`, and a
+staging watchdog enforces the per-file cap, cache headroom and batch budget.
+When a merged variant is chosen, FFmpeg remuxes after acquisition and the row
+shows a distinct Processing stage (`url_import_stage`: resolving, acquiring,
+processing, uploading). Staging is session-only: a crash leaves at most private
+staging directories that the existing cache sweep removes; there is no durable
+acquisition journal, so an interrupted platform import is re-queued by the user.
+
+#### Internet Archive items, folders and collections
+
+`archive.org/details/{id}`, `archive.org/download/{id}/` and file or folder paths
+inside an item resolve to an `archive` row instead of a direct file; direct file
+hosts (`ia*.us.archive.org`) keep the single-file flow, and accounts or search
+pages stay ordinary web pages. Identifiers must match the Archive's identifier
+syntax, and an item path with `..`, `.`, empty segments, backslashes, control
+characters or encoded separators (`%2F`, `%5C`, `%2E`) is rejected as invalid.
+
+- **Manifest.** `https://archive.org/metadata/{id}` (32 MiB cap, every field
+  treated as optional and untrusted) is normalized into at most 5000 entries.
+  Unsafe paths and access-restricted (`private`) records are counted and
+  skipped, never imported; dark or missing items are `unavailable`. Each entry
+  keeps its manifest name as the source identity and gets a sanitized,
+  collision-free display path: folder spellings that differ only by case or
+  Unicode normalization merge into the first one, colliding files become
+  `name (2).ext`, and a file never takes a folder's name. Sizes and MD5s are
+  kept only when valid; the row shows an exact total only when every size is
+  known. A manifest fingerprint (path, size, MD5) is recorded.
+- **Classification.** Records whose `source` is `metadata` or whose format is
+  Archive-generated (Metadata, Archive BitTorrent, Item Tile, Thumbnail,
+  spectrograms, ...) are *metadata*; `source: derivative` is *derivative*; both
+  are auxiliary: hidden and unselected until "Show auxiliary files". Records
+  without a source are *unclassified*: visible, selected and marked.
+- **Collections** (`mediatype: collection`) list at most 200 members through the
+  advanced-search API (100 per page, sorted by identifier), with the total and
+  truncation shown. Nothing is imported from a collection directly: the user
+  ticks up to 25 members and lists their files (`ResolveArchiveItem`, three at a
+  time, nested collections refused), and each item becomes its own top-level
+  folder `Title (identifier)`.
+- **Review.** The picker offers select-entire-item, recursive folder selection
+  with partial state, single files, expand/collapse (deeper folders start
+  collapsed), selected count, known size plus files of unknown size, and the
+  folders that will be created. A linked file or folder is preselected (and
+  auxiliary files are revealed when the link points at one). Empty files are
+  listed but cannot be selected. The destination is the review's **Save to**
+  folder (see below), shown in the picker;
+  imports create one folder named after the item by default and keep the
+  folder structure, or flatten with deterministic `(2)` renames. A filter box
+  narrows the tree by name or glob (`*.mp4 *.mkv`, `chapter 1`); folders open
+  while it is active, and **Select matches** / **Clear matches** act on the
+  matching files only.
+- **Queue.** Each selected file is one queued URL item (up to 1000 per review;
+  `BeginURLImportBatchFor` gives such batches 1000 items and 64 GiB, while the
+  per-file cap and cache headroom still apply). Destination folders are created
+  on first use, parents first, through `CreateImportFolderForDrive`, which turns
+  a taken name into `name (k)` like folder import does, so an import never
+  merges into an existing folder and a re-run never writes into the previous
+  run's folders. A folder that cannot be created fails only the files below it.
+- **Acquisition.** `ImportArchiveFileToDriveFS` re-reads the manifest (cached
+  for two minutes, never filled by preflight), refuses an entry that is gone or
+  whose size or MD5 differs from the review (`the Internet Archive item changed
+  after it was reviewed`), derives the URL with one helper
+  (`/download/{id}/{escaped path}`), downloads it through the same policy client
+  as any URL (public addresses only, every redirect revalidated, aria2c for large
+  ranged files), verifies the byte count and MD5 (a mismatch discards the staged
+  file), and hands it to the ordinary upload path. HTML files of an item are
+  allowed here, unlike HTML landing pages for direct URLs. MD5s are integrity
+  hints, not proof of origin. Shared-drive write permission is enforced by the
+  existing upload path; a failure is reported per file.
+
+#### Playlists, prefetch, speed limits and checksums
+
+- **YouTube playlists and channels.** A `/playlist?list=` link or a channel
+  (`@handle`, `/channel/…`, `/c/…`, `/user/…`, optionally with a tab; the
+  channel root and the Featured tab become `/videos`) preflights as state
+  `playlist`. yt-dlp lists it flat (`--flat-playlist --playlist-end 50`), so
+  nothing is downloaded; private and deleted entries and duplicates are
+  dropped and the list is capped at 50. The review shows a tick list with
+  **Add N videos**; each ticked video becomes an ordinary YouTube row with its
+  own format choice (the format preset picks the default).
+- **Prefetch.** While one file uploads, the next item of the same batch is
+  already downloaded (`PrefetchURLImport` / `PrefetchArchiveFile`, at most two
+  pending per batch, inside the batch byte budget). The import then takes the
+  staged file instead of downloading again; ending or replacing a batch drops
+  its unused prefetches and their staged files.
+- **Speed limit.** Settings > **Import download speed** caps all import
+  downloads together (`SetURLImportSpeedLimit`, minimum 32 KiB/s). The Go
+  reader waits on a shared token bucket, aria2c gets
+  `--max-overall-download-limit` and yt-dlp `--limit-rate`, with the cap split
+  across running helpers; the overall download timeout grows to match.
+  **Downloads at once** (1–3) sets how many items prefetch ahead.
+- **Server checksums.** When a response carries `Repr-Digest`,
+  `Content-Digest`, `Digest` or `Content-MD5` (and no content encoding), the
+  downloaded bytes are verified against it; a mismatch fails the item with a
+  checksum error and discards the staged file. Restarted Go downloads skip the
+  check because the digest describes the whole representation.
+- **Review tools.** Rows can be renamed before queueing (the downloaded
+  extension is kept when the new name has none), **Only import…** filters by
+  kind and size, recent links (50, never signed links) can be re-added,
+  Ctrl/Cmd+Enter queues from the link box, and Ctrl/Cmd+Shift+V outside a
+  text field opens the import with the clipboard links. When a batch
+  finishes, the notification offers **Open folder** unless that folder is
+  already open.
+
 Queued work is session-only. Original source paths and retry actions do not
 enter persisted notification history. The backend only accepts a batch for the
 active drive, so a batch waits while its original drive is not selected. Order
@@ -196,6 +414,61 @@ counts the rest as waiting; Android folder imports list every manifest file from
 the start. Older finished batches give up their
 detail first when a growing import needs the session's file budget. Clearing completed display history must preserve
 pending batches, active work and backend recovery journals.
+
+#### More sources, the CLI and optional extras
+
+- **Telegram posts.** `https://t.me/<channel>/<post>` (also `telegram.me`,
+  `www.` and the `/s/` web form) is reviewed as state `telegram`. Preflight
+  only resolves the public channel and finds the post; it never connects the
+  channel. Queueing connects it and saves the post's media as a source copy
+  (`SaveSourceCopies`), which can only land in My Drive, so a post queued while
+  another drive is open goes to the My Drive root. Encryption is refused for
+  posts. Private links (`/c/`, `+invite`, `joinchat`) and padded or out-of-range
+  post IDs are rejected.
+- **Cloud share links.** `url_cloud_share.go` rewrites Google Drive files,
+  Google Docs/Sheets/Slides (exported as docx/xlsx/pptx), Dropbox (`dl=1`),
+  OneDrive `1drv.ms` (shares API) and SharePoint `/:x:/` links to direct
+  downloads in both preflight and download. Rows show the provider; a share
+  that still answers with HTML (private, quota exceeded) gets a
+  provider-specific message instead of importing a web page.
+- **Space check.** Preflight marks a link `no-space` when its known size does
+  not fit the cache folder's free space minus a 1 GiB reserve.
+- **Playlists.** Long playlists list 50 videos at a time;
+  `ListURLImportPlaylistPage(listURL, start, …)` loads the next page (start
+  1..2000) and the review shows "Load 50 more videos".
+- **Extras (Settings, all off by default).** Unpack imported archives (an
+  archive is staged under its display name and run through `RunImport` with
+  extraction), embed subtitles and the cover in downloaded media (needs FFmpeg;
+  mp4/m4v/mov/mkv/m4a/mka/mp3), remember the source link (context menu "Copy
+  source link"; links with credentials or signed query keys are never stored;
+  at most 2000 entries) and keep unfinished imports (offered again after the
+  next sign-in with a "Review" action).
+- **CLI.** `tdrive import [-e] [--extract] [-d folder] [--preset
+  best|smallest|audio|<h>p] [-k] <url>...` resolves, downloads and uploads each
+  link; `--json` needs `--drive-id` and reports per-link results. Queries and
+  credentials are redacted from its log. Telegram posts, Internet Archive items
+  and playlists stay app-only.
+
+#### Hardening and tests
+
+- A 206 answer to a plain GET must cover the whole file; header and TLS
+  timeouts map to the timeout error; numeric-looking hosts in inet_aton forms
+  (`0x7f.1`, `2130706433`, `127.1`) are refused before any dial, in preflight,
+  download and the egress proxy; a DNS answer that changes to a private address
+  between preflight and download is refused.
+- Filenames lose bidi controls, zero-width characters, line/paragraph
+  separators and soft hyphens; Windows reserved names and long staging paths
+  are covered by `url_download_windows_test.go`, which runs in the Windows CI
+  job.
+- `url_hardening_test.go` runs a misbehaving-server matrix (lying lengths,
+  truncated bodies, redirect loops, slow headers, bogus ranges, malformed raw
+  responses) and a 33-URL SSRF matrix that asserts no dial happens.
+  `url_fuzz_test.go` fuzzes filename sanitising, Content-Range parsing, URL
+  validation and the public-address check. `url_stress_test.go` imports 200
+  files with failures, drops and cancels and checks goroutines, file
+  descriptors and staging afterwards. `frontend/e2e/url-import.spec.ts` covers
+  the review (blocked, no-space and cloud rows), a Telegram post and playlist
+  paging.
 
 ## Folder import collisions
 

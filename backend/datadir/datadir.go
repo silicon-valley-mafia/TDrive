@@ -29,6 +29,7 @@ var cacheTempPrefixes = [...]string{
 	".tdrive-upload-part-",
 	"tdrive-enc-",
 	"tdrive-mountdav-put-",
+	"tdrive-url-import-",
 }
 
 var (
@@ -105,11 +106,18 @@ func CleanupCacheTemps() error {
 		return fmt.Errorf("datadir: read cache temp directory: %w", err)
 	}
 	for _, entry := range entries {
-		if entry.IsDir() || !isOwnedCacheTemp(entry.Name()) {
+		if !isOwnedCacheTemp(entry.Name()) {
 			continue
 		}
-		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil && !os.IsNotExist(err) {
-			slog.Debug("datadir: cache temp left in place", "name", entry.Name(), "error", err)
+		path := filepath.Join(dir, entry.Name())
+		var removeErr error
+		if entry.IsDir() && strings.HasPrefix(entry.Name(), "tdrive-url-import-") {
+			removeErr = os.RemoveAll(path)
+		} else if !entry.IsDir() {
+			removeErr = os.Remove(path)
+		}
+		if removeErr != nil && !os.IsNotExist(removeErr) {
+			slog.Debug("datadir: cache temp left in place", "name", entry.Name(), "error", removeErr)
 		}
 	}
 	return nil

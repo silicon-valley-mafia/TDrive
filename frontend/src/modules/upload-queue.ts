@@ -6,6 +6,14 @@ export interface QueuedUpload {
     release?: (reason: 'removed' | 'completed' | 'disposed') => void;
 }
 const MAX_WAITING_UPLOADS = 10;
+
+export class UploadQueueFullError extends Error {
+    constructor() {
+        super(`The upload queue is full. Keep at most ${MAX_WAITING_UPLOADS} waiting batches.`);
+        this.name = 'UploadQueueFullError';
+    }
+}
+
 let sequence = 0;
 export function nextUploadActivityId(): string { return `upload-${Date.now()}-${++sequence}`; }
 let removeWaiting: ((id: string) => void) | null = null;
@@ -46,7 +54,7 @@ export function createUploadQueue(options: { canRun: (activity: NewUploadActivit
     return {
         add(entry: QueuedUpload): Promise<void> {
             if (disposed) throw new Error('This upload session has ended.');
-            if (waiting.length >= MAX_WAITING_UPLOADS) throw new Error('The upload queue is full. Keep at most 10 waiting batches.');
+            if (waiting.length >= MAX_WAITING_UPLOADS) throw new UploadQueueFullError();
             addUploadActivity(entry.activity);
             waiting = [...waiting, entry];
             return wake();

@@ -61,5 +61,6 @@ export type {
     SourceCopySaveResponse,
     TDriveFile,
     TrashEntry,
+    URLImportRequest,
     UploadResult
 } from "./models.js";

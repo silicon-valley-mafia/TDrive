@@ -32,7 +32,7 @@
     } from '../modules/channel-sources';
     import { openSourceCopy } from '../modules/source-copies';
     import { clearSelection, trashSelectedItems, openSelectedItemsDownload, openSelectedItemsMove } from '../modules/selection';
-    import { chooseFilesForCurrentFolder, chooseFolderForCurrentFolder } from '../modules/transfers';
+    import { chooseFilesForCurrentFolder, chooseFolderForCurrentFolder, importURLForCurrentFolder } from '../modules/transfers';
     import { openNewFolderModal } from '../modules/modals/folder';
     import {
         handleDriveClick,
@@ -263,6 +263,7 @@
                     {#if dashboardVisible}
                         <UploadMenu
                             onFiles={chooseFilesForCurrentFolder}
+                            onImportURL={importURLForCurrentFolder}
                             onFolder={chooseFolderForCurrentFolder}
                             onNewFolder={openNewFolderModal}
                         />
