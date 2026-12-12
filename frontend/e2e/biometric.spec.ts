@@ -293,10 +293,6 @@ test('canceling native authentication keeps encrypted work stopped and discards 
 });
 
 test('canceled enrollment saves cleanup guidance that follows the selected desktop language', async ({ page }) => {
-    test.setTimeout(90_000);
-    const t0 = Date.now();
-    const marks: string[] = [];
-    const mark = (name: string) => marks.push(`${name}=${Date.now() - t0}`);
     const mock = await bootTDrive(page, {
         EncryptionStatus: resolves(locked), BiometricStatus: resolves(biometric),
         EnableBiometricUnlock: deferred('cleanup-failure', { ok: false, error: { code: 'biometric_cleanup_required', message: 'Private native details' } }),
@@ -319,20 +315,12 @@ test('canceled enrollment saves cleanup guidance that follows the selected deskt
     await expect(page.locator('.toast-error')).toContainText(hindiDetail);
     await expect(page.getByText('Private native details', { exact: true })).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => localStorage.getItem('tdrive.transfers.v1'))).toContain(hindiDetail);
-    mark('hindiSaved');
-    marks.push(`toasts=${await page.locator('.toast').count()}`);
-    marks.push(`settingsOpen=${await page.getByRole('dialog', { name: /./ }).count()}`);
 
     await page.locator('#profile-trigger').click();
-    mark('trigger');
     await page.locator('#profile-menu-settings').click();
-    mark('menuSettings');
     await page.locator('#settings-nav-language').click();
-    mark('navLanguage');
     await page.locator('#settings-language').selectOption('en');
-    mark('english');
     await page.reload();
-    mark('reloaded');
     await page.locator('#notif-bell').click();
     const activity = page.getByRole('dialog', { name: 'Activity', exact: true });
     await activity.getByRole('tab', { name: 'Notifications', exact: true }).click();
@@ -340,8 +328,6 @@ test('canceled enrollment saves cleanup guidance that follows the selected deskt
     const details = activity.getByRole('region', { name: 'Details for Review biometric enrollment', exact: true });
     await expect(details).toContainText('Biometric enrollment could not be removed. Open encryption settings and disable biometric unlock before trying again.');
     await expect(details).not.toContainText('Private native details');
-    mark('done');
-    throw new Error(`TEMP-TIMINGS ${marks.join(' ')}`);
 });
 
 for (const platform of ['desktop', 'android'] as const) {
