@@ -282,8 +282,6 @@ export enum URLImportPreflightState {
      */
     $zero = "",
 
-    URLImportPreflightArchive = "archive",
-
     URLImportPreflightValid = "valid",
     URLImportPreflightUnknownSize = "unknown-size",
     URLImportPreflightInvalid = "invalid",
@@ -308,6 +306,7 @@ export enum URLImportPreflightState {
     URLImportPreflightToolMissing = "tool-missing",
     URLImportPreflightUnavailable = "unavailable",
     URLImportPreflightPlaylist = "playlist",
+    URLImportPreflightArchive = "archive",
 };
 
 /**
