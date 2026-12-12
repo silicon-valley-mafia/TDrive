@@ -282,6 +282,11 @@ export enum URLImportPreflightState {
      */
     $zero = "",
 
+    /**
+     * Every URLImportPreflightState value is declared in this one block: the
+     * bindings generator orders enum members from several files differently on
+     * each run, which made the generated-bindings check flaky.
+     */
     URLImportPreflightValid = "valid",
     URLImportPreflightUnknownSize = "unknown-size",
     URLImportPreflightInvalid = "invalid",
@@ -301,7 +306,6 @@ export enum URLImportPreflightState {
      * copied inside Telegram instead of downloaded.
      */
     URLImportPreflightTelegram = "telegram",
-
     URLImportPreflightPlatform = "platform",
     URLImportPreflightToolMissing = "tool-missing",
     URLImportPreflightUnavailable = "unavailable",
