@@ -302,8 +302,6 @@ export enum URLImportPreflightState {
      */
     URLImportPreflightTelegram = "telegram",
 
-    URLImportPreflightArchive = "archive",
-
     URLImportPreflightPlatform = "platform",
     URLImportPreflightToolMissing = "tool-missing",
     URLImportPreflightUnavailable = "unavailable",
