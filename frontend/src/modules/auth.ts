@@ -137,6 +137,8 @@ async function showDashboardForFlow(flowVersion: number): Promise<void> {
     // A phone the OS closed in the background reopens where it was left.
     await restorePlace();
     if (!isCurrentPersonalDriveFlow(flowVersion)) return;
+    // Links left queued at the last close (opt-in) are offered for review.
+    void import('./transfers').then(({ offerPendingImports }) => offerPendingImports()).catch(() => undefined);
 
     // Pull Telegram metadata before reading encryption state. On a fresh
     // reinstall this is what restores the wrapped master key into SQLite.

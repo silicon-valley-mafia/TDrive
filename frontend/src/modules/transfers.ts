@@ -6,14 +6,20 @@
 // Completed transfers stay in the bell's "Recent" panel until cleared.
 
 import { invalidateFolderIndex, state, setTransferDirectionActive, type DownloadQueueItem, type UploadTransfer } from '../state';
-import { createFolderForDrive, downloadFile, downloadFolder, flushRuntimeEvents, isAndroidPlatform, isMobilePlatform, onRuntimeEvent, planImport, pauseUploads, resumeUploads, selectFiles, selectFolder, retryUploadToDriveFs, retryImportedFilesForDrive, importPathsForDrive, releaseUploadSources, type RuntimeEventMap, type RuntimeUnsubscribe } from '../api';
+import { cancelUpload, createFolderForDrive, downloadFile, downloadFolder, endURLImportBatch, flushRuntimeEvents, isAndroidPlatform, isMobilePlatform, onRuntimeEvent, planImport, pauseUploads, resumeUploads, selectFiles, selectFolder, retryUploadToDriveFs, importURLToDriveFs, retryImportedFilesForDrive, importPathsForDrive, releaseUploadSources, type RuntimeEventMap, type RuntimeUnsubscribe } from '../api';
+import { beginURLImportBatchFor, beginURLImportPreflight, createImportFolderForDrive, endURLImportPreflight, importArchiveFileToDriveFs, importURLMediaToDriveFs, importURLWithOptions, prefetchArchiveFile, prefetchURLImport } from '../api/files';
+import { applyImportSpeedLimit, getImportDownloadsAtOnce } from './import-download-preferences';
+import { recordImportLinks } from './import-link-history';
+import { archiveFolderPlan } from './archive-import-model';
 import { canSaveToDownloads, saveToDownloads } from './android-downloads';
 import { rememberDownloadSharePath } from '../ui/mobile/mobile-shell-store';
 import { get } from 'svelte/store';
+import { urlImportModal } from '../ui/modals/url-import-modal-store';
 import { failedUploadsModal, failedUploadReports, rememberFailedUploadReport, type FailedUploadsPayload } from '../ui/modals/failed-uploads-store';
 import type { ImportFileConflict, ImportPlan, ImportRetryFile, OperationError, UploadFailure } from '../types';
 import type { TransferEvent } from '../ui/notifications/notif-store';
 import { dismissNotification, notify } from './notifications';
+import { noteNativeFileDrop } from './native-file-drop-state';
 import {
     canPickFolder,
     folderPathFor,
@@ -28,8 +34,35 @@ import { backendErrorNotice, humanizeBackendError } from './errors';
 import { appActions } from './app-actions';
 import { loadEncryptionStatus } from './encryption';
 import { openUploadOptionsModal, cancelUploadOptions } from './modals/upload-options';
+import { openURLImportModal, openURLImportReview, appendURLImportReviewItems, setURLImportDriveSwitcher, type URLImportDriveTarget } from './modals/url-import';
+import { getChooseImportDestination, getStartImportAtLastDestination } from './import-destination-preferences';
+import {
+    clearPendingImports,
+    finishPendingImport,
+    getImportMediaExtras,
+    getPersistImportQueue,
+    getUnpackImportedArchives,
+    pendingImportURLs,
+    rememberImportSource,
+    trackPendingImport,
+} from './import-extras';
+import { initialImportDestination, recentImportDestinations, rememberImportDestination } from './import-destination';
+import { setImportRetryHandler, setRetryableImports } from './import-retry-store';
+import { MAX_URL_IMPORT_ITEMS, parseURLImportList, type URLImportReviewItem, type BrowserFileReviewItem } from './url-import-model';
+import { normalizeURLImportFailures } from './url-import-outcomes';
 import { encryptUploads, setEncryptUploads } from './upload-preferences';
 import { activateFileSelectionProgress } from './file-selection';
+import {
+    BrowserFileImportError,
+    importBrowserDataURI,
+    importBrowserFile,
+    inspectBrowserDataURI,
+    stageBrowserFileForReview,
+    stageBrowserDataURIForReview,
+    discardBrowserFileReviewStage,
+    takeBrowserFileReviewStage,
+} from './browser-file-import';
+import { getDroppedPasteMode } from './drop-import-preferences';
 import { openImportOptionsModal, cancelImportOptions } from './modals/import-options';
 import { openEncryptionSetupModal } from './modals/encryption-setup';
 import { openEncryptionPasswordModal } from './modals/encryption-password';
@@ -55,7 +88,7 @@ import {
 
 
 import { sidebarState } from '../ui/sidebar/sidebar-store';
-import { createUploadQueue, nextUploadActivityId } from './upload-queue';
+import { createUploadQueue, nextUploadActivityId, UploadQueueFullError } from './upload-queue';
 import { clearUploadActivities, finishUploadActivity, mergeUploadActivityFiles, updateUploadActivity, uploadActivities, uploadsPaused, updateUploadActivityFile, type NewUploadActivity, type UploadActivityFile } from '../ui/notifications/upload-activity-store';
 import { desktopText } from '../ui/i18n/desktop-copy';
 import { noticeList, noticeMessage, renderNoticeText, type NoticeMessage } from '../ui/notifications/notice-copy';
@@ -533,20 +566,25 @@ interface UploadDestination {
     personal: boolean;
     destination: string;
     generation: number;
+    /** Root-to-folder path of the destination, when known, for "Open folder". */
+    folderPath?: ReadonlyArray<{ id: string; name: string }>;
 }
 function captureUploadDestination(parentID: string): UploadDestination | null {
     const drive = state.activeChannel;
     if (!drive?.id) return null;
     const folder = state.folderPath.map((entry) => entry.name).filter(Boolean).join(' / ');
+    const openPath = (state.folderPath[state.folderPath.length - 1]?.id ?? '') === parentID
+        ? state.folderPath.map((entry) => ({ id: String(entry.id), name: entry.name }))
+        : undefined;
     return { driveId: drive.id, driveTitle: drive.title, personal: drive.kind === 'personal',
         destination: `${drive.title}${folder ? ` / ${folder}` : parentID ? ' / Selected folder' : ''}`,
-        generation: transferSurfaceGeneration };
+        generation: transferSurfaceGeneration, ...(openPath ? { folderPath: openPath } : {}) };
 }
 function isCurrentDestination(destination: UploadDestination): boolean {
     return destination.generation === transferSurfaceGeneration;
 }
 function createSessionUploadQueue() {
-    return createUploadQueue({ canRun: (activity) => !flowBusy && !selectionBusy && state.activeChannel?.id === activity.driveId });
+    return createUploadQueue({ canRun: (activity) => !flowBusy && !selectionBusy && !activeURLImportRun && state.activeChannel?.id === activity.driveId });
 }
 let sessionUploadQueue = createSessionUploadQueue();
 function selectionIsQueued(): boolean { return flowBusy || sessionUploadQueue.pending; }
@@ -596,7 +634,7 @@ export async function withTransferFlow(run: () => Promise<void>): Promise<void> 
 /** Recovery never replaces an active upload or a pending user selection. */
 export async function tryWithTransferFlow(run: () => Promise<void>): Promise<boolean> {
     const waitingForThisDrive = sessionUploadQueue.waitingFor(state.activeChannel?.id);
-    if (flowBusy || selectionBusy || waitingForThisDrive) return false;
+    if (flowBusy || selectionBusy || activeURLImportRun || waitingForThisDrive) return false;
     const generation = transferSurfaceGeneration;
     flowBusy = true;
     try { await run(); return true; }
@@ -626,9 +664,75 @@ export async function setUploadsPaused(paused: boolean): Promise<void> {
 // remembers rows the user cancelled, sending or still waiting.
 let androidRun: { activityId: string; uploadIds: Map<number, number>; canceled: Set<number> } | null = null;
 
+interface ActiveURLImportRun {
+    activityId: string;
+    transferId: string;
+    activeIndex: number | null;
+    canceled: Set<number>;
+    cancelRequested: boolean;
+    itemsDone: number;
+    itemsTotal: number;
+    completedBytes: number;
+    activeBytes: number;
+    itemProgress: number;
+}
+let activeURLImportRun: ActiveURLImportRun | null = null;
+
+function updateActiveURLImportFile(update: Partial<UploadActivityFile>): boolean {
+    const run = activeURLImportRun;
+    if (!run || run.activeIndex === null) return false;
+    updateUploadActivityFile(run.activityId, run.activeIndex, update);
+    return true;
+}
+
+function updateURLImportAggregateProgress(run: ActiveURLImportRun): void {
+    if (run.itemsTotal <= 0) return;
+    const itemsDone = Math.max(0, Math.min(run.itemsTotal, run.itemsDone));
+    const activeProgress = run.activeIndex === null
+        ? 0
+        : Math.max(0, Math.min(100, run.itemProgress));
+    const progress = ((itemsDone + activeProgress / 100) / run.itemsTotal) * 100;
+    updateTransferProgress({
+        id: run.transferId,
+        direction: 'up',
+        progress,
+        bytes: Math.max(0, run.completedBytes + run.activeBytes),
+        itemsDone,
+        itemsTotal: run.itemsTotal,
+    });
+}
+
 /** Stops one file of the running batch, whether it is sending or still waiting. */
 export function cancelActivityFile(activityId: string, file: UploadActivityFile): void {
     if (activityId !== activeUploadActivityId || (file.status !== 'active' && file.status !== 'queued')) return;
+
+    // URL acquisition and its subsequent Telegram upload share the app-level
+    // transfer context. The service's per-file upload IDs restart at zero for
+    // every one-file URL call, so they cannot identify the URL's Activity row.
+    const urlRun = activeURLImportRun;
+    if (urlRun?.activityId === activityId) {
+        if (urlRun.activeIndex === file.index) {
+            // The Activity row can still say Queued before the first download
+            // event. The runner's active index, not the display update, decides
+            // whether this URL already owns the app-level transfer context.
+            urlRun.canceled.add(file.index);
+            void cancelUpload().catch((error) => {
+                urlRun.canceled.delete(file.index);
+                notify({
+                    level: 'error',
+                    title: desktopText('Could not cancel upload'),
+                    body: backendErrorNotice(error),
+                });
+            });
+            return;
+        }
+        if (file.status === 'queued') {
+            urlRun.canceled.add(file.index);
+            updateUploadActivityFile(activityId, file.index, { status: 'canceled', message: desktopText('Cancelled') });
+        }
+        return;
+    }
+
     if (androidRun?.activityId === activityId) {
         androidRun.canceled.add(file.index);
         const uploadId = androidRun.uploadIds.get(file.index);
@@ -647,6 +751,809 @@ function uploadActivity(destination: UploadDestination, paths: string[], encrypt
         driveId: destination.driveId, driveTitle: destination.driveTitle, destination: destination.destination,
         encrypt, fileCount, transferId: `xfer:up:${id}`, files };
 }
+
+type BrowserUploadResult = Awaited<ReturnType<typeof importBrowserFile>>;
+interface BrowserImportItem {
+    name: string;
+    size: number;
+    sourceKind: 'url' | 'file' | 'data-uri';
+    upload: (
+        parentID: string,
+        encrypt: boolean,
+        driveId: number,
+        batchID: string,
+        progress: (received: number, total: number) => void,
+    ) => Promise<BrowserUploadResult>;
+    subscribeProgress?: (progress: (received: number, total: number) => void) => RuntimeUnsubscribe;
+    subscribeStage?: (stage: (stage: string) => void) => RuntimeUnsubscribe;
+    /** Destination folder relative to the batch destination (Internet Archive trees). */
+    folder?: string;
+    /**
+     * Starts downloading this item while an earlier one uploads ("Downloads
+     * at once" in Settings). The later upload call reuses that download.
+     */
+    prefetch?: (driveId: number, batchID: string) => Promise<void>;
+}
+
+// Activity labels for backend URL acquisition stages. "uploading" is reported
+// by the regular upload_start handler, so it has no label here.
+const URL_IMPORT_STAGE_LABELS: Readonly<Record<string, string>> = {
+    resolving: 'Resolving',
+    acquiring: 'Downloading',
+    processing: 'Processing',
+};
+
+interface BrowserImportReviewSession {
+    parentID: string;
+    destination: UploadDestination;
+    items: URLImportReviewItem[];
+    // Settings let the review pick the folder, so a later drop from another
+    // folder of the same drive can join it.
+    chooseDestination: boolean;
+}
+
+let activeBrowserImportReviewSession: BrowserImportReviewSession | null = null;
+let browserDropReviewItemSequence = 0;
+
+function nextBrowserDropReviewItemId(): string {
+    browserDropReviewItemSequence += 1;
+    return `drop-url-${Date.now().toString(36)}-${browserDropReviewItemSequence.toString(36)}`;
+}
+
+function discardReviewSources(items: readonly URLImportReviewItem[]): void {
+    for (const item of items) {
+        if ('stage' in item) discardBrowserFileReviewStage(item.stage);
+    }
+}
+
+function isBrowserReviewItem(item: URLImportReviewItem): item is BrowserFileReviewItem {
+    return 'stage' in item;
+}
+
+function browserReviewItemToUpload(item: URLImportReviewItem): BrowserImportItem | null {
+    if ('url' in item && item.archive) {
+        const target = item.archive;
+        return {
+            name: target.name || item.displayName,
+            size: Math.max(0, target.size),
+            sourceKind: 'url',
+            folder: target.folder,
+            subscribeProgress: (progress) => onRuntimeEvent('url_import_progress', (received, total) => {
+                progress(Math.max(0, Number(received) || 0), Math.max(0, Number(total) || 0));
+            }),
+            subscribeStage: (stage) => onRuntimeEvent('url_import_stage', (value) => {
+                stage(String(value ?? ''));
+            }),
+            upload: (parent, encrypt, driveId, batchID) => importArchiveFileToDriveFs(
+                target.identifier, target.path, target.size, target.md5, target.name, parent, encrypt, driveId, batchID,
+            ),
+            prefetch: (driveId, batchID) => prefetchArchiveFile(target.identifier, target.path, target.size, target.md5, driveId, batchID),
+        };
+    }
+    if ('url' in item) {
+        const renamed = item.name?.trim() ?? '';
+        const variantID = item.mediaID ? item.variantID || 'best' : undefined;
+        const isDataURI = /^data:/i.test(item.url.trim());
+        const mediaExtras = Boolean(item.mediaID) && getImportMediaExtras();
+        const extract = getUnpackImportedArchives();
+        // Kept until this item finishes, so a restart can offer it again.
+        const pendingID = isDataURI ? null : trackPendingImport(item.url);
+        const send = (parent: string, encrypt: boolean, driveId: number, batchID: string): ReturnType<typeof importURLToDriveFs> => {
+            if (renamed || mediaExtras || extract) {
+                return importURLWithOptions({ url: item.url, mediaID: item.mediaID, variantID, name: renamed, parentID: parent, encrypt, expectedChannelID: driveId, batchID, extract, mediaExtras });
+            }
+            return item.mediaID
+                ? importURLMediaToDriveFs(item.url, item.mediaID, variantID ?? 'best', parent, encrypt, driveId, batchID)
+                : importURLToDriveFs(item.url, parent, encrypt, driveId, batchID);
+        };
+        return {
+            name: renamed || item.displayName,
+            size: 0,
+            sourceKind: 'url',
+            subscribeProgress: (progress) => onRuntimeEvent('url_import_progress', (received, total) => {
+                progress(Math.max(0, Number(received) || 0), Math.max(0, Number(total) || 0));
+            }),
+            subscribeStage: (stage) => onRuntimeEvent('url_import_stage', (value) => {
+                stage(String(value ?? ''));
+            }),
+            upload: async (parent, encrypt, driveId, batchID) => {
+                try {
+                    const result = await send(parent, encrypt, driveId, batchID);
+                    if (result.result.ok && !isDataURI) {
+                        for (const file of result.files ?? []) rememberImportSource(driveId, file.msgId, item.url);
+                    }
+                    return result;
+                } finally {
+                    finishPendingImport(pendingID);
+                }
+            },
+            ...(isDataURI ? {} : {
+                prefetch: (driveId: number, batchID: string) => prefetchURLImport({
+                    url: item.url, mediaID: item.mediaID, variantID, parentID: '', encrypt: false, expectedChannelID: driveId, batchID, mediaExtras,
+                }),
+            }),
+        };
+    }
+
+    const source = takeBrowserFileReviewStage(item.stage);
+    if (!source) return null;
+    if (source.kind === 'file') {
+        return {
+            name: item.displayName,
+            size: item.size,
+            sourceKind: 'file',
+            upload: (parent, encrypt, driveId, batchID, progress) => importBrowserFile(source.file, parent, encrypt, driveId, batchID, progress),
+        };
+    }
+    return {
+        name: item.displayName,
+        size: item.size,
+        sourceKind: 'data-uri',
+        upload: (parent, encrypt, driveId, batchID, progress) => importBrowserDataURI(source.dataURI, parent, encrypt, driveId, batchID, progress),
+    };
+}
+
+function queueBrowserImportReview(items: URLImportReviewItem[], parentID: string, destination: UploadDestination): void {
+    const current = activeBrowserImportReviewSession;
+    if (current) {
+        const sameDestination = (current.chooseDestination || current.parentID === parentID)
+            && current.destination.driveId === destination.driveId
+            && current.destination.personal === destination.personal
+            && current.destination.generation === destination.generation;
+        if (!sameDestination || !isCurrentDestination(destination)) {
+            discardReviewSources(items);
+            notify({ level: 'warning', title: desktopText('Browser item cannot be imported'), body: desktopText('The drop destination changed before the file could be imported. Drop it again in the intended folder.') });
+            return;
+        }
+        const review = get(urlImportModal.state);
+        if (review.open) {
+            const visibleIds = new Set((review.payload?.items ?? []).map((item) => item.id));
+            current.items = current.items.filter((item) => visibleIds.has(item.id));
+        }
+        const available = Math.max(0, MAX_URL_IMPORT_ITEMS - current.items.length);
+        const accepted = items.slice(0, available);
+        const skipped = items.slice(available);
+        if (accepted.length) {
+            current.items.push(...accepted);
+            appendURLImportReviewItems(accepted);
+        }
+        discardReviewSources(skipped);
+        if (skipped.length) notify({ level: 'warning', title: desktopText('Some dropped items were skipped'), body: desktopText('The import list is limited to 20 URLs.') });
+        return;
+    }
+    if (selectionBusy) {
+        discardReviewSources(items);
+        notify({ level: 'info', title: desktopText('A transfer is already in progress'), body: desktopText('Finish the current file selection first.') });
+        return;
+    }
+
+    const chooseDestination = getChooseImportDestination();
+    const session: BrowserImportReviewSession = { parentID, destination, items: [...items], chooseDestination };
+    activeBrowserImportReviewSession = session;
+    void withUploadSelection(async () => {
+        let preflightID = '';
+        try {
+            if (!isCurrentDestination(destination)) return;
+            preflightID = await beginURLImportPreflight();
+            if (!isCurrentDestination(destination)) return;
+            const payload = {
+                destination: destination.destination,
+                personal: destination.personal,
+                preflightID,
+                expectedChannelID: destination.driveId,
+                parentID,
+            };
+            const reviewItems = session.items;
+            let selected: URLImportReviewItem[] | null;
+            let targetParentID = parentID;
+            let target = destination;
+            if (chooseDestination) {
+                const remembered = getStartImportAtLastDestination() ? recentImportDestinations(destination.driveId)[0] ?? null : null;
+                // The picker may open another drive; the session follows it
+                // so later drops and the final queue use the new drive.
+                const stopSwitching = setURLImportDriveSwitcher((driveId) => switchReviewDrive(session, driveId));
+                let result: Awaited<ReturnType<typeof openURLImportReview>>;
+                try {
+                    result = await openURLImportReview({
+                        ...payload,
+                        destinationChoice: initialImportDestination(destination.driveTitle, parentID, state.folderPath, remembered),
+                    }, reviewItems.length ? reviewItems : undefined);
+                } finally {
+                    stopSwitching();
+                }
+                selected = result?.items ?? null;
+                const choice = result?.payload.destinationChoice;
+                if (result && choice) {
+                    targetParentID = choice.parentID;
+                    target = { ...session.destination, destination: result.payload.destination, folderPath: choice.path.map((entry) => ({ ...entry })) };
+                    if (selected?.length) rememberImportDestination(target.driveId, { parentID: choice.parentID, path: choice.path });
+                }
+            } else {
+                selected = reviewItems.length
+                    ? await openURLImportModal(payload, reviewItems)
+                    : await openURLImportModal(payload);
+            }
+            if (!selected?.length || !isCurrentDestination(destination)) return;
+
+            recordImportLinks(selected.flatMap((item) => ('url' in item ? [{ url: item.url, name: item.archive ? item.archive.identifier : item.displayName }] : [])));
+            const selectedIDs = new Set(selected.map((item) => item.id));
+            discardReviewSources(session.items.filter((item) => isBrowserReviewItem(item) && !selectedIDs.has(item.id)));
+            const uploads = selected.map(browserReviewItemToUpload).filter((item): item is BrowserImportItem => item !== null);
+            if (uploads.length) enqueueBrowserImportItems(uploads, targetParentID, target);
+        } finally {
+            if (preflightID) {
+                try {
+                    await endURLImportPreflight(preflightID);
+                } catch (error) {
+                    if (isCurrentDestination(destination)) {
+                        notify({ level: 'warning', title: desktopText('URL preflight could not be closed'), body: backendErrorNotice(error) });
+                    }
+                }
+            }
+            discardReviewSources(session.items);
+            if (activeBrowserImportReviewSession === session) activeBrowserImportReviewSession = null;
+        }
+    }).catch((error) => {
+        discardReviewSources(session.items);
+        if (activeBrowserImportReviewSession === session) activeBrowserImportReviewSession = null;
+        notify({ level: 'error', title: desktopText('Browser import failed'), body: backendErrorNotice(error) });
+    });
+}
+
+/**
+ * Opens another drive for the review the picker is showing. Refused while an
+ * upload is running, because that upload must stay on its own drive.
+ */
+async function switchReviewDrive(session: BrowserImportReviewSession, driveId: number): Promise<URLImportDriveTarget> {
+    if (activeBrowserImportReviewSession !== session) throw new Error(desktopText('This import is no longer open.'));
+    if (flowBusy || activeURLImportRun) {
+        throw new Error(desktopText('Wait for the running upload to finish before switching drives.'));
+    }
+    if (state.activeChannel?.id !== driveId) {
+        const { switchActiveChannel } = await import('./channels');
+        await switchActiveChannel(driveId);
+    }
+    if (activeBrowserImportReviewSession !== session) throw new Error(desktopText('This import is no longer open.'));
+    const next = state.activeChannel?.id === driveId ? captureUploadDestination('') : null;
+    if (!next) throw new Error(desktopText('Could not open that drive.'));
+    session.destination = next;
+    session.parentID = '';
+    const remembered = getStartImportAtLastDestination() ? recentImportDestinations(driveId)[0] ?? null : null;
+    return {
+        driveId: next.driveId,
+        driveTitle: next.driveTitle,
+        personal: next.personal,
+        choice: initialImportDestination(next.driveTitle, '', [], remembered),
+    };
+}
+
+async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, encrypt: boolean, target: UploadDestination, activityId: string, seedFolders?: ReadonlyMap<string, string>): Promise<void> {
+    const generation = transferSurfaceGeneration;
+    let batchID: string;
+    try {
+        if (items.some((item) => item.sourceKind === 'url')) await applyImportSpeedLimit();
+        batchID = await beginURLImportBatchFor(items.length);
+    } catch (error) {
+        if (generation === transferSurfaceGeneration) {
+            notify({ level: 'error', title: desktopText('Browser import failed'), body: backendErrorNotice(error) });
+        }
+        throw error;
+    }
+    const { driveId } = target;
+    const run: ActiveURLImportRun = {
+        activityId,
+        transferId: UPLOAD_BATCH_TRANSFER_ID,
+        activeIndex: null,
+        canceled: new Set<number>(),
+        cancelRequested: false,
+        itemsDone: 0,
+        itemsTotal: items.length,
+        completedBytes: 0,
+        activeBytes: 0,
+        itemProgress: 0,
+    };
+    activeURLImportRun = run;
+    setTransferDirectionActive('upload', true);
+    state.uploadBatch = { total: items.length, done: 0, failed: 0 };
+    pushTransferStart({ id: UPLOAD_BATCH_TRANSFER_ID, direction: 'up', name: items.length === 1 ? items[0].name : `${items.length} browser items` });
+    let done = 0;
+    let canceled = false;
+    const allFailures: UploadFailure[] = [];
+    // Internet Archive trees: each relative folder is created once, parents
+    // first, when the first file that needs it starts. A folder that cannot
+    // be created fails only the files below it.
+    // A retry passes the folders its first attempt created, so it fills them
+    // instead of making "name (2)" copies.
+    const folderIDs = new Map<string, string>([...(seedFolders ?? []), ['', parentID]]);
+    const folderErrors = new Map<string, unknown>();
+    const ensureFolder = async (folder: string): Promise<string> => {
+        for (const path of archiveFolderPlan([folder])) {
+            if (folderIDs.has(path)) continue;
+            const failed = folderErrors.get(path);
+            if (failed !== undefined) throw failed;
+            const cut = path.lastIndexOf('/');
+            const parentPath = cut < 0 ? '' : path.slice(0, cut);
+            const parent = folderIDs.get(parentPath) ?? parentID;
+            try {
+                const created = await createImportFolderForDrive(path.slice(cut + 1), parent, driveId);
+                folderIDs.set(path, created.id);
+            } catch (error) {
+                folderErrors.set(path, error);
+                throw error;
+            }
+        }
+        return folderIDs.get(folder) ?? parentID;
+    };
+    const addCanceled = (index: number) => {
+        if (allFailures.some((failure) => failure.index === index)) return;
+        allFailures.push({ index, name: items[index].name, message: desktopText('Cancelled'), code: 'canceled', retryable: false });
+    };
+    // "Downloads at once": while one item uploads, the next ones download.
+    // The backend bounds how many run ahead and reuses each download when
+    // its item's turn comes; a failed prefetch just leaves the item to
+    // download in turn.
+    const prefetched = new Set<number>();
+    const prefetchAhead = (current: number) => {
+        const ahead = getImportDownloadsAtOnce() - 1;
+        if (ahead <= 0 || get(uploadsPaused) || state.cancelingUpload) return;
+        let planned = 0;
+        for (let next = current + 1; next < items.length && planned < ahead; next += 1) {
+            const prefetch = items[next].prefetch;
+            if (!prefetch || run.canceled.has(next)) continue;
+            planned += 1;
+            if (prefetched.has(next)) continue;
+            prefetched.add(next);
+            void prefetch(driveId, batchID).catch(() => { prefetched.delete(next); });
+        }
+    };
+    const stopped = (index: number) => generation !== transferSurfaceGeneration || state.cancelingUpload || run.canceled.has(index);
+
+    try {
+        for (let index = 0; index < items.length; index += 1) {
+            const item = items[index];
+            if (generation !== transferSurfaceGeneration) return;
+            if (state.cancelingUpload || canceled) {
+                canceled = true;
+                for (let rest = index; rest < items.length; rest += 1) addCanceled(rest);
+                run.itemsDone = items.length;
+                updateURLImportAggregateProgress(run);
+                break;
+            }
+            if (run.canceled.has(index)) {
+                addCanceled(index);
+                run.itemsDone = Math.min(items.length, run.itemsDone + 1);
+                state.uploadBatch = { total: items.length, done, failed: allFailures.filter((failure) => failure.code !== 'canceled').length };
+                updateURLImportAggregateProgress(run);
+                continue;
+            }
+            // Pause in Activity holds the next link until Resume; the item
+            // already downloading or uploading finishes first.
+            if (get(uploadsPaused)) {
+                updateUploadActivityFile(activityId, index, { message: desktopText('Paused') });
+                while (get(uploadsPaused) && !stopped(index)) {
+                    await new Promise((resolve) => setTimeout(resolve, 250));
+                }
+                if (generation !== transferSurfaceGeneration) return;
+                if (!stopped(index)) updateUploadActivityFile(activityId, index, { message: undefined });
+                // Re-run this index so cancellation is handled in one place.
+                index -= 1;
+                continue;
+            }
+
+            run.activeIndex = index;
+            run.activeBytes = 0;
+            run.itemProgress = 0;
+            let stageLabel = 'Staging';
+            const onStage = (stage: string) => {
+                const label = URL_IMPORT_STAGE_LABELS[stage];
+                if (!label || run.activeIndex !== index) return;
+                stageLabel = label;
+                updateUploadActivityFile(activityId, index, {
+                    status: 'active',
+                    // FFmpeg processing follows a complete acquisition.
+                    ...(stage === 'processing' ? { progress: 49 } : {}),
+                    message: desktopText(label),
+                });
+            };
+            const onProgress = (received: number, total: number) => {
+                const bytes = Math.max(0, Number(received) || 0);
+                const full = Math.max(0, Number(total) || 0);
+                const percent = full > 0 ? Math.max(0, Math.min(100, bytes / full * 100)) : 0;
+                run.activeBytes = Math.max(run.activeBytes, bytes);
+                run.itemProgress = Math.max(run.itemProgress, percent / 2);
+                updateUploadActivityFile(activityId, index, {
+                    status: 'active',
+                    size: full || undefined,
+                    progress: Math.min(49, percent / 2),
+                    message: desktopText(stageLabel),
+                });
+                updateURLImportAggregateProgress(run);
+            };
+            let offProgress: RuntimeUnsubscribe | undefined;
+            let offStage: RuntimeUnsubscribe | undefined;
+            try {
+                offProgress = item.subscribeProgress?.(onProgress);
+                offStage = item.subscribeStage?.(onStage);
+                let itemParent = parentID;
+                if (item.folder) {
+                    try {
+                        itemParent = await ensureFolder(item.folder);
+                    } catch (error) {
+                        if (generation !== transferSurfaceGeneration) return;
+                        throw new BrowserFileImportError('staging', desktopText('Could not create folder {folder}: {reason}', {
+                            folder: item.folder,
+                            reason: humanizeBackendError(error),
+                        }));
+                    }
+                }
+                const pending = item.upload(itemParent, encrypt, driveId, batchID, onProgress);
+                prefetchAhead(index);
+                const result = await withEventsDelivered(pending);
+                if (generation !== transferSurfaceGeneration) return;
+
+                const operationCanceled = !result.result.ok && result.result.error.code === 'canceled';
+                const itemCanceled = run.canceled.has(index) || operationCanceled;
+                const failures = normalizeURLImportFailures(result.failures ?? [], itemCanceled);
+                if (!result.result.ok || failures.length > 0) {
+                    allFailures.push(...failures.map((failure) => ({ ...failure, index, name: item.name })));
+                    if (!failures.length) {
+                        allFailures.push({
+                            index,
+                            name: item.name,
+                            message: humanizeBackendError(result.result.ok ? new Error('Browser import did not produce an uploaded file') : result.result.error),
+                            code: itemCanceled ? 'canceled' : 'not_sent',
+                            retryable: false,
+                        });
+                    }
+                } else {
+                    done += 1;
+                    const stored = result.files[0];
+                    updateUploadActivityFile(activityId, index, {
+                        name: stored?.name || item.name,
+                        size: stored?.size ?? item.size,
+                        status: 'done',
+                        progress: 100,
+                        message: undefined,
+                    });
+                    invalidateFolderIndex(driveId);
+                }
+            } catch (error) {
+                if (generation !== transferSurfaceGeneration) return;
+                const itemCanceled = run.canceled.has(index) || state.cancelingUpload;
+                if (itemCanceled) {
+                    addCanceled(index);
+                } else {
+                    const phase = error instanceof BrowserFileImportError ? error.phase : 'upload';
+                    allFailures.push({
+                        index,
+                        name: item.name,
+                        message: humanizeBackendError(error),
+                        code: phase === 'staging' ? 'not_sent' : 'outcome_unknown',
+                        retryable: false,
+                    });
+                }
+            } finally {
+                // URL events are flushed by withEventsDelivered before this
+                // unsubscribe, so the last acquisition bytes reach Activity.
+                offProgress?.();
+                offStage?.();
+                if (run.activeIndex === index) {
+                    run.completedBytes += run.activeBytes;
+                    run.activeBytes = 0;
+                    run.itemProgress = 0;
+                    run.activeIndex = null;
+                    run.itemsDone = Math.min(items.length, run.itemsDone + 1);
+                    if (generation === transferSurfaceGeneration) updateURLImportAggregateProgress(run);
+                }
+            }
+
+            if (generation !== transferSurfaceGeneration) return;
+            if (state.cancelingUpload) {
+                canceled = true;
+                for (let rest = index + 1; rest < items.length; rest += 1) addCanceled(rest);
+                run.itemsDone = items.length;
+                updateURLImportAggregateProgress(run);
+                break;
+            }
+            const failed = allFailures.filter((failure) => failure.code !== 'canceled').length;
+            state.uploadBatch = { total: items.length, done, failed };
+        }
+
+        const failuresCount = allFailures.filter((failure) => failure.code !== 'canceled').length;
+        if (generation === transferSurfaceGeneration) {
+            // Links can be fetched again; browser-staged bytes were consumed.
+            const retryIndexes = [...new Set(allFailures.map((failure) => failure.index))]
+                .filter((index) => items[index]?.sourceKind === 'url')
+                .sort((left, right) => left - right);
+            if (retryIndexes.length) {
+                const created = new Map([...folderIDs].filter(([path]) => path !== ''));
+                rememberImportRetry(activityId, {
+                    items: retryIndexes.map((index) => items[index]),
+                    parentID,
+                    target,
+                    folders: created,
+                });
+            }
+            finishUploadActivity(activityId, canceled ? 'canceled' : failuresCount > 0 ? 'failed' : 'done', allFailures);
+            markTransferDone({ id: UPLOAD_BATCH_TRANSFER_ID, direction: 'up', status: canceled ? 'canceled' : failuresCount > 0 ? 'failed' : 'done' });
+            setTransferDirectionActive('upload', false);
+            state.uploadBatch = null;
+            state.cancelingUpload = false;
+            invalidateTransferCaches();
+            if (failuresCount > 0) {
+                const urlOnly = items.every((item) => item.sourceKind === 'url');
+                notify({
+                    level: 'error',
+                    title: desktopText(urlOnly ? 'Some URL imports failed' : 'Some browser imports failed'),
+                    body: desktopText(urlOnly ? '{failed} of {total} URLs could not be imported.' : '{failed} of {total} browser items could not be imported.', { failed: failuresCount, total: items.length }),
+                });
+            } else if (!canceled && done > 0 && target.folderPath
+                && (state.activeChannel?.id !== driveId || state.currentFolderId !== parentID || state.virtualView !== null)) {
+                // The files landed somewhere the user is not looking at.
+                const path = target.folderPath;
+                notify({
+                    level: 'success',
+                    title: done === 1 ? desktopText('Imported 1 file') : desktopText('Imported {count} files', { count: done }),
+                    body: desktopText('Saved to {destination}.', { destination: target.destination }),
+                    action: { label: desktopText('Open folder'), run: () => { void openImportDestination(driveId, path); } },
+                });
+            }
+        }
+    } finally {
+        let wakeSessionQueueAfterRelease = false;
+        if (activeURLImportRun === run) {
+            activeURLImportRun = null;
+            if (generation !== transferSurfaceGeneration) {
+                markTransferDone({ id: run.transferId, direction: 'up', status: 'canceled' });
+                setTransferDirectionActive('upload', false);
+                state.uploadBatch = null;
+                state.cancelingUpload = false;
+                wakeSessionQueueAfterRelease = true;
+            }
+        }
+        try {
+            await endURLImportBatch(batchID);
+        } catch (error) {
+            if (generation === transferSurfaceGeneration) {
+                notify({ level: 'error', title: desktopText('Some browser imports failed'), body: backendErrorNotice(error) });
+            }
+        }
+        if (wakeSessionQueueAfterRelease) void sessionUploadQueue.wake();
+    }
+}
+
+/** Opens the drive folder an import saved to. */
+async function openImportDestination(driveId: number, path: ReadonlyArray<{ id: string; name: string }>): Promise<void> {
+    try {
+        const { switchActiveChannel } = await import('./channels');
+        await switchActiveChannel(driveId, { path: path.map((entry) => ({ ...entry })), isCurrent: () => true });
+    } catch (error) {
+        notify({ level: 'error', title: desktopText('Could not open folder'), body: backendErrorNotice(error) });
+    }
+}
+
+interface ImportRetry {
+    items: BrowserImportItem[];
+    parentID: string;
+    target: UploadDestination;
+    folders: ReadonlyMap<string, string>;
+}
+
+// Finished URL/Archive batches whose failed or cancelled links can be queued
+// again from Activity. Bounded; the oldest offer is dropped first.
+const MAX_IMPORT_RETRIES = 20;
+const importRetries = new Map<string, ImportRetry>();
+
+function publishImportRetries(): void {
+    setRetryableImports([...importRetries.keys()]);
+}
+
+function rememberImportRetry(activityId: string, retry: ImportRetry): void {
+    importRetries.delete(activityId);
+    importRetries.set(activityId, retry);
+    while (importRetries.size > MAX_IMPORT_RETRIES) {
+        const oldest = importRetries.keys().next().value;
+        if (oldest === undefined) break;
+        importRetries.delete(oldest);
+    }
+    publishImportRetries();
+}
+
+/**
+ * Queues the failed and cancelled links of a finished import again, into the
+ * same drive and folder, reusing folders the first attempt created. Returns
+ * false when the batch has nothing left to retry.
+ */
+export function retryFailedImports(activityId: string): boolean {
+    const retry = importRetries.get(activityId);
+    if (!retry) return false;
+    importRetries.delete(activityId);
+    publishImportRetries();
+    if (!isCurrentDestination(retry.target)) return false;
+    enqueueBrowserImportItems(retry.items, retry.parentID, retry.target, retry.folders);
+    return true;
+}
+
+setImportRetryHandler(retryFailedImports);
+
+function enqueueBrowserImportItems(items: BrowserImportItem[], parentID: string, destination: UploadDestination, seedFolders?: ReadonlyMap<string, string>): void {
+    if (!items.length || !isCurrentDestination(destination)) return;
+    const encrypt = destination.personal ? (get(encryptUploads) ?? false) : false;
+    const activity = uploadActivity(destination, items.map((item) => item.name), encrypt, items.length,
+        items.map((item, index) => ({ index, name: item.name, size: item.size || undefined, status: 'queued' })));
+    try {
+        enqueueUpload(activity, destination, () => uploadBrowserBatch(items, parentID, encrypt, destination, activity.id, seedFolders));
+    } catch (error) {
+        if (!isCurrentDestination(destination)) return;
+        if (error instanceof UploadQueueFullError) {
+            notify({
+                level: 'warning',
+                title: desktopText('Upload queue is full'),
+                body: desktopText('Finish or remove a waiting batch before adding another.'),
+            });
+            return;
+        }
+        notify({ level: 'error', title: desktopText('Could not queue upload'), body: backendErrorNotice(error) });
+    }
+}
+
+export function captureBrowserFileImport(files: File[]): () => void {
+    // Capture Settings at drop time, before the native Wails fallback timer can defer handling.
+    const reviewMode = getDroppedPasteMode() === 'review';
+    const parentID = state.currentFolderId;
+    const driveId = state.activeChannel?.id ?? null;
+    const destination = state.activeChannel && state.virtualView === null
+        ? captureUploadDestination(parentID)
+        : null;
+    const selected = files.slice(0, 20).filter((file) => file.size > 0 && file.size <= 2_000_000_000);
+    const destinationStillCurrent = () => Boolean(
+        destination
+        && driveId !== null
+        && isCurrentDestination(destination)
+        && state.activeChannel?.id === driveId
+        && state.currentFolderId === parentID
+        && state.virtualView === null
+    );
+
+    return () => {
+        if (!destination || driveId === null) return;
+        if (!destinationStillCurrent()) {
+            notify({
+                level: 'warning',
+                title: desktopText('Browser item cannot be imported'),
+                body: desktopText('The drop destination changed before the file could be imported. Drop it again in the intended folder.'),
+            });
+            return;
+        }
+        if (files.length > 20 || selected.length !== files.length) {
+            notify({
+                level: 'warning',
+                title: desktopText('Some dropped items were skipped'),
+                body: desktopText('A browser drop is limited to 20 files, each no larger than 2 GB.'),
+            });
+        }
+        if (!selected.length) return;
+        if (reviewMode) {
+            void (async () => {
+                const stages = [];
+                try {
+                    for (const file of selected) stages.push(await stageBrowserFileForReview(file, () => {}));
+                    queueBrowserImportReview(stages.map((stage) => ({
+                        id: stage.id, sourceKind: 'file' as const, stage, displayName: stage.name, size: stage.size,
+                    })), parentID, destination);
+                } catch (error) {
+                    discardReviewSources(stages.map((stage) => ({
+                        id: stage.id, sourceKind: 'file' as const, stage, displayName: stage.name, size: stage.size,
+                    })));
+                    notify({ level: 'warning', title: desktopText('Browser item cannot be imported'), body: humanizeBackendError(error) });
+                }
+            })();
+            return;
+        }
+        const items: BrowserImportItem[] = selected.map((file) => ({
+            name: file.name || 'Browser file',
+            size: file.size,
+            sourceKind: 'file',
+            upload: (parent, encrypt, drive, batchID, progress) => importBrowserFile(file, parent, encrypt, drive, batchID, progress),
+        }));
+        enqueueBrowserImportItems(items, parentID, destination);
+    };
+}
+
+export function importBrowserFilesForCurrentFolder(files: File[]): void {
+    captureBrowserFileImport(files)();
+}
+
+/**
+ * Offers links that were still queued when the app last closed (only with
+ * "Keep unfinished imports" on). Review opens them in the current folder.
+ */
+export function offerPendingImports(): void {
+    if (!getPersistImportQueue()) return;
+    const urls = pendingImportURLs();
+    if (!urls.length) return;
+    notify({
+        level: 'info',
+        title: desktopText('Unfinished imports'),
+        body: desktopText('{count} links were still queued when TDrive closed. Review them to import into the open folder.', { count: urls.length }),
+        durationMs: 30_000,
+        action: {
+            label: desktopText('Review'),
+            run: () => {
+                clearPendingImports();
+                importURLsForCurrentFolder(urls);
+            },
+        },
+    });
+}
+
+export function importURLsForCurrentFolder(rawURLs: string[]): void {
+    if (!state.activeChannel || state.virtualView !== null) return;
+    const parsed = parseURLImportList(rawURLs.join('\n'));
+    if (parsed.inputTooLarge) {
+        notify({ level: 'warning', title: desktopText('URL drop is too large'), body: desktopText('The pasted URL list exceeds the text limit.') });
+        return;
+    }
+    if (!parsed.items.length) {
+        notify({
+            level: 'warning',
+            title: desktopText('No usable links found'),
+            body: desktopText('Drop a direct HTTP or HTTPS file link to import it.'),
+        });
+        return;
+    }
+    const parentID = state.currentFolderId;
+    const destination = captureUploadDestination(parentID);
+    if (!destination) return;
+    if (parsed.exceededLimit || parsed.invalid.length) {
+        notify({ level: 'warning', title: desktopText('Some dropped items were skipped'), body: parsed.exceededLimit ? desktopText('The import list is limited to 20 URLs.') : desktopText('Only direct HTTP or HTTPS links can be imported.') });
+    }
+    const reviewItems = parsed.items.map((item) => ({ ...item, id: nextBrowserDropReviewItemId() }));
+    queueBrowserImportReview(reviewItems, parentID, destination);
+}
+
+export function importDataURLForCurrentFolder(dataURI: string): void {
+    if (!state.activeChannel || state.virtualView !== null) return;
+    let info: { name: string; size: number };
+    try {
+        info = inspectBrowserDataURI(dataURI);
+    } catch (error) {
+        notify({
+            level: 'warning',
+            title: desktopText('Browser item cannot be imported'),
+            body: humanizeBackendError(error),
+        });
+        return;
+    }
+    const parentID = state.currentFolderId;
+    const destination = captureUploadDestination(parentID);
+    if (!destination) return;
+    if (getDroppedPasteMode() === 'review') {
+        void stageBrowserDataURIForReview(dataURI, () => {})
+            .then((stage) => queueBrowserImportReview([{
+                id: stage.id, sourceKind: 'data-uri', stage, displayName: stage.name, size: stage.size,
+            }], parentID, destination))
+            .catch((error) => notify({ level: 'warning', title: desktopText('Browser item cannot be imported'), body: humanizeBackendError(error) }));
+        return;
+    }
+    const items: BrowserImportItem[] = [{
+        name: info.name,
+        size: info.size,
+        sourceKind: 'data-uri',
+        upload: (parent, encrypt, driveId, batchID, progress) => importBrowserDataURI(dataURI, parent, encrypt, driveId, batchID, progress),
+    }];
+    void withUploadSelection(async () => {
+        if (isCurrentDestination(destination)) enqueueBrowserImportItems(items, parentID, destination);
+    });
+}
+
+export function importURLForCurrentFolder(): void {
+    const parentID = state.currentFolderId;
+    const destination = captureUploadDestination(parentID);
+    if (!destination) return;
+    queueBrowserImportReview([], parentID, destination);
+}
+
 // First few distinct per-file failure reasons, folded into the aggregate
 // import summary toast. Imports report one toast for the whole batch, so this
 // is the only place the backend's actual error text survives to the user.
@@ -849,6 +1756,15 @@ function activateUploadProgressEvents(): void {
 
         const uploadId = Number(id);
         if (!Number.isFinite(uploadId)) return;
+        if (activeURLImportRun) {
+            const run = activeURLImportRun;
+            const fileSize = Math.max(0, Number(size) || 0);
+            run.activeBytes = Math.max(run.activeBytes, fileSize);
+            run.itemProgress = Math.max(run.itemProgress, 50);
+            updateActiveURLImportFile({ status: 'active', size: fileSize, name: String(name ?? ''), message: desktopText('Uploading') });
+            updateURLImportAggregateProgress(run);
+            return;
+        }
         const filename = String(name ?? "");
         if (activeUploadActivityId) updateUploadActivityFile(activeUploadActivityId, uploadId, { status: 'active', size: Number(size) || 0, name: filename });
 
@@ -891,6 +1807,13 @@ function activateUploadProgressEvents(): void {
         if (state.importBatch) {
             return;
         }
+        if (activeURLImportRun) {
+            const run = activeURLImportRun;
+            run.itemProgress = Math.max(run.itemProgress, 50 + clamped / 2);
+            updateActiveURLImportFile({ status: 'active', progress: 50 + clamped / 2 });
+            updateURLImportAggregateProgress(run);
+            return;
+        }
         if (uploadBatch) {
             uploadBatch.progress(uploadId, clamped);
             refreshUploadBatchRow();
@@ -910,6 +1833,13 @@ function activateUploadProgressEvents(): void {
         // An Android folder window numbers its files from zero; that runner
         // settles its own rows, so these ids must not touch the batch.
         if (state.importBatch) {
+            return;
+        }
+        if (activeURLImportRun) {
+            const run = activeURLImportRun;
+            run.itemProgress = 100;
+            updateActiveURLImportFile({ status: 'active', progress: 100 });
+            updateURLImportAggregateProgress(run);
             return;
         }
         if (activeUploadActivityId) updateUploadActivityFile(activeUploadActivityId, uploadId, { status: 'done', progress: 100 });
@@ -945,6 +1875,13 @@ function activateUploadProgressEvents(): void {
     subscribeTransferEvent("upload_accepted", (id) => {
         const uploadId = Number(id);
         if (state.importBatch || !activeUploadActivityId || !Number.isFinite(uploadId)) return;
+        if (activeURLImportRun) {
+            const run = activeURLImportRun;
+            run.itemProgress = 100;
+            updateActiveURLImportFile({ status: 'active', progress: 100 });
+            updateURLImportAggregateProgress(run);
+            return;
+        }
         updateUploadActivityFile(activeUploadActivityId, uploadId, { progress: 100 });
     });
 
@@ -954,6 +1891,11 @@ function activateUploadProgressEvents(): void {
         forgetResumableUpload(uploadId);
         if (state.importBatch) {
             if (!state.cancelingUpload) recordFailureReason(importFailureReasons, name, message);
+            return;
+        }
+        if (activeURLImportRun) {
+            // The URL call's structured result is authoritative and carries the
+            // correct Activity index; do not attribute this event's local ID 0.
             return;
         }
         const filename = String(name ?? "");
@@ -1772,6 +2714,9 @@ function activateFileDropEvents(): void {
         if (!Number.isFinite(x) || !Number.isFinite(y)) return;
         const target = document.elementFromPoint(x, y);
         if (!target || !(target as HTMLElement).closest('#file-list')) return;
+        // Only drops accepted by the import surface can suppress the delayed
+        // browser-byte fallback at the same coordinates.
+        noteNativeFileDrop(x, y);
         const parentID = state.currentFolderId;
         const destination = captureUploadDestination(parentID);
         if (destination) void withUploadSelection(() => importSelection(parentID, paths, destination));
@@ -1814,11 +2759,21 @@ let transferSurfaceGeneration = 0;
 
 export function teardownTransferSurfaces(): void {
     transferSurfaceGeneration += 1;
+    const detachedURLRun = activeURLImportRun;
+    if (detachedURLRun && !detachedURLRun.cancelRequested) {
+        detachedURLRun.cancelRequested = true;
+        void cancelUpload().catch((error) => {
+            if (activeURLImportRun === detachedURLRun) detachedURLRun.cancelRequested = false;
+            console.error('Could not cancel URL import while leaving the dashboard:', error);
+        });
+    }
     sessionUploadQueue.dispose();
     sessionUploadQueue = createSessionUploadQueue();
     if (get(uploadsPaused)) void resumeUploads().catch(() => {});
     uploadsPaused.set(false);
     androidRun = null;
+    importRetries.clear();
+    publishImportRetries();
     clearUploadActivities();
     flowBusy = false;
     selectionBusy = false;

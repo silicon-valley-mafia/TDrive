@@ -56,7 +56,7 @@ func isHelpFlag(arg string) bool {
 
 func isHelpGroup(arg string) bool {
 	switch arg {
-	case "daemon", "drive", "mount", "vault":
+	case "daemon", "drive", "mount", "vault", "cache":
 		return true
 	default:
 		return false
@@ -100,6 +100,8 @@ func canonicalHelpKey(topic []string) string {
 		return "install-cli"
 	case "uninstall":
 		return "uninstall-cli"
+	case "cache path", "cache usage", "cache clear":
+		return "cache"
 	default:
 		return key
 	}
@@ -448,6 +450,29 @@ Notes:
   Folder and archive imports require the destination folder to exist first.
   Single-file uploads can create or rename the final file path.
 `,
+	"import": `
+tdrive import [-e|--encrypt] [--extract] [--dest remote-folder] [--preset P] [-k|--keep-going] <url>...
+
+Download links on this computer and upload them like "tdrive put".
+
+Links can be direct files, Google Drive / Dropbox / OneDrive share links, or
+media pages (YouTube, X and other yt-dlp sites; yt-dlp must be installed).
+Downloads use the app's URL import rules: public addresses only, checked
+redirects, the 2 GB file limit and 1 GiB of free cache space kept.
+
+Options:
+  -e, --encrypt      Encrypt uploads in My Drive
+  --extract          Unpack .zip/.tar/.tar.gz/.tgz downloads into a folder
+  -d, --dest FOLDER  Upload into this existing remote folder (default: cwd)
+  --preset P         Media format: best (default), smallest, audio, or a
+                     maximum height such as 720p
+  -k, --keep-going   Continue with the next link after a failure
+
+Notes:
+  Telegram post links, Internet Archive items and YouTube playlists are
+  imported from the app. Signed query strings are never printed.
+  JSON mode (--json --drive-id ID) prints one result per staged file.
+`,
 	"get": `
 tdrive get <remote-file> [local-path]
 
@@ -475,5 +500,25 @@ tdrive rebuild [name|id]
 
 Rebuild the local projection for a drive from Telegram history.
 Defaults to the active drive.
+`,
+	"cache": `
+tdrive cache path
+tdrive cache usage
+tdrive cache clear <temporary|updates|thumbnails>
+
+Inspect and tidy TDrive's local cache folder without starting the daemon.
+
+path   prints the cache folder in use (the custom folder chosen in Settings >
+       Storage, or the system default), the large-temporary-files folder and
+       portable mode when they are active.
+usage  lists the space used by thumbnails, update downloads, temporary
+       files, photo-backup staging and mount staging, plus free disk space.
+clear  removes disposable data. "temporary" removes scratch files older than
+       a day and "updates" removes update downloads older than an hour, so
+       running transfers keep their files. "thumbnails" needs TDrive to be
+       closed; while it runs, use Settings > Storage instead.
+
+Photo-backup and mount staging may hold data that has not reached Telegram
+yet and are never cleared here. All three commands support --json.
 `,
 }

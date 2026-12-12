@@ -58,17 +58,17 @@ func validateImageMetadata(file LogicalFile, limits ImageAdmissionLimits) error 
 	return nil
 }
 
-func admitImage(ctx context.Context, session *Session, name string, limits ImageAdmissionLimits) (string, error) {
+func admitImage(ctx context.Context, session *Session, name string, limits ImageAdmissionLimits) (string, uint64, error) {
 	if session == nil {
-		return "", ErrSessionNotFound
+		return "", 0, ErrSessionNotFound
 	}
 	limits = limits.normalized()
 	if err := validateImageMetadata(session.file, limits); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	info, ok := streamTypeForName(name)
 	if !ok || info.kind != StreamKindImage || info.imageFormat == "" {
-		return "", ErrUnsupportedMediaType
+		return "", 0, ErrUnsupportedMediaType
 	}
 
 	reader := &sessionImageHeaderReader{
@@ -79,24 +79,41 @@ func admitImage(ctx context.Context, session *Session, name string, limits Image
 	config, format, err := image.DecodeConfig(reader)
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return "", err
+			return "", 0, err
 		}
-		return "", fmt.Errorf("%w: decode header", ErrInvalidImage)
+		return "", 0, fmt.Errorf("%w: decode header", ErrInvalidImage)
 	}
 	mimeType, ok := imageMimeType(format)
 	if !ok {
-		return "", fmt.Errorf("%w: unsupported format %s", ErrInvalidImage, format)
+		return "", 0, fmt.Errorf("%w: unsupported format %s", ErrInvalidImage, format)
 	}
 	if err := rejectUnsafeAnimation(ctx, session, format); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	if config.Width <= 0 || config.Height <= 0 {
-		return "", ErrInvalidImage
+		return "", 0, ErrInvalidImage
 	}
 	if int64(config.Width) > limits.MaxPixels/int64(config.Height) {
-		return "", fmt.Errorf("%w: %dx%d pixels exceeds %d", ErrImageTooLarge, config.Width, config.Height, limits.MaxPixels)
+		return "", 0, fmt.Errorf("%w: %dx%d pixels exceeds %d", ErrImageTooLarge, config.Width, config.Height, limits.MaxPixels)
 	}
-	return mimeType, nil
+	pixelBytes, err := imagePixelReservationBytes(config.Width, config.Height)
+	if err != nil {
+		return "", 0, err
+	}
+	return mimeType, pixelBytes, nil
+}
+
+
+func imagePixelReservationBytes(width, height int) (uint64, error) {
+	if width <= 0 || height <= 0 {
+		return 0, ErrInvalidImage
+	}
+	w, h := uint64(width), uint64(height)
+	const maxUint64 = ^uint64(0)
+	if w > maxUint64/h || w*h > maxUint64/4 {
+		return 0, ErrImageTooLarge
+	}
+	return w * h * 4, nil
 }
 
 func imageMimeType(format string) (string, bool) {

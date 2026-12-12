@@ -247,6 +247,18 @@ func TestShowNativeSeekThumbnailRejectsMalformedBase64(t *testing.T) {
 	}
 }
 
+func TestShowNativeSeekThumbnailRejectsOversizedBase64BeforeDecoding(t *testing.T) {
+	const activeToken = "active-session-token"
+	media := mediaServiceWithNativeThumbnailPlayer(activeToken)
+	payload := strings.Repeat("A", base64.StdEncoding.EncodedLen(nativeplayer.MaxSeekThumbnailBytes)+1)
+
+	err := media.ShowNativeSeekThumbnail(activeToken, payload, validSeekThumbnailRect())
+	assertSafeSeekThumbnailError(t, err, activeToken, payload)
+	if !errors.Is(err, errInvalidNativeSeekThumbnail) {
+		t.Fatalf("ShowNativeSeekThumbnail() error = %v, want %v", err, errInvalidNativeSeekThumbnail)
+	}
+}
+
 func TestShowNativeSeekThumbnailAcceptsJPEGAndPNG(t *testing.T) {
 	const activeToken = "active-session-token"
 	media := mediaServiceWithNativeThumbnailPlayer(activeToken)

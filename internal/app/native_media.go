@@ -519,6 +519,9 @@ func (s *MediaService) ShowNativeSeekThumbnail(token string, imageBase64 string,
 	if player == nil {
 		return nil
 	}
+	if len(imageBase64) > base64.StdEncoding.EncodedLen(nativeplayer.MaxSeekThumbnailBytes) {
+		return errInvalidNativeSeekThumbnail
+	}
 	data, err := base64.StdEncoding.DecodeString(imageBase64)
 	if err != nil || len(data) == 0 {
 		return errInvalidNativeSeekThumbnail

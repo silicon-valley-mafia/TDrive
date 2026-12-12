@@ -17,6 +17,7 @@ import (
 	"time"
 
 	tdcrypto "TDrive/backend/crypto"
+	"TDrive/backend/memorylimit"
 	"TDrive/backend/projection"
 	"TDrive/backend/tgclient"
 	"golang.org/x/sync/errgroup"
@@ -238,7 +239,11 @@ func (s *Service) transferResumableDownload(ctx context.Context, job *downloadJo
 		}
 		for range min(concurrency, len(pending)) {
 			group.Go(func() error {
-				buf := make([]byte, tgclient.RangeReadMaxBytes)
+				buf, reservation, reserveErr := reserveResumableDownloadBuffer(groupCtx, memorylimit.ProcessBudget())
+				if reserveErr != nil {
+					return fmt.Errorf("reserve resumable download buffer: %w", reserveErr)
+				}
+				defer reservation.Release()
 				for {
 					const checkpointBlocks = 8
 					first := int(next.Add(checkpointBlocks) - checkpointBlocks)
@@ -413,7 +418,11 @@ func (s *Service) validDownloadBlocks(ctx context.Context, jobID string, stage *
 		lookup[[2]int64{int64(block.part), block.index}] = block
 	}
 	valid := make(map[downloadBlock]bool, len(records))
-	buf := make([]byte, tgclient.RangeReadMaxBytes)
+	buf, reservation, reserveErr := reserveResumableDownloadBuffer(ctx, memorylimit.ProcessBudget())
+	if reserveErr != nil {
+		return nil, fmt.Errorf("reserve resumable download verification buffer: %w", reserveErr)
+	}
+	defer reservation.Release()
 	for _, r := range records {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -433,6 +442,20 @@ func (s *Service) validDownloadBlocks(ctx context.Context, jobID string, stage *
 		}
 	}
 	return valid, nil
+}
+
+func reserveResumableDownloadBuffer(
+	ctx context.Context,
+	budget *memorylimit.Budget,
+) ([]byte, *memorylimit.Reservation, error) {
+	if budget == nil {
+		return nil, nil, errors.New("file: resumable download memory budget is unavailable")
+	}
+	reservation, err := budget.Reserve(ctx, uint64(tgclient.RangeReadMaxBytes))
+	if err != nil {
+		return nil, nil, err
+	}
+	return make([]byte, tgclient.RangeReadMaxBytes), reservation, nil
 }
 
 func (s *Service) readDownloadBlock(ctx context.Context, client tgclient.RangeClient, ref *tgclient.DocumentRef, peer tgclient.InputPeer, offset int64, dst []byte) error {

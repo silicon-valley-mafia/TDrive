@@ -14,6 +14,7 @@ export interface FileViewerView {
     error: string;
     readOnly: boolean;
     protected?: boolean;
+    imagePreview?: boolean;
 }
 
 const initialState: FileViewerView = {
@@ -28,6 +29,7 @@ const initialState: FileViewerView = {
     error: '',
     readOnly: false,
     protected: false,
+    imagePreview: false,
 };
 
 export const fileViewerState = writable<FileViewerView>(initialState);

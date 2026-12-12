@@ -19,6 +19,23 @@ public final class GalleryImage {
 
     public static native void nativeInit();
 
+    // Metadata-only bounds probe: no Bitmap is allocated. Go reserves the
+    // estimated source surface before the sampled decoder is invoked.
+    public static long[] dimensions(byte[] sourceBytes, boolean encoded) {
+        try {
+            String path = encoded ? null : new String(sourceBytes, StandardCharsets.UTF_8);
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inJustDecodeBounds = true;
+            decode(sourceBytes, path, options);
+            long width = options.outWidth;
+            long height = options.outHeight;
+            if (width <= 0 || height <= 0 || width > 200_000_000L / height) return null;
+            return new long[] { width, height };
+        } finally {
+            if (encoded) Arrays.fill(sourceBytes, (byte) 0);
+        }
+    }
+
     // Invoked by JNI on the Go generation worker, never the activity UI thread.
     public static byte[] downsample(byte[] sourceBytes, int edge, boolean encoded, int exif) {
         try {

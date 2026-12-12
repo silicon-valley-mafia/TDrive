@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"TDrive/backend/memorylimit"
 )
 
 // Stream is one source file prepared for HLS delivery, and it is the only type
@@ -214,6 +216,17 @@ func (s *Stream) trackFor(rendition string) (Track, bool) {
 // is retained between calls, so segments can be produced in any order and
 // seeking to the end of a film costs what playing from the start costs.
 func (s *Stream) Segment(ctx context.Context, rendition string, index int) ([]byte, error) {
+	segment, err := s.SegmentBudgeted(ctx, rendition, index)
+	if err != nil {
+		return nil, err
+	}
+	defer segment.Release()
+	return segment.Data, nil
+}
+
+// SegmentBudgeted reserves the source cluster range before reading it and
+// retains its budget charge until the caller releases the encoded output.
+func (s *Stream) SegmentBudgeted(ctx context.Context, rendition string, index int) (*EncodedSegment, error) {
 	track, ok := s.trackFor(rendition)
 	if !ok {
 		return nil, fmt.Errorf("remux: no rendition named %q", rendition)
@@ -222,12 +235,22 @@ func (s *Stream) Segment(ctx context.Context, rendition string, index int) ([]by
 		return nil, fmt.Errorf("remux: segment %d is outside a plan of %d", index, len(s.segments))
 	}
 	plan := s.segments[index]
+	sourceBytes, err := segmentRangeBytes(plan.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	sourceReservation, ok := memorylimit.ProcessBudget().TryReserve(sourceBytes)
+	if !ok {
+		return nil, fmt.Errorf("%w: source cluster range needs %d bytes", ErrMemoryBudgetExceeded, sourceBytes)
+	}
 
 	frames, err := s.file.Samples(ctx, s.src, track, plan.Bytes)
 	if err != nil {
+		sourceReservation.Release()
 		return nil, fmt.Errorf("remux: segment %d of %s: %w", index, rendition, err)
 	}
 	if len(frames) == 0 {
+		sourceReservation.Release()
 		return nil, fmt.Errorf("remux: segment %d of %s carries no frames", index, rendition)
 	}
 
@@ -241,5 +264,16 @@ func (s *Stream) Segment(ctx context.Context, rendition string, index int) ([]by
 	samples := map[uint64][]Sample{track.Number: frames}
 	// Fragment sequence numbers are one-based in ISO BMFF while segment names
 	// are zero-based in the playlist, so the two differ by one on purpose.
-	return MediaSegment([]Track{track}, samples, uint32(index+1), base)
+	return mediaSegmentBudgeted([]Track{track}, samples, uint32(index+1), base, memorylimit.ProcessBudget(), sourceReservation, sourceBytes)
+}
+
+func segmentRangeBytes(source Range) (uint64, error) {
+	if source.Start < 0 || source.End <= source.Start {
+		return 0, fmt.Errorf("%w: invalid source range [%d,%d)", ErrSegmentTooLarge, source.Start, source.End)
+	}
+	length := source.End - source.Start
+	if length > int64(maxMediaSegmentBytes) {
+		return 0, fmt.Errorf("%w: source cluster range is %d bytes", ErrSegmentTooLarge, length)
+	}
+	return uint64(length), nil
 }

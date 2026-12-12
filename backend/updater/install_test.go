@@ -96,3 +96,34 @@ func TestDirWritable(t *testing.T) {
 		t.Fatalf("missing dir must not be writable")
 	}
 }
+
+
+func TestRemoveStagingExceptPreservesActiveVerifiedPayload(t *testing.T) {
+	dir := t.TempDir()
+	active := verifiedPayloadStagingPrefix + "active.tmp"
+	staleVerified := verifiedPayloadStagingPrefix + "stale.tmp"
+	staleInstaller := stagingPrefix + "old-process"
+	if err := os.WriteFile(filepath.Join(dir, active), []byte("verified payload"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	touch(t, dir, staleVerified)
+	if err := os.MkdirAll(filepath.Join(dir, staleInstaller, "nested"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	touch(t, dir, filepath.Join(staleInstaller, "nested", "old.tmp"))
+	touch(t, dir, "keep.txt")
+
+	if err := removeStagingExcept(dir, active); err != nil {
+		t.Fatalf("removeStagingExcept: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, active)); err != nil || string(got) != "verified payload" {
+		t.Fatalf("active verified payload changed or was removed: %q, %v", got, err)
+	}
+	if exists(filepath.Join(dir, staleVerified)) || exists(filepath.Join(dir, staleInstaller)) {
+		t.Fatal("stale updater staging entries must be removed")
+	}
+	if !exists(filepath.Join(dir, "keep.txt")) {
+		t.Fatal("unrelated file must survive")
+	}
+}
+

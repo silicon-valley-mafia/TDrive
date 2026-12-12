@@ -21,6 +21,12 @@ export {
 export type {
     AppVersionInfo,
     BiometricStatus,
+    CacheCategoryUsage,
+    CacheClearResult,
+    CacheHealthReport,
+    CacheLocation,
+    CacheMaintenanceSettings,
+    CacheUsageReport,
     ChannelInfo,
     DownloadResult,
     EncryptionStatus,
@@ -59,7 +65,11 @@ export type {
     SelfUser,
     SourceCopyFolderPage,
     SourceCopySaveResponse,
+    StagingLocation,
+    StorageDiagnostics,
     TDriveFile,
+    ThumbnailCopyResult,
     TrashEntry,
+    URLImportRequest,
     UploadResult
 } from "./models.js";

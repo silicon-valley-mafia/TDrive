@@ -4,6 +4,11 @@
 // which box it covers.
 
 import { state } from '../state';
+import { desktopText } from '../ui/i18n/desktop-copy';
+import { notify } from './notifications';
+import { captureBrowserFileImport, importDataURLForCurrentFolder, importURLsForCurrentFolder } from './transfers';
+import { consumeNativeFileDropMatch } from './native-file-drop-state';
+import { readDropPayload } from './drop-payload';
 import {
     resetDropOverlayState,
     setDropOverlayState,
@@ -17,6 +22,12 @@ const FADE_MS = 180;
 
 let listEl: HTMLElement | null = null;
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
+const browserFileDropTimers = new Set<ReturnType<typeof setTimeout>>();
+const MAX_PENDING_BROWSER_FILE_DROP_TIMERS = 10;
+// The private marker is authoritative: TDrive row moves can never become
+// browser imports merely because a host also offers a generic Files type.
+const INTERNAL_ROW_DRAG_TYPE = 'application/x-tdrive-row-move';
+const EXTERNAL_DROP_TYPES = new Set(['files', 'text/uri-list', 'text/x-moz-url', 'text/html']);
 let fadeTimer: ReturnType<typeof setTimeout> | null = null;
 let layoutFrame: number | null = null;
 let visible = false;
@@ -31,9 +42,129 @@ let sentVisible = false;
 let sentTitle = '';
 let sentBox: DropOverlayBox | null = null;
 
-function isFileDrag(event: DragEvent) {
+function hasInternalRowDragMarker(event: DragEvent): boolean {
     const types = event.dataTransfer?.types;
-    return Boolean(types && Array.from(types).includes('Files'));
+    return Boolean(types && Array.from(types, (type) => type.toLowerCase()).includes(INTERNAL_ROW_DRAG_TYPE));
+}
+
+function hasExternalDropPayload(event: DragEvent): boolean {
+    const types = event.dataTransfer?.types;
+    if (!types || hasInternalRowDragMarker(event)) return false;
+    const offered = Array.from(types, (type) => type.toLowerCase());
+    return offered.some((type) => EXTERNAL_DROP_TYPES.has(type))
+        || offered.includes('text/plain');
+}
+
+function isSupportedDrag(event: DragEvent): boolean {
+    const types = event.dataTransfer?.types;
+    if (!types || hasInternalRowDragMarker(event)) return false;
+    const offered = Array.from(types, (type) => type.toLowerCase());
+    if (offered.some((type) => EXTERNAL_DROP_TYPES.has(type))) {
+        return true;
+    }
+    // Plain text is external only when the private TDrive row-move marker is
+    // absent. This accepts address-bar URL drags without reading protected
+    // DataTransfer contents during dragover, and keeps internal moves out.
+    return offered.includes('text/plain') && isFileListTarget(event.target);
+}
+
+function isEditableSurface(target: Element): boolean {
+    if (target.closest('input, textarea, select')) return true;
+    // Invalid contenteditable values inherit, so walk until the nearest valid
+    // enumerated state rather than treating every attribute as an editing host.
+    for (let element: Element | null = target; element; element = element.parentElement) {
+        const value = element.getAttribute('contenteditable');
+        if (value === null) continue;
+        switch (value.toLowerCase()) {
+            case 'false':
+                return false;
+            case '':
+            case 'true':
+            case 'plaintext-only':
+                return true;
+        }
+    }
+    return false;
+}
+
+function isFileListTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof Element) || !target.closest('#file-list')) return false;
+    return !isEditableSurface(target);
+}
+
+function handleDropPayload(event: DragEvent | ClipboardEvent, transfer: DataTransfer | null): void {
+    if (!transfer || !isFileListTarget(event.target) || !state.activeChannel || state.virtualView !== null) return;
+    const payload = readDropPayload(transfer);
+    if (payload.kind === 'files') {
+        event.preventDefault();
+        event.stopPropagation();
+        const x = event.type === 'drop' && 'clientX' in event ? event.clientX : Number.NaN;
+        const y = event.type === 'drop' && 'clientY' in event ? event.clientY : Number.NaN;
+        if (Number.isFinite(x) && Number.isFinite(y)) {
+            // Wails' native path event wins for ordinary OS file drops. Delay
+            // the browser-byte fallback briefly so the native event can arrive.
+            if (consumeNativeFileDropMatch(x, y)) return;
+            if (browserFileDropTimers.size >= MAX_PENDING_BROWSER_FILE_DROP_TIMERS) {
+                notify({
+                    level: 'warning',
+                    title: desktopText('Browser item cannot be imported'),
+                    body: desktopText('Too many browser drops are waiting. Try again in a moment.'),
+                });
+                return;
+            }
+            const importFiles = captureBrowserFileImport(payload.files);
+            const timer = setTimeout(() => {
+                browserFileDropTimers.delete(timer);
+                if (!consumeNativeFileDropMatch(x, y)) importFiles();
+            }, 250);
+            browserFileDropTimers.add(timer);
+        } else {
+            captureBrowserFileImport(payload.files)();
+        }
+        return;
+    }
+    if (payload.kind === 'urls') {
+        event.preventDefault();
+        event.stopPropagation();
+        if (payload.oversizedURLs) {
+            notify({
+                level: 'warning',
+                title: desktopText('Some dropped items were skipped'),
+                body: desktopText('Each URL must be 8 KiB or smaller. Oversized lines will be skipped.'),
+            });
+        }
+        importURLsForCurrentFolder(payload.urls);
+        return;
+    }
+    if (payload.kind === 'unsupported') {
+        event.preventDefault();
+        event.stopPropagation();
+        const tooLarge = payload.reason === 'too-large' || payload.reason === 'url-too-large';
+        notify({
+            level: 'warning',
+            title: desktopText(tooLarge ? 'URL drop is too large' : 'Browser item cannot be imported'),
+            body: payload.reason === 'url-too-large'
+                ? desktopText('Each URL must be 8 KiB or smaller. Oversized lines will be skipped.')
+                : tooLarge
+                    ? desktopText('The pasted URL list exceeds the text limit.')
+                    : payload.reason === 'blob'
+                        ? desktopText('Save the file first, then drop or paste it into TDrive.')
+                        : desktopText('Drop a direct HTTP or HTTPS file link, or an image or video, into TDrive.'),
+        });
+        return;
+    }
+    if (payload.kind === 'data-uri') {
+        event.preventDefault();
+        event.stopPropagation();
+        if (payload.oversizedURLs) {
+            notify({
+                level: 'warning',
+                title: desktopText('Some dropped items were skipped'),
+                body: desktopText('Each URL must be 8 KiB or smaller. Oversized lines will be skipped.'),
+            });
+        }
+        importDataURLForCurrentFolder(payload.uri);
+    }
 }
 
 function targetName() {
@@ -164,12 +295,26 @@ export function activateDropOverlay(): () => void {
     if (!listEl) return () => {};
 
     const onDragOver = (event: DragEvent) => {
-        if (!isFileDrag(event) || state.dragState || !state.activeChannel || state.virtualView !== null) return;
+        if (!isSupportedDrag(event) || !state.activeChannel || state.virtualView !== null) return;
+        if (state.dragState && !hasExternalDropPayload(event)) return;
+        // Accept the drag before drop so browsers keep delivering it to the
+        // file list. Native File drops remain with Wails' path-only handler.
+        if (isFileListTarget(event.target)) {
+            event.preventDefault();
+        }
         show();
         if (hideTimer !== null) clearTimeout(hideTimer);
         hideTimer = setTimeout(hide, HIDE_AFTER_IDLE_MS);
     };
-    const onDrop = () => hide();
+    const onDrop = (event: DragEvent) => {
+        hide();
+        // The private type remains authoritative even if a browser omits or
+        // rewrites the accompanying text/plain sentinel. Do not use dragState:
+        // a removed drag source can leave it stale.
+        if (hasInternalRowDragMarker(event) || event.dataTransfer?.getData('text/plain') === 'tdrive-move') return;
+        handleDropPayload(event, event.dataTransfer);
+    };
+    const onPaste = (event: ClipboardEvent) => handleDropPayload(event, event.clipboardData);
     const onDragEnd = () => hide();
     const onViewportChange = () => {
         if (visible) scheduleLayout();
@@ -177,6 +322,7 @@ export function activateDropOverlay(): () => void {
 
     window.addEventListener('dragover', onDragOver);
     window.addEventListener('drop', onDrop);
+    window.addEventListener('paste', onPaste);
     window.addEventListener('dragend', onDragEnd);
     window.addEventListener('resize', onViewportChange);
     window.addEventListener('scroll', onViewportChange, true);
@@ -184,10 +330,13 @@ export function activateDropOverlay(): () => void {
     disposeOverlay = () => {
         window.removeEventListener('dragover', onDragOver);
         window.removeEventListener('drop', onDrop);
+        window.removeEventListener('paste', onPaste);
         window.removeEventListener('dragend', onDragEnd);
         window.removeEventListener('resize', onViewportChange);
         window.removeEventListener('scroll', onViewportChange, true);
         if (hideTimer !== null) clearTimeout(hideTimer);
+        for (const timer of browserFileDropTimers) clearTimeout(timer);
+        browserFileDropTimers.clear();
         if (fadeTimer !== null) clearTimeout(fadeTimer);
         if (layoutFrame !== null) cancelFrame(layoutFrame);
         hideTimer = null;

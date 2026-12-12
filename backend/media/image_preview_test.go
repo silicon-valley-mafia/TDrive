@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"TDrive/backend/memorylimit"
 	"TDrive/backend/projection"
 	"TDrive/backend/thumbnail"
 )
@@ -273,5 +274,56 @@ func TestResizedSessionReadAndCloseAreSynchronized(t *testing.T) {
 	}
 	if _, err := session.ReadAt(t.Context(), make([]byte, 1), 0); !errors.Is(err, ErrSessionNotFound) {
 		t.Fatalf("closed preview read = %v", err)
+	}
+}
+
+func TestDirectImageBudgetPressureFallsBackToReservedPreview(t *testing.T) {
+	budget := memorylimit.ProcessBudget()
+	previousLimit := budget.Limit()
+	previousUsed := budget.Used()
+	budget.SetLimit(1024)
+
+	db := newResolverTestDB(t)
+	source := mediaPNGHeader(100, 100) // 40,000 decoded bytes: larger than this test budget.
+	preview := jpegFixture(t, 8, 8)   // 256 decoded bytes: fits below the ceiling.
+	mustApplyOp(t, db, 10, projection.Op{Type: projection.OpFileUpload, Parent: projection.RootParent, Name: "photo.png", FileSize: int64(len(source))})
+	ranges := newMediaRangeFake(map[int64][]byte{10: source})
+	svc := NewService(Config{
+		DB: db, Peers: staticPeerResolver{peer: ranges.peer}, Ranges: ranges,
+		ImagePreview: func(context.Context, LogicalFile) ([]byte, error) { return bytes.Clone(preview), nil },
+	})
+	t.Cleanup(func() {
+		_ = svc.Close()
+		budget.SetLimit(previousLimit)
+	})
+
+	opened, err := svc.OpenImage(t.Context(), testChannelID, 10, 1)
+	if err != nil {
+		t.Fatalf("OpenImage did not fall back to the bounded preview: %v", err)
+	}
+	if !opened.ImagePreview || opened.MimeType != "image/jpeg" {
+		t.Fatalf("open result = %+v, want reserved preview", opened)
+	}
+	session := svc.server.session(opened.Token)
+	if session == nil || session.imageReservation == nil {
+		t.Fatal("preview was published without a decoded-pixel reservation")
+	}
+	if got := budget.Used(); got <= previousUsed || got > 1024+previousUsed {
+		t.Fatalf("budget use while preview is active = %d, baseline %d; want bounded additional reservation", got, previousUsed)
+	}
+	if err := svc.CloseSession(opened.Token); err != nil {
+		t.Fatal(err)
+	}
+	if session.imageReservation != nil {
+		t.Fatal("closed image session retained its pixel reservation")
+	}
+	if got := budget.Used(); got > previousUsed+uint64(len(source)) {
+		t.Fatalf("budget use after session close = %d, baseline %d; image pixel reservation leaked", got, previousUsed)
+	}
+	if err := svc.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := budget.Used(); got != previousUsed {
+		t.Fatalf("budget use after service close = %d, baseline %d; range cache reservation leaked", got, previousUsed)
 	}
 }

@@ -13,6 +13,9 @@ import * as backend$0 from "../../backend/models.js";
 import * as galleryimage$0 from "../../backend/galleryimage/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as memorylimit$0 from "../../backend/memorylimit/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as projection$0 from "../../backend/projection/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -21,6 +24,13 @@ import * as file$0 from "../../backend/services/file/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
+
+/**
+ * AbortBrowserFileImport discards an incomplete stage. It is safe after upload.
+ */
+export function AbortBrowserFileImport(token: string): $CancellablePromise<void> {
+    return $Call.ByID(1987763953, token);
+}
 
 export function ActiveChannelID(): $CancellablePromise<number> {
     return $Call.ByID(3365339820);
@@ -35,6 +45,39 @@ export function ActiveChannelID(): $CancellablePromise<number> {
  */
 export function AddPhotoBackupFolder(): $CancellablePromise<$models.PhotoBackupSource> {
     return $Call.ByID(225190247);
+}
+
+/**
+ * BeginBrowserFileImport opens backend-owned private staging for one browser
+ * File. Its size, item count, cache headroom and drive are checked in Go.
+ */
+export function BeginBrowserFileImport(name: string, size: number, expectedChannelID: number, batchID: string, dataURI: boolean): $CancellablePromise<string> {
+    return $Call.ByID(4100068756, name, size, expectedChannelID, batchID, dataURI);
+}
+
+/**
+ * BeginURLImportBatch creates a backend-owned 8 GiB cumulative acquisition budget.
+ */
+export function BeginURLImportBatch(): $CancellablePromise<string> {
+    return $Call.ByID(3982248209);
+}
+
+/**
+ * BeginURLImportBatchFor starts an acquisition batch sized for itemCount
+ * queued items. Up to 20 items it is the ordinary 8 GiB URL batch; larger
+ * Internet Archive selections get up to 1000 items and 64 GiB. Files are
+ * still acquired one at a time and every per-file cap still applies.
+ */
+export function BeginURLImportBatchFor(itemCount: number): $CancellablePromise<string> {
+    return $Call.ByID(848907540, itemCount);
+}
+
+/**
+ * BeginURLImportPreflight creates a cancellable review session without
+ * replacing or consuming the separate URL acquisition budget.
+ */
+export function BeginURLImportPreflight(): $CancellablePromise<string> {
+    return $Call.ByID(2619438062);
 }
 
 /**
@@ -77,6 +120,15 @@ export function CheckSystemStatus(): $CancellablePromise<string> {
     return $Call.ByID(2310536583);
 }
 
+/**
+ * ClearCache removes one clearable category. Thumbnails are cleared through
+ * the live cache so its index stays consistent; temporary files and updates
+ * only lose entries old enough that no running transfer can still use them.
+ */
+export function ClearCache(category: string): $CancellablePromise<$models.CacheClearResult> {
+    return $Call.ByID(1419713521, category);
+}
+
 export function ClearGalleryCache(): $CancellablePromise<$models.GalleryStorage> {
     return $Call.ByID(1344318353);
 }
@@ -93,6 +145,15 @@ export function CommitPhotoBackupScanPage(sourceID: string, previousCursor: stri
     return $Call.ByID(2766461163, sourceID, previousCursor, nextCursor, values);
 }
 
+/**
+ * CopyThumbnailsToSelectedLocation copies the current thumbnails into the
+ * folder chosen earlier in this session, so the gallery stays fast after the
+ * restart. Existing files in the new folder are kept.
+ */
+export function CopyThumbnailsToSelectedLocation(): $CancellablePromise<$models.ThumbnailCopyResult> {
+    return $Call.ByID(3685119039);
+}
+
 export function CreateFolder(foldername: string, parentID: string): $CancellablePromise<backend$0.Folder> {
     return $Call.ByID(4072853788, foldername, parentID);
 }
@@ -102,6 +163,15 @@ export function CreateFolder(foldername: string, parentID: string): $Cancellable
  */
 export function CreateFolderForDrive(foldername: string, parentID: string, expectedChannelID: number): $CancellablePromise<backend$0.Folder> {
     return $Call.ByID(453123593, foldername, parentID, expectedChannelID);
+}
+
+/**
+ * CreateImportFolderForDrive creates a destination folder for an import. A
+ * name already used by a sibling becomes "name (2)", "name (3)" and so on, so
+ * an import never merges into or fails on an existing folder.
+ */
+export function CreateImportFolderForDrive(name: string, parentID: string, expectedChannelID: number): $CancellablePromise<backend$0.Folder> {
+    return $Call.ByID(4117126048, name, parentID, expectedChannelID);
 }
 
 export function DeleteFile(msgID: number): $CancellablePromise<$models.OperationResult> {
@@ -156,6 +226,21 @@ export function EmptyTrash(): $CancellablePromise<$models.OperationResult> {
     return $Call.ByID(132778333);
 }
 
+/**
+ * EndURLImportBatch releases the backend-owned acquisition budget and removes
+ * downloads made ahead of time that no import used.
+ */
+export function EndURLImportBatch(batchID: string): $CancellablePromise<void> {
+    return $Call.ByID(933438785, batchID);
+}
+
+/**
+ * EndURLImportPreflight cancels only the specified review's outstanding metadata requests.
+ */
+export function EndURLImportPreflight(preflightID: string): $CancellablePromise<void> {
+    return $Call.ByID(1624386718, preflightID);
+}
+
 export function EnqueuePhotoBackupAssets(sourceID: string, values: $models.PhotoBackupAsset[] | null): $CancellablePromise<number> {
     return $Call.ByID(1336452721, sourceID, values);
 }
@@ -178,6 +263,35 @@ export function FlushEvents(token: string): $CancellablePromise<void> {
  */
 export function GetAllFsMsgIDs(): $CancellablePromise<number[] | null> {
     return $Call.ByID(670393433);
+}
+
+/**
+ * GetCacheLocation reports the cache directory currently used by this process.
+ */
+export function GetCacheLocation(): $CancellablePromise<$models.CacheLocation> {
+    return $Call.ByID(2676678801);
+}
+
+/**
+ * GetCacheLocationStartupIssue reports why the configured cache folder could
+ * not be loaded during startup. An empty string means startup accepted it.
+ */
+export function GetCacheLocationStartupIssue(): $CancellablePromise<string> {
+    return $Call.ByID(4065844621);
+}
+
+/**
+ * GetCacheMaintenance returns the cache housekeeping preferences.
+ */
+export function GetCacheMaintenance(): $CancellablePromise<$models.CacheMaintenanceSettings> {
+    return $Call.ByID(1770338357);
+}
+
+/**
+ * GetCacheUsage measures the cache folder by category.
+ */
+export function GetCacheUsage(): $CancellablePromise<$models.CacheUsageReport> {
+    return $Call.ByID(4221070669);
 }
 
 export function GetFileList(): $CancellablePromise<$models.TDriveFile[] | null> {
@@ -233,6 +347,15 @@ export function GetMediaTimelineSummary(): $CancellablePromise<projection$0.Gall
     return $Call.ByID(3648692089);
 }
 
+/**
+ * GetMemoryLimit returns the persisted memory preference resolved against this
+ * device's physical RAM. A failed hardware query uses the calculator's safe
+ * platform fallback rather than preventing the app from starting.
+ */
+export function GetMemoryLimit(): $CancellablePromise<memorylimit$0.Effective> {
+    return $Call.ByID(638071014);
+}
+
 export function GetMountDriveLetter(): $CancellablePromise<$models.MountDriveLetterView> {
     return $Call.ByID(2224456067);
 }
@@ -241,8 +364,42 @@ export function GetPhotoBackupState(): $CancellablePromise<$models.PhotoBackupSt
     return $Call.ByID(3024515271);
 }
 
+/**
+ * GetStagingLocation reports the folder for large temporary files.
+ */
+export function GetStagingLocation(): $CancellablePromise<$models.StagingLocation> {
+    return $Call.ByID(318202826);
+}
+
+/**
+ * GetStorageDiagnostics gathers the storage facts useful in a bug report.
+ */
+export function GetStorageDiagnostics(): $CancellablePromise<$models.StorageDiagnostics> {
+    return $Call.ByID(1103338363);
+}
+
 export function GetStorageUsed(): $CancellablePromise<number> {
     return $Call.ByID(1501433628);
+}
+
+/**
+ * ImportArchiveFileToDriveFS imports one reviewed Internet Archive file. The
+ * backend re-reads the item manifest, refuses an entry that disappeared or
+ * changed size/checksum since review, downloads it through the URL policy
+ * client, verifies it, and hands it to the same upload path as any URL import.
+ * name is the reviewed TDrive file name (collision-free within its folder);
+ * an empty name keeps the item's own file name.
+ */
+export function ImportArchiveFileToDriveFS(identifier: string, entryPath: string, expectedSize: number, expectedMD5: string, name: string, parentID: string, encrypt: boolean, expectedChannelID: number, batchID: string): $CancellablePromise<$models.UploadResult> {
+    return $Call.ByID(2752491921, identifier, entryPath, expectedSize, expectedMD5, name, parentID, encrypt, expectedChannelID, batchID);
+}
+
+/**
+ * ImportBrowserFileToDriveFS uploads a complete browser-file stage with the
+ * normal uploader, preserving the original safe display name and destination.
+ */
+export function ImportBrowserFileToDriveFS(token: string, parentID: string, encrypt: boolean, expectedChannelID: number, batchID: string): $CancellablePromise<$models.UploadResult> {
+    return $Call.ByID(743951975, token, parentID, encrypt, expectedChannelID, batchID);
 }
 
 /**
@@ -269,6 +426,36 @@ export function ImportPathsForDrive(paths: string[] | null, parentID: string, en
  */
 export function ImportPathsWithRetryForDrive(paths: string[] | null, parentID: string, encrypt: boolean, extractArchives: boolean, expectedChannelID: number, fileConflict: string): $CancellablePromise<$models.ImportRetryResult> {
     return $Call.ByID(2668727394, paths, parentID, encrypt, extractArchives, expectedChannelID, fileConflict);
+}
+
+/**
+ * ImportURLMediaToDriveFS imports one media item chosen from a platform page
+ * (an X post, a YouTube video, or another page yt-dlp understands). The page
+ * is resolved again so short-lived CDN links are fresh, the selected variant
+ * is acquired by its single owner (Go HTTP, aria2c or yt-dlp), and the staged
+ * file then follows exactly the same upload path as a direct URL import.
+ */
+export function ImportURLMediaToDriveFS(pageURL: string, mediaID: string, variantID: string, parentID: string, encrypt: boolean, expectedChannelID: number, batchID: string): $CancellablePromise<$models.UploadResult> {
+    return $Call.ByID(4218205158, pageURL, mediaID, variantID, parentID, encrypt, expectedChannelID, batchID);
+}
+
+/**
+ * ImportURLToDriveFS acquires one direct HTTP(S) resource and sends it through
+ * the same upload service as a locally selected file. The upload cancellation
+ * slot covers acquisition and Telegram transfer so CancelUpload stops either.
+ * batchID is an opaque token returned by BeginURLImportBatch.
+ */
+export function ImportURLToDriveFS(rawURL: string, parentID: string, encrypt: boolean, expectedChannelID: number, batchID: string): $CancellablePromise<$models.UploadResult> {
+    return $Call.ByID(1051156902, rawURL, parentID, encrypt, expectedChannelID, batchID);
+}
+
+/**
+ * ImportURLWithOptions imports one queued URL or platform media item, with an
+ * optional reviewed file name, and uses a finished or running prefetch of the
+ * same item when there is one.
+ */
+export function ImportURLWithOptions(request: $models.URLImportRequest): $CancellablePromise<$models.UploadResult> {
+    return $Call.ByID(1288062096, request);
 }
 
 export function ListMediaFolderPage(folderID: string, cursor: string, limit: number): $CancellablePromise<$models.GalleryPage> {
@@ -313,6 +500,16 @@ export function ListResumableUploads(): $CancellablePromise<file$0.ResumableUplo
  */
 export function ListTrash(): $CancellablePromise<$models.TrashEntry[] | null> {
     return $Call.ByID(3072815278);
+}
+
+/**
+ * ResolveArchiveItem lists one Internet Archive item for a collection review.
+ * Like ResolveURLImports it runs inside the review's preflight session.
+ * ListURLImportPlaylistPage lists the next videos of a YouTube playlist or
+ * channel for "Load more" in the review, within the review's preflight.
+ */
+export function ListURLImportPlaylistPage(listURL: string, start: number, expectedChannelID: number, preflightID: string): $CancellablePromise<file$0.URLImportPlaylist> {
+    return $Call.ByID(2003807689, listURL, start, expectedChannelID, preflightID);
 }
 
 export function LocateMedia(msgID: number, generation: string): $CancellablePromise<projection$0.GalleryLocation> {
@@ -404,6 +601,13 @@ export function MyUserID(): $CancellablePromise<number> {
 }
 
 /**
+ * OpenCacheLocation opens the active cache directory in the system file manager.
+ */
+export function OpenCacheLocation(): $CancellablePromise<void> {
+    return $Call.ByID(3312916397);
+}
+
+/**
  * OpenGalleryImages creates one capability for a gallery and its viewer. The
  * expected channel prevents a late bridge response from opening a new drive's
  * images under an old UI. Individual binary requests carry their own cancel.
@@ -453,6 +657,23 @@ export function PlanImport(paths: string[] | null, encrypt: boolean, extractArch
     return $Call.ByID(1091920750, paths, encrypt, extractArchives);
 }
 
+/**
+ * PrefetchArchiveFile starts downloading a reviewed Internet Archive file
+ * ahead of its turn, with the same manifest, size and MD5 checks as the import.
+ */
+export function PrefetchArchiveFile(identifier: string, entryPath: string, expectedSize: number, expectedMD5: string, expectedChannelID: number, batchID: string): $CancellablePromise<void> {
+    return $Call.ByID(2029509285, identifier, entryPath, expectedSize, expectedMD5, expectedChannelID, batchID);
+}
+
+/**
+ * PrefetchURLImport starts downloading a queued URL or media item ahead of
+ * its turn. It reserves the item in the batch budget; the later import of the
+ * same item uses the staged file instead of downloading again.
+ */
+export function PrefetchURLImport(request: $models.URLImportRequest): $CancellablePromise<void> {
+    return $Call.ByID(4081001833, request);
+}
+
 export function PreviewFile(msgID: number): $CancellablePromise<$models.PreviewResult> {
     return $Call.ByID(1265681854, msgID);
 }
@@ -494,8 +715,20 @@ export function ResetPhotoBackupScan(sourceID: string): $CancellablePromise<void
     return $Call.ByID(2079426614, sourceID);
 }
 
+export function ResolveArchiveItem(identifier: string, expectedChannelID: number, preflightID: string): $CancellablePromise<file$0.URLImportArchive> {
+    return $Call.ByID(2907520613, identifier, expectedChannelID, preflightID);
+}
+
 export function ResolvePhotoBackupResource(token: string, path: string, errorMessage: string): $CancellablePromise<void> {
     return $Call.ByID(1166114682, token, path, errorMessage);
+}
+
+/**
+ * ResolveURLImports inspects direct HTTP(S) URL metadata for the current review.
+ * The preflight session owns cancellation but never reserves upload quota.
+ */
+export function ResolveURLImports(rawURLs: string[] | null, expectedChannelID: number, preflightID: string): $CancellablePromise<file$0.URLImportPreflightResult[] | null> {
+    return $Call.ByID(1216898121, rawURLs, expectedChannelID, preflightID);
 }
 
 /**
@@ -504,6 +737,14 @@ export function ResolvePhotoBackupResource(token: string, path: string, errorMes
  */
 export function ResolveUsernames(userIDs: number[] | null): $CancellablePromise<{ [_ in string]?: string } | null> {
     return $Call.ByID(2470544089, userIDs);
+}
+
+/**
+ * RestartApp starts a fresh TDrive that waits for this one to exit, then
+ * quits. Used after changing folders that apply on restart.
+ */
+export function RestartApp(): $CancellablePromise<void> {
+    return $Call.ByID(1792656978);
 }
 
 /**
@@ -586,6 +827,16 @@ export function Search(query: string, limit: number): $CancellablePromise<backen
     return $Call.ByID(2835473520, query, limit);
 }
 
+/**
+ * SelectCacheLocation opens the native directory picker and persists a custom
+ * cache base. The active cache objects capture their path at startup, so the
+ * new location is applied after restarting TDrive. Existing cache contents are
+ * left at their old location and are regenerated on demand.
+ */
+export function SelectCacheLocation(): $CancellablePromise<$models.CacheLocation> {
+    return $Call.ByID(3097749893);
+}
+
 export function SelectFiles(): $CancellablePromise<string[] | null> {
     return $Call.ByID(1881825507);
 }
@@ -598,12 +849,28 @@ export function SelectFolder(): $CancellablePromise<string> {
     return $Call.ByID(3788887392);
 }
 
+/**
+ * SelectStagingLocation lets the user choose a folder for large temporary
+ * files (uploads, encryption output). It applies after restart.
+ */
+export function SelectStagingLocation(): $CancellablePromise<$models.StagingLocation> {
+    return $Call.ByID(95195782);
+}
+
 export function SendHint(hint: string): $CancellablePromise<void> {
     return $Call.ByID(3322236671, hint);
 }
 
 export function SetActiveChannel(channelID: number): $CancellablePromise<void> {
     return $Call.ByID(1062144257, channelID);
+}
+
+/**
+ * SetCacheMaintenance saves the preferences and applies the thumbnail limit
+ * and age cleanup right away.
+ */
+export function SetCacheMaintenance(settings: $models.CacheMaintenanceSettings): $CancellablePromise<$models.CacheMaintenanceSettings> {
+    return $Call.ByID(3440901441, settings);
 }
 
 /**
@@ -619,6 +886,14 @@ export function SetFileDropEnabled(enabled: boolean): $CancellablePromise<void> 
 
 export function SetFileSortPreference(preference: $models.FileSortPreference): $CancellablePromise<void> {
     return $Call.ByID(2611395859, preference);
+}
+
+/**
+ * SetMemoryLimit validates and atomically persists a memory preference, then
+ * applies the new Go soft memory limit immediately in this process.
+ */
+export function SetMemoryLimit(preference: memorylimit$0.Preference): $CancellablePromise<memorylimit$0.Effective> {
+    return $Call.ByID(2475059586, preference);
 }
 
 /**
@@ -640,6 +915,14 @@ export function SetPhotoBackupBackgroundLease(active: boolean): $CancellableProm
 
 export function SetPhotoBackupPolicy(policy: $models.PhotoBackupPolicy): $CancellablePromise<void> {
     return $Call.ByID(1685800152, policy);
+}
+
+/**
+ * SetURLImportSpeedLimit caps URL import downloads, in bytes per second
+ * shared by every running download; 0 removes the cap.
+ */
+export function SetURLImportSpeedLimit(bytesPerSecond: number): $CancellablePromise<number> {
+    return $Call.ByID(2602103218, bytesPerSecond);
 }
 
 /**
@@ -667,6 +950,22 @@ export function SyncChannel(channelID: number): $CancellablePromise<void> {
     return $Call.ByID(2067229710, channelID);
 }
 
+/**
+ * TestCacheLocation writes and reads a probe file in the cache folder and
+ * reports its speed and free space.
+ */
+export function TestCacheLocation(): $CancellablePromise<$models.CacheHealthReport> {
+    return $Call.ByID(4026686817);
+}
+
+/**
+ * URLImportTools reports which optional import helpers (yt-dlp, aria2c,
+ * FFmpeg) are installed, for Settings.
+ */
+export function URLImportTools(): $CancellablePromise<file$0.URLToolStatus[] | null> {
+    return $Call.ByID(1163811207);
+}
+
 export function UnmountDrive(): $CancellablePromise<$models.MountView> {
     return $Call.ByID(1851039664);
 }
@@ -684,9 +983,33 @@ export function UpsertPhotoBackupSource(value: $models.PhotoBackupSource): $Canc
 }
 
 /**
+ * UseDefaultCacheLocation removes the custom cache preference. The
+ * operating-system cache location takes effect after TDrive restarts.
+ */
+export function UseDefaultCacheLocation(): $CancellablePromise<void> {
+    return $Call.ByID(2843505049);
+}
+
+/**
+ * UseDefaultStagingLocation keeps large temporary files in the cache folder
+ * again after restart.
+ */
+export function UseDefaultStagingLocation(): $CancellablePromise<$models.StagingLocation> {
+    return $Call.ByID(1767412770);
+}
+
+/**
  * WaitForBackendReady waits for backend construction, not just availability of
  * the Wails bridge or a Telegram login event. Wails supplies the call context.
  */
 export function WaitForBackendReady(): $CancellablePromise<void> {
     return $Call.ByID(3991527335);
+}
+
+/**
+ * WriteBrowserFileImportChunk appends one strict base64 chunk at an exact byte
+ * offset. The decoded size is capped at 128 KiB and charged before disk write.
+ */
+export function WriteBrowserFileImportChunk(token: string, offset: number, chunkBase64: string): $CancellablePromise<number> {
+    return $Call.ByID(1479333715, token, offset, chunkBase64);
 }

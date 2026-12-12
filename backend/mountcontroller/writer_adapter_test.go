@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"testing"
 
+	"TDrive/backend/datadir"
 	"TDrive/backend/mountdav"
 	"TDrive/backend/mountwrite"
 )
@@ -83,3 +86,91 @@ func (session *fakeCanonicalWriteSession) Close(context.Context) error {
 }
 
 var _ canonicalWriteSession = (*fakeCanonicalWriteSession)(nil)
+
+
+func TestWriterStagingRootUsesCacheDirectoryWithoutExtraTDrive(t *testing.T) {
+	// Keep the global datadir overrides isolated from the other tests in this
+	// package. CacheDir returns the final TDrive cache directory, not its base.
+	datadir.Set("")
+	datadir.SetCache("")
+	t.Cleanup(func() {
+		datadir.Set("")
+		datadir.SetCache("")
+	})
+	datadir.SetCache(t.TempDir())
+	cacheDirectory, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve test cache directory: %v", err)
+	}
+	const driveID int64 = 42
+	want := filepath.Join(cacheDirectory, "mount-staging", "42")
+	if got := writerStagingRoot(cacheDirectory, driveID); got != want {
+		t.Fatalf("writer staging root = %q, want filepath.Join(datadir.CacheDir(), \"mount-staging\", \"42\") = %q", got, want)
+	}
+}
+
+func TestWriterLegacyStagingRootPreservesPreviousDefaultLocation(t *testing.T) {
+	userCacheDirectory := filepath.Join(t.TempDir(), "UserCache")
+	const driveID int64 = 42
+	want := filepath.Join(userCacheDirectory, "TDrive", "mount-staging", "42")
+	if got := writerLegacyStagingRoot(userCacheDirectory, driveID); got != want {
+		t.Fatalf("legacy staging root = %q, want %q", got, want)
+	}
+}
+
+
+func TestWriterLegacyStagingRootsIncludesPendingPreviousCustomVolume(t *testing.T) {
+	dataDir := t.TempDir()
+	datadir.Set(dataDir)
+	currentBase := t.TempDir()
+	datadir.SetCache(currentBase)
+	t.Cleanup(func() {
+		datadir.Set("")
+		datadir.SetCache("")
+	})
+
+	currentCacheDir, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve current cache directory: %v", err)
+	}
+
+	previousBase := t.TempDir()
+	marker := "previous-custom-volume-token"
+	if err := os.WriteFile(filepath.Join(previousBase, datadir.CacheVolumeMarkerName), []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatalf("write previous volume marker: %v", err)
+	}
+	const driveID int64 = 42
+	previousStagingRoot := filepath.Join(previousBase, "TDrive", "mount-staging", "42")
+	if err := os.MkdirAll(previousStagingRoot, 0o700); err != nil {
+		t.Fatalf("create previous staging root: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(previousStagingRoot, "pending.stage"), []byte("pending mount write"), 0o600); err != nil {
+		t.Fatalf("create pending staged file: %v", err)
+	}
+	if err := datadir.ScheduleCacheCleanup(datadir.CacheCleanupTarget{
+		Base: previousBase, Directory: "TDrive", Marker: marker, MarkerRequired: true,
+	}); err != nil {
+		t.Fatalf("schedule previous custom cache cleanup: %v", err)
+	}
+
+	markerPath := filepath.Join(previousBase, datadir.CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte("replacement-volume-token\n"), 0o600); err != nil {
+		t.Fatalf("replace previous volume marker: %v", err)
+	}
+	for _, root := range writerLegacyStagingRoots(currentCacheDir, driveID) {
+		if filepath.Clean(root) == filepath.Clean(previousStagingRoot) {
+			t.Fatal("legacy staging roots included a previous cache volume with a mismatched marker")
+		}
+	}
+	if err := os.WriteFile(markerPath, []byte(marker+"\n"), 0o600); err != nil {
+		t.Fatalf("restore previous volume marker: %v", err)
+	}
+
+	roots := writerLegacyStagingRoots(currentCacheDir, driveID)
+	for _, root := range roots {
+		if filepath.Clean(root) == filepath.Clean(previousStagingRoot) {
+			return
+		}
+	}
+	t.Fatalf("legacy staging roots = %#v, want previous custom root %q so durable mount-write journal paths remain recoverable", roots, previousStagingRoot)
+}

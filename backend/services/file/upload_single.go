@@ -11,10 +11,29 @@ import (
 	"path/filepath"
 	"time"
 
+	"TDrive/backend/datadir"
+	"TDrive/backend/memorylimit"
 	"TDrive/backend/projection"
 	"TDrive/backend/tgclient"
 	"TDrive/backend/thumbnail"
 )
+
+// openUploadSource pins cache-owned files to an open descriptor. The boolean
+// reports whether resumable upload's path-based reopen must be disabled.
+// resumableUploadEligible is false for cache-owned sources because the
+// resumable path reopens by pathname instead of retaining the pinned descriptor.
+func resumableUploadEligible(requested, cacheOwnedSource bool) bool {
+	return requested && !cacheOwnedSource
+}
+
+func openUploadSource(path string) (*os.File, bool, error) {
+	file, err := datadir.OpenCacheFile(path)
+	if errors.Is(err, datadir.ErrPathOutsideCache) {
+		file, err = os.Open(path)
+		return file, false, err
+	}
+	return file, err == nil, err
+}
 
 func (s *Service) uploadSingle(ctx context.Context, uploadID int, filePath string, parentID string, channelID int64, wantEncrypted bool) (Metadata, projection.Op, string, error) {
 	peer, err := s.Peers.ResolvePeer(ctx, channelID)
@@ -36,11 +55,18 @@ func (s *Service) uploadSingle(ctx context.Context, uploadID int, filePath strin
 }
 
 func (s *Service) uploadSingleWithObserver(ctx context.Context, uploadID int, filePath string, parentID string, channelID int64, wantEncrypted bool, peer tgclient.InputPeer, observer uploadObserver, resumable bool, expected *ImportRetryFile) (Metadata, projection.Op, string, error) {
+	return s.uploadSingleWithObserverNamed(ctx, uploadID, filePath, "", parentID, channelID, wantEncrypted, peer, observer, resumable, expected)
+}
+
+func (s *Service) uploadSingleWithObserverNamed(ctx context.Context, uploadID int, filePath, displayName, parentID string, channelID int64, wantEncrypted bool, peer tgclient.InputPeer, observer uploadObserver, resumable bool, expected *ImportRetryFile) (Metadata, projection.Op, string, error) {
 	if channelID == 0 {
 		return Metadata{}, projection.Op{}, "", fmt.Errorf("drive channel id not found")
 	}
 
 	filename := filepath.Base(filePath)
+	if displayName != "" {
+		filename = displayName
+	}
 	sourceStarted := time.Now()
 
 	var checked os.FileInfo
@@ -61,7 +87,7 @@ func (s *Service) uploadSingleWithObserver(ctx context.Context, uploadID int, fi
 		checked = info
 	}
 
-	plainFile, err := os.Open(filePath)
+	plainFile, cacheOwnedSource, err := openUploadSource(filePath)
 	if err != nil {
 		if expected != nil && errors.Is(err, os.ErrNotExist) {
 			return Metadata{}, projection.Op{}, "", errImportRetrySourceMissing
@@ -87,18 +113,24 @@ func (s *Service) uploadSingleWithObserver(ctx context.Context, uploadID int, fi
 	// decoding that path later would otherwise publish unrelated image pixels.
 	var source io.ReadSeeker = plainFile
 	var photoSnapshot []byte
-	const maxPhotoSnapshot = 30 << 20
-	if thumbnail.IsImage(filename) && plaintextSize <= maxPhotoSnapshot {
-		snapshot, readErr := io.ReadAll(io.LimitReader(plainFile, maxPhotoSnapshot+1))
-		if readErr != nil {
-			return Metadata{}, projection.Op{}, "", readErr
+	if thumbnail.IsImage(filename) && plaintextSize <= maxPhotoSnapshotBytes {
+		reservation, admitted, reserveErr := reservePhotoSnapshotWithBudget(ctx, s.photoSnapshotBudgetForUploads(), plaintextSize)
+		if reserveErr != nil {
+			return Metadata{}, projection.Op{}, "", reserveErr
 		}
-		defer clear(snapshot)
-		if int64(len(snapshot)) != plaintextSize {
-			return Metadata{}, projection.Op{}, "", fmt.Errorf("photo changed while preparing upload")
+		if admitted {
+			defer reservation.Release()
+			snapshot, readErr := io.ReadAll(io.LimitReader(plainFile, maxPhotoSnapshotBytes+1))
+			if readErr != nil {
+				return Metadata{}, projection.Op{}, "", readErr
+			}
+			defer clear(snapshot)
+			if int64(len(snapshot)) != plaintextSize {
+				return Metadata{}, projection.Op{}, "", fmt.Errorf("photo changed while preparing upload")
+			}
+			source = bytes.NewReader(snapshot)
+			photoSnapshot = snapshot
 		}
-		source = bytes.NewReader(snapshot)
-		photoSnapshot = snapshot
 	}
 	reportUploadTiming(ctx, "source_prepare", sourceStarted)
 	// Announce the operation once the local source is known, before validating
@@ -106,7 +138,10 @@ func (s *Service) uploadSingleWithObserver(ctx context.Context, uploadID int, fi
 	// avoiding the duplicate start event that used to be emitted at two layers.
 	observer.Started(uploadID, filename, uploadByteSize(plaintextSize, wantEncrypted), parentID)
 	slog.Debug("file: uploading", "channel_id", channelID, "name", filename, "size", plaintextSize, "encrypt", wantEncrypted, "parent_id", parentID)
-	meta, op, header, err := s.uploadVisibleSource(ctx, uploadID, source, filePath, filename, plaintextSize, parentID, channelID, wantEncrypted, peer, observer, resumable)
+	// Resumable upload reopens its source by path. Cache-owned sources must
+	// stay on the descriptor pinned above, so use the regular streaming
+	// multipart path for those files instead.
+	meta, op, header, err := s.uploadVisibleSource(ctx, uploadID, source, filePath, filename, plaintextSize, parentID, channelID, wantEncrypted, peer, observer, resumableUploadEligible(resumable, cacheOwnedSource))
 	if err != nil {
 		slog.Error("file: upload failed", "channel_id", channelID, "name", filename, "size", plaintextSize, "error", err)
 	} else {
@@ -120,4 +155,32 @@ func (s *Service) uploadSingleWithObserver(ctx context.Context, uploadID int, fi
 		}
 	}
 	return meta, op, header, err
+}
+
+const maxPhotoSnapshotBytes int64 = 30 << 20
+
+func (s *Service) photoSnapshotBudgetForUploads() *memorylimit.Budget {
+	if s != nil && s.photoSnapshotBudget != nil {
+		return s.photoSnapshotBudget
+	}
+	return memorylimit.ProcessBudget()
+}
+
+// reservePhotoSnapshotWithBudget allows deterministic tests to use an isolated
+// Budget instead of mutating the process-wide singleton from test bubbles.
+func reservePhotoSnapshotWithBudget(ctx context.Context, budget *memorylimit.Budget, size int64) (*memorylimit.Reservation, bool, error) {
+	if size <= 0 || size > maxPhotoSnapshotBytes {
+		return nil, false, nil
+	}
+	if budget == nil {
+		return nil, false, errors.New("file: photo snapshot memory budget is unavailable")
+	}
+	reservation, err := budget.Reserve(ctx, uint64(size))
+	if errors.Is(err, memorylimit.ErrReservationTooLarge) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return reservation, true, nil
 }

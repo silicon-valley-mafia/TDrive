@@ -36,6 +36,92 @@ export interface BiometricStatus {
 }
 
 /**
+ * CacheCategoryUsage is one row of the storage usage breakdown.
+ */
+export interface CacheCategoryUsage {
+    "category": string;
+    "bytes": number;
+    "files": number;
+    "clearable": boolean;
+}
+
+/**
+ * CacheClearResult reports what a Clear action removed.
+ */
+export interface CacheClearResult {
+    "category": string;
+    "files": number;
+    "bytes": number;
+}
+
+/**
+ * CacheHealthReport is the result of "Test folder".
+ */
+export interface CacheHealthReport {
+    "directory": string;
+    "ok": boolean;
+    "error"?: string;
+    "write_mbps": number;
+    "read_mbps": number;
+    "free_bytes": number;
+    "low_space": boolean;
+    "probe_size_bytes": number;
+}
+
+/**
+ * CacheLocation reports both the user-selected base and TDrive's actual cache
+ * directory beneath it. Base is empty while the platform default is in use.
+ */
+export interface CacheLocation {
+    "directory": string;
+    "base": string;
+
+    /**
+     * FreeBytes is the space available on the cache folder's disk, or -1
+     * when the platform cannot report it.
+     */
+    "free_bytes": number;
+
+    /**
+     * Warning is a non-blocking note shown after a successful selection, for
+     * example when the disk is nearly full.
+     */
+    "warning"?: string;
+}
+
+/**
+ * CacheMaintenanceSettings mirrors datadir.CacheMaintenance for the UI and
+ * adds the platform default thumbnail limit.
+ */
+export interface CacheMaintenanceSettings {
+    "thumbnail_limit_bytes": number;
+    "default_thumbnail_limit_bytes": number;
+    "max_age_days": number;
+    "clear_on_logout": boolean;
+}
+
+/**
+ * CacheUsageReport is the Settings > Storage usage breakdown.
+ */
+export interface CacheUsageReport {
+    "directory": string;
+    "categories": CacheCategoryUsage[] | null;
+    "total_bytes": number;
+
+    /**
+     * FreeBytes is the free space on the cache disk, -1 when unknown.
+     */
+    "free_bytes": number;
+    "low_space": boolean;
+
+    /**
+     * ThumbnailLimitBytes is the active thumbnail budget.
+     */
+    "thumbnail_limit_bytes": number;
+    "truncated": boolean;
+}
+
+/**
  * ChannelInfo is the Wails-bound DTO for a drive listed in the sidebar.
  */
 export interface ChannelInfo {
@@ -442,6 +528,48 @@ export interface SourceCopySaveResponse {
     "not_started": string;
 }
 
+/**
+ * StagingLocation describes the folder for large temporary files.
+ */
+export interface StagingLocation {
+    /**
+     * Base is the saved folder ("" = use the cache folder).
+     */
+    "base": string;
+
+    /**
+     * Directory is the folder in use right now ("" = the cache folder).
+     */
+    "directory": string;
+
+    /**
+     * PendingRestart is true when the saved choice differs from the one in use.
+     */
+    "pending_restart": boolean;
+    "issue"?: string;
+    "free_bytes": number;
+}
+
+/**
+ * StorageDiagnostics is copied to the clipboard for bug reports.
+ */
+export interface StorageDiagnostics {
+    "version": string;
+    "os": string;
+    "data_directory": string;
+    "cache_directory": string;
+    "cache_base": string;
+    "custom_cache": boolean;
+    "cache_issue"?: string;
+    "staging_directory": string;
+    "staging_issue"?: string;
+    "portable": boolean;
+    "portable_root"?: string;
+    "cache_free_bytes": number;
+    "cache_usage_bytes": number;
+    "text": string;
+}
+
 export interface TDriveFile {
     "id": number;
     "name": string;
@@ -450,6 +578,15 @@ export interface TDriveFile {
     "date": number;
     "uploader_id": number;
     "copy_identity"?: string;
+}
+
+/**
+ * ThumbnailCopyResult reports CopyThumbnailsToSelectedLocation.
+ */
+export interface ThumbnailCopyResult {
+    "files": number;
+    "bytes": number;
+    "skipped": number;
 }
 
 /**
@@ -499,6 +636,41 @@ export interface TrashEntry {
      */
     "revision": number;
     "encrypted": boolean;
+}
+
+/**
+ * URLImportRequest describes one queued URL, platform media or Internet
+ * Archive file for ImportURLWithOptions and PrefetchURLImport.
+ */
+export interface URLImportRequest {
+    /**
+     * URL is a direct file URL or a platform page URL (with MediaID/VariantID).
+     */
+    "url": string;
+    "media_id": string;
+    "variant_id": string;
+
+    /**
+     * Name replaces the downloaded file name; empty keeps it. A name without
+     * an extension keeps the downloaded file's extension.
+     */
+    "name": string;
+    "parent_id": string;
+    "encrypt": boolean;
+    "expected_channel_id": number;
+    "batch_id": string;
+
+    /**
+     * Extract unpacks a downloaded .zip/.tar/.tar.gz/.tgz into a folder
+     * instead of uploading the archive itself.
+     */
+    "extract": boolean;
+
+    /**
+     * MediaExtras embeds subtitles and cover art in media downloaded with
+     * yt-dlp when FFmpeg is installed and the container supports them.
+     */
+    "media_extras": boolean;
 }
 
 /**

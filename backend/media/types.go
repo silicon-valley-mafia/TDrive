@@ -24,6 +24,7 @@ var (
 	ErrInvalidImage         = errors.New("media: invalid image content")
 	ErrImageTooLarge        = errors.New("media: image exceeds safe viewing limits")
 	ErrImagePreviewMissing  = errors.New("media: resized preview is unavailable")
+	ErrImageMemoryBudget    = errors.New("media: image decode exceeds the available memory budget")
 	ErrAnimatedImageUnsafe  = errors.New("media: animated image is unavailable for direct display")
 	ErrSessionNotFound      = errors.New("media: session not found")
 	ErrThumbnailPending     = errors.New("media: thumbnail pending")

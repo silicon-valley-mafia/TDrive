@@ -10,6 +10,7 @@ import (
 	"time"
 
 	tdcrypto "TDrive/backend/crypto"
+	"TDrive/backend/memorylimit"
 	"TDrive/backend/tgclient"
 	"TDrive/backend/thumbnail"
 )
@@ -57,6 +58,7 @@ type Service struct {
 	rawDrive      RawDriveSource
 	accountID     func(context.Context) (int64, error)
 	server        *Server
+	rangeCache    *blockCache
 }
 
 func NewService(cfg Config) *Service {
@@ -76,6 +78,7 @@ func NewService(cfg Config) *Service {
 		resolver:      NewResolver(cfg.DB),
 		rawDrive:      cfg.RawDrive,
 		accountID:     cfg.AccountID,
+		rangeCache:    newBudgetedBlockCache(defaultRangeCacheBytes, memorylimit.ProcessBudget()),
 	}
 	if s.thumbGen == nil {
 		s.thumbGen = NewMPVThumbnailGenerator()
@@ -269,6 +272,7 @@ func (s *Service) open(ctx context.Context, channelID, fileID int64, requiredKin
 		Context:               ctx,
 		EnableVideoThumbnails: kind == StreamKindVideo,
 		MasterKey:             masterKey,
+		RangeCache:            s.rangeCache,
 	})
 	if err != nil {
 		return OpenResult{}, err
@@ -424,8 +428,15 @@ func (s *Service) Stats(token string) MediaStats {
 }
 
 func (s *Service) Close() error {
-	if s != nil && s.server != nil {
-		return s.server.Close()
+	if s == nil {
+		return nil
 	}
-	return nil
+	var err error
+	if s.server != nil {
+		err = s.server.Close()
+	}
+	if s.rangeCache != nil {
+		s.rangeCache.clear()
+	}
+	return err
 }
