@@ -1,0 +1,4754 @@
+{
+  "sections": [
+    {
+      "scenario": "light-1280",
+      "section": "account",
+      "shown": true,
+      "layout": {
+        "findings": [],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Log out…",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Privacy details",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "TU Test User @test Log out Sign this device out of Telegram. Your files stay in your Telegram account. Log out… Usage privacy What usage statistics TDrive collects. Opens in your browser. Privacy details"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "light-1280",
+      "section": "imports",
+      "shown": true,
+      "layout": {
+        "findings": [
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Choose where imports are saved Import from URL, Internet Arc\" (h=78)",
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Unpack downloaded archives A .zip, .tar, .tar.gz or .tgz fil\" (h=78)",
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Embed subtitles and cover art Videos and audio imported with\" (h=78)",
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Remember where imports came from Adds Copy source link to fi\" (h=78)",
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Keep unfinished imports Links still queued when TDrive close\" (h=78)"
+        ],
+        "controls": [
+          {
+            "tag": "select",
+            "id": "dropped-paste-mode",
+            "role": null,
+            "label": "Dropped, pasted and typed links",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Choose where imports are saved Import from URL, Internet Archive and reviewed dr",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Unpack downloaded archives A .zip, .tar, .tar.gz or .tgz file imported from a li",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Embed subtitles and cover art Videos and audio imported with yt-dlp keep their s",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Remember where imports came from Adds Copy source link to files imported from a ",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Keep unfinished imports Links still queued when TDrive closes are offered again ",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "select",
+            "id": "import-speed-limit",
+            "role": null,
+            "label": "Import download speed",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "select",
+            "id": "import-downloads-at-once",
+            "role": null,
+            "label": "Downloads at once",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Dropped, pasted and typed links Links and files you drop, paste or enter in the search bar. Import immediately adds them to the open folder in the default format; Review before importing opens Import from URL first. Import immediatelyReview before importing Choose where imports are saved Import from URL, Internet Archive and reviewed drops show a Save to picker: pick or create any folder, in any of your drives. Off saves to the open folder. Unpack downloaded archives A .zip, .tar, .tar.gz or .tgz file imported from a link is unpacked into a folder of the same name instead of being saved as one file. Embed subtitles and cover art Videos and audio imported with yt-dlp keep their subtitles and thumbnail inside the file. Needs FFmpeg; MP4, MKV, M4A and MP3 only. Remember where imports came from Adds Copy source link to files imported from a link. Kept on this device only; signed or expiring links are never stored. Turning this off forgets them. Keep unfinished imports Links still queued when TDrive closes are offered again at the next start. Signed or expiring links are never kept. Import download speed Caps how fast URL, YouTube and Internet Archive imports download, shared by every import running at once. Uploads to Telegram are not affected. No limit256 KB/s512 KB/s1 MB/s2 MB/s5 MB/s10 MB/s25 MB/s50 MB/s Downloads at once With 2 or 3, the next links in an import download while the current file uploads. Files still upload one at a time, in order. 123"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "light-1280",
+      "section": "appearance",
+      "shown": true,
+      "layout": {
+        "findings": [
+          "button text wraps: button#appearance-mode-light.mode-card.svelte-zsfvqs.selected \"Light\" (h=68)",
+          "button text wraps: button#appearance-mode-dark.mode-card.svelte-zsfvqs \"Dark\" (h=68)",
+          "button text wraps: button#appearance-theme-daybreak.theme-card.svelte-zsfvqs.selected \"Daybreak\" (h=89)",
+          "button text wraps: button#appearance-theme-porcelain.theme-card.svelte-zsfvqs \"Porcelain\" (h=89)",
+          "button text wraps: button#appearance-theme-catppuccin-latte.theme-card.svelte-zsfvqs \"Catppuccin Latte\" (h=89)",
+          "button text wraps: button#appearance-theme-solarized-light.theme-card.svelte-zsfvqs \"Solarized Light\" (h=89)",
+          "button text wraps: button#appearance-theme-gruvbox-light.theme-card.svelte-zsfvqs \"Gruvbox Light\" (h=89)",
+          "button text wraps: button#appearance-theme-rose-pine-dawn.theme-card.svelte-zsfvqs \"Rosé Pine Dawn\" (h=89)",
+          "button text wraps: button#appearance-theme-everforest-light.theme-card.svelte-zsfvqs \"Everforest Light\" (h=89)",
+          "button text wraps: button#appearance-theme-chalk.theme-card.svelte-zsfvqs \"Chalk\" (h=89)",
+          "button text wraps: button#appearance-theme-quiet-relay.theme-card.svelte-zsfvqs \"Quiet Relay\" (h=89)",
+          "button text wraps: button#appearance-theme-tokyo-night.theme-card.svelte-zsfvqs.selected \"Tokyo Night\" (h=89)",
+          "button text wraps: button#appearance-theme-catppuccin-mocha.theme-card.svelte-zsfvqs \"Catppuccin Mocha\" (h=89)",
+          "button text wraps: button#appearance-theme-dracula.theme-card.svelte-zsfvqs \"Dracula\" (h=89)",
+          "button text wraps: button#appearance-theme-solarized-dark.theme-card.svelte-zsfvqs \"Solarized Dark\" (h=89)",
+          "button text wraps: button#appearance-theme-gruvbox-dark.theme-card.svelte-zsfvqs \"Gruvbox Dark\" (h=89)",
+          "button text wraps: button#appearance-theme-nord.theme-card.svelte-zsfvqs \"Nord\" (h=89)",
+          "button text wraps: button#appearance-theme-everforest-dark.theme-card.svelte-zsfvqs \"Everforest Dark\" (h=89)",
+          "button text wraps: button#appearance-theme-ayu-dark.theme-card.svelte-zsfvqs \"Ayu Dark\" (h=89)",
+          "button text wraps: button#appearance-theme-rose-pine.theme-card.svelte-zsfvqs \"Rosé Pine\" (h=89)",
+          "button text wraps: button#appearance-theme-graphite.theme-card.svelte-zsfvqs \"Graphite\" (h=89)",
+          "text overflows its box: p.appearance-status.svelte-zsfvqs \"Daybreak is active.\" (145 > 1)"
+        ],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "appearance-mode-light",
+            "role": "radio",
+            "label": "Light",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-mode-dark",
+            "role": "radio",
+            "label": "Dark",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-daybreak",
+            "role": "radio",
+            "label": "Daybreak",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-porcelain",
+            "role": "radio",
+            "label": "Porcelain",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-catppuccin-latte",
+            "role": "radio",
+            "label": "Catppuccin Latte",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-solarized-light",
+            "role": "radio",
+            "label": "Solarized Light",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-gruvbox-light",
+            "role": "radio",
+            "label": "Gruvbox Light",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-rose-pine-dawn",
+            "role": "radio",
+            "label": "Rosé Pine Dawn",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-everforest-light",
+            "role": "radio",
+            "label": "Everforest Light",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-chalk",
+            "role": "radio",
+            "label": "Chalk",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-quiet-relay",
+            "role": "radio",
+            "label": "Quiet Relay",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-tokyo-night",
+            "role": "radio",
+            "label": "Tokyo Night",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-catppuccin-mocha",
+            "role": "radio",
+            "label": "Catppuccin Mocha",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-dracula",
+            "role": "radio",
+            "label": "Dracula",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-solarized-dark",
+            "role": "radio",
+            "label": "Solarized Dark",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-gruvbox-dark",
+            "role": "radio",
+            "label": "Gruvbox Dark",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-nord",
+            "role": "radio",
+            "label": "Nord",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-everforest-dark",
+            "role": "radio",
+            "label": "Everforest Dark",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-ayu-dark",
+            "role": "radio",
+            "label": "Ayu Dark",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-rose-pine",
+            "role": "radio",
+            "label": "Rosé Pine",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-graphite",
+            "role": "radio",
+            "label": "Graphite",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Light Dark Light theme In use now Daybreak Porcelain Catppuccin Latte Solarized Light Gruvbox Light Rosé Pine Dawn Everforest Light Chalk Dark theme Used in Dark mode Quiet Relay Tokyo Night Catppuccin Mocha Dracula Solarized Dark Gruvbox Dark Nord Everforest Dark Ayu Dark Rosé Pine Graphite Daybreak is active."
+      },
+      "errors": []
+    },
+    {
+      "scenario": "light-1280",
+      "section": "language",
+      "shown": true,
+      "layout": {
+        "findings": [],
+        "controls": [
+          {
+            "tag": "select",
+            "id": "settings-language",
+            "role": null,
+            "label": "Language",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Language Choose the language for translated parts of TDrive. System defaultEnglish简体中文 (beta)繁體中文 (beta)Deutsch (beta)Español (beta)Français (beta)Italiano (beta)Nederlands (beta)Português (Brasil) (beta)Português (Portugal) (beta)Русский (beta)Українська (beta)Polski (beta)Türkçe (beta)العربية (beta)فارسی (beta)עברית (beta)हिन्दीবাংলা (beta)اردو (beta)Bahasa Indonesia (beta)Tiếng Việt (beta)ภาษาไทย (beta)日本語 (beta)한국어 (beta)"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "light-1280",
+      "section": "backup",
+      "shown": true,
+      "layout": {
+        "findings": [
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Back up photos & videos Photo backup\" (h=60)",
+          "button text wraps: button.ui-button.svelte-1j8p21y.is-primary.is-small \"Back up now\" (h=32)",
+          "button text wraps: button.ui-button.svelte-1j8p21y.is-secondary.is-small \"Add folder\" (h=32)"
+        ],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Back up photos & videos Photo backup",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Back up now",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Add folder",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Remove Pictures",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Photos",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Videos",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Back up photos & videos Photo backup Ready 3 backed up Back up now Backing up Add folder Pictures Subfolders are backed up too, and keep their structure in the drive. Include Photos Videos"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "light-1280",
+      "section": "encryption",
+      "shown": true,
+      "layout": {
+        "findings": [
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Encrypt uploads New uploads to My Drive are encrypted with y\" (h=60)"
+        ],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Encrypt uploads New uploads to My Drive are encrypted with your password. Names ",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Manage…",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Encrypt uploads New uploads to My Drive are encrypted with your password. Names and folders stay visible. Password and device unlock Change your encryption password and hint, or unlock with this device. Manage…"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "light-1280",
+      "section": "mount",
+      "shown": true,
+      "layout": {
+        "findings": [],
+        "controls": [
+          {
+            "tag": "select",
+            "id": "mount-drive-letter",
+            "role": null,
+            "label": "Drive letter",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Drive letter Tdrive appears as this drive in File Explorer. A change applies the next time you mount. D:E:F:G:H:I:J:K:L:M:N:O:P:Q:R:S:T:U:V:W:X:Y:Z:"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "light-1280",
+      "section": "updates",
+      "shown": true,
+      "layout": {
+        "findings": [],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "",
+            "disabled": false,
+            "unlabeled": true
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Check Now",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "TDrive Version 0.0.0-test ·test test TDrive is up to date. Automatic updates Download updates in the background. Not checked yet Check Now"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "light-1280",
+      "section": "storage",
+      "shown": true,
+      "layout": {
+        "findings": [],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "settings-cache-location-change",
+            "role": null,
+            "label": "Change…",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-cache-location-open",
+            "role": null,
+            "label": "Open folder",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-cache-usage-refresh",
+            "role": null,
+            "label": "Refresh",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Clear",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Clear",
+            "disabled": true,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Clear",
+            "disabled": true,
+            "unlabeled": false
+          },
+          {
+            "tag": "select",
+            "id": "settings-thumbnail-limit",
+            "role": null,
+            "label": "Thumbnail cache size",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "select",
+            "id": "settings-thumbnail-age",
+            "role": null,
+            "label": "Remove unused thumbnails",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "input",
+            "id": "settings-cache-clear-on-logout",
+            "role": "switch",
+            "label": "Clear cache when signing out",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-cache-health-run",
+            "role": null,
+            "label": "Test",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-staging-change",
+            "role": null,
+            "label": "Change…",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-storage-diagnostics",
+            "role": null,
+            "label": "Copy",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "select",
+            "id": "settings-memory-limit-mode",
+            "role": null,
+            "label": "Memory profile",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-memory-limit-save",
+            "role": null,
+            "label": "Save memory limit",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Cache location /home/test/.cache/TDrive (default) Change… Open folder Open folder Cache usage 50 MB used · 100 GB free on this disk Refresh Thumbnails 50 MB of 1.0 GB ClearUpdate downloads 0 B · Removes downloaded updates older than an hour. ClearTemporary files 0 B · Removes files older than a day, so running transfers keep theirs. Clear Thumbnail cache size Default (1.0 GB)256 MB512 MB1.0 GB2.0 GB5.0 GB10 GB Remove unused thumbnails NeverAfter 7 days unusedAfter 30 days unusedAfter 90 days unusedAfter 180 days unused Clear cache when signing out Full sign-out always clears it. This also clears it when you keep the session. Test cache folder Writes and reads a small test file to check the folder works. Test Large temporary files Kept in the cache folder. Choose a bigger disk for large uploads. Change… Storage details Copies folder paths, free space and version for a bug report. Copy Memory limit Choose how much memory TDrive can use for managed work. This setting limits TDrive's own working memory. WebView, mpv, and native decoders can use additional memory outside this limit. This setting applies now. The background service uses it after restart. Memory profile AutoLowBalancedHighCustom Effective limit: 819 MiB · Maximum: 1228 MiB · Physical RAM: 8192 MiB Save memory limit"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "dark-1280",
+      "section": "account",
+      "shown": true,
+      "layout": {
+        "findings": [],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Log out…",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Privacy details",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "TU Test User @test Log out Sign this device out of Telegram. Your files stay in your Telegram account. Log out… Usage privacy What usage statistics TDrive collects. Opens in your browser. Privacy details"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "dark-1280",
+      "section": "imports",
+      "shown": true,
+      "layout": {
+        "findings": [
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Choose where imports are saved Import from URL, Internet Arc\" (h=78)",
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Unpack downloaded archives A .zip, .tar, .tar.gz or .tgz fil\" (h=78)",
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Embed subtitles and cover art Videos and audio imported with\" (h=78)",
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Remember where imports came from Adds Copy source link to fi\" (h=78)",
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Keep unfinished imports Links still queued when TDrive close\" (h=78)"
+        ],
+        "controls": [
+          {
+            "tag": "select",
+            "id": "dropped-paste-mode",
+            "role": null,
+            "label": "Dropped, pasted and typed links",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Choose where imports are saved Import from URL, Internet Archive and reviewed dr",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Unpack downloaded archives A .zip, .tar, .tar.gz or .tgz file imported from a li",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Embed subtitles and cover art Videos and audio imported with yt-dlp keep their s",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Remember where imports came from Adds Copy source link to files imported from a ",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Keep unfinished imports Links still queued when TDrive closes are offered again ",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "select",
+            "id": "import-speed-limit",
+            "role": null,
+            "label": "Import download speed",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "select",
+            "id": "import-downloads-at-once",
+            "role": null,
+            "label": "Downloads at once",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Dropped, pasted and typed links Links and files you drop, paste or enter in the search bar. Import immediately adds them to the open folder in the default format; Review before importing opens Import from URL first. Import immediatelyReview before importing Choose where imports are saved Import from URL, Internet Archive and reviewed drops show a Save to picker: pick or create any folder, in any of your drives. Off saves to the open folder. Unpack downloaded archives A .zip, .tar, .tar.gz or .tgz file imported from a link is unpacked into a folder of the same name instead of being saved as one file. Embed subtitles and cover art Videos and audio imported with yt-dlp keep their subtitles and thumbnail inside the file. Needs FFmpeg; MP4, MKV, M4A and MP3 only. Remember where imports came from Adds Copy source link to files imported from a link. Kept on this device only; signed or expiring links are never stored. Turning this off forgets them. Keep unfinished imports Links still queued when TDrive closes are offered again at the next start. Signed or expiring links are never kept. Import download speed Caps how fast URL, YouTube and Internet Archive imports download, shared by every import running at once. Uploads to Telegram are not affected. No limit256 KB/s512 KB/s1 MB/s2 MB/s5 MB/s10 MB/s25 MB/s50 MB/s Downloads at once With 2 or 3, the next links in an import download while the current file uploads. Files still upload one at a time, in order. 123"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "dark-1280",
+      "section": "appearance",
+      "shown": true,
+      "layout": {
+        "findings": [
+          "button text wraps: button#appearance-mode-light.mode-card.svelte-zsfvqs \"Light\" (h=68)",
+          "button text wraps: button#appearance-mode-dark.mode-card.svelte-zsfvqs.selected \"Dark\" (h=68)",
+          "button text wraps: button#appearance-theme-daybreak.theme-card.svelte-zsfvqs.selected \"Daybreak\" (h=89)",
+          "button text wraps: button#appearance-theme-porcelain.theme-card.svelte-zsfvqs \"Porcelain\" (h=89)",
+          "button text wraps: button#appearance-theme-catppuccin-latte.theme-card.svelte-zsfvqs \"Catppuccin Latte\" (h=89)",
+          "button text wraps: button#appearance-theme-solarized-light.theme-card.svelte-zsfvqs \"Solarized Light\" (h=89)",
+          "button text wraps: button#appearance-theme-gruvbox-light.theme-card.svelte-zsfvqs \"Gruvbox Light\" (h=89)",
+          "button text wraps: button#appearance-theme-rose-pine-dawn.theme-card.svelte-zsfvqs \"Rosé Pine Dawn\" (h=89)",
+          "button text wraps: button#appearance-theme-everforest-light.theme-card.svelte-zsfvqs \"Everforest Light\" (h=89)",
+          "button text wraps: button#appearance-theme-chalk.theme-card.svelte-zsfvqs \"Chalk\" (h=89)",
+          "button text wraps: button#appearance-theme-quiet-relay.theme-card.svelte-zsfvqs \"Quiet Relay\" (h=89)",
+          "button text wraps: button#appearance-theme-tokyo-night.theme-card.svelte-zsfvqs.selected \"Tokyo Night\" (h=89)",
+          "button text wraps: button#appearance-theme-catppuccin-mocha.theme-card.svelte-zsfvqs \"Catppuccin Mocha\" (h=89)",
+          "button text wraps: button#appearance-theme-dracula.theme-card.svelte-zsfvqs \"Dracula\" (h=89)",
+          "button text wraps: button#appearance-theme-solarized-dark.theme-card.svelte-zsfvqs \"Solarized Dark\" (h=89)",
+          "button text wraps: button#appearance-theme-gruvbox-dark.theme-card.svelte-zsfvqs \"Gruvbox Dark\" (h=89)",
+          "button text wraps: button#appearance-theme-nord.theme-card.svelte-zsfvqs \"Nord\" (h=89)",
+          "button text wraps: button#appearance-theme-everforest-dark.theme-card.svelte-zsfvqs \"Everforest Dark\" (h=89)",
+          "button text wraps: button#appearance-theme-ayu-dark.theme-card.svelte-zsfvqs \"Ayu Dark\" (h=89)",
+          "button text wraps: button#appearance-theme-rose-pine.theme-card.svelte-zsfvqs \"Rosé Pine\" (h=89)",
+          "button text wraps: button#appearance-theme-graphite.theme-card.svelte-zsfvqs \"Graphite\" (h=89)",
+          "text overflows its box: p.appearance-status.svelte-zsfvqs \"Tokyo Night is active.\" (164 > 1)"
+        ],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "appearance-mode-light",
+            "role": "radio",
+            "label": "Light",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-mode-dark",
+            "role": "radio",
+            "label": "Dark",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-daybreak",
+            "role": "radio",
+            "label": "Daybreak",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-porcelain",
+            "role": "radio",
+            "label": "Porcelain",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-catppuccin-latte",
+            "role": "radio",
+            "label": "Catppuccin Latte",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-solarized-light",
+            "role": "radio",
+            "label": "Solarized Light",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-gruvbox-light",
+            "role": "radio",
+            "label": "Gruvbox Light",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-rose-pine-dawn",
+            "role": "radio",
+            "label": "Rosé Pine Dawn",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-everforest-light",
+            "role": "radio",
+            "label": "Everforest Light",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-chalk",
+            "role": "radio",
+            "label": "Chalk",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-quiet-relay",
+            "role": "radio",
+            "label": "Quiet Relay",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-tokyo-night",
+            "role": "radio",
+            "label": "Tokyo Night",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-catppuccin-mocha",
+            "role": "radio",
+            "label": "Catppuccin Mocha",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-dracula",
+            "role": "radio",
+            "label": "Dracula",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-solarized-dark",
+            "role": "radio",
+            "label": "Solarized Dark",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-gruvbox-dark",
+            "role": "radio",
+            "label": "Gruvbox Dark",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-nord",
+            "role": "radio",
+            "label": "Nord",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-everforest-dark",
+            "role": "radio",
+            "label": "Everforest Dark",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-ayu-dark",
+            "role": "radio",
+            "label": "Ayu Dark",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-rose-pine",
+            "role": "radio",
+            "label": "Rosé Pine",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-graphite",
+            "role": "radio",
+            "label": "Graphite",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Light Dark Light theme Used in Light mode Daybreak Porcelain Catppuccin Latte Solarized Light Gruvbox Light Rosé Pine Dawn Everforest Light Chalk Dark theme In use now Quiet Relay Tokyo Night Catppuccin Mocha Dracula Solarized Dark Gruvbox Dark Nord Everforest Dark Ayu Dark Rosé Pine Graphite Tokyo Night is active."
+      },
+      "errors": []
+    },
+    {
+      "scenario": "dark-1280",
+      "section": "language",
+      "shown": true,
+      "layout": {
+        "findings": [],
+        "controls": [
+          {
+            "tag": "select",
+            "id": "settings-language",
+            "role": null,
+            "label": "Language",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Language Choose the language for translated parts of TDrive. System defaultEnglish简体中文 (beta)繁體中文 (beta)Deutsch (beta)Español (beta)Français (beta)Italiano (beta)Nederlands (beta)Português (Brasil) (beta)Português (Portugal) (beta)Русский (beta)Українська (beta)Polski (beta)Türkçe (beta)العربية (beta)فارسی (beta)עברית (beta)हिन्दीবাংলা (beta)اردو (beta)Bahasa Indonesia (beta)Tiếng Việt (beta)ภาษาไทย (beta)日本語 (beta)한국어 (beta)"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "dark-1280",
+      "section": "backup",
+      "shown": true,
+      "layout": {
+        "findings": [
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Back up photos & videos Photo backup\" (h=60)",
+          "button text wraps: button.ui-button.svelte-1j8p21y.is-primary.is-small \"Back up now\" (h=32)",
+          "button text wraps: button.ui-button.svelte-1j8p21y.is-secondary.is-small \"Add folder\" (h=32)"
+        ],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Back up photos & videos Photo backup",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Back up now",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Add folder",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Remove Pictures",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Photos",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Videos",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Back up photos & videos Photo backup Ready 3 backed up Back up now Backing up Add folder Pictures Subfolders are backed up too, and keep their structure in the drive. Include Photos Videos"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "dark-1280",
+      "section": "encryption",
+      "shown": true,
+      "layout": {
+        "findings": [
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Encrypt uploads New uploads to My Drive are encrypted with y\" (h=60)"
+        ],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Encrypt uploads New uploads to My Drive are encrypted with your password. Names ",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Manage…",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Encrypt uploads New uploads to My Drive are encrypted with your password. Names and folders stay visible. Password and device unlock Change your encryption password and hint, or unlock with this device. Manage…"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "dark-1280",
+      "section": "mount",
+      "shown": true,
+      "layout": {
+        "findings": [],
+        "controls": [
+          {
+            "tag": "select",
+            "id": "mount-drive-letter",
+            "role": null,
+            "label": "Drive letter",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Drive letter Tdrive appears as this drive in File Explorer. A change applies the next time you mount. D:E:F:G:H:I:J:K:L:M:N:O:P:Q:R:S:T:U:V:W:X:Y:Z:"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "dark-1280",
+      "section": "updates",
+      "shown": true,
+      "layout": {
+        "findings": [],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "",
+            "disabled": false,
+            "unlabeled": true
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Check Now",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "TDrive Version 0.0.0-test ·test test TDrive is up to date. Automatic updates Download updates in the background. Not checked yet Check Now"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "dark-1280",
+      "section": "storage",
+      "shown": true,
+      "layout": {
+        "findings": [],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "settings-cache-location-change",
+            "role": null,
+            "label": "Change…",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-cache-location-open",
+            "role": null,
+            "label": "Open folder",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-cache-usage-refresh",
+            "role": null,
+            "label": "Refresh",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Clear",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Clear",
+            "disabled": true,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Clear",
+            "disabled": true,
+            "unlabeled": false
+          },
+          {
+            "tag": "select",
+            "id": "settings-thumbnail-limit",
+            "role": null,
+            "label": "Thumbnail cache size",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "select",
+            "id": "settings-thumbnail-age",
+            "role": null,
+            "label": "Remove unused thumbnails",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "input",
+            "id": "settings-cache-clear-on-logout",
+            "role": "switch",
+            "label": "Clear cache when signing out",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-cache-health-run",
+            "role": null,
+            "label": "Test",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-staging-change",
+            "role": null,
+            "label": "Change…",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-storage-diagnostics",
+            "role": null,
+            "label": "Copy",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "select",
+            "id": "settings-memory-limit-mode",
+            "role": null,
+            "label": "Memory profile",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-memory-limit-save",
+            "role": null,
+            "label": "Save memory limit",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Cache location /home/test/.cache/TDrive (default) Change… Open folder Open folder Cache usage 50 MB used · 100 GB free on this disk Refresh Thumbnails 50 MB of 1.0 GB ClearUpdate downloads 0 B · Removes downloaded updates older than an hour. ClearTemporary files 0 B · Removes files older than a day, so running transfers keep theirs. Clear Thumbnail cache size Default (1.0 GB)256 MB512 MB1.0 GB2.0 GB5.0 GB10 GB Remove unused thumbnails NeverAfter 7 days unusedAfter 30 days unusedAfter 90 days unusedAfter 180 days unused Clear cache when signing out Full sign-out always clears it. This also clears it when you keep the session. Test cache folder Writes and reads a small test file to check the folder works. Test Large temporary files Kept in the cache folder. Choose a bigger disk for large uploads. Change… Storage details Copies folder paths, free space and version for a bug report. Copy Memory limit Choose how much memory TDrive can use for managed work. This setting limits TDrive's own working memory. WebView, mpv, and native decoders can use additional memory outside this limit. This setting applies now. The background service uses it after restart. Memory profile AutoLowBalancedHighCustom Effective limit: 819 MiB · Maximum: 1228 MiB · Physical RAM: 8192 MiB Save memory limit"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "light-760",
+      "section": "account",
+      "shown": true,
+      "layout": {
+        "findings": [],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Log out…",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Privacy details",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "TU Test User @test Log out Sign this device out of Telegram. Your files stay in your Telegram account. Log out… Usage privacy What usage statistics TDrive collects. Opens in your browser. Privacy details"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "light-760",
+      "section": "imports",
+      "shown": true,
+      "layout": {
+        "findings": [
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Choose where imports are saved Import from URL, Internet Arc\" (h=95)",
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Unpack downloaded archives A .zip, .tar, .tar.gz or .tgz fil\" (h=78)",
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Embed subtitles and cover art Videos and audio imported with\" (h=95)",
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Remember where imports came from Adds Copy source link to fi\" (h=95)",
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Keep unfinished imports Links still queued when TDrive close\" (h=78)"
+        ],
+        "controls": [
+          {
+            "tag": "select",
+            "id": "dropped-paste-mode",
+            "role": null,
+            "label": "Dropped, pasted and typed links",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Choose where imports are saved Import from URL, Internet Archive and reviewed dr",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Unpack downloaded archives A .zip, .tar, .tar.gz or .tgz file imported from a li",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Embed subtitles and cover art Videos and audio imported with yt-dlp keep their s",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Remember where imports came from Adds Copy source link to files imported from a ",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Keep unfinished imports Links still queued when TDrive closes are offered again ",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "select",
+            "id": "import-speed-limit",
+            "role": null,
+            "label": "Import download speed",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "select",
+            "id": "import-downloads-at-once",
+            "role": null,
+            "label": "Downloads at once",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Dropped, pasted and typed links Links and files you drop, paste or enter in the search bar. Import immediately adds them to the open folder in the default format; Review before importing opens Import from URL first. Import immediatelyReview before importing Choose where imports are saved Import from URL, Internet Archive and reviewed drops show a Save to picker: pick or create any folder, in any of your drives. Off saves to the open folder. Unpack downloaded archives A .zip, .tar, .tar.gz or .tgz file imported from a link is unpacked into a folder of the same name instead of being saved as one file. Embed subtitles and cover art Videos and audio imported with yt-dlp keep their subtitles and thumbnail inside the file. Needs FFmpeg; MP4, MKV, M4A and MP3 only. Remember where imports came from Adds Copy source link to files imported from a link. Kept on this device only; signed or expiring links are never stored. Turning this off forgets them. Keep unfinished imports Links still queued when TDrive closes are offered again at the next start. Signed or expiring links are never kept. Import download speed Caps how fast URL, YouTube and Internet Archive imports download, shared by every import running at once. Uploads to Telegram are not affected. No limit256 KB/s512 KB/s1 MB/s2 MB/s5 MB/s10 MB/s25 MB/s50 MB/s Downloads at once With 2 or 3, the next links in an import download while the current file uploads. Files still upload one at a time, in order. 123"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "light-760",
+      "section": "appearance",
+      "shown": true,
+      "layout": {
+        "findings": [
+          "button text wraps: button#appearance-mode-light.mode-card.svelte-zsfvqs.selected \"Light\" (h=68)",
+          "button text wraps: button#appearance-mode-dark.mode-card.svelte-zsfvqs \"Dark\" (h=68)",
+          "button text wraps: button#appearance-theme-daybreak.theme-card.svelte-zsfvqs.selected \"Daybreak\" (h=89)",
+          "button text wraps: button#appearance-theme-porcelain.theme-card.svelte-zsfvqs \"Porcelain\" (h=89)",
+          "button text wraps: button#appearance-theme-catppuccin-latte.theme-card.svelte-zsfvqs \"Catppuccin Latte\" (h=89)",
+          "button text wraps: button#appearance-theme-solarized-light.theme-card.svelte-zsfvqs \"Solarized Light\" (h=89)",
+          "button text wraps: button#appearance-theme-gruvbox-light.theme-card.svelte-zsfvqs \"Gruvbox Light\" (h=89)",
+          "button text wraps: button#appearance-theme-rose-pine-dawn.theme-card.svelte-zsfvqs \"Rosé Pine Dawn\" (h=89)",
+          "button text wraps: button#appearance-theme-everforest-light.theme-card.svelte-zsfvqs \"Everforest Light\" (h=89)",
+          "button text wraps: button#appearance-theme-chalk.theme-card.svelte-zsfvqs \"Chalk\" (h=89)",
+          "button text wraps: button#appearance-theme-quiet-relay.theme-card.svelte-zsfvqs \"Quiet Relay\" (h=89)",
+          "button text wraps: button#appearance-theme-tokyo-night.theme-card.svelte-zsfvqs.selected \"Tokyo Night\" (h=89)",
+          "button text wraps: button#appearance-theme-catppuccin-mocha.theme-card.svelte-zsfvqs \"Catppuccin Mocha\" (h=89)",
+          "button text wraps: button#appearance-theme-dracula.theme-card.svelte-zsfvqs \"Dracula\" (h=89)",
+          "button text wraps: button#appearance-theme-solarized-dark.theme-card.svelte-zsfvqs \"Solarized Dark\" (h=89)",
+          "button text wraps: button#appearance-theme-gruvbox-dark.theme-card.svelte-zsfvqs \"Gruvbox Dark\" (h=89)",
+          "button text wraps: button#appearance-theme-nord.theme-card.svelte-zsfvqs \"Nord\" (h=89)",
+          "button text wraps: button#appearance-theme-everforest-dark.theme-card.svelte-zsfvqs \"Everforest Dark\" (h=89)",
+          "button text wraps: button#appearance-theme-ayu-dark.theme-card.svelte-zsfvqs \"Ayu Dark\" (h=89)",
+          "button text wraps: button#appearance-theme-rose-pine.theme-card.svelte-zsfvqs \"Rosé Pine\" (h=89)",
+          "button text wraps: button#appearance-theme-graphite.theme-card.svelte-zsfvqs \"Graphite\" (h=89)",
+          "text overflows its box: p.appearance-status.svelte-zsfvqs \"Daybreak is active.\" (145 > 1)"
+        ],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "appearance-mode-light",
+            "role": "radio",
+            "label": "Light",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-mode-dark",
+            "role": "radio",
+            "label": "Dark",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-daybreak",
+            "role": "radio",
+            "label": "Daybreak",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-porcelain",
+            "role": "radio",
+            "label": "Porcelain",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-catppuccin-latte",
+            "role": "radio",
+            "label": "Catppuccin Latte",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-solarized-light",
+            "role": "radio",
+            "label": "Solarized Light",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-gruvbox-light",
+            "role": "radio",
+            "label": "Gruvbox Light",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-rose-pine-dawn",
+            "role": "radio",
+            "label": "Rosé Pine Dawn",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-everforest-light",
+            "role": "radio",
+            "label": "Everforest Light",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-chalk",
+            "role": "radio",
+            "label": "Chalk",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-quiet-relay",
+            "role": "radio",
+            "label": "Quiet Relay",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-tokyo-night",
+            "role": "radio",
+            "label": "Tokyo Night",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-catppuccin-mocha",
+            "role": "radio",
+            "label": "Catppuccin Mocha",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-dracula",
+            "role": "radio",
+            "label": "Dracula",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-solarized-dark",
+            "role": "radio",
+            "label": "Solarized Dark",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-gruvbox-dark",
+            "role": "radio",
+            "label": "Gruvbox Dark",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-nord",
+            "role": "radio",
+            "label": "Nord",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-everforest-dark",
+            "role": "radio",
+            "label": "Everforest Dark",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-ayu-dark",
+            "role": "radio",
+            "label": "Ayu Dark",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-rose-pine",
+            "role": "radio",
+            "label": "Rosé Pine",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-graphite",
+            "role": "radio",
+            "label": "Graphite",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Light Dark Light theme In use now Daybreak Porcelain Catppuccin Latte Solarized Light Gruvbox Light Rosé Pine Dawn Everforest Light Chalk Dark theme Used in Dark mode Quiet Relay Tokyo Night Catppuccin Mocha Dracula Solarized Dark Gruvbox Dark Nord Everforest Dark Ayu Dark Rosé Pine Graphite Daybreak is active."
+      },
+      "errors": []
+    },
+    {
+      "scenario": "light-760",
+      "section": "language",
+      "shown": true,
+      "layout": {
+        "findings": [],
+        "controls": [
+          {
+            "tag": "select",
+            "id": "settings-language",
+            "role": null,
+            "label": "Language",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Language Choose the language for translated parts of TDrive. System defaultEnglish简体中文 (beta)繁體中文 (beta)Deutsch (beta)Español (beta)Français (beta)Italiano (beta)Nederlands (beta)Português (Brasil) (beta)Português (Portugal) (beta)Русский (beta)Українська (beta)Polski (beta)Türkçe (beta)العربية (beta)فارسی (beta)עברית (beta)हिन्दीবাংলা (beta)اردو (beta)Bahasa Indonesia (beta)Tiếng Việt (beta)ภาษาไทย (beta)日本語 (beta)한국어 (beta)"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "light-760",
+      "section": "backup",
+      "shown": true,
+      "layout": {
+        "findings": [
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Back up photos & videos Photo backup\" (h=60)",
+          "button text wraps: button.ui-button.svelte-1j8p21y.is-primary.is-small \"Back up now\" (h=32)",
+          "button text wraps: button.ui-button.svelte-1j8p21y.is-secondary.is-small \"Add folder\" (h=32)"
+        ],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Back up photos & videos Photo backup",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Back up now",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Add folder",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Remove Pictures",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Photos",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Videos",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Back up photos & videos Photo backup Ready 3 backed up Back up now Backing up Add folder Pictures Subfolders are backed up too, and keep their structure in the drive. Include Photos Videos"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "light-760",
+      "section": "encryption",
+      "shown": true,
+      "layout": {
+        "findings": [
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Encrypt uploads New uploads to My Drive are encrypted with y\" (h=78)"
+        ],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Encrypt uploads New uploads to My Drive are encrypted with your password. Names ",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Manage…",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Encrypt uploads New uploads to My Drive are encrypted with your password. Names and folders stay visible. Password and device unlock Change your encryption password and hint, or unlock with this device. Manage…"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "light-760",
+      "section": "mount",
+      "shown": true,
+      "layout": {
+        "findings": [],
+        "controls": [
+          {
+            "tag": "select",
+            "id": "mount-drive-letter",
+            "role": null,
+            "label": "Drive letter",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Drive letter Tdrive appears as this drive in File Explorer. A change applies the next time you mount. D:E:F:G:H:I:J:K:L:M:N:O:P:Q:R:S:T:U:V:W:X:Y:Z:"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "light-760",
+      "section": "updates",
+      "shown": true,
+      "layout": {
+        "findings": [],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "",
+            "disabled": false,
+            "unlabeled": true
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Check Now",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "TDrive Version 0.0.0-test ·test test TDrive is up to date. Automatic updates Download updates in the background. Not checked yet Check Now"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "light-760",
+      "section": "storage",
+      "shown": true,
+      "layout": {
+        "findings": [],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "settings-cache-location-change",
+            "role": null,
+            "label": "Change…",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-cache-location-open",
+            "role": null,
+            "label": "Open folder",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-cache-usage-refresh",
+            "role": null,
+            "label": "Refresh",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Clear",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Clear",
+            "disabled": true,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Clear",
+            "disabled": true,
+            "unlabeled": false
+          },
+          {
+            "tag": "select",
+            "id": "settings-thumbnail-limit",
+            "role": null,
+            "label": "Thumbnail cache size",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "select",
+            "id": "settings-thumbnail-age",
+            "role": null,
+            "label": "Remove unused thumbnails",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "input",
+            "id": "settings-cache-clear-on-logout",
+            "role": "switch",
+            "label": "Clear cache when signing out",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-cache-health-run",
+            "role": null,
+            "label": "Test",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-staging-change",
+            "role": null,
+            "label": "Change…",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-storage-diagnostics",
+            "role": null,
+            "label": "Copy",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "select",
+            "id": "settings-memory-limit-mode",
+            "role": null,
+            "label": "Memory profile",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-memory-limit-save",
+            "role": null,
+            "label": "Save memory limit",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Cache location /home/test/.cache/TDrive (default) Change… Open folder Open folder Cache usage 50 MB used · 100 GB free on this disk Refresh Thumbnails 50 MB of 1.0 GB ClearUpdate downloads 0 B · Removes downloaded updates older than an hour. ClearTemporary files 0 B · Removes files older than a day, so running transfers keep theirs. Clear Thumbnail cache size Default (1.0 GB)256 MB512 MB1.0 GB2.0 GB5.0 GB10 GB Remove unused thumbnails NeverAfter 7 days unusedAfter 30 days unusedAfter 90 days unusedAfter 180 days unused Clear cache when signing out Full sign-out always clears it. This also clears it when you keep the session. Test cache folder Writes and reads a small test file to check the folder works. Test Large temporary files Kept in the cache folder. Choose a bigger disk for large uploads. Change… Storage details Copies folder paths, free space and version for a bug report. Copy Memory limit Choose how much memory TDrive can use for managed work. This setting limits TDrive's own working memory. WebView, mpv, and native decoders can use additional memory outside this limit. This setting applies now. The background service uses it after restart. Memory profile AutoLowBalancedHighCustom Effective limit: 819 MiB · Maximum: 1228 MiB · Physical RAM: 8192 MiB Save memory limit"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "ar-1280",
+      "section": "account",
+      "shown": true,
+      "layout": {
+        "findings": [],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "تسجيل الخروج…",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Privacy details",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "TU Test User @test تسجيل الخروج سجّل الخروج من Telegram على هذا الجهاز. ستبقى ملفاتك في حسابك على Telegram. تسجيل الخروج… Usage privacy What usage statistics TDrive collects. Opens in your browser. Privacy details"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "ar-1280",
+      "section": "imports",
+      "shown": true,
+      "layout": {
+        "findings": [
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Choose where imports are saved Import from URL, Internet Arc\" (h=78)",
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Unpack downloaded archives A .zip, .tar, .tar.gz or .tgz fil\" (h=78)",
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Embed subtitles and cover art Videos and audio imported with\" (h=78)",
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Remember where imports came from Adds Copy source link to fi\" (h=78)",
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Keep unfinished imports Links still queued when TDrive close\" (h=78)"
+        ],
+        "controls": [
+          {
+            "tag": "select",
+            "id": "dropped-paste-mode",
+            "role": null,
+            "label": "Dropped, pasted and typed links",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Choose where imports are saved Import from URL, Internet Archive and reviewed dr",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Unpack downloaded archives A .zip, .tar, .tar.gz or .tgz file imported from a li",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Embed subtitles and cover art Videos and audio imported with yt-dlp keep their s",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Remember where imports came from Adds Copy source link to files imported from a ",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Keep unfinished imports Links still queued when TDrive closes are offered again ",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "select",
+            "id": "import-speed-limit",
+            "role": null,
+            "label": "Import download speed",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "select",
+            "id": "import-downloads-at-once",
+            "role": null,
+            "label": "Downloads at once",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Dropped, pasted and typed links Links and files you drop, paste or enter in the search bar. Import immediately adds them to the open folder in the default format; Review before importing opens Import from URL first. Import immediatelyReview before importing Choose where imports are saved Import from URL, Internet Archive and reviewed drops show a Save to picker: pick or create any folder, in any of your drives. Off saves to the open folder. Unpack downloaded archives A .zip, .tar, .tar.gz or .tgz file imported from a link is unpacked into a folder of the same name instead of being saved as one file. Embed subtitles and cover art Videos and audio imported with yt-dlp keep their subtitles and thumbnail inside the file. Needs FFmpeg; MP4, MKV, M4A and MP3 only. Remember where imports came from Adds Copy source link to files imported from a link. Kept on this device only; signed or expiring links are never stored. Turning this off forgets them. Keep unfinished imports Links still queued when TDrive closes are offered again at the next start. Signed or expiring links are never kept. Import download speed Caps how fast URL, YouTube and Internet Archive imports download, shared by every import running at once. Uploads to Telegram are not affected. No limit256 KB/s512 KB/s1 MB/s2 MB/s5 MB/s10 MB/s25 MB/s50 MB/s Downloads at once With 2 or 3, the next links in an import download while the current file uploads. Files still upload one at a time, in order. 123"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "ar-1280",
+      "section": "appearance",
+      "shown": true,
+      "layout": {
+        "findings": [
+          "button text wraps: button#appearance-mode-light.mode-card.svelte-zsfvqs.selected \"Light\" (h=68)",
+          "button text wraps: button#appearance-mode-dark.mode-card.svelte-zsfvqs \"Dark\" (h=68)",
+          "button text wraps: button#appearance-theme-daybreak.theme-card.svelte-zsfvqs.selected \"Daybreak\" (h=89)",
+          "button text wraps: button#appearance-theme-porcelain.theme-card.svelte-zsfvqs \"Porcelain\" (h=89)",
+          "button text wraps: button#appearance-theme-catppuccin-latte.theme-card.svelte-zsfvqs \"Catppuccin Latte\" (h=89)",
+          "button text wraps: button#appearance-theme-solarized-light.theme-card.svelte-zsfvqs \"Solarized Light\" (h=89)",
+          "button text wraps: button#appearance-theme-gruvbox-light.theme-card.svelte-zsfvqs \"Gruvbox Light\" (h=89)",
+          "button text wraps: button#appearance-theme-rose-pine-dawn.theme-card.svelte-zsfvqs \"Rosé Pine Dawn\" (h=89)",
+          "button text wraps: button#appearance-theme-everforest-light.theme-card.svelte-zsfvqs \"Everforest Light\" (h=89)",
+          "button text wraps: button#appearance-theme-chalk.theme-card.svelte-zsfvqs \"Chalk\" (h=89)",
+          "button text wraps: button#appearance-theme-quiet-relay.theme-card.svelte-zsfvqs \"Quiet Relay\" (h=89)",
+          "button text wraps: button#appearance-theme-tokyo-night.theme-card.svelte-zsfvqs.selected \"Tokyo Night\" (h=89)",
+          "button text wraps: button#appearance-theme-catppuccin-mocha.theme-card.svelte-zsfvqs \"Catppuccin Mocha\" (h=89)",
+          "button text wraps: button#appearance-theme-dracula.theme-card.svelte-zsfvqs \"Dracula\" (h=89)",
+          "button text wraps: button#appearance-theme-solarized-dark.theme-card.svelte-zsfvqs \"Solarized Dark\" (h=89)",
+          "button text wraps: button#appearance-theme-gruvbox-dark.theme-card.svelte-zsfvqs \"Gruvbox Dark\" (h=89)",
+          "button text wraps: button#appearance-theme-nord.theme-card.svelte-zsfvqs \"Nord\" (h=89)",
+          "button text wraps: button#appearance-theme-everforest-dark.theme-card.svelte-zsfvqs \"Everforest Dark\" (h=89)",
+          "button text wraps: button#appearance-theme-ayu-dark.theme-card.svelte-zsfvqs \"Ayu Dark\" (h=89)",
+          "button text wraps: button#appearance-theme-rose-pine.theme-card.svelte-zsfvqs \"Rosé Pine\" (h=89)",
+          "button text wraps: button#appearance-theme-graphite.theme-card.svelte-zsfvqs \"Graphite\" (h=89)",
+          "text overflows its box: p.appearance-status.svelte-zsfvqs \"Daybreak is active.\" (145 > 1)"
+        ],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "appearance-mode-light",
+            "role": "radio",
+            "label": "Light",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-mode-dark",
+            "role": "radio",
+            "label": "Dark",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-daybreak",
+            "role": "radio",
+            "label": "Daybreak",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-porcelain",
+            "role": "radio",
+            "label": "Porcelain",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-catppuccin-latte",
+            "role": "radio",
+            "label": "Catppuccin Latte",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-solarized-light",
+            "role": "radio",
+            "label": "Solarized Light",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-gruvbox-light",
+            "role": "radio",
+            "label": "Gruvbox Light",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-rose-pine-dawn",
+            "role": "radio",
+            "label": "Rosé Pine Dawn",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-everforest-light",
+            "role": "radio",
+            "label": "Everforest Light",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-chalk",
+            "role": "radio",
+            "label": "Chalk",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-quiet-relay",
+            "role": "radio",
+            "label": "Quiet Relay",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-tokyo-night",
+            "role": "radio",
+            "label": "Tokyo Night",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-catppuccin-mocha",
+            "role": "radio",
+            "label": "Catppuccin Mocha",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-dracula",
+            "role": "radio",
+            "label": "Dracula",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-solarized-dark",
+            "role": "radio",
+            "label": "Solarized Dark",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-gruvbox-dark",
+            "role": "radio",
+            "label": "Gruvbox Dark",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-nord",
+            "role": "radio",
+            "label": "Nord",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-everforest-dark",
+            "role": "radio",
+            "label": "Everforest Dark",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-ayu-dark",
+            "role": "radio",
+            "label": "Ayu Dark",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-rose-pine",
+            "role": "radio",
+            "label": "Rosé Pine",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "appearance-theme-graphite",
+            "role": "radio",
+            "label": "Graphite",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Light Dark Light theme In use now Daybreak Porcelain Catppuccin Latte Solarized Light Gruvbox Light Rosé Pine Dawn Everforest Light Chalk Dark theme Used in Dark mode Quiet Relay Tokyo Night Catppuccin Mocha Dracula Solarized Dark Gruvbox Dark Nord Everforest Dark Ayu Dark Rosé Pine Graphite Daybreak is active."
+      },
+      "errors": []
+    },
+    {
+      "scenario": "ar-1280",
+      "section": "language",
+      "shown": true,
+      "layout": {
+        "findings": [],
+        "controls": [
+          {
+            "tag": "select",
+            "id": "settings-language",
+            "role": null,
+            "label": "اللغة",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "اللغة اختر لغة الأقسام المترجمة من TDrive. اللغة الافتراضية للنظامEnglish简体中文 (beta)繁體中文 (beta)Deutsch (beta)Español (beta)Français (beta)Italiano (beta)Nederlands (beta)Português (Brasil) (beta)Português (Portugal) (beta)Русский (beta)Українська (beta)Polski (beta)Türkçe (beta)العربية (beta)فارسی (beta)עברית (beta)हिन्दीবাংলা (beta)اردو (beta)Bahasa Indonesia (beta)Tiếng Việt (beta)ภาษาไทย (beta)日本語 (beta)한국어 (beta)"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "ar-1280",
+      "section": "backup",
+      "shown": true,
+      "layout": {
+        "findings": [
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"Back up photos & videos Photo backup\" (h=60)",
+          "button text wraps: button.ui-button.svelte-1j8p21y.is-primary.is-small \"Back up now\" (h=32)",
+          "button text wraps: button.ui-button.svelte-1j8p21y.is-secondary.is-small \"Add folder\" (h=32)"
+        ],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Back up photos & videos Photo backup",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Back up now",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Add folder",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Remove Pictures",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Photos",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "Videos",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Back up photos & videos Photo backup Ready 3 backed up Back up now Backing up Add folder Pictures Subfolders are backed up too, and keep their structure in the drive. Include Photos Videos"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "ar-1280",
+      "section": "encryption",
+      "shown": true,
+      "layout": {
+        "findings": [
+          "button text wraps: button.ui-switch-row.svelte-2hl1eu \"التشفير عند رفع الملفات تُشفّر الملفات الجديدة التي ترفعها إ\" (h=78)"
+        ],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "التشفير عند رفع الملفات تُشفّر الملفات الجديدة التي ترفعها إلى «My Drive» باستخد",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "إدارة…",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "التشفير عند رفع الملفات تُشفّر الملفات الجديدة التي ترفعها إلى «My Drive» باستخدام كلمة مرورك. تظل أسماء الملفات والمجلدات ظاهرة. كلمة المرور وإلغاء القفل باستخدام الجهاز غيّر كلمة مرور التشفير وتلميحها، أو ألغِ القفل باستخدام هذا الجهاز. إدارة…"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "ar-1280",
+      "section": "mount",
+      "shown": true,
+      "layout": {
+        "findings": [],
+        "controls": [
+          {
+            "tag": "select",
+            "id": "mount-drive-letter",
+            "role": null,
+            "label": "Drive letter",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "Drive letter Tdrive appears as this drive in File Explorer. A change applies the next time you mount. D:E:F:G:H:I:J:K:L:M:N:O:P:Q:R:S:T:U:V:W:X:Y:Z:"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "ar-1280",
+      "section": "updates",
+      "shown": true,
+      "layout": {
+        "findings": [],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "",
+            "role": "switch",
+            "label": "",
+            "disabled": false,
+            "unlabeled": true
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "Check Now",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "TDrive Version 0.0.0-test ·test test TDrive is up to date. Automatic updates Download updates in the background. Not checked yet Check Now"
+      },
+      "errors": []
+    },
+    {
+      "scenario": "ar-1280",
+      "section": "storage",
+      "shown": true,
+      "layout": {
+        "findings": [],
+        "controls": [
+          {
+            "tag": "button",
+            "id": "settings-cache-location-change",
+            "role": null,
+            "label": "تغيير…",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-cache-location-open",
+            "role": null,
+            "label": "افتح مجلد",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-cache-usage-refresh",
+            "role": null,
+            "label": "انتعش",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "مسح",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "مسح",
+            "disabled": true,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "",
+            "role": null,
+            "label": "مسح",
+            "disabled": true,
+            "unlabeled": false
+          },
+          {
+            "tag": "select",
+            "id": "settings-thumbnail-limit",
+            "role": null,
+            "label": "Thumbnail cache size",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "select",
+            "id": "settings-thumbnail-age",
+            "role": null,
+            "label": "Remove unused thumbnails",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "input",
+            "id": "settings-cache-clear-on-logout",
+            "role": "switch",
+            "label": "Clear cache when signing out",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-cache-health-run",
+            "role": null,
+            "label": "Test",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-staging-change",
+            "role": null,
+            "label": "تغيير…",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-storage-diagnostics",
+            "role": null,
+            "label": "نسخ",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "select",
+            "id": "settings-memory-limit-mode",
+            "role": null,
+            "label": "ملف تعريف الذاكرة",
+            "disabled": false,
+            "unlabeled": false
+          },
+          {
+            "tag": "button",
+            "id": "settings-memory-limit-save",
+            "role": null,
+            "label": "حفظ حد الذاكرة",
+            "disabled": false,
+            "unlabeled": false
+          }
+        ],
+        "bodyText": "موقع ذاكرة التخزين المؤقت /home/test/.cache/TDrive (افتراضي) تغيير… افتح مجلد افتح مجلد Cache usage 50 MB used · 100 GB free on this disk انتعش Thumbnails 50 MB of 1.0 GB مسحUpdate downloads 0 B · Removes downloaded updates older than an hour. مسحTemporary files 0 B · Removes files older than a day, so running transfers keep theirs. مسح Thumbnail cache size Default (1.0 GB)256 MB512 MB1.0 GB2.0 GB5.0 GB10 GB Remove unused thumbnails NeverAfter 7 days unusedAfter 30 days unusedAfter 90 days unusedAfter 180 days unused Clear cache when signing out Full sign-out always clears it. This also clears it when you keep the session. Test cache folder Writes and reads a small test file to check the folder works. Test Large temporary files Kept in the cache folder. Choose a bigger disk for large uploads. تغيير… Storage details Copies folder paths, free space and version for a bug report. نسخ حد الذاكرة اختر مقدار الذاكرة التي يمكن لـ TDrive استخدامها للمهام التي يديرها. يحد هذا الإعداد من الذاكرة التشغيلية الخاصة بـ TDrive. قد يستخدم WebView وmpv وبرامج فك الترميز الأصلية ذاكرة إضافية خارج هذا الحد. يُطبَّق هذا الإعداد الآن. ستستخدمه خدمة الخلفية بعد إعادة التشغيل. ملف تعريف الذاكرة تلقائيمنخفضمتوازنمرتفعمخصص الحد الفعلي: 819 MiB · الحد الأقصى: 1228 MiB · ذاكرة RAM الفعلية: 8192 MiB حفظ حد الذاكرة"
+      },
+      "errors": []
+    }
+  ],
+  "actions": [
+    {
+      "section": "account",
+      "index": 0,
+      "tag": "button",
+      "id": "",
+      "type": "button",
+      "role": null,
+      "label": "Log out…",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": false,
+      "dialogs": [
+        "Log out of TDrive?"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/account-0.png",
+      "errors": []
+    },
+    {
+      "section": "account",
+      "index": 1,
+      "tag": "button",
+      "id": "",
+      "type": "button",
+      "role": null,
+      "label": "Privacy details",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/account-1.png",
+      "errors": []
+    },
+    {
+      "section": "imports",
+      "index": 0,
+      "tag": "select",
+      "id": "dropped-paste-mode",
+      "type": "select-one",
+      "role": null,
+      "label": "Dropped, pasted and typed links",
+      "disabled": false,
+      "options": [
+        {
+          "value": "immediate",
+          "text": "Import immediately",
+          "disabled": false
+        },
+        {
+          "value": "review",
+          "text": "Review before importing",
+          "disabled": false
+        }
+      ],
+      "value": "immediate",
+      "results": [
+        {
+          "option": "review",
+          "valueAfter": "review",
+          "calls": [],
+          "shot": "settings-audit/actions/imports-0-review.png"
+        }
+      ],
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}",
+        "tdrive.dropped-paste-mode.v1": "review"
+      },
+      "errors": []
+    },
+    {
+      "section": "imports",
+      "index": 1,
+      "tag": "button",
+      "id": "",
+      "type": "button",
+      "role": "switch",
+      "label": "Choose where imports are saved Import from URL, Internet Archive and reviewed dr",
+      "disabled": false,
+      "value": "",
+      "checkedAfter": "true",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}",
+        "tdrive.import-choose-destination.v1": "ask",
+        "tdrive.dropped-paste-mode.v1": "review"
+      },
+      "shot": "settings-audit/actions/imports-1.png",
+      "errors": []
+    },
+    {
+      "section": "imports",
+      "index": 2,
+      "tag": "button",
+      "id": "",
+      "type": "button",
+      "role": "switch",
+      "label": "Start at the last folder used The Save to picker opens at the folder your last i",
+      "disabled": false,
+      "value": "",
+      "checkedAfter": "true",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}",
+        "tdrive.import-start-at-last.v1": "last",
+        "tdrive.import-choose-destination.v1": "ask",
+        "tdrive.dropped-paste-mode.v1": "review"
+      },
+      "shot": "settings-audit/actions/imports-2.png",
+      "errors": []
+    },
+    {
+      "section": "imports",
+      "index": 3,
+      "tag": "button",
+      "id": "",
+      "type": "button",
+      "role": "switch",
+      "label": "Unpack downloaded archives A .zip, .tar, .tar.gz or .tgz file imported from a li",
+      "disabled": false,
+      "value": "",
+      "checkedAfter": "true",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.import-unpack-archives.v1": "on",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}",
+        "tdrive.import-start-at-last.v1": "last",
+        "tdrive.import-choose-destination.v1": "ask",
+        "tdrive.dropped-paste-mode.v1": "review"
+      },
+      "shot": "settings-audit/actions/imports-3.png",
+      "errors": []
+    },
+    {
+      "section": "imports",
+      "index": 4,
+      "tag": "button",
+      "id": "",
+      "type": "button",
+      "role": "switch",
+      "label": "Embed subtitles and cover art Videos and audio imported with yt-dlp keep their s",
+      "disabled": false,
+      "value": "",
+      "checkedAfter": "true",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.import-unpack-archives.v1": "on",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}",
+        "tdrive.import-start-at-last.v1": "last",
+        "tdrive.import-media-extras.v1": "on",
+        "tdrive.import-choose-destination.v1": "ask",
+        "tdrive.dropped-paste-mode.v1": "review"
+      },
+      "shot": "settings-audit/actions/imports-4.png",
+      "errors": []
+    },
+    {
+      "section": "imports",
+      "index": 5,
+      "tag": "button",
+      "id": "",
+      "type": "button",
+      "role": "switch",
+      "label": "Remember where imports came from Adds Copy source link to files imported from a ",
+      "disabled": false,
+      "value": "",
+      "checkedAfter": "true",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.import-unpack-archives.v1": "on",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}",
+        "tdrive.import-start-at-last.v1": "last",
+        "tdrive.import-media-extras.v1": "on",
+        "tdrive.import-remember-sources.v1": "on",
+        "tdrive.import-choose-destination.v1": "ask",
+        "tdrive.dropped-paste-mode.v1": "review"
+      },
+      "shot": "settings-audit/actions/imports-5.png",
+      "errors": []
+    },
+    {
+      "section": "imports",
+      "index": 6,
+      "tag": "button",
+      "id": "",
+      "type": "button",
+      "role": "switch",
+      "label": "Keep unfinished imports Links still queued when TDrive closes are offered again ",
+      "disabled": false,
+      "value": "",
+      "checkedAfter": "true",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.import-start-at-last.v1": "last",
+        "tdrive.import-media-extras.v1": "on",
+        "tdrive.import-remember-sources.v1": "on",
+        "tdrive.import-choose-destination.v1": "ask",
+        "tdrive.dropped-paste-mode.v1": "review",
+        "tdrive.import-unpack-archives.v1": "on",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}",
+        "tdrive.import-persist-queue.v1": "on"
+      },
+      "shot": "settings-audit/actions/imports-6.png",
+      "errors": []
+    },
+    {
+      "section": "imports",
+      "index": 7,
+      "tag": "select",
+      "id": "import-speed-limit",
+      "type": "select-one",
+      "role": null,
+      "label": "Import download speed",
+      "disabled": false,
+      "options": [
+        {
+          "value": "0",
+          "text": "No limit",
+          "disabled": false
+        },
+        {
+          "value": "262144",
+          "text": "256 KB/s",
+          "disabled": false
+        },
+        {
+          "value": "524288",
+          "text": "512 KB/s",
+          "disabled": false
+        },
+        {
+          "value": "1048576",
+          "text": "1 MB/s",
+          "disabled": false
+        },
+        {
+          "value": "2097152",
+          "text": "2 MB/s",
+          "disabled": false
+        },
+        {
+          "value": "5242880",
+          "text": "5 MB/s",
+          "disabled": false
+        },
+        {
+          "value": "10485760",
+          "text": "10 MB/s",
+          "disabled": false
+        },
+        {
+          "value": "26214400",
+          "text": "25 MB/s",
+          "disabled": false
+        },
+        {
+          "value": "52428800",
+          "text": "50 MB/s",
+          "disabled": false
+        }
+      ],
+      "value": "0",
+      "results": [
+        {
+          "option": "262144",
+          "valueAfter": "262144",
+          "calls": [
+            "SetURLImportSpeedLimit([262144]) fulfilled"
+          ],
+          "shot": "settings-audit/actions/imports-7-262144.png"
+        },
+        {
+          "option": "524288",
+          "valueAfter": "524288",
+          "calls": [
+            "SetURLImportSpeedLimit([524288]) fulfilled"
+          ],
+          "shot": "settings-audit/actions/imports-7-524288.png"
+        },
+        {
+          "option": "1048576",
+          "valueAfter": "1048576",
+          "calls": [
+            "SetURLImportSpeedLimit([1048576]) fulfilled"
+          ],
+          "shot": "settings-audit/actions/imports-7-1048576.png"
+        },
+        {
+          "option": "2097152",
+          "valueAfter": "2097152",
+          "calls": [
+            "SetURLImportSpeedLimit([2097152]) fulfilled"
+          ],
+          "shot": "settings-audit/actions/imports-7-2097152.png"
+        }
+      ],
+      "storage": {
+        "tdrive.import-start-at-last.v1": "last",
+        "tdrive.import-media-extras.v1": "on",
+        "tdrive.import-remember-sources.v1": "on",
+        "tdrive.import-choose-destination.v1": "ask",
+        "tdrive.dropped-paste-mode.v1": "review",
+        "tdrive.import-speed-limit.v1": "2097152",
+        "tdrive.import-unpack-archives.v1": "on",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}",
+        "tdrive.import-persist-queue.v1": "on"
+      },
+      "errors": []
+    },
+    {
+      "section": "appearance",
+      "index": 0,
+      "tag": "button",
+      "id": "appearance-mode-light",
+      "type": "button",
+      "role": "radio",
+      "label": "Light",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.appearance.v1": "{\"mode\":\"light\",\"lightThemeId\":\"daybreak\",\"darkThemeId\":\"tokyo-night\"}",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/appearance-0.png",
+      "errors": []
+    },
+    {
+      "section": "appearance",
+      "index": 1,
+      "tag": "button",
+      "id": "appearance-mode-dark",
+      "type": "button",
+      "role": "radio",
+      "label": "Dark",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.appearance.v1": "{\"mode\":\"dark\",\"lightThemeId\":\"daybreak\",\"darkThemeId\":\"tokyo-night\"}",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/appearance-1.png",
+      "errors": []
+    },
+    {
+      "section": "appearance",
+      "index": 2,
+      "tag": "button",
+      "id": "appearance-theme-daybreak",
+      "type": "button",
+      "role": "radio",
+      "label": "Daybreak",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.appearance.v1": "{\"mode\":\"dark\",\"lightThemeId\":\"daybreak\",\"darkThemeId\":\"tokyo-night\"}",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/appearance-2.png",
+      "errors": []
+    },
+    {
+      "section": "appearance",
+      "index": 3,
+      "tag": "button",
+      "id": "appearance-theme-porcelain",
+      "type": "button",
+      "role": "radio",
+      "label": "Porcelain",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.appearance.v1": "{\"mode\":\"dark\",\"lightThemeId\":\"porcelain\",\"darkThemeId\":\"tokyo-night\"}",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/appearance-3.png",
+      "errors": []
+    },
+    {
+      "section": "appearance",
+      "index": 4,
+      "tag": "button",
+      "id": "appearance-theme-catppuccin-latte",
+      "type": "button",
+      "role": "radio",
+      "label": "Catppuccin Latte",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.appearance.v1": "{\"mode\":\"dark\",\"lightThemeId\":\"catppuccin-latte\",\"darkThemeId\":\"tokyo-night\"}",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/appearance-4.png",
+      "errors": []
+    },
+    {
+      "section": "appearance",
+      "index": 5,
+      "tag": "button",
+      "id": "appearance-theme-solarized-light",
+      "type": "button",
+      "role": "radio",
+      "label": "Solarized Light",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.appearance.v1": "{\"mode\":\"dark\",\"lightThemeId\":\"solarized-light\",\"darkThemeId\":\"tokyo-night\"}",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/appearance-5.png",
+      "errors": []
+    },
+    {
+      "section": "appearance",
+      "index": 6,
+      "tag": "button",
+      "id": "appearance-theme-gruvbox-light",
+      "type": "button",
+      "role": "radio",
+      "label": "Gruvbox Light",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.appearance.v1": "{\"mode\":\"dark\",\"lightThemeId\":\"gruvbox-light\",\"darkThemeId\":\"tokyo-night\"}",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/appearance-6.png",
+      "errors": []
+    },
+    {
+      "section": "appearance",
+      "index": 7,
+      "tag": "button",
+      "id": "appearance-theme-rose-pine-dawn",
+      "type": "button",
+      "role": "radio",
+      "label": "Rosé Pine Dawn",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.appearance.v1": "{\"mode\":\"dark\",\"lightThemeId\":\"rose-pine-dawn\",\"darkThemeId\":\"tokyo-night\"}",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/appearance-7.png",
+      "errors": []
+    },
+    {
+      "section": "appearance",
+      "index": 8,
+      "tag": "button",
+      "id": "appearance-theme-everforest-light",
+      "type": "button",
+      "role": "radio",
+      "label": "Everforest Light",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.appearance.v1": "{\"mode\":\"dark\",\"lightThemeId\":\"everforest-light\",\"darkThemeId\":\"tokyo-night\"}",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/appearance-8.png",
+      "errors": []
+    },
+    {
+      "section": "appearance",
+      "index": 9,
+      "tag": "button",
+      "id": "appearance-theme-chalk",
+      "type": "button",
+      "role": "radio",
+      "label": "Chalk",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.appearance.v1": "{\"mode\":\"dark\",\"lightThemeId\":\"chalk\",\"darkThemeId\":\"tokyo-night\"}",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/appearance-9.png",
+      "errors": []
+    },
+    {
+      "section": "appearance",
+      "index": 10,
+      "tag": "button",
+      "id": "appearance-theme-quiet-relay",
+      "type": "button",
+      "role": "radio",
+      "label": "Quiet Relay",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.appearance.v1": "{\"mode\":\"dark\",\"lightThemeId\":\"chalk\",\"darkThemeId\":\"quiet-relay\"}",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/appearance-10.png",
+      "errors": []
+    },
+    {
+      "section": "appearance",
+      "index": 11,
+      "tag": "button",
+      "id": "appearance-theme-tokyo-night",
+      "type": "button",
+      "role": "radio",
+      "label": "Tokyo Night",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.appearance.v1": "{\"mode\":\"dark\",\"lightThemeId\":\"chalk\",\"darkThemeId\":\"tokyo-night\"}",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/appearance-11.png",
+      "errors": []
+    },
+    {
+      "section": "appearance",
+      "index": 12,
+      "tag": "button",
+      "id": "appearance-theme-catppuccin-mocha",
+      "type": "button",
+      "role": "radio",
+      "label": "Catppuccin Mocha",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.appearance.v1": "{\"mode\":\"dark\",\"lightThemeId\":\"chalk\",\"darkThemeId\":\"catppuccin-mocha\"}",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/appearance-12.png",
+      "errors": []
+    },
+    {
+      "section": "appearance",
+      "index": 13,
+      "tag": "button",
+      "id": "appearance-theme-dracula",
+      "type": "button",
+      "role": "radio",
+      "label": "Dracula",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.appearance.v1": "{\"mode\":\"dark\",\"lightThemeId\":\"chalk\",\"darkThemeId\":\"dracula\"}",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/appearance-13.png",
+      "errors": []
+    },
+    {
+      "section": "appearance",
+      "index": 14,
+      "tag": "button",
+      "id": "appearance-theme-solarized-dark",
+      "type": "button",
+      "role": "radio",
+      "label": "Solarized Dark",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.appearance.v1": "{\"mode\":\"dark\",\"lightThemeId\":\"chalk\",\"darkThemeId\":\"solarized-dark\"}",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/appearance-14.png",
+      "errors": []
+    },
+    {
+      "section": "appearance",
+      "index": 15,
+      "tag": "button",
+      "id": "appearance-theme-gruvbox-dark",
+      "type": "button",
+      "role": "radio",
+      "label": "Gruvbox Dark",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.appearance.v1": "{\"mode\":\"dark\",\"lightThemeId\":\"chalk\",\"darkThemeId\":\"gruvbox-dark\"}",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/appearance-15.png",
+      "errors": []
+    },
+    {
+      "section": "appearance",
+      "index": 16,
+      "tag": "button",
+      "id": "appearance-theme-nord",
+      "type": "button",
+      "role": "radio",
+      "label": "Nord",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.appearance.v1": "{\"mode\":\"dark\",\"lightThemeId\":\"chalk\",\"darkThemeId\":\"nord\"}",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/appearance-16.png",
+      "errors": []
+    },
+    {
+      "section": "appearance",
+      "index": 17,
+      "tag": "button",
+      "id": "appearance-theme-everforest-dark",
+      "type": "button",
+      "role": "radio",
+      "label": "Everforest Dark",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.appearance.v1": "{\"mode\":\"dark\",\"lightThemeId\":\"chalk\",\"darkThemeId\":\"everforest-dark\"}",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/appearance-17.png",
+      "errors": []
+    },
+    {
+      "section": "appearance",
+      "index": 18,
+      "tag": "button",
+      "id": "appearance-theme-ayu-dark",
+      "type": "button",
+      "role": "radio",
+      "label": "Ayu Dark",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.appearance.v1": "{\"mode\":\"dark\",\"lightThemeId\":\"chalk\",\"darkThemeId\":\"ayu-dark\"}",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/appearance-18.png",
+      "errors": []
+    },
+    {
+      "section": "appearance",
+      "index": 19,
+      "tag": "button",
+      "id": "appearance-theme-rose-pine",
+      "type": "button",
+      "role": "radio",
+      "label": "Rosé Pine",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.appearance.v1": "{\"mode\":\"dark\",\"lightThemeId\":\"chalk\",\"darkThemeId\":\"rose-pine\"}",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/appearance-19.png",
+      "errors": []
+    },
+    {
+      "section": "appearance",
+      "index": 20,
+      "tag": "button",
+      "id": "appearance-theme-graphite",
+      "type": "button",
+      "role": "radio",
+      "label": "Graphite",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.appearance.v1": "{\"mode\":\"dark\",\"lightThemeId\":\"chalk\",\"darkThemeId\":\"graphite\"}",
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/appearance-20.png",
+      "errors": []
+    },
+    {
+      "section": "language",
+      "index": 0,
+      "tag": "select",
+      "id": "settings-language",
+      "type": "select-one",
+      "role": null,
+      "label": "Language",
+      "disabled": false,
+      "options": [
+        {
+          "value": "system",
+          "text": "System default",
+          "disabled": false
+        },
+        {
+          "value": "en",
+          "text": "English",
+          "disabled": false
+        },
+        {
+          "value": "zh-CN",
+          "text": "简体中文 (beta)",
+          "disabled": false
+        },
+        {
+          "value": "zh-TW",
+          "text": "繁體中文 (beta)",
+          "disabled": false
+        },
+        {
+          "value": "de",
+          "text": "Deutsch (beta)",
+          "disabled": false
+        },
+        {
+          "value": "es",
+          "text": "Español (beta)",
+          "disabled": false
+        },
+        {
+          "value": "fr",
+          "text": "Français (beta)",
+          "disabled": false
+        },
+        {
+          "value": "it",
+          "text": "Italiano (beta)",
+          "disabled": false
+        },
+        {
+          "value": "nl",
+          "text": "Nederlands (beta)",
+          "disabled": false
+        },
+        {
+          "value": "pt-BR",
+          "text": "Português (Brasil) (beta)",
+          "disabled": false
+        },
+        {
+          "value": "pt-PT",
+          "text": "Português (Portugal) (beta)",
+          "disabled": false
+        },
+        {
+          "value": "ru",
+          "text": "Русский (beta)",
+          "disabled": false
+        },
+        {
+          "value": "uk",
+          "text": "Українська (beta)",
+          "disabled": false
+        },
+        {
+          "value": "pl",
+          "text": "Polski (beta)",
+          "disabled": false
+        },
+        {
+          "value": "tr",
+          "text": "Türkçe (beta)",
+          "disabled": false
+        },
+        {
+          "value": "ar",
+          "text": "العربية (beta)",
+          "disabled": false
+        },
+        {
+          "value": "fa",
+          "text": "فارسی (beta)",
+          "disabled": false
+        },
+        {
+          "value": "he",
+          "text": "עברית (beta)",
+          "disabled": false
+        },
+        {
+          "value": "hi",
+          "text": "हिन्दी",
+          "disabled": false
+        },
+        {
+          "value": "bn",
+          "text": "বাংলা (beta)",
+          "disabled": false
+        },
+        {
+          "value": "ur",
+          "text": "اردو (beta)",
+          "disabled": false
+        },
+        {
+          "value": "id",
+          "text": "Bahasa Indonesia (beta)",
+          "disabled": false
+        },
+        {
+          "value": "vi",
+          "text": "Tiếng Việt (beta)",
+          "disabled": false
+        },
+        {
+          "value": "th",
+          "text": "ภาษาไทย (beta)",
+          "disabled": false
+        },
+        {
+          "value": "ja",
+          "text": "日本語 (beta)",
+          "disabled": false
+        },
+        {
+          "value": "ko",
+          "text": "한국어 (beta)",
+          "disabled": false
+        }
+      ],
+      "value": "system",
+      "results": [
+        {
+          "option": "de",
+          "valueAfter": "de",
+          "calls": [],
+          "shot": "settings-audit/actions/language-0-de.png"
+        },
+        {
+          "option": "ar",
+          "valueAfter": "ar",
+          "calls": [],
+          "shot": "settings-audit/actions/language-0-ar.png"
+        },
+        {
+          "option": "ja",
+          "valueAfter": "ja",
+          "calls": [],
+          "shot": "settings-audit/actions/language-0-ja.png"
+        }
+      ],
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}",
+        "tdrive.locale.v1": "ja"
+      },
+      "errors": []
+    },
+    {
+      "section": "backup",
+      "index": 0,
+      "tag": "button",
+      "id": "",
+      "type": "button",
+      "role": "switch",
+      "label": "Back up photos & videos Photo backup",
+      "disabled": false,
+      "value": "",
+      "checkedAfter": "true",
+      "calls": [
+        "SavePhotoBackupSettings([{\"enabled\":false,\"photos\":true,\"videos\":true,\"wifi_only\":false,\"encrypt\":true}]) fulfilled"
+      ],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Ready 3 backed up Back up now",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/backup-0.png",
+      "errors": []
+    },
+    {
+      "section": "backup",
+      "index": 1,
+      "tag": "button",
+      "id": "",
+      "type": "button",
+      "role": null,
+      "label": "Back up now",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Ready 3 backed up Back up now",
+        "Could not start photo backup. Try again.",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/backup-1.png",
+      "errors": [
+        "console: wails-mock: no plan for RunPhotoBackup"
+      ]
+    },
+    {
+      "section": "backup",
+      "index": 2,
+      "tag": "button",
+      "id": "",
+      "type": "button",
+      "role": null,
+      "label": "Add folder",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Ready 3 backed up Back up now",
+        "wails-mock: no plan for AddPhotoBackupFolder",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/backup-2.png",
+      "errors": [
+        "console: wails-mock: no plan for AddPhotoBackupFolder"
+      ]
+    },
+    {
+      "section": "backup",
+      "index": 3,
+      "tag": "button",
+      "id": "",
+      "type": "button",
+      "role": null,
+      "label": "Remove Pictures",
+      "disabled": false,
+      "value": "",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Ready 3 backed up Back up now",
+        "Could not remove that source. Try again.",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/backup-3.png",
+      "errors": [
+        "console: wails-mock: no plan for RemovePhotoBackupSource"
+      ]
+    },
+    {
+      "section": "backup",
+      "index": 4,
+      "tag": "button",
+      "id": "",
+      "type": "button",
+      "role": "switch",
+      "label": "Photos",
+      "disabled": false,
+      "value": "",
+      "checkedAfter": "true",
+      "calls": [
+        "SavePhotoBackupSettings([{\"enabled\":true,\"photos\":false,\"videos\":true,\"wifi_only\":false,\"encrypt\":true}]) fulfilled"
+      ],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Ready 3 backed up Back up now",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/backup-4.png",
+      "errors": []
+    },
+    {
+      "section": "backup",
+      "index": 5,
+      "tag": "button",
+      "id": "",
+      "type": "button",
+      "role": "switch",
+      "label": "Videos",
+      "disabled": false,
+      "value": "",
+      "checkedAfter": "true",
+      "calls": [
+        "SavePhotoBackupSettings([{\"enabled\":true,\"photos\":true,\"videos\":false,\"wifi_only\":false,\"encrypt\":true}]) fulfilled"
+      ],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Ready 3 backed up Back up now",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/backup-5.png",
+      "errors": []
+    },
+    {
+      "section": "encryption",
+      "index": 0,
+      "tag": "button",
+      "id": "",
+      "type": "button",
+      "role": "switch",
+      "label": "Encrypt uploads New uploads to My Drive are encrypted with your password. Names ",
+      "disabled": false,
+      "value": "",
+      "checkedAfter": "true",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}",
+        "tdrive.uploads.encrypt.v1": "true"
+      },
+      "shot": "settings-audit/actions/encryption-0.png",
+      "errors": []
+    },
+    {
+      "section": "encryption",
+      "index": 1,
+      "tag": "button",
+      "id": "",
+      "type": "button",
+      "role": null,
+      "label": "Manage…",
+      "disabled": false,
+      "value": "",
+      "calls": [
+        "BiometricStatus([]) fulfilled"
+      ],
+      "settingsOpen": false,
+      "dialogs": [
+        "Encryption settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}",
+        "tdrive.uploads.encrypt.v1": "true"
+      },
+      "shot": "settings-audit/actions/encryption-1.png",
+      "errors": []
+    },
+    {
+      "section": "mount",
+      "index": 0,
+      "tag": "select",
+      "id": "mount-drive-letter",
+      "type": "select-one",
+      "role": null,
+      "label": "Drive letter",
+      "disabled": false,
+      "options": [
+        {
+          "value": "D:",
+          "text": "D:",
+          "disabled": false
+        },
+        {
+          "value": "E:",
+          "text": "E:",
+          "disabled": false
+        },
+        {
+          "value": "F:",
+          "text": "F:",
+          "disabled": false
+        },
+        {
+          "value": "G:",
+          "text": "G:",
+          "disabled": false
+        },
+        {
+          "value": "H:",
+          "text": "H:",
+          "disabled": false
+        },
+        {
+          "value": "I:",
+          "text": "I:",
+          "disabled": false
+        },
+        {
+          "value": "J:",
+          "text": "J:",
+          "disabled": false
+        },
+        {
+          "value": "K:",
+          "text": "K:",
+          "disabled": false
+        },
+        {
+          "value": "L:",
+          "text": "L:",
+          "disabled": false
+        },
+        {
+          "value": "M:",
+          "text": "M:",
+          "disabled": false
+        },
+        {
+          "value": "N:",
+          "text": "N:",
+          "disabled": false
+        },
+        {
+          "value": "O:",
+          "text": "O:",
+          "disabled": false
+        },
+        {
+          "value": "P:",
+          "text": "P:",
+          "disabled": false
+        },
+        {
+          "value": "Q:",
+          "text": "Q:",
+          "disabled": false
+        },
+        {
+          "value": "R:",
+          "text": "R:",
+          "disabled": false
+        },
+        {
+          "value": "S:",
+          "text": "S:",
+          "disabled": false
+        },
+        {
+          "value": "T:",
+          "text": "T:",
+          "disabled": false
+        },
+        {
+          "value": "U:",
+          "text": "U:",
+          "disabled": false
+        },
+        {
+          "value": "V:",
+          "text": "V:",
+          "disabled": false
+        },
+        {
+          "value": "W:",
+          "text": "W:",
+          "disabled": false
+        },
+        {
+          "value": "X:",
+          "text": "X:",
+          "disabled": false
+        },
+        {
+          "value": "Y:",
+          "text": "Y:",
+          "disabled": false
+        },
+        {
+          "value": "Z:",
+          "text": "Z:",
+          "disabled": false
+        }
+      ],
+      "value": "T:",
+      "results": [
+        {
+          "option": "D:",
+          "valueAfter": "E:",
+          "calls": [
+            "SetMountDriveLetter([\"D:\"]) fulfilled"
+          ],
+          "shot": "settings-audit/actions/mount-0-D:.png"
+        },
+        {
+          "option": "E:",
+          "valueAfter": "E:",
+          "calls": [
+            "SetMountDriveLetter([\"E:\"]) fulfilled"
+          ],
+          "shot": "settings-audit/actions/mount-0-E:.png"
+        },
+        {
+          "option": "F:",
+          "valueAfter": "E:",
+          "calls": [
+            "SetMountDriveLetter([\"F:\"]) fulfilled"
+          ],
+          "shot": "settings-audit/actions/mount-0-F:.png"
+        },
+        {
+          "option": "G:",
+          "valueAfter": "E:",
+          "calls": [
+            "SetMountDriveLetter([\"G:\"]) fulfilled"
+          ],
+          "shot": "settings-audit/actions/mount-0-G:.png"
+        }
+      ],
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "errors": []
+    },
+    {
+      "section": "updates",
+      "index": 0,
+      "tag": "button",
+      "id": "",
+      "type": "button",
+      "role": "switch",
+      "label": "",
+      "disabled": false,
+      "value": "",
+      "checkedAfter": "false",
+      "calls": [],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "TDrive is up to date.",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":false,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/updates-0.png",
+      "errors": []
+    },
+    {
+      "section": "updates",
+      "index": 1,
+      "tag": "button",
+      "id": "",
+      "type": "button",
+      "role": null,
+      "label": "Check Now",
+      "disabled": false,
+      "value": "",
+      "calls": [
+        "CheckForUpdate([]) fulfilled"
+      ],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "TDrive is up to date.",
+        "TDrive is up to date",
+        "TDrive is up to date",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":false,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/updates-1.png",
+      "errors": []
+    },
+    {
+      "section": "storage",
+      "index": 0,
+      "tag": "button",
+      "id": "settings-cache-location-change",
+      "type": "button",
+      "role": null,
+      "label": "Change…",
+      "disabled": false,
+      "value": "",
+      "calls": [
+        "SelectCacheLocation([]) fulfilled"
+      ],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Restart TDrive to use the new location. Copy thumbnails Restart now",
+        "Writes and reads a small test file to check the folder works.",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/storage-0.png",
+      "errors": []
+    },
+    {
+      "section": "storage",
+      "index": 1,
+      "tag": "button",
+      "id": "settings-cache-location-open",
+      "type": "button",
+      "role": null,
+      "label": "Open folder",
+      "disabled": false,
+      "value": "",
+      "calls": [
+        "OpenCacheLocation([]) fulfilled"
+      ],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Writes and reads a small test file to check the folder works.",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/storage-1.png",
+      "errors": []
+    },
+    {
+      "section": "storage",
+      "index": 2,
+      "tag": "button",
+      "id": "settings-cache-usage-refresh",
+      "type": "button",
+      "role": null,
+      "label": "Refresh",
+      "disabled": false,
+      "value": "",
+      "calls": [
+        "GetCacheUsage([]) fulfilled"
+      ],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Writes and reads a small test file to check the folder works.",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": false,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/storage-2.png",
+      "errors": []
+    },
+    {
+      "section": "storage",
+      "index": 3,
+      "tag": "button",
+      "id": "",
+      "type": "button",
+      "role": null,
+      "label": "Clear",
+      "disabled": false,
+      "value": "",
+      "calls": [
+        "ClearCache([\"thumbnails\"]) fulfilled",
+        "GetCacheUsage([]) fulfilled"
+      ],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Writes and reads a small test file to check the folder works.",
+        "Cleared 50 MB from thumbnails.",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/storage-3.png",
+      "errors": []
+    },
+    {
+      "section": "storage",
+      "index": 4,
+      "tag": "button",
+      "id": "",
+      "type": "button",
+      "role": null,
+      "label": "Clear",
+      "disabled": true,
+      "value": "",
+      "skipped": "disabled",
+      "errors": []
+    },
+    {
+      "section": "storage",
+      "index": 5,
+      "tag": "button",
+      "id": "",
+      "type": "button",
+      "role": null,
+      "label": "Clear",
+      "disabled": true,
+      "value": "",
+      "skipped": "disabled",
+      "errors": []
+    },
+    {
+      "section": "storage",
+      "index": 6,
+      "tag": "select",
+      "id": "settings-thumbnail-limit",
+      "type": "select-one",
+      "role": null,
+      "label": "Thumbnail cache size",
+      "disabled": false,
+      "options": [
+        {
+          "value": "0",
+          "text": "Default (1.0 GB)",
+          "disabled": false
+        },
+        {
+          "value": "268435456",
+          "text": "256 MB",
+          "disabled": false
+        },
+        {
+          "value": "536870912",
+          "text": "512 MB",
+          "disabled": false
+        },
+        {
+          "value": "1073741824",
+          "text": "1.0 GB",
+          "disabled": false
+        },
+        {
+          "value": "2147483648",
+          "text": "2.0 GB",
+          "disabled": false
+        },
+        {
+          "value": "5368709120",
+          "text": "5.0 GB",
+          "disabled": false
+        },
+        {
+          "value": "10737418240",
+          "text": "10 GB",
+          "disabled": false
+        }
+      ],
+      "value": "0",
+      "results": [
+        {
+          "option": "268435456",
+          "valueAfter": "268435456",
+          "calls": [
+            "SetCacheMaintenance([{\"thumbnail_limit_bytes\":268435456,\"default_thumbnail_limit_bytes\":1073741824,\"max_age_days\":0,\"clear_on_logout\":false}]) fulfilled",
+            "GetCacheUsage([]) fulfilled"
+          ],
+          "shot": "settings-audit/actions/storage-6-268435456.png"
+        },
+        {
+          "option": "536870912",
+          "valueAfter": "536870912",
+          "calls": [
+            "SetCacheMaintenance([{\"thumbnail_limit_bytes\":536870912,\"default_thumbnail_limit_bytes\":1073741824,\"max_age_days\":0,\"clear_on_logout\":false}]) fulfilled",
+            "GetCacheUsage([]) fulfilled"
+          ],
+          "shot": "settings-audit/actions/storage-6-536870912.png"
+        },
+        {
+          "option": "1073741824",
+          "valueAfter": "1073741824",
+          "calls": [
+            "SetCacheMaintenance([{\"thumbnail_limit_bytes\":1073741824,\"default_thumbnail_limit_bytes\":1073741824,\"max_age_days\":0,\"clear_on_logout\":false}]) fulfilled",
+            "GetCacheUsage([]) fulfilled"
+          ],
+          "shot": "settings-audit/actions/storage-6-1073741824.png"
+        },
+        {
+          "option": "2147483648",
+          "valueAfter": "2147483648",
+          "calls": [
+            "SetCacheMaintenance([{\"thumbnail_limit_bytes\":2147483648,\"default_thumbnail_limit_bytes\":1073741824,\"max_age_days\":0,\"clear_on_logout\":false}]) fulfilled",
+            "GetCacheUsage([]) fulfilled"
+          ],
+          "shot": "settings-audit/actions/storage-6-2147483648.png"
+        }
+      ],
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "errors": []
+    },
+    {
+      "section": "storage",
+      "index": 7,
+      "tag": "select",
+      "id": "settings-thumbnail-age",
+      "type": "select-one",
+      "role": null,
+      "label": "Remove unused thumbnails",
+      "disabled": false,
+      "options": [
+        {
+          "value": "0",
+          "text": "Never",
+          "disabled": false
+        },
+        {
+          "value": "7",
+          "text": "After 7 days unused",
+          "disabled": false
+        },
+        {
+          "value": "30",
+          "text": "After 30 days unused",
+          "disabled": false
+        },
+        {
+          "value": "90",
+          "text": "After 90 days unused",
+          "disabled": false
+        },
+        {
+          "value": "180",
+          "text": "After 180 days unused",
+          "disabled": false
+        }
+      ],
+      "value": "0",
+      "results": [
+        {
+          "option": "7",
+          "valueAfter": "7",
+          "calls": [
+            "SetCacheMaintenance([{\"thumbnail_limit_bytes\":0,\"default_thumbnail_limit_bytes\":1073741824,\"max_age_days\":7,\"clear_on_logout\":false}]) fulfilled",
+            "GetCacheUsage([]) fulfilled"
+          ],
+          "shot": "settings-audit/actions/storage-7-7.png"
+        },
+        {
+          "option": "30",
+          "valueAfter": "30",
+          "calls": [
+            "SetCacheMaintenance([{\"thumbnail_limit_bytes\":0,\"default_thumbnail_limit_bytes\":1073741824,\"max_age_days\":30,\"clear_on_logout\":false}]) fulfilled",
+            "GetCacheUsage([]) fulfilled"
+          ],
+          "shot": "settings-audit/actions/storage-7-30.png"
+        },
+        {
+          "option": "90",
+          "valueAfter": "90",
+          "calls": [
+            "SetCacheMaintenance([{\"thumbnail_limit_bytes\":0,\"default_thumbnail_limit_bytes\":1073741824,\"max_age_days\":90,\"clear_on_logout\":false}]) fulfilled",
+            "GetCacheUsage([]) fulfilled"
+          ],
+          "shot": "settings-audit/actions/storage-7-90.png"
+        },
+        {
+          "option": "180",
+          "valueAfter": "180",
+          "calls": [
+            "SetCacheMaintenance([{\"thumbnail_limit_bytes\":0,\"default_thumbnail_limit_bytes\":1073741824,\"max_age_days\":180,\"clear_on_logout\":false}]) fulfilled",
+            "GetCacheUsage([]) fulfilled"
+          ],
+          "shot": "settings-audit/actions/storage-7-180.png"
+        }
+      ],
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "errors": []
+    },
+    {
+      "section": "storage",
+      "index": 8,
+      "tag": "input",
+      "id": "settings-cache-clear-on-logout",
+      "type": "checkbox",
+      "role": "switch",
+      "label": "Clear cache when signing out",
+      "disabled": false,
+      "value": "on",
+      "checkedAfter": true,
+      "calls": [
+        "SetCacheMaintenance([{\"thumbnail_limit_bytes\":0,\"default_thumbnail_limit_bytes\":1073741824,\"max_age_days\":0,\"clear_on_logout\":true}]) fulfilled",
+        "GetCacheUsage([]) fulfilled"
+      ],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Writes and reads a small test file to check the folder works.",
+        "Cache settings saved.",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/storage-8.png",
+      "errors": []
+    },
+    {
+      "section": "storage",
+      "index": 9,
+      "tag": "button",
+      "id": "settings-cache-health-run",
+      "type": "button",
+      "role": null,
+      "label": "Test",
+      "disabled": false,
+      "value": "",
+      "calls": [
+        "TestCacheLocation([]) fulfilled"
+      ],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Working. Write 500 MB/s, read 1200 MB/s. 100 GB free on this disk",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/storage-9.png",
+      "errors": []
+    },
+    {
+      "section": "storage",
+      "index": 10,
+      "tag": "button",
+      "id": "settings-staging-change",
+      "type": "button",
+      "role": null,
+      "label": "Change…",
+      "disabled": false,
+      "value": "",
+      "calls": [
+        "SelectStagingLocation([]) fulfilled"
+      ],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Writes and reads a small test file to check the folder works.",
+        "Restart TDrive to use the new temporary files folder. Restart now",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/storage-10.png",
+      "errors": []
+    },
+    {
+      "section": "storage",
+      "index": 11,
+      "tag": "button",
+      "id": "settings-storage-diagnostics",
+      "type": "button",
+      "role": null,
+      "label": "Copy",
+      "disabled": false,
+      "value": "",
+      "calls": [
+        "GetStorageDiagnostics([]) fulfilled"
+      ],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Writes and reads a small test file to check the folder works.",
+        "Storage details copied to the clipboard.",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/storage-11.png",
+      "errors": []
+    },
+    {
+      "section": "storage",
+      "index": 12,
+      "tag": "select",
+      "id": "settings-memory-limit-mode",
+      "type": "select-one",
+      "role": null,
+      "label": "Memory profile",
+      "disabled": false,
+      "options": [
+        {
+          "value": "auto",
+          "text": "Auto",
+          "disabled": false
+        },
+        {
+          "value": "low",
+          "text": "Low",
+          "disabled": false
+        },
+        {
+          "value": "balanced",
+          "text": "Balanced",
+          "disabled": false
+        },
+        {
+          "value": "high",
+          "text": "High",
+          "disabled": false
+        },
+        {
+          "value": "custom",
+          "text": "Custom",
+          "disabled": false
+        }
+      ],
+      "value": "auto",
+      "results": [
+        {
+          "option": "low",
+          "valueAfter": "low",
+          "calls": [],
+          "shot": "settings-audit/actions/storage-12-low.png"
+        },
+        {
+          "option": "balanced",
+          "valueAfter": "balanced",
+          "calls": [],
+          "shot": "settings-audit/actions/storage-12-balanced.png"
+        },
+        {
+          "option": "high",
+          "valueAfter": "high",
+          "calls": [],
+          "shot": "settings-audit/actions/storage-12-high.png"
+        },
+        {
+          "option": "custom",
+          "valueAfter": "custom",
+          "calls": [],
+          "shot": "settings-audit/actions/storage-12-custom.png"
+        }
+      ],
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "errors": []
+    },
+    {
+      "section": "storage",
+      "index": 13,
+      "tag": "button",
+      "id": "settings-memory-limit-save",
+      "type": "button",
+      "role": null,
+      "label": "Save memory limit",
+      "disabled": false,
+      "value": "",
+      "calls": [
+        "SetMemoryLimit([{\"mode\":\"auto\",\"custom_mib\":0}]) fulfilled"
+      ],
+      "settingsOpen": true,
+      "dialogs": [
+        "Settings"
+      ],
+      "toasts": [
+        "This folder is empty Upload files or create a folder to start organizing this drive. Upload filesNew folder",
+        "0 selected",
+        "Loading photos…",
+        "Writes and reads a small test file to check the folder works.",
+        "Memory limit saved and applied to this process.",
+        "Playing in a separate window Use the player window for playback controls. Closing this preview stops the video.",
+        "Opening video",
+        "Unable to play video Retry Close",
+        "This track uses image-based subtitles. Saved text styles won't change it."
+      ],
+      "bodyChanged": true,
+      "storage": {
+        "tdrive.updates.v1": "{\"autoDownload\":true,\"skippedVersion\":\"\"}"
+      },
+      "shot": "settings-audit/actions/storage-13.png",
+      "errors": []
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+[WebServer] [INEFFECTIVE_DYNAMIC_IMPORT] src/modules/transfers.ts is dynamically imported by src/main.ts, src/modules/auth.ts, src/modules/import-shortcut.ts but also statically imported by src/modules/context-menu.ts, src/modules/drop-overlay.ts, src/modules/file-list.ts, src/modules/modals/file-viewer.ts, src/modules/modals/preview.ts, ..., dynamic import will not move module into another chunk.
+[WebServer] 
+[WebServer] [plugin builtin:vite-reporter] 
+[WebServer] (!) Some chunks are larger than 500 kB after minification. Consider:
+[WebServer] - Using dynamic import() to code-split the application
+[WebServer] - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+[WebServer] - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[WebServer] [INEFFECTIVE_DYNAMIC_IMPORT] src/modules/channels.ts is dynamically imported by src/modules/transfers.ts but also statically imported by src/main.ts, src/modules/auth.ts, src/modules/modals/join-drive.ts, src/modules/modals/join-requests.ts, src/modules/modals/leave-drive.ts, ..., dynamic import will not move module into another chunk.
+[WebServer] 
+[WebServer] [INEFFECTIVE_DYNAMIC_IMPORT] src/api/cache-maintenance.ts is dynamically imported by src/ui/settings/SettingsWindow.svelte but also statically imported by src/ui/settings/CacheStoragePanel.svelte, dynamic import will not move module into another chunk.
+[WebServer] 
+[WebServer] [INEFFECTIVE_DYNAMIC_IMPORT] src/modules/import-clipboard.ts is dynamically imported by src/modules/import-shortcut.ts but also statically imported by src/ui/modals/UrlImportModal.svelte, dynamic import will not move module into another chunk.
+[WebServer] 
+[WebServer] [PLUGIN_TIMINGS] Your build spent significant time in plugins. Here is a breakdown:
+[WebServer]   - wails-typed-events (88%)
+[WebServer]   - vite-plugin-svelte:compile (6%)
+[WebServer] See https://rolldown.rs/reference/InputOptions.checks#plugintimings for more details.
+[WebServer] 
+
+Running 13 tests using 1 worker
+
+  ✓   1 [chromium] › e2e/settings-audit.spec.ts:139:9 › render every section: light-1280 (12.8s)
+  ✓   2 [chromium] › e2e/settings-audit.spec.ts:139:9 › render every section: dark-1280 (13.2s)
+  ✓   3 [chromium] › e2e/settings-audit.spec.ts:139:9 › render every section: light-760 (11.9s)
+  ✓   4 [chromium] › e2e/settings-audit.spec.ts:139:9 › render every section: ar-1280 (12.7s)
+  ✓   5 [chromium] › e2e/settings-audit.spec.ts:182:9 › click every control: account (6.8s)
+  ✓   6 [chromium] › e2e/settings-audit.spec.ts:182:9 › click every control: imports (23.5s)
+  ✓   7 [chromium] › e2e/settings-audit.spec.ts:182:9 › click every control: appearance (56.8s)
+  ✓   8 [chromium] › e2e/settings-audit.spec.ts:182:9 › click every control: language (5.2s)
+  ✓   9 [chromium] › e2e/settings-audit.spec.ts:182:9 › click every control: backup (17.3s)
+  ✓  10 [chromium] › e2e/settings-audit.spec.ts:182:9 › click every control: encryption (7.0s)
+  ✓  11 [chromium] › e2e/settings-audit.spec.ts:182:9 › click every control: mount (5.6s)
+  ✓  12 [chromium] › e2e/settings-audit.spec.ts:182:9 › click every control: updates (7.0s)
+  ✓  13 [chromium] › e2e/settings-audit.spec.ts:182:9 › click every control: storage (40.0s)
+
+  13 passed (3.8m)
