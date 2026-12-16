@@ -81,6 +81,8 @@ func (a *App) chooseDownloadDir(defaultName string) (string, error) {
 		PromptForSingleSelection()
 }
 
+var errShareOutsideDownloads = fmt.Errorf("%w: only files TDrive downloaded can be shared", fs.ErrPermission)
+
 // under reports whether path is a file somewhere below root. The root itself
 // does not count: a directory cannot be shared, and neither can its parent.
 func under(root, path string) bool {
@@ -94,20 +96,33 @@ func under(root, path string) bool {
 	return !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// ShareFile opens the platform share sheet for a file TDrive wrote itself.
-// Anything outside the folders it owns is refused so the webview cannot hand
-// arbitrary files to other apps. Desktop reports unsupported.
+// ShareFile opens the platform share sheet for a file TDrive downloaded.
+// Only files in the downloads folder qualify, so the session, credentials and
+// database elsewhere in the data directory are never handed to other apps.
+// Links are resolved before the check, so one placed in the downloads folder
+// cannot point outside it. Desktop reports unsupported.
 func (a *App) ShareFile(path string) OperationResult {
-	base, err := datadir.Dir()
+	dir, err := downloadsDir()
 	if err != nil {
 		return operationFailure(err)
 	}
 	clean := filepath.Clean(path)
-	if !under(base, clean) && !under(visibleStorageDir(), clean) {
-		return operationFailure(fmt.Errorf("%w: only files TDrive saved itself can be shared", fs.ErrPermission))
+	if !under(dir, clean) {
+		return operationFailure(errShareOutsideDownloads)
 	}
 	if _, err := os.Stat(clean); err != nil {
 		return operationFailure(err)
+	}
+	resolvedDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return operationFailure(err)
+	}
+	resolved, err := filepath.EvalSymlinks(clean)
+	if err != nil {
+		return operationFailure(err)
+	}
+	if !under(resolvedDir, resolved) {
+		return operationFailure(errShareOutsideDownloads)
 	}
 	if err := shareFileNative(clean); err != nil {
 		return operationFailure(err)

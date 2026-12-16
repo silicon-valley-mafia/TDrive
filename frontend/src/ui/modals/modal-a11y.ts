@@ -164,6 +164,9 @@ export function installModalA11y(
     const onKeydown = (event: KeyboardEvent) => {
         if (activeModals[activeModals.length - 1] !== modal) return;
         if (event.key === 'Escape') {
+            // A control marked data-modal-escape="local" (an inline editor,
+            // say) handles Escape itself, so the press only closes that.
+            if (event.target instanceof Element && event.target.closest('[data-modal-escape="local"]')) return;
             event.preventDefault();
             event.stopImmediatePropagation();
             requestClose?.();

@@ -118,14 +118,17 @@ export async function confirmTrashAction(): Promise<void> {
     const target = get(trashConfirmModal.state).payload;
     trashConfirmModal.close();
     if (!target) return;
+    // Pinned now, like a restore: the backend refuses it if the user has
+    // switched drives before the request lands.
+    const channelId = Number(state.activeChannel?.id ?? 0);
     if (target.kind === 'empty') {
-        if (await mutate(EMPTY_TRASH_KEY, noticeMessage('Could not empty the Trash'), emptyTrash)) {
+        if (await mutate(EMPTY_TRASH_KEY, noticeMessage('Could not empty the Trash'), () => emptyTrash(channelId))) {
             trashEntries.set([]);
             publishTrashRows();
         }
         return;
     }
-    if (await mutate(target.objectId, noticeMessage('Could not delete permanently'), () => deleteFromTrashPermanently(target.objectId))) {
+    if (await mutate(target.objectId, noticeMessage('Could not delete permanently'), () => deleteFromTrashPermanently(channelId, target.objectId))) {
         dropEntry(target.objectId);
     }
 }

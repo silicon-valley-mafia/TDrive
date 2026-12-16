@@ -172,6 +172,10 @@ function sanitizeStructuredClassName(value: string): string {
 function sanitizeStructuredHref(value: string): string {
     const href = value.trim();
     if (!href) return '';
+    // Browsers drop tabs and newlines inside a URL and read "\" as "/", so a
+    // link that becomes "//host" that way leaves the app; keep only links
+    // that stay on this page or use an allowed scheme.
+    if (href.replace(/[\t\n\r]/g, '').replace(/\\/g, '/').startsWith('//')) return '';
     if (href.startsWith('#') || href.startsWith('/') || href.startsWith('./') || href.startsWith('../')) return href;
     if (/^(?:https?:|mailto:)/i.test(href)) return href;
     return '';

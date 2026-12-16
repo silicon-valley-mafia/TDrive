@@ -107,8 +107,18 @@ public class WailsForegroundService extends android.app.Service {
     // a destroyed Activity/WebView can never be retained by a long transfer.
     private static volatile WeakReference<WailsBridge> runtimeBridge = new WeakReference<>(null);
 
-    public static void attachRuntimeBridge(@Nullable WailsBridge bridge) {
+    public static synchronized void attachRuntimeBridge(@Nullable WailsBridge bridge) {
         runtimeBridge = new WeakReference<>(bridge);
+    }
+
+    /**
+     * Drops the handle only if it still belongs to this bridge, so an old
+     * activity's late teardown cannot detach the runtime of its replacement.
+     */
+    public static synchronized void detachRuntimeBridge(@Nullable WailsBridge bridge) {
+        if (runtimeBridge.get() == bridge) {
+            runtimeBridge = new WeakReference<>(null);
+        }
     }
 
     private static void emitDeadline() {

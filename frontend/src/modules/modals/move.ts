@@ -132,16 +132,35 @@ export async function confirmMove(): Promise<void> {
     moveModal.setBusy(true);
     try {
         if (target.type === 'bulk') {
-            for (const folder of target.items.filter(isFolder)) {
-                requireOperationSuccess(await callWithPasswordRetry(
-                    () => moveFolder(folder.id, destinationId),
-                ));
-            }
-            for (const file of target.items.filter((item) => item.type === 'file')) {
-                await ensureFileInTdriveSystem(file);
-                requireOperationSuccess(await callWithPasswordRetry(
-                    () => moveFile(file.id, destinationId),
-                ));
+            const moved = new Set<FileCommandItem>();
+            try {
+                for (const folder of target.items.filter(isFolder)) {
+                    requireOperationSuccess(await callWithPasswordRetry(
+                        () => moveFolder(folder.id, destinationId),
+                    ));
+                    moved.add(folder);
+                }
+                for (const file of target.items.filter((item) => item.type === 'file')) {
+                    await ensureFileInTdriveSystem(file);
+                    requireOperationSuccess(await callWithPasswordRetry(
+                        () => moveFile(file.id, destinationId),
+                    ));
+                    moved.add(file);
+                }
+            } catch (error) {
+                if (moved.size > 0) {
+                    // Part of the selection already moved: show that in the
+                    // list, and leave only the rest for a retry to send.
+                    const remaining: FileCommandTarget = {
+                        ...target,
+                        items: target.items.filter((item) => !moved.has(item)),
+                    };
+                    pendingTarget = remaining;
+                    moveModal.setPayload({ title: moveTitle(remaining) });
+                    invalidateFolderIndex();
+                    appActions().refreshFiles();
+                }
+                throw error;
             }
         } else if (target.type === 'folder') {
             requireOperationSuccess(await callWithPasswordRetry(

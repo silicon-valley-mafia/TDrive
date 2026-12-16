@@ -81,29 +81,37 @@ func (a *App) RestoreFromTrash(channelID int64, objectID string) OperationResult
 	return operationSuccess()
 }
 
-// DeleteFromTrashPermanently destroys one object's Telegram bodies for good.
-// This is the user's explicit instruction, so it does not wait for the object's
-// retention window; that window only ever gates the automatic sweep.
-func (a *App) DeleteFromTrashPermanently(objectID string) OperationResult {
+// DeleteFromTrashPermanently destroys one object's Telegram bodies for good in
+// the specified drive. This is the user's explicit instruction, so it does not
+// wait for the object's retention window; that window only ever gates the
+// automatic sweep. A stale UI request cannot purge from a drive selected after
+// the action began.
+func (a *App) DeleteFromTrashPermanently(channelID int64, objectID string) OperationResult {
+	if err := a.requireTrashChannel(channelID); err != nil {
+		return operationFailure(err)
+	}
 	svc, err := a.requireFileService()
 	if err != nil {
 		return operationFailure(err)
 	}
-	if err := svc.PurgeObject(a.ctx, a.ActiveChannelID(), objectID); err != nil {
+	if err := svc.PurgeObject(a.ctx, channelID, objectID); err != nil {
 		return operationFailure(err)
 	}
 	return operationSuccess()
 }
 
-// EmptyTrash purges every entry. It stops at the first failure rather than
-// carrying on, so the trash the user sees afterwards is exactly what is left to
-// deal with instead of an arbitrary subset.
-func (a *App) EmptyTrash() OperationResult {
+// EmptyTrash purges every entry of the specified drive. It stops at the first
+// failure rather than carrying on, so the trash the user sees afterwards is
+// exactly what is left to deal with instead of an arbitrary subset. A stale UI
+// request cannot empty a drive selected after the action began.
+func (a *App) EmptyTrash(channelID int64) OperationResult {
+	if err := a.requireTrashChannel(channelID); err != nil {
+		return operationFailure(err)
+	}
 	svc, err := a.requireFileService()
 	if err != nil {
 		return operationFailure(err)
 	}
-	channelID := a.ActiveChannelID()
 	listings, err := svc.ListTrash(channelID)
 	if err != nil {
 		return operationFailure(err)
@@ -117,4 +125,17 @@ func (a *App) EmptyTrash() OperationResult {
 		}
 	}
 	return operationSuccess()
+}
+
+// requireTrashChannel refuses a permanent deletion aimed at any drive but the
+// active one, so a request that lands after a drive switch cannot destroy
+// another drive's trash.
+func (a *App) requireTrashChannel(channelID int64) error {
+	if !validFrontendDownloadID(channelID) {
+		return errors.New("invalid channel id")
+	}
+	if channelID != a.ActiveChannelID() {
+		return errors.New("active drive changed; switch back before deleting")
+	}
+	return nil
 }

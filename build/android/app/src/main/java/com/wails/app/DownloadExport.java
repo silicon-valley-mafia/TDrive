@@ -63,11 +63,13 @@ final class DownloadExport {
      * its destination rather than choosing a new numbered name.
      */
     static synchronized String save(Context ctx, File source, String jobId) throws IOException {
-        File home = ctx.getFilesDir().getCanonicalFile();
+        // Go's downloadsDir() on Android: datadir (StoragePath/TDrive) + Downloads.
+        File home = new File(new File(ctx.getFilesDir(), "TDrive"), "Downloads").getCanonicalFile();
         File src = source.getCanonicalFile();
         if (!src.getPath().startsWith(home.getPath() + File.separator)) {
             // The webview asks for these by path, so it could ask for any path.
-            // Only what the app wrote is the app's to move.
+            // Only a finished download is the app's to move; the database and
+            // the session live elsewhere under the same files directory.
             throw new IOException("that is not this app's file to move");
         }
         if (!jobId.isEmpty()) {

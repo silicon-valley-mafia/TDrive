@@ -2,8 +2,12 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="TDrive/" />
+        <exclude domain="sharedpref" path="wails_secure.xml" />
+        <exclude domain="sharedpref" path="download_export_receipts.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="TDrive/" />
+        <exclude domain="sharedpref" path="wails_secure.xml" />
+        <exclude domain="sharedpref" path="download_export_receipts.xml" />
     </device-transfer>
 </data-extraction-rules>
