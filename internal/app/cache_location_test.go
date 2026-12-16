@@ -782,6 +782,23 @@ func TestCacheLocationPendingRestartTracksSavedPreference(t *testing.T) {
 	}
 }
 
+func TestCacheLocationPendingRestartInPortableMode(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	// Portable mode installs its cache folder the same way as a platform
+	// override.
+	datadir.SetCache(t.TempDir())
+	if cacheLocationPendingRestartFor(true) {
+		t.Fatal("portable cache without a preference reported a pending restart")
+	}
+	saveTestCacheLocation(t, t.TempDir())
+	if !cacheLocationPendingRestartFor(true) {
+		t.Fatal("saved custom folder while the portable cache is active did not report a pending restart")
+	}
+	if cacheLocationPendingRestartFor(false) {
+		t.Fatal("platform cache override reported a pending restart")
+	}
+}
+
 func TestUseDefaultCacheLocationIsIdempotent(t *testing.T) {
 	isolateCacheLocationConfig(t)
 	if err := (&App{}).UseDefaultCacheLocation(); err != nil {

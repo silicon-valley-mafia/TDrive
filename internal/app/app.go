@@ -489,6 +489,7 @@ func (a *App) importURLSourceWithUpload(rawURL, prefetchKey, nameOverride, paren
 
 	var download fileservice.URLDownloadResult
 	var ctx context.Context
+	staged, refetch := false, false
 	if prefetched := a.urlPrefetch.take(batchID, prefetchKey); prefetched != nil {
 		// The prefetch already reserved this item in the batch budget.
 		batchCtx, err := a.urlImportBatchBudget.contextFor(batchID)
@@ -517,17 +518,39 @@ func (a *App) importURLSourceWithUpload(rawURL, prefetchKey, nameOverride, paren
 		}
 		if prefetched.err != nil {
 			discardURLPrefetchStaging(prefetched.result)
-			return urlImportFailure(rawURL, prefetched.err)
+			if !refetchAfterFailedPrefetch(prefetched.err) {
+				return urlImportFailure(rawURL, prefetched.err)
+			}
+			// The download ahead failed for a reason that may be gone by
+			// now (cache space still held by the item before, a dropped
+			// connection), so it is downloaded again below.
+			refetch = true
+		} else {
+			download = prefetched.result
+			staged = true
 		}
-		download = prefetched.result
-	} else {
-		remaining, consumeBatchBytes, batchCtx, err := a.urlImportBatchBudget.acquire(batchID)
-		if err != nil {
-			return urlImportFailure(rawURL, err)
+	}
+	if !staged {
+		var remaining int64
+		var consumeBatchBytes func(int64) error
+		var err error
+		if refetch {
+			// The failed prefetch already reserved this item and began its
+			// transfer slot.
+			remaining, consumeBatchBytes, _, err = a.urlImportBatchBudget.acquireReserved(batchID)
+			if err != nil {
+				return urlImportFailure(rawURL, err)
+			}
+		} else {
+			var batchCtx context.Context
+			remaining, consumeBatchBytes, batchCtx, err = a.urlImportBatchBudget.acquire(batchID)
+			if err != nil {
+				return urlImportFailure(rawURL, err)
+			}
+			runCtx, finish := a.transfers.begin(batchCtx, uploadTransfer)
+			defer finish()
+			ctx = runCtx
 		}
-		runCtx, finish := a.transfers.begin(batchCtx, uploadTransfer)
-		defer finish()
-		ctx = runCtx
 		if err := ctx.Err(); err != nil {
 			return urlImportFailure(rawURL, err)
 		}

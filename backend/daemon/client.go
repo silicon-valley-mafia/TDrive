@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -354,8 +355,15 @@ func (c *Client) Upload(localPath string, remotePath string, encrypt bool, extra
 }
 
 func (c *Client) UploadInDrive(driveID int64, localPath string, remotePath string, encrypt bool, extract bool, onEvent EventHandler) (UploadResponse, error) {
+	return c.UploadInDriveContext(context.Background(), driveID, localPath, remotePath, encrypt, extract, onEvent)
+}
+
+// UploadInDriveContext is UploadInDrive that stops when ctx ends: it closes
+// the connection, and the daemon cancels a streaming request whose client
+// went away.
+func (c *Client) UploadInDriveContext(ctx context.Context, driveID int64, localPath string, remotePath string, encrypt bool, extract bool, onEvent EventHandler) (UploadResponse, error) {
 	var out UploadResponse
-	err := c.stream(CommandUpload, UploadRequest{
+	err := c.streamContext(ctx, CommandUpload, UploadRequest{
 		LocalPath:  localPath,
 		RemotePath: remotePath,
 		Encrypt:    encrypt,
@@ -443,8 +451,15 @@ func (c *Client) call(command string, payload any, out any) error {
 }
 
 func (c *Client) stream(command string, payload any, out any, onEvent EventHandler) error {
+	return c.streamContext(context.Background(), command, payload, out, onEvent)
+}
+
+func (c *Client) streamContext(ctx context.Context, command string, payload any, out any, onEvent EventHandler) error {
 	req, err := NewRequest(command, payload)
 	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 
@@ -453,16 +468,24 @@ func (c *Client) stream(command string, payload any, out any, onEvent EventHandl
 		return err
 	}
 	defer func() { _ = conn.Close() }()
+	stopClosing := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stopClosing()
 
 	enc := json.NewEncoder(conn)
 	dec := json.NewDecoder(bufio.NewReader(conn))
 
 	if err := enc.Encode(req); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		return fmt.Errorf("daemon request: %w", err)
 	}
 	for {
 		var frame Frame
 		if err := dec.Decode(&frame); err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return ctxErr
+			}
 			return fmt.Errorf("daemon response: %w", err)
 		}
 		switch frame.Type {

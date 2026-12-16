@@ -96,6 +96,11 @@ func (w sourceCopyWorker) sync(ctx context.Context) error {
 
 func (w *sourceCopyWorker) run(ctx context.Context, job sourceCopyJob) (SourceCopyResult, error) {
 	if ctx.Err() != nil && !job.startedBody() {
+		// A transformed upload may have left parts without receipts; keep
+		// the job recoverable so they are cleaned up later.
+		if job.uploadUnsettled() {
+			return w.finish(ctx, job, sourceCopyPending, sourceCopyReceiptPending)
+		}
 		return w.finish(ctx, job, sourceCopyCanceled, "Copy canceled")
 	}
 	if !job.mayHaveRemoteState() && w.copyCancelRequested(ctx, job) {
@@ -149,14 +154,24 @@ func (w sourceCopyWorker) cleanup(ctx context.Context, job sourceCopyJob) (Sourc
 	// have based that intent on a projection that has since been repaired.
 	if job.Attempt > 0 {
 		outcome, found, err := w.copyCommitOutcome(ctx, job)
-		if err != nil || !found {
-			return w.finish(ctx, job, sourceCopyPending, sourceCopyReceiptPending)
+		if err == nil && !found && job.CommitID == 0 {
+			// No commit receipt was saved, so the commit may never have been
+			// sent. A commit that did reach Telegram is ordered by a fresh
+			// sync; if it is still missing, no commit owns the body.
+			if err = w.sync(ctx); err == nil {
+				outcome, found, err = w.copyCommitOutcome(ctx, job)
+			}
 		}
-		switch outcome.Outcome {
-		case projection.OperationApplied:
+		switch {
+		case err != nil:
+			return w.finish(ctx, job, sourceCopyPending, sourceCopyReceiptPending)
+		case !found && job.CommitID == 0:
+		case !found:
+			return w.finish(ctx, job, sourceCopyPending, sourceCopyReceiptPending)
+		case outcome.Outcome == projection.OperationApplied:
 			job.Result.FileID = outcome.MsgID
 			return w.finish(ctx, job, sourceCopySaved, "")
-		case projection.OperationRejected:
+		case outcome.Outcome == projection.OperationRejected:
 		default:
 			return w.finish(ctx, job, sourceCopyPending, sourceCopyReceiptPending)
 		}

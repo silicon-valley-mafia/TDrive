@@ -467,7 +467,8 @@ redirects, the 2 GB file limit and 1 GiB of free cache space kept.
 Options:
   -e, --encrypt      Encrypt uploads in My Drive
   --extract          Unpack .zip/.tar/.tar.gz/.tgz downloads into a folder
-  -d, --dest FOLDER  Upload into this existing remote folder (default: cwd)
+  -d, --dest FOLDER  Upload into this existing remote folder (default: cwd;
+                     with --drive-id an absolute folder, default /)
   --preset P         Media format: best (default), smallest, audio, or a
                      maximum height such as 720p
   -k, --keep-going   Continue with the next link after a failure
@@ -475,7 +476,9 @@ Options:
 Notes:
   Telegram post links, Internet Archive items and YouTube playlists are
   imported from the app. Signed query strings are never printed.
-  JSON mode (--json --drive-id ID) prints one result per staged file.
+  JSON mode (--json --drive-id ID) prints one result per staged file; ok is
+  false and the exit code non-zero when any link failed.
+  Ctrl-C stops the current download or upload.
 `,
 	"get": `
 tdrive get <remote-file> [local-path]

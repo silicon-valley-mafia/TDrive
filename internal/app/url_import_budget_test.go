@@ -83,6 +83,38 @@ func TestURLImportBatchBudgetFitsEveryItemAtTheFileCap(t *testing.T) {
 	}
 }
 
+func TestURLImportBatchBudgetRefetchKeepsTheItemSlot(t *testing.T) {
+	var budget urlImportBatchBudget
+	id := startTestURLImportBatch(t, &budget)
+	for item := 0; item < urlImportBatchMaxItems; item++ {
+		if _, _, _, err := budget.acquire(id); err != nil {
+			t.Fatalf("acquire item %d: %v", item, err)
+		}
+	}
+	// A full batch still lets a reserved item download again, charged to the
+	// same byte budget.
+	remaining, consume, batchCtx, err := budget.acquireReserved(id)
+	if err != nil {
+		t.Fatalf("refetch of a reserved item in a full batch: %v", err)
+	}
+	if remaining != urlImportBatchMaxBytes || batchCtx == nil || batchCtx.Err() != nil {
+		t.Fatalf("refetch budget = %d (ctx %v), want the whole live budget", remaining, batchCtx)
+	}
+	if err := consume(5); err != nil {
+		t.Fatal(err)
+	}
+	budget.mu.Lock()
+	items, used := budget.active.items, budget.active.used
+	budget.mu.Unlock()
+	if items != urlImportBatchMaxItems || used != 5 {
+		t.Fatalf("refetch accounted items=%d used=%d, want %d and 5", items, used, urlImportBatchMaxItems)
+	}
+	budget.end(id)
+	if _, _, _, err := budget.acquireReserved(id); !errors.Is(err, errURLImportBatchUnavailable) {
+		t.Fatalf("refetch after the batch ended = %v, want unavailable", err)
+	}
+}
+
 func TestURLImportBatchBudgetContextForDoesNotReserveQuota(t *testing.T) {
 	var budget urlImportBatchBudget
 	id := startTestURLImportBatch(t, &budget)

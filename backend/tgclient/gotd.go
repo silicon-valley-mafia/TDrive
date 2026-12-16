@@ -208,7 +208,7 @@ func (g *Gotd) SelfProfile(ctx context.Context) (UserProfile, error) {
 			PhotoID: photo.PhotoID,
 		}
 		if _, err := downloader.NewDownloader().Download(api, loc).Stream(dlCtx, &buf); err != nil {
-			fmt.Printf("self photo download failed: %v\n", err)
+			slog.Warn("tgclient: optional self profile photo unavailable", "error", err)
 			return nil
 		}
 		out.PhotoBytes = append([]byte(nil), buf.Bytes()...)
@@ -1104,24 +1104,40 @@ func requiredSendMsgID(updates tg.UpdatesClass, randomID int64, operation string
 func extractMsgIDFromUpdates(updates []tg.UpdateClass, randomID int64) int64 {
 	// The random_id mapping names this send exactly, wherever it sits in the
 	// list. A new-message update is only a fallback for answers without one.
+	claimed := make(map[int]bool)
 	for _, update := range updates {
-		if value, ok := update.(*tg.UpdateMessageID); ok && value.RandomID == randomID && value.ID > 0 {
-			return int64(value.ID)
+		if value, ok := update.(*tg.UpdateMessageID); ok {
+			if value.RandomID == randomID && value.ID > 0 {
+				return int64(value.ID)
+			}
+			claimed[value.ID] = true
 		}
 	}
+	// Every remaining mapping belongs to another send, so its message is never
+	// ours. The fallback only trusts a single unclaimed new message; with more
+	// than one, picking any would record the wrong message, so the caller
+	// reports an unknown outcome instead.
+	var found int64
 	for _, update := range updates {
+		var raw tg.MessageClass
 		switch value := update.(type) {
 		case *tg.UpdateNewMessage:
-			if message, ok := value.Message.(*tg.Message); ok {
-				return int64(message.ID)
-			}
+			raw = value.Message
 		case *tg.UpdateNewChannelMessage:
-			if message, ok := value.Message.(*tg.Message); ok {
-				return int64(message.ID)
-			}
+			raw = value.Message
+		default:
+			continue
 		}
+		message, ok := raw.(*tg.Message)
+		if !ok || message.ID <= 0 || claimed[message.ID] {
+			continue
+		}
+		if found != 0 && found != int64(message.ID) {
+			return 0
+		}
+		found = int64(message.ID)
 	}
-	return 0
+	return found
 }
 
 // channelsGetMessagesLimit is how many ids one channels.getMessages accepts.

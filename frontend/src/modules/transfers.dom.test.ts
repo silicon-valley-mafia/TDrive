@@ -1517,6 +1517,38 @@ describe('URL import item cancellation and upload event identity', () => {
         }
     });
 
+    it('keeps a retried link for the next start until the retry finishes', async () => {
+        const extras = await import('./import-extras');
+        extras.setPersistImportQueue(true);
+        try {
+            let finishRetry = (_result: unknown) => {};
+            mocks.reviewChoice.mockResolvedValueOnce([items[0]]);
+            app.ImportURLToDriveFS
+                .mockResolvedValueOnce({
+                    result: { ok: false, error: { code: 'not_found', message: 'Not found' } },
+                    files: [],
+                    failures: [{ index: 0, name: 'one.mp4', message: 'Not found', code: 'not_sent', retryable: true }],
+                })
+                .mockImplementationOnce(() => new Promise((resolve) => { finishRetry = resolve; }));
+
+            importURLForCurrentFolder();
+            const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+            await vi.waitFor(() => expect(get(uploadActivities)[0]?.status).toBe('failed'));
+            expect(extras.pendingImportURLs()).toEqual([]);
+
+            const { retryFailedImports } = await import('./transfers');
+            expect(retryFailedImports(get(uploadActivities)[0].id)).toBe(true);
+            expect(extras.pendingImportURLs()).toEqual([items[0].url]);
+            await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(2));
+            expect(extras.pendingImportURLs()).toEqual([items[0].url]);
+
+            finishRetry({ result: { ok: true }, files: [], failures: [] });
+            await vi.waitFor(() => expect(extras.pendingImportURLs()).toEqual([]));
+        } finally {
+            extras.setPersistImportQueue(false);
+        }
+    });
+
     it('cancels only the active URL download and proceeds with the next URL', async () => {
         let finishFirst = (_result: unknown) => {};
         mocks.reviewChoice.mockResolvedValueOnce(items);

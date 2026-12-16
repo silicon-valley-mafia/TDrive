@@ -190,10 +190,11 @@ func (s *Service) RequestPasswordResetCode(ctx context.Context) (PasswordResetCo
 }
 
 // ResetPasswordWithCode verifies a Saved Messages code and sets a new password.
-// It returns the mode that was applied. In "new_vault" mode confirmDataLoss
-// must be true. beforeCommit runs after the code is verified and before any
-// config is published; the app uses it to remove biometric enrollment, the
-// same way a password change does. A failure after verification keeps the
+// It returns the mode that was applied. The mode is decided from freshly
+// synced personal-channel history, so a reset needs Telegram to be reachable.
+// In "new_vault" mode confirmDataLoss must be true. beforeCommit runs after
+// the code is verified and before any config is published; the app uses it to
+// remove biometric enrollment, the same way a password change does. A failure after verification keeps the
 // code usable without counting an attempt.
 //
 // TEMPORARY: Saved Messages reset. Replace when the maintainer ships a native
@@ -210,10 +211,9 @@ func (s *Service) ResetPasswordWithCode(ctx context.Context, code string, newPas
 	if err != nil {
 		return "", err
 	}
-	existing, err := projection.GetEncryptionConfig(s.db, channelID)
-	if errors.Is(err, projection.ErrEncryptionConfigNotFound) {
-		return "", ErrVaultNotConfigured
-	}
+	// Sync before taking resetMu so the network refresh never blocks other
+	// reset calls.
+	existing, err := s.refreshedResetConfig(ctx, channelID)
 	if err != nil {
 		return "", err
 	}
@@ -242,16 +242,9 @@ func (s *Service) ResetPasswordWithCode(ctx context.Context, code string, newPas
 
 	createdAt := existing.CreatedAt
 	if !rewrap {
-		// Only an existing vault is ever replaced here. Re-read the canonical
-		// history first so the config that gets archived is the latest one.
-		latest, exists, err := mountpolicy.EnsurePersonalConfig(ctx, s.db, channelID, s.ensurePolicy)
-		if err != nil {
-			return mode, err
-		}
-		if !exists {
-			return mode, ErrVaultNotConfigured
-		}
-		if err := s.archiveConfig(latest); err != nil {
+		// Only an existing vault is ever replaced here. existing was read after
+		// a refresh, so the config that gets archived is the latest one.
+		if err := s.archiveConfig(existing); err != nil {
 			slog.Error("encryption: archive config before password reset failed", "channel_id", channelID, "error", err)
 			return mode, err
 		}
@@ -328,6 +321,28 @@ func (s *Service) archiveConfig(cfg projection.EncryptionConfig) error {
 		return fmt.Errorf("encryption: archive config: %w", err)
 	}
 	return nil
+}
+
+// refreshedResetConfig syncs personal-channel history before a reset decides
+// between rewrap and new vault. Without it, a vault that another device
+// replaced would still match the stale local config, and the rewrap would
+// publish the replaced master key over the newer vault.
+func (s *Service) refreshedResetConfig(ctx context.Context, channelID int64) (projection.EncryptionConfig, error) {
+	if ctx == nil || s.ensurePolicy == nil {
+		return projection.EncryptionConfig{}, mountpolicy.ErrEncryptionPolicyUnavailable
+	}
+	if err := s.ensurePolicy(ctx, channelID); err != nil {
+		slog.Warn("encryption: refresh before password reset failed", "channel_id", channelID, "error", err)
+		return projection.EncryptionConfig{}, fmt.Errorf("encryption: refresh vault config before password reset: %w", err)
+	}
+	latest, exists, err := mountpolicy.EnsurePersonalConfig(ctx, s.db, channelID, s.ensurePolicy)
+	if err != nil {
+		return projection.EncryptionConfig{}, err
+	}
+	if !exists {
+		return projection.EncryptionConfig{}, ErrVaultNotConfigured
+	}
+	return latest, nil
 }
 
 // resetMasterKeyFor returns the unlocked master key only when it belongs to the

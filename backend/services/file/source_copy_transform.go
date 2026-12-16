@@ -507,7 +507,7 @@ func (w *sourceCopyWorker) sealCopyBody(ctx context.Context, channelID int64, pl
 		return nil, SharedDriveEnvelope{}, err
 	}
 	// Round-trip the ciphertext before anything is uploaded.
-	envelope, err := verifyCopyCiphertext(out, key, plain)
+	envelope, err := verifyCopyCiphertext(ctx, out, key, plain)
 	if err != nil {
 		removeCopyStage(out)
 		return nil, SharedDriveEnvelope{}, err
@@ -515,12 +515,14 @@ func (w *sourceCopyWorker) sealCopyBody(ctx context.Context, channelID int64, pl
 	return out, envelope, nil
 }
 
-func verifyCopyCiphertext(out *os.File, key []byte, plain copyPlaintext) (SharedDriveEnvelope, error) {
+// verifyCopyCiphertext decrypts out and checks it against plain. The pass
+// reads the whole body again, so it stops as soon as ctx ends.
+func verifyCopyCiphertext(ctx context.Context, out *os.File, key []byte, plain copyPlaintext) (SharedDriveEnvelope, error) {
 	if _, err := out.Seek(0, io.SeekStart); err != nil {
 		return SharedDriveEnvelope{}, err
 	}
 	hasher := sha256.New()
-	written, err := tdcrypto.DecryptStream(out, hasher, key)
+	written, err := tdcrypto.DecryptStream(&contextReader{ctx: ctx, source: out}, hasher, key)
 	if err != nil || written != plain.size || hex.EncodeToString(hasher.Sum(nil)) != plain.sha256 {
 		return SharedDriveEnvelope{}, errCopyEncryptionUnchecked
 	}

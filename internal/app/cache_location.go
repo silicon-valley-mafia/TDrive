@@ -58,12 +58,18 @@ func (a *App) GetCacheLocation() (CacheLocation, error) {
 
 // cacheLocationPendingRestart compares the saved custom base with the one
 // captured at startup. A platform override set through datadir.SetCache
-// (Android) has no saved preference and never needs a restart.
+// (Android) has no saved preference and never needs a restart. Portable mode
+// also sets the cache through datadir.SetCache, but a saved preference still
+// replaces it on the next start, so it is compared like the OS default.
 func cacheLocationPendingRestart() bool {
+	return cacheLocationPendingRestartFor(datadir.PortableRoot() != "")
+}
+
+func cacheLocationPendingRestartFor(portable bool) bool {
 	active := ""
 	if datadir.CustomCacheConfigured() {
 		active = datadir.CacheBase()
-	} else if datadir.CacheOverrideConfigured() {
+	} else if datadir.CacheOverrideConfigured() && !portable {
 		return false
 	}
 	configDir, err := datadir.Dir()
