@@ -38,11 +38,15 @@ import (
 	"time"
 
 	"TDrive/backend/daemon"
+	"TDrive/backend/datadir"
 
 	"golang.org/x/term"
 )
 
 func main() {
+	// A TDrive-portable folder next to the program keeps data and cache there,
+	// matching the desktop app shipped alongside it.
+	datadir.ApplyPortableMode()
 	if err := run(os.Args[1:]); err != nil {
 		os.Exit(writeCommandError(os.Stderr, err, wantsJSON(os.Args[1:])))
 	}
@@ -130,6 +134,8 @@ func run(args []string) error {
 		return runMount(args[1:])
 	case "put":
 		return runPut(args[1:])
+	case "import":
+		return runImport(args[1:])
 	case "get":
 		return runGet(args[1:])
 	case "cat":
@@ -138,6 +144,8 @@ func run(args []string) error {
 		return runSync(args[1:])
 	case "rebuild":
 		return runRebuild(args[1:])
+	case "cache":
+		return runCache(args[1:])
 	default:
 		return fmt.Errorf("unknown command %q\n\nRun: tdrive help", args[0])
 	}
@@ -154,7 +162,7 @@ func stripCommandTerminator(args []string) []string {
 
 func supportsExplicitDrive(command string) bool {
 	switch command {
-	case "ls", "find", "mkdir", "rm", "mv", "put", "get", "cat", "sync", "rebuild":
+	case "ls", "find", "mkdir", "rm", "mv", "put", "import", "get", "cat", "sync", "rebuild":
 		return true
 	default:
 		return false
@@ -886,10 +894,14 @@ Usage:
   tdrive vault status       Show vault state
   tdrive unlock             Unlock the vault in the daemon
   tdrive put [-e] [--extract] <local> [remote-path]
+  tdrive import [-e] [--extract] [--dest folder] [--preset P] <url>...
   tdrive get <remote> [local]
   tdrive cat <remote>
   tdrive sync [name|id]
   tdrive rebuild [name|id]
+  tdrive cache path         Show the local cache folder
+  tdrive cache usage        Show what the cache holds
+  tdrive cache clear <temporary|updates|thumbnails>
 
 Most commands auto-start the local daemon in the background when needed.
 Agent mode: --json --non-interactive --drive-id ID --timeout 30s [--yes].

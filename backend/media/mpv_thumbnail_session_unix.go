@@ -16,6 +16,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"TDrive/backend/datadir"
 )
 
 const (
@@ -23,6 +25,10 @@ const (
 	mpvThumbnailWarmupTimeout = 20 * time.Second
 	mpvThumbnailLoadTimeout   = 20 * time.Second
 	mpvThumbnailTempPrefix    = "tdrive-media-thumb-mpv-"
+
+	// Unix socket paths are limited to 104 bytes on macOS and 108 on Linux,
+	// counting the terminating NUL. Stay below both.
+	mpvSocketPathLimit = 100
 )
 
 func (g *MPVThumbnailGenerator) NewVideoThumbnailSession(sourceURL string) (VideoThumbnailSession, error) {
@@ -40,7 +46,11 @@ type mpvThumbnailSession struct {
 	path      string
 	sourceURL string
 	dir       string
+	dirInfo   os.FileInfo
 	socket    string
+	// socketDir is a short private folder that holds only the socket when the
+	// cache folder path is too long for one; empty otherwise.
+	socketDir string
 	cmd       *exec.Cmd
 	conn      net.Conn
 	reader    *bufio.Reader
@@ -89,12 +99,15 @@ func (s *mpvThumbnailSession) ensureStarted(ctx context.Context) error {
 	if s.conn != nil {
 		return nil
 	}
-	dir, err := os.MkdirTemp("", mpvThumbnailTempPrefix)
+	dir, dirInfo, err := createMPVThumbnailSessionWorkspace()
 	if err != nil {
 		return err
 	}
-	_ = os.Chmod(dir, videoThumbDirMode)
-	socket := filepath.Join(dir, "mpv.sock")
+	socket, socketDir, err := mpvSocketPath(dir)
+	if err != nil {
+		_ = removeMPVThumbnailSessionWorkspace(dir, dirInfo)
+		return err
+	}
 
 	cmd := exec.Command(s.path,
 		"--no-config",
@@ -114,7 +127,8 @@ func (s *mpvThumbnailSession) ensureStarted(ctx context.Context) error {
 	)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
-		_ = os.RemoveAll(dir)
+		_ = removeMPVThumbnailSessionWorkspace(dir, dirInfo)
+		removeMPVSocketDir(socketDir)
 		return err
 	}
 
@@ -124,11 +138,14 @@ func (s *mpvThumbnailSession) ensureStarted(ctx context.Context) error {
 	conn, err := dialMPVSocket(ctx, socket, done)
 	if err != nil {
 		terminateMPVProcess(cmd, done)
-		_ = os.RemoveAll(dir)
+		_ = removeMPVThumbnailSessionWorkspace(dir, dirInfo)
+		removeMPVSocketDir(socketDir)
 		return err
 	}
 
+	s.socketDir = socketDir
 	s.dir = dir
+	s.dirInfo = dirInfo
 	s.socket = socket
 	s.cmd = cmd
 	s.conn = conn
@@ -145,6 +162,44 @@ func (s *mpvThumbnailSession) ensureStarted(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+func createMPVThumbnailSessionWorkspace() (string, os.FileInfo, error) {
+	dir, info, err := datadir.CreateCacheDir(mpvThumbnailTempPrefix)
+	if err != nil {
+		return "", nil, err
+	}
+	datadir.LogStagingWrite("mpv-thumbnail-session", dir, 0, nil)
+	return dir, info, nil
+}
+
+// mpvSocketPath places mpv's IPC socket in the session workspace when the
+// path fits the Unix socket limit. A deep custom cache folder can exceed it,
+// so the socket then goes into a short private temporary folder instead and
+// that folder is returned for removal.
+func mpvSocketPath(workspace string) (string, string, error) {
+	socket := filepath.Join(workspace, "mpv.sock")
+	if len(socket) < mpvSocketPathLimit {
+		return socket, "", nil
+	}
+	short, err := os.MkdirTemp("", "tdmpv-")
+	if err != nil {
+		return "", "", fmt.Errorf("create mpv socket folder: %w", err)
+	}
+	return filepath.Join(short, "mpv.sock"), short, nil
+}
+
+func removeMPVSocketDir(dir string) {
+	if dir != "" {
+		_ = os.RemoveAll(dir)
+	}
+}
+
+func removeMPVThumbnailSessionWorkspace(dir string, info os.FileInfo) error {
+	if dir == "" || info == nil {
+		return nil
+	}
+	return datadir.RemoveCacheDirIfSame(filepath.Base(dir), info)
 }
 
 func dialMPVSocket(ctx context.Context, socket string, done chan error) (net.Conn, error) {
@@ -274,9 +329,12 @@ func (s *mpvThumbnailSession) closeProcessLocked() {
 		s.done = nil
 	}
 	if s.dir != "" {
-		_ = os.RemoveAll(s.dir)
+		_ = removeMPVThumbnailSessionWorkspace(s.dir, s.dirInfo)
 		s.dir = ""
+		s.dirInfo = nil
 	}
+	removeMPVSocketDir(s.socketDir)
+	s.socketDir = ""
 	s.socket = ""
 	s.events = nil
 	s.warm = false

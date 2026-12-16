@@ -11,7 +11,118 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"TDrive/backend/memorylimit"
 )
+
+func TestRandomAccessDecryptorReservesFinalChunkBeforeReading(t *testing.T) {
+	key := bytes.Repeat([]byte{0x31}, 32)
+	plain := patternedPlaintext(2*chunkSizePlain - 1)
+	ciphertext := encryptRandomAccessFixture(t, plain, key)
+	finalChunkBytes := uint64(chunkSizePlain - 1 + streamTagLen)
+	budget := memorylimit.NewBudget(finalChunkBytes - 1)
+	source := &countingBytesContextReaderAt{data: ciphertext}
+
+	decryptor, err := newRandomAccessDecryptorWithBudget(
+		context.Background(), source, int64(len(ciphertext)), key, budget,
+	)
+	if decryptor != nil || !errors.Is(err, memorylimit.ErrReservationTooLarge) {
+		if decryptor != nil {
+			_ = decryptor.Close()
+		}
+		t.Fatalf("open = %v, %v; want final-chunk budget refusal", decryptor, err)
+	}
+	if calls := source.calls.Load(); calls != 1 {
+		t.Fatalf("ciphertext reads = %d, want header-only read before refusal", calls)
+	}
+	if used := budget.Used(); used != 0 {
+		t.Fatalf("budget used after failed open = %d, want 0", used)
+	}
+}
+
+func TestRandomAccessDecryptorReservesReadChunkBeforeStorageAccess(t *testing.T) {
+	const chunkBufferBytes = uint64(chunkSizePlain + streamTagLen)
+	budget := memorylimit.NewBudget(2 * chunkBufferBytes)
+	key := bytes.Repeat([]byte{0x32}, 32)
+	plain := patternedPlaintext(chunkSizePlain + 1)
+	ciphertext := encryptRandomAccessFixture(t, plain, key)
+	source := &countingBytesContextReaderAt{data: ciphertext}
+
+	decryptor, err := newRandomAccessDecryptorWithBudget(
+		context.Background(), source, int64(len(ciphertext)), key, budget,
+	)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer decryptor.Close()
+	callsAfterOpen := source.calls.Load()
+	if used := budget.Used(); used != 0 {
+		t.Fatalf("budget used after open = %d, want 0 after final authentication", used)
+	}
+
+	budget.SetLimit(chunkBufferBytes - 1)
+	n, readErr := decryptor.ReadAt(context.Background(), make([]byte, 1), 0)
+	if n != 0 || !errors.Is(readErr, memorylimit.ErrReservationTooLarge) {
+		t.Fatalf("ReadAt = n %d err %v; want admission refusal", n, readErr)
+	}
+	if calls := source.calls.Load(); calls != callsAfterOpen {
+		t.Fatalf("ciphertext reads = %d after admission refusal, want unchanged %d", calls, callsAfterOpen)
+	}
+	if used := budget.Used(); used != 0 {
+		t.Fatalf("budget used after rejected read = %d, want 0", used)
+	}
+
+	budget.SetLimit(2 * chunkBufferBytes)
+	got := make([]byte, 1)
+	if n, readErr := decryptor.ReadAt(context.Background(), got, 0); n != 1 || readErr != nil || got[0] != plain[0] {
+		t.Fatalf("ReadAt after restoring budget = n %d bytes %x err %v, want %x", n, got[:n], readErr, plain[0])
+	}
+	if used := budget.Used(); used != 0 {
+		t.Fatalf("budget used after successful read = %d, want 0", used)
+	}
+}
+
+func TestRandomAccessDecryptorCancelsWhileWaitingForReadChunkBudget(t *testing.T) {
+	const chunkBufferBytes = uint64(chunkSizePlain + streamTagLen)
+	budget := memorylimit.NewBudget(2 * chunkBufferBytes)
+	key := bytes.Repeat([]byte{0x33}, 32)
+	plain := patternedPlaintext(chunkSizePlain + 1)
+	ciphertext := encryptRandomAccessFixture(t, plain, key)
+	source := &countingBytesContextReaderAt{data: ciphertext}
+
+	decryptor, err := newRandomAccessDecryptorWithBudget(
+		context.Background(), source, int64(len(ciphertext)), key, budget,
+	)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer decryptor.Close()
+	callsAfterOpen := source.calls.Load()
+
+	held, ok := budget.TryReserve(chunkBufferBytes)
+	if !ok {
+		t.Fatal("could not hold the full read-chunk budget")
+	}
+	defer held.Release()
+	budget.SetLimit(chunkBufferBytes)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	n, readErr := decryptor.ReadAt(ctx, make([]byte, 1), 0)
+	if n != 0 || !errors.Is(readErr, context.DeadlineExceeded) {
+		t.Fatalf("ReadAt while waiting = n %d err %v; want deadline exceeded", n, readErr)
+	}
+	if calls := source.calls.Load(); calls != callsAfterOpen {
+		t.Fatalf("ciphertext reads = %d while waiting for admission, want unchanged %d", calls, callsAfterOpen)
+	}
+	if used := budget.Used(); used != chunkBufferBytes {
+		t.Fatalf("budget used after cancelled waiter = %d, want competing reservation %d", used, chunkBufferBytes)
+	}
+	held.Release()
+	if used := budget.Used(); used != 0 {
+		t.Fatalf("budget used after release = %d, want 0", used)
+	}
+}
 
 func TestRandomAccessDecryptorReadsChunkBoundaries(t *testing.T) {
 	key := bytes.Repeat([]byte{0x42}, 32)

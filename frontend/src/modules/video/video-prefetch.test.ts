@@ -85,6 +85,44 @@ describe('MediaPrefetcher', () => {
         expect(prefetcher.take(7)).toBeNull();
     });
 
+    it('keeps one session when prepares overlap while an earlier one is closing', async () => {
+        const { open, close, prefetcher } = harness();
+        await prefetcher.prepare(6);
+        let finishClose: () => void = () => {};
+        close.mockImplementationOnce(() => new Promise<undefined>((resolve) => { finishClose = () => resolve(undefined); }));
+
+        // The first prepare waits on closing session 6; the second starts meanwhile.
+        const first = prefetcher.prepare(7);
+        const second = prefetcher.prepare(7);
+        await second;
+        finishClose();
+        await first;
+
+        expect(open.mock.calls.map(([id]) => id)).toEqual([6, 7]);
+        expect(prefetcher.take(7)).toEqual(session(7));
+        expect(close).toHaveBeenCalledOnce();
+        expect(close).toHaveBeenCalledWith('token-6');
+    });
+
+    it('lets the latest prepare win when a different item is requested meanwhile', async () => {
+        const { close, prefetcher } = harness();
+        await prefetcher.prepare(6);
+        let finishClose: () => void = () => {};
+        close.mockImplementationOnce(() => new Promise<undefined>((resolve) => { finishClose = () => resolve(undefined); }));
+
+        const first = prefetcher.prepare(7);
+        const second = prefetcher.prepare(8);
+        await second;
+        finishClose();
+        await first;
+
+        expect(prefetcher.take(7)).toBeNull();
+        expect(prefetcher.take(8)).toEqual(session(8));
+        // Nothing was opened for 7, so nothing is left holding a reader.
+        expect(close).toHaveBeenCalledOnce();
+        expect(close).toHaveBeenCalledWith('token-6');
+    });
+
     it('stays usable when opening fails', async () => {
         const { close } = harness();
         const failing = new MediaPrefetcher<{ token: string; url: string }>({

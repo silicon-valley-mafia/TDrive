@@ -3,6 +3,7 @@ package file
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"path/filepath"
 	"sync"
@@ -46,6 +47,28 @@ func (s *Service) UploadWithFailures(ctx context.Context, channelID int64, fileP
 	return s.uploadWithFailures(ctx, channelID, filePaths, parentIDs, encrypt, uploadOptions{resumable: true, pausable: true})
 }
 
+// UploadWithFailuresNamed keeps the caller's logical display name separate
+// from the local staging basename while using the same upload and outcome path.
+func (s *Service) UploadWithFailuresNamed(ctx context.Context, channelID int64, filePaths, parentIDs, displayNames []string, encrypt bool) ([]Metadata, []UploadFailure, error) {
+	if len(filePaths) != len(displayNames) {
+		err := errors.New("filepaths and display names length mismatch")
+		return nil, NotSentFailures(filePaths, err), err
+	}
+	names := make([]string, len(displayNames))
+	for index, name := range displayNames {
+		names[index] = safeURLImportDisplayName(name)
+		if names[index] == "" {
+			err := fmt.Errorf("invalid display name for upload %d", index+1)
+			return nil, NotSentFailures(filePaths, err), err
+		}
+	}
+	return s.uploadWithFailures(ctx, channelID, filePaths, parentIDs, encrypt, uploadOptions{
+		resumable: true,
+		pausable:  true,
+		fileNames: names,
+	})
+}
+
 func (s *Service) uploadWithFailures(ctx context.Context, channelID int64, filePaths, parentIDs []string, encrypt bool, options uploadOptions) ([]Metadata, []UploadFailure, error) {
 	if options.observer == nil {
 		options.observer = detailedUploadObserver{service: s}
@@ -61,10 +84,11 @@ func (s *Service) uploadWithFailures(ctx context.Context, channelID int64, fileP
 		} else if err != nil && !observer.completed[index] {
 			// Started precedes every send, so an input without it never left
 			// the machine. One that started and reported nothing stays closed.
-			failure := classifyUploadFailure(ctx, index, filepath.Base(path), err)
+			name := displayNameForUpload(path, options.fileNames, i)
+			failure := classifyUploadFailure(ctx, index, name, err)
 			failure.Retryable = false
 			if !observer.started[index] {
-				failure = notSentFailure(index, filepath.Base(path), err)
+				failure = notSentFailure(index, name, err)
 			}
 			failures = append(failures, failure)
 		}
@@ -132,6 +156,8 @@ func classifyUploadFailure(ctx context.Context, index int, name string, err erro
 		failure.Code = "name_unconfirmed"
 	case errors.Is(err, ErrEmptyFile):
 		failure.Code = "empty_file"
+	case errors.Is(err, ErrSharedDriveEncryptionUnavailable):
+		failure.Code = "shared_drive_encryption_unavailable"
 	case errors.Is(err, errUploadProjection):
 		failure.Code = "projection_pending"
 	case errors.Is(err, errUploadResumable):
@@ -148,6 +174,15 @@ func classifyUploadFailure(ctx context.Context, index int, name string, err erro
 		failure.Retryable = true
 	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
 		failure.Code = "canceled"
+	case errors.Is(err, ErrFileTooLarge):
+		failure.Code = "file_too_large"
+	default:
+		// Every path that can leave a visible message behind is classified
+		// above (unknown outcome, pending projection, durable job). What is
+		// left is a definite failure, such as an exhausted flood wait, a
+		// rejected part or a local read error, so a fresh upload cannot
+		// publish a duplicate.
+		failure.Retryable = true
 	}
 	return failure
 }

@@ -623,11 +623,9 @@ static NSString *TDriveFolderMediaKind(NSString *name) {
 
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
     (void)controller;
-    NSURL *origin = message.frameInfo.request.URL;
-    NSString *host = origin.host.lowercaseString ?: @"";
-    BOOL trustedOrigin = [origin.scheme isEqualToString:@"wails"]
-        || (([origin.scheme isEqualToString:@"http"] || [origin.scheme isEqualToString:@"https"])
-            && ([host isEqualToString:@"localhost"] || [host isEqualToString:@"127.0.0.1"] || [host isEqualToString:@"::1"] || [host hasSuffix:@".localhost"]));
+    // Same rule as TDrivePlayerBridge: only the app's own wails://localhost page.
+    WKSecurityOrigin *origin = message.frameInfo.securityOrigin;
+    BOOL trustedOrigin = [origin.protocol isEqualToString:@"wails"] && [origin.host isEqualToString:@"localhost"];
     if (!message.frameInfo.isMainFrame || !trustedOrigin) return;
     NSDictionary *body = [message.body isKindOfClass:[NSDictionary class]] ? message.body : nil;
     NSString *requestID = [body[@"id"] isKindOfClass:[NSString class]] ? body[@"id"] : @"";

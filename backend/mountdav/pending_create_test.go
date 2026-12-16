@@ -2,9 +2,12 @@ package mountdav
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -131,6 +134,11 @@ func TestServePUTCommitsDeferredEmptyCreateWhenNothingFollows(t *testing.T) {
 	if writer.putRequest.Path != "/Docs/photo.png" || writer.putRequest.ContentLength != 0 {
 		t.Fatalf("after grace elapsed, coordinator putRequest = %+v, want the empty create committed", writer.putRequest)
 	}
+	// The commit must be create-only, so a write racing the re-check cannot be
+	// overwritten with empty content.
+	if ifNoneMatch := writer.putRequest.Conditions.IfNoneMatch; !ifNoneMatch.Present || !ifNoneMatch.Any {
+		t.Fatalf("deferred empty create conditions = %+v, want If-None-Match: *", writer.putRequest.Conditions)
+	}
 }
 
 // TestServePUTDoesNotDeferEmptyOverwriteOfExistingFile ensures the deferral
@@ -233,5 +241,131 @@ func TestServePUTDeleteSupersedesDeferredEmptyCreate(t *testing.T) {
 	pendingCreates.reapDue(context.Background())
 	if writer.putRequest.Path != "" {
 		t.Fatalf("deferred empty create resurrected after DELETE superseded it: %+v", writer.putRequest)
+	}
+}
+
+type orderRecordingWriteCoordinator struct {
+	*recordingWriteCoordinator
+	orderMu sync.Mutex
+	order   []string
+}
+
+func (writer *orderRecordingWriteCoordinator) Put(ctx context.Context, request PutRequest, body io.Reader) (MutationResult, error) {
+	writer.orderMu.Lock()
+	writer.order = append(writer.order, "PUT "+request.Path)
+	writer.orderMu.Unlock()
+	return writer.recordingWriteCoordinator.Put(ctx, request, body)
+}
+
+func (writer *orderRecordingWriteCoordinator) Move(ctx context.Context, request MoveRequest) (MutationResult, error) {
+	writer.orderMu.Lock()
+	writer.order = append(writer.order, "MOVE "+request.SourcePath+" "+request.DestinationPath)
+	writer.orderMu.Unlock()
+	return writer.recordingWriteCoordinator.Move(ctx, request)
+}
+
+func (writer *orderRecordingWriteCoordinator) operations() []string {
+	writer.orderMu.Lock()
+	defer writer.orderMu.Unlock()
+	return append([]string(nil), writer.order...)
+}
+
+// TestServeMOVECommitsPendingEmptyCreateBeforeMoving covers renaming a file
+// right after its empty create was deferred: the empty file must exist
+// remotely before the move runs, and nothing may be committed later at the
+// old path.
+func TestServeMOVECommitsPendingEmptyCreateBeforeMoving(t *testing.T) {
+	writer := &orderRecordingWriteCoordinator{recordingWriteCoordinator: &recordingWriteCoordinator{}}
+	now := time.Now()
+	clock := func() time.Time { return now }
+	pendingCreates := newTestPendingCreateStore(t, 3*time.Second, clock)
+	handler := newWritableTestHandlerWithPendingCreates(t, writer, pendingCreates)
+
+	if code := putEmpty(t, handler, "/Docs/untitled.txt"); code != http.StatusCreated {
+		t.Fatalf("empty PUT status = %d, want 201", code)
+	}
+
+	move := trustedRequest("MOVE", testCapability+"/Docs/untitled.txt", nil)
+	move.Header.Set("Destination", "http://127.0.0.1:7331"+testCapability+"/Docs/renamed.txt")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, move)
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("MOVE status = %d, want 204", recorder.Code)
+	}
+	want := []string{"PUT /Docs/untitled.txt", "MOVE /Docs/untitled.txt /Docs/renamed.txt"}
+	if got := writer.operations(); !slices.Equal(got, want) {
+		t.Fatalf("coordinator operations = %q, want %q", got, want)
+	}
+	if ifNoneMatch := writer.putRequest.Conditions.IfNoneMatch; !ifNoneMatch.Present || !ifNoneMatch.Any {
+		t.Fatalf("flushed empty create conditions = %+v, want If-None-Match: *", writer.putRequest.Conditions)
+	}
+
+	now = now.Add(time.Minute)
+	pendingCreates.reapDue(context.Background())
+	if got := writer.operations(); !slices.Equal(got, want) {
+		t.Fatalf("coordinator operations after reap = %q, want no later commit at the old path", got)
+	}
+}
+
+// TestServePROPPATCHAcceptsPendingEmptyCreate ensures client metadata for a
+// just-created file is accepted without forcing the deferred commit early.
+func TestServePROPPATCHAcceptsPendingEmptyCreate(t *testing.T) {
+	writer := &recordingWriteCoordinator{putResult: MutationResult{Created: true}}
+	pendingCreates := newTestPendingCreateStore(t, time.Minute, time.Now)
+	handler := newWritableTestHandlerWithPendingCreates(t, writer, pendingCreates)
+
+	if code := putEmpty(t, handler, "/Docs/photo.png"); code != http.StatusCreated {
+		t.Fatalf("empty PUT status = %d, want 201", code)
+	}
+	body := `<D:propertyupdate xmlns:D="DAV:"><D:set><D:prop><D:displayname>ignored</D:displayname></D:prop></D:set></D:propertyupdate>`
+	request := trustedRequest("PROPPATCH", testCapability+"/Docs/photo.png", strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/xml")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusMultiStatus {
+		t.Fatalf("PROPPATCH status = %d, want 207; body=%q", recorder.Code, recorder.Body.String())
+	}
+	if writer.putRequest.Path != "" {
+		t.Fatalf("PROPPATCH committed the deferred empty create early: %+v", writer.putRequest)
+	}
+}
+
+// TestServeReadsSeePendingEmptyCreate ensures PROPFIND and GET report a
+// deferred empty create as the empty file the client was told it created.
+func TestServeReadsSeePendingEmptyCreate(t *testing.T) {
+	writer := &recordingWriteCoordinator{putResult: MutationResult{Created: true}}
+	pendingCreates := newTestPendingCreateStore(t, time.Minute, time.Now)
+	handler := newWritableTestHandlerWithPendingCreates(t, writer, pendingCreates)
+
+	if code := putEmpty(t, handler, "/Docs/photo.png"); code != http.StatusCreated {
+		t.Fatalf("empty PUT status = %d, want 201", code)
+	}
+
+	propfind := trustedRequest("PROPFIND", testCapability+"/Docs/photo.png", nil)
+	propfind.Header.Set("Depth", "0")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, propfind)
+	if recorder.Code != http.StatusMultiStatus {
+		t.Fatalf("PROPFIND status = %d, want 207; body=%q", recorder.Code, recorder.Body.String())
+	}
+
+	listing := trustedRequest("PROPFIND", testCapability+"/Docs/", nil)
+	listing.Header.Set("Depth", "1")
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, listing)
+	if recorder.Code != http.StatusMultiStatus {
+		t.Fatalf("PROPFIND Depth 1 status = %d, want 207; body=%q", recorder.Code, recorder.Body.String())
+	}
+	if !strings.Contains(recorder.Body.String(), "/Docs/photo.png") {
+		t.Fatalf("PROPFIND Depth 1 listing omits the pending file: %q", recorder.Body.String())
+	}
+
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, trustedRequest(http.MethodGet, testCapability+"/Docs/photo.png", nil))
+	if recorder.Code != http.StatusOK || recorder.Body.Len() != 0 {
+		t.Fatalf("GET status = %d, body length = %d, want 200 with an empty body", recorder.Code, recorder.Body.Len())
+	}
+	if writer.putRequest.Path != "" {
+		t.Fatalf("reads committed the deferred empty create early: %+v", writer.putRequest)
 	}
 }

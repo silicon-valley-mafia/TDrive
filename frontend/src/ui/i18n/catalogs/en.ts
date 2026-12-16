@@ -6,6 +6,8 @@ export const englishMessages = {
     encryption: 'Encryption',
     mount: 'Mount',
     updates: 'Updates',
+    storage: 'Storage',
+    imports: 'Imports',
     updateReady: 'Update ready',
     language: 'Language',
     languageDescription: 'Choose the language for translated parts of TDrive.',

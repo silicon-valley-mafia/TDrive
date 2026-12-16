@@ -2,10 +2,13 @@ package nativeplayer
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
 	"testing"
+
+	"TDrive/backend/memorylimit"
 )
 
 func solidPNG(t *testing.T, w, h int, c color.RGBA) []byte {
@@ -52,6 +55,27 @@ func TestComposeSeekThumbnailBGRAOrder(t *testing.T) {
 	b, g, r, a := bmp.Pixels[idx], bmp.Pixels[idx+1], bmp.Pixels[idx+2], bmp.Pixels[idx+3]
 	if !near(r, want.R) || !near(g, want.G) || !near(b, want.B) || a != 255 {
 		t.Fatalf("center BGRA = %d,%d,%d,%d; want B=%d G=%d R=%d A=255", b, g, r, a, want.B, want.G, want.R)
+	}
+}
+
+func TestComposeSeekThumbnailReservesDecodedAndOutputSurfaces(t *testing.T) {
+	source := solidPNG(t, 8, 8, color.RGBA{R: 12, G: 34, B: 56, A: 255})
+
+	required := uint64(len(source)) + uint64(8*8*4) + uint64(16*9*4)
+	denied := memorylimit.NewBudget(required - 1)
+	if _, err := composeSeekThumbnailWithBudget(source, 16, 9, denied); !errors.Is(err, errSeekThumbnailMemoryBudget) {
+		t.Fatalf("under-budget compose error = %v, want memory-budget rejection", err)
+	}
+	if got := denied.Used(); got != 0 {
+		t.Fatalf("denied budget usage = %d, want 0", got)
+	}
+
+	admitted := memorylimit.NewBudget(required)
+	if _, err := composeSeekThumbnailWithBudget(source, 16, 9, admitted); err != nil {
+		t.Fatalf("compose with sufficient budget: %v", err)
+	}
+	if got := admitted.Used(); got != 0 {
+		t.Fatalf("budget usage after compose = %d, want 0", got)
 	}
 }
 

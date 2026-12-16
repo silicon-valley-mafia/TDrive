@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	tdcrypto "TDrive/backend/crypto"
+	"TDrive/backend/datadir"
 	"TDrive/backend/projection"
 	"TDrive/backend/tgclient"
 )
@@ -35,7 +36,7 @@ func (s *Service) downloadProjectedFileToPath(
 	destination string,
 	masterKey []byte,
 	progress downloadProgressFunc,
-) error {
+) (resultErr error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -55,6 +56,12 @@ func (s *Service) downloadProjectedFileToPath(
 			_ = os.Remove(finalTmpPath)
 		}
 	}()
+	logFinalTemp := true
+	defer func() {
+		if logFinalTemp {
+			datadir.LogTempFileWrite("download-final", finalTmp, resultErr)
+		}
+	}()
 
 	switch {
 	case len(file.Parts) == 0 && !file.Encrypted:
@@ -72,10 +79,18 @@ func (s *Service) downloadProjectedFileToPath(
 	if err := verifyOpenFileSize(finalTmp, file.OutputSize); err != nil {
 		return fmt.Errorf("Download verification failed: %w", err)
 	}
+	finalInfo, err := finalTmp.Stat()
+	if err != nil {
+		return fmt.Errorf("Disk Error: %w", err)
+	}
+	datadir.LogStagingWrite("download-final", finalTmpPath, finalInfo.Size(), nil)
+	logFinalTemp = false
 	if err := finalTmp.Close(); err != nil {
+		datadir.LogStagingWrite("download-final", finalTmpPath, finalInfo.Size(), err)
 		return fmt.Errorf("Disk Error: %w", err)
 	}
 	if err := replaceDownloadedFile(finalTmpPath, destination); err != nil {
+		datadir.LogStagingWrite("download-final", finalTmpPath, finalInfo.Size(), err)
 		return fmt.Errorf("Disk Error: %w", err)
 	}
 	committed = true
@@ -109,7 +124,7 @@ func (s *Service) downloadSingleEncrypted(
 	destination *os.File,
 	masterKey []byte,
 	progress downloadProgressFunc,
-) error {
+) (resultErr error) {
 	messageID := file.ContentMsgID
 	if messageID <= 0 {
 		messageID = file.LogicalMsgID
@@ -122,6 +137,7 @@ func (s *Service) downloadSingleEncrypted(
 		_ = cipher.Close()
 		_ = os.Remove(cipher.Name())
 	}()
+	defer func() { datadir.LogTempFileWrite("download-ciphertext", cipher, resultErr) }()
 
 	err = s.sendRetryPolicy().Do(ctx, func() error {
 		if err := cipher.Truncate(0); err != nil {
@@ -223,7 +239,7 @@ func (s *Service) downloadPlainPart(
 	destination *os.File,
 	destinationOffset int64,
 	progress func(done int64),
-) error {
+) (resultErr error) {
 	partTmp, err := os.CreateTemp(filepath.Dir(destination.Name()), ".tdrive-download-part-*")
 	if err != nil {
 		return fmt.Errorf("Disk Error: %w", err)
@@ -233,6 +249,7 @@ func (s *Service) downloadPlainPart(
 		_ = partTmp.Close()
 		_ = os.Remove(partPath)
 	}()
+	defer func() { datadir.LogTempFileWrite("download-part", partTmp, resultErr) }()
 
 	err = s.sendRetryPolicy().Do(ctx, func() error {
 		if err := partTmp.Truncate(0); err != nil {
@@ -316,7 +333,9 @@ func (s *Service) downloadEncryptedPartsOrdered(
 			return fmt.Errorf("Disk Error: %w", err)
 		}
 		partPath := partTmp.Name()
+		var partResultErr error
 		cleanup := func() {
+			datadir.LogTempFileWrite("download-part", partTmp, partResultErr)
 			_ = partTmp.Close()
 			_ = os.Remove(partPath)
 		}
@@ -341,18 +360,22 @@ func (s *Service) downloadEncryptedPartsOrdered(
 			})
 		})
 		if err := classifyFileDownloadError(err); err != nil {
+			partResultErr = err
 			cleanup()
 			return err
 		}
 		if err := verifyOpenFileSize(partTmp, part.Size); err != nil {
+			partResultErr = err
 			cleanup()
 			return fmt.Errorf("Download verification failed: %w", err)
 		}
 		if _, err := partTmp.Seek(0, io.SeekStart); err != nil {
+			partResultErr = err
 			cleanup()
 			return fmt.Errorf("Disk Error: %w", err)
 		}
 		if _, err := io.CopyN(destination, partTmp, part.Size); err != nil {
+			partResultErr = err
 			cleanup()
 			return fmt.Errorf("Disk Error: %w", err)
 		}

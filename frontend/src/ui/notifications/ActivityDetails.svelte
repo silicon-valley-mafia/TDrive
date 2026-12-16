@@ -6,7 +6,8 @@
     import { cancelTransfersInDirection, cancelUploadFile } from '../../modules/notif-bell';
     import { cancelActivityFile, downloadRetryFor, reviewFailedUploads, setUploadsPaused } from '../../modules/transfers';
     import { switchActiveChannel } from '../../modules/channels';
-    import { activeCopyChecks, checkSourceCopy } from '../../modules/source-copies';
+    import { importRetryDetails, retryImport, retryableImports } from '../../modules/import-retry-store';
+    import { activeCopyActions, cancelCopyOperation, isCopyCancelable, isCopyRetryable, loadCopyJobs, retryCopyOperation } from '../../modules/source-copies';
     import { formatBytes } from '../../utils';
     import { failedUploadReports } from '../modals/failed-uploads-store';
     import { sidebarState } from '../sidebar/sidebar-store';
@@ -19,7 +20,7 @@
     import { fileTypeFamily, fileTypeIcon } from '../file-list/file-type';
     import { uploadsPaused, type UploadActivityFile } from './upload-activity-store';
     import type { ActivityEntry } from './activity-model';
-    import { activityTimestamp, batchFailedFileCount, batchLabel, fileCountLabel, groupFilesByFolder, isBatchPaused } from './activity-model';
+    import { activityTimestamp, batchFailedFileCount, batchLabel, copyStageLabel, fileCountLabel, groupFilesByFolder, isBatchPaused } from './activity-model';
     import { etaSeconds, formatEta, formatSizePair, transferPercent, transferredBytes } from './transfer-view';
     import TransferRow from './TransferRow.svelte';
     import ResumableUploadRow from './ResumableUploadRow.svelte';
@@ -67,6 +68,20 @@
     const destinationPath = $derived(batch && batch.destination !== batch.driveTitle ? batch.destination.replace(`${batch.driveTitle} / `, '') : '');
     const paused = $derived(batch ? isBatchPaused(batch, activeDriveId) : false);
     const report = $derived(batch ? $failedUploadReports.find((candidate) => candidate.activityId === batch.id) : undefined);
+    // Browser, URL and Internet Archive batches keep their failed items for one retry.
+    const importRetry = $derived(Boolean(batch && !batch.restored && $retryableImports.includes(batch.id)));
+    const importRetryInfo = $derived(batch ? $importRetryDetails[batch.id] : undefined);
+    // Telegram may already have an unconfirmed file: the first click explains, the second sends.
+    let confirmImportRetryFor = $state<string | null>(null);
+    const confirmingImportRetry = $derived(Boolean(batch && confirmImportRetryFor === batch.id));
+    function onRetryImport(id: string): void {
+        if (importRetryInfo?.unconfirmed && confirmImportRetryFor !== id) {
+            confirmImportRetryFor = id;
+            return;
+        }
+        confirmImportRetryFor = null;
+        retryImport(id);
+    }
     const jobDrive = $derived(entry.kind === 'upload' || entry.kind === 'download'
         ? [...$sidebarState.personal, ...$sidebarState.shared].find((drive) => drive.id === entry.job.channelId)?.title : undefined);
     const clock = readable(Date.now(), (set) => {
@@ -142,6 +157,22 @@
         return uploadRunning ? $desktopCopy('Queued · Starts after the current upload') : $desktopCopy('Queued · Starting soon');
     });
     const retry = $derived(entry.kind === 'transfer' ? downloadRetryFor(entry.transfer) : undefined);
+    const copyOp = $derived(entry.kind === 'copy' ? entry.op : null);
+    const copyDrive = $derived(copyOp
+        ? [...$sidebarState.personal, ...$sidebarState.shared].find((drive) => drive.id === copyOp.driveId)?.title ?? $desktopCopy('My Drive') : '');
+    const copyPercent = $derived(copyOp && copyOp.bytesTotal > 0 ? Math.min(100, Math.round((copyOp.bytesDone / copyOp.bytesTotal) * 100))
+        : copyOp && copyOp.filesTotal > 0 ? Math.min(100, Math.round((copyOp.filesDone / copyOp.filesTotal) * 100)) : null);
+    const copyBusy = $derived(copyOp ? $activeCopyActions.has(copyOp.id) : false);
+    const copyRetryable = $derived(copyOp ? isCopyRetryable(copyOp) : false);
+    // A plain guard, deliberately not reactive: it only stops repeat job loads.
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    const requestedCopyJobs = new Set<string>();
+    $effect(() => {
+        if (!copyOp || !copyRetryable || copyOp.jobs || requestedCopyJobs.has(copyOp.id)) return;
+        requestedCopyJobs.add(copyOp.id);
+        void loadCopyJobs(copyOp.id);
+    });
+    const copyFailedJobs = $derived(copyOp?.jobs?.filter((job) => job.stage === 'failed' || job.status === 'failed') ?? []);
 
     function filePercent(file: UploadActivityFile): number | undefined {
         return activeFiles.get(String(file.index))?.progress ?? file.progress;
@@ -188,7 +219,7 @@
                     <h3>{headline}</h3>
                     <p class="batch-meta">{meta}</p>
                 </div>
-                {#if running || batch.status === 'queued' || report}
+                {#if running || batch.status === 'queued' || report || importRetry}
                     <div class="batch-actions">
                         {#if running}
                             <button type="button" class="pill" onclick={() => void setUploadsPaused(!$uploadsPaused)}>
@@ -198,6 +229,7 @@
                         {/if}
                         {#if paused}<button type="button" class="pill accent" onclick={() => void switchActiveChannel(batch.driveId)}>{$desktopCopy('Open {drive}', { drive: batch.driveTitle })}</button>{/if}
                         {#if report}<button type="button" class="pill accent" onclick={() => reviewFailedUploads(report)}>{$desktopCopy('Review failed files')}</button>{/if}
+                        {#if importRetry && !running}<button type="button" class="pill accent" data-testid="retry-failed-imports" onclick={() => onRetryImport(batch.id)}>{confirmingImportRetry ? $desktopCopy('Retry anyway') : importRetryInfo?.files ? $desktopCopy('Retry failed files') : $desktopCopy('Retry failed links')}</button>{/if}
                         {#if batch.status === 'queued'}<button type="button" class="pill quiet" onclick={() => removeQueuedUpload(batch.id)}><XIcon size={14} aria-hidden="true" />{$desktopCopy('Remove from queue')}</button>{/if}
                     </div>
                 {/if}
@@ -211,7 +243,8 @@
             {/if}
             {#if status}<p class="detail-status" data-tone={paused ? 'warning' : entry.status === 'Needs attention' ? 'danger' : undefined}>{status}</p>{/if}
             {#if batch.status === 'queued'}<p class="detail-note">{$desktopCopy('Keep TDrive open. Queued uploads are lost if it closes.')}</p>{/if}
-            {#if batch.restored && !report}<p class="detail-note">{$desktopCopy('To retry, upload these files again.')}</p>{/if}
+            {#if importRetry && confirmingImportRetry && !running}<p class="detail-note" data-testid="retry-unconfirmed-note">{$desktopCopy('Telegram may already have some of these files. Retrying can create duplicates.')}</p>{/if}
+            {#if !report && !importRetry && (batch.restored || (batch.status === 'failed' && !running))}<p class="detail-note">{$desktopCopy('To retry, upload these files again.')}</p>{/if}
         </header>
 
         <ActivityMessage title={entry.name} message={batch.error || ''} />
@@ -281,7 +314,7 @@
         </section>
     {:else}
         <div class="detail-heading">
-            <span class="detail-eyebrow">{entry.kind === 'sourceCopy' ? $desktopCopy('Copy') : entry.kind === 'download' || transfer?.direction === 'down' ? $desktopCopy('Download') : $desktopCopy('Upload')}</span>
+            <span class="detail-eyebrow">{entry.kind === 'copy' ? $desktopCopy('Copy') : entry.kind === 'download' || transfer?.direction === 'down' ? $desktopCopy('Download') : $desktopCopy('Upload')}</span>
             <h3>{entry.name}</h3>
             <p class="detail-status" data-tone={entry.status === 'Needs attention' ? 'danger' : undefined}>{status}</p>
         </div>
@@ -300,11 +333,27 @@
                 {#if entry.job.savedPath}<div><dt>{$desktopCopy('Saved to')}</dt><dd>{entry.job.savedPath}</dd></div>{/if}
             </dl>
             <ActivityMessage title={entry.name} message={entry.job.error} />
-        {:else if entry.kind === 'sourceCopy'}
-            {#if entry.copy.message}<ActivityMessage title={$desktopCopy('Copy status')} message={entry.copy.message} />{/if}
-            {#if entry.copy.status === 'pending'}
-                <button class="pill quiet" type="button" disabled={$activeCopyChecks.has(entry.copy.id)} onclick={() => void checkSourceCopy(entry.copy.id)}>
-                    {$activeCopyChecks.has(entry.copy.id) ? $desktopCopy('Checking…') : $desktopCopy('Check copy')}
+        {:else if copyOp}
+            {#if copyPercent !== null && (isCopyCancelable(copyOp) || copyOp.stage === 'canceling')}
+                <div class="batch-progress" role="progressbar" aria-label={$desktopCopy('Copy progress')}
+                    aria-valuemin={0} aria-valuemax={100} aria-valuenow={copyPercent}><span style={`width:${copyPercent}%`}></span></div>
+            {/if}
+            <dl>
+                <div><dt>{$desktopCopy('Destination')}</dt><dd>{copyDrive}</dd></div>
+                <div><dt>{$desktopCopy('Stage')}</dt><dd>{copyStageLabel(copyOp.stage, $desktopCopy)}</dd></div>
+                <div><dt>{$desktopCopy('Files')}</dt><dd>{$desktopCopy('{done} of {total} files', { done: copyOp.filesDone, total: copyOp.filesTotal })}{copyOp.filesFailed ? ' · ' + $desktopCopy('{count} failed', { count: copyOp.filesFailed }) : ''}</dd></div>
+                {#if copyOp.bytesTotal > 0}<div><dt>{$desktopCopy('Copied')}</dt><dd>{formatSizePair(copyOp.bytesDone, copyOp.bytesTotal, $desktopCopy)}</dd></div>{/if}
+            </dl>
+            {#each copyFailedJobs as job (job.id)}
+                <ActivityMessage title={job.name} message={job.message} />
+            {/each}
+            {#if isCopyCancelable(copyOp)}
+                <button class="pill quiet" type="button" disabled={copyBusy} onclick={() => void cancelCopyOperation(copyOp.id)}>
+                    <XIcon size={14} aria-hidden="true" />{$desktopCopy('Cancel copy')}
+                </button>
+            {:else if copyRetryable}
+                <button class="pill accent" type="button" disabled={copyBusy} onclick={() => void retryCopyOperation(copyOp.id)}>
+                    {copyBusy ? $desktopCopy('Retrying…') : $desktopCopy('Retry copy')}
                 </button>
             {/if}
         {:else if transfer}

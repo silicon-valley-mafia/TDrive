@@ -77,8 +77,17 @@ func (application *readApplication) servePropfind(response http.ResponseWriter, 
 		request.Header.Get("Depth") == "1",
 	)
 	if err != nil {
-		serveFileError(response, err)
-		return
+		clean, info, pending := application.pendingCreateInfo(name)
+		if !pending || !os.IsNotExist(err) {
+			serveFileError(response, err)
+			return
+		}
+		snapshot = &propfindSnapshot{
+			entries:  map[string]fileInfo{clean: info},
+			children: make(map[string][]os.FileInfo),
+		}
+	} else {
+		application.addPendingCreateChildren(snapshot, name)
 	}
 	lockSystem := application.lockSystem
 	if lockSystem == nil {
@@ -121,7 +130,16 @@ func (application *readApplication) serveFile(response http.ResponseWriter, requ
 	name := strings.TrimPrefix(request.URL.Path, application.capabilityPath)
 	clean, entry, err := application.fs.lookup(request.Context(), "open", name)
 	if err != nil {
-		serveFileError(response, err)
+		_, info, pending := application.pendingCreateInfo(name)
+		if !pending || !os.IsNotExist(err) {
+			serveFileError(response, err)
+			return
+		}
+		if err := setFileHeaders(request.Context(), response.Header(), info); err != nil {
+			serveFileError(response, err)
+			return
+		}
+		http.ServeContent(response, request, info.Name(), info.ModTime(), &metadataReadSeeker{})
 		return
 	}
 	info := newFileInfo(entry)

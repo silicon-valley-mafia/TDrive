@@ -247,3 +247,34 @@ func TestShareFileOnlySharesSandboxFiles(t *testing.T) {
 		t.Fatalf("desktop share: got %+v, want operation_failed", res)
 	}
 }
+
+func TestShareFileKeepsDataFilesOutsideDownloadsPrivate(t *testing.T) {
+	root := t.TempDir()
+	datadir.Set(root)
+	t.Cleanup(func() { datadir.Set("") })
+	base, err := datadir.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &App{}
+
+	session := filepath.Join(base, "session.json")
+	if err := os.WriteFile(session, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if res := app.ShareFile(session); res.OK || res.Error.Code != OperationCodePermissionDenied {
+		t.Fatalf("data dir file: got %+v, want permission_denied", res)
+	}
+
+	dir, err := downloadsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "session.json")
+	if err := os.Symlink(session, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if res := app.ShareFile(link); res.OK || res.Error.Code != OperationCodePermissionDenied {
+		t.Fatalf("link out of downloads: got %+v, want permission_denied", res)
+	}
+}

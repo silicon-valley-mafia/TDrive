@@ -254,6 +254,11 @@ func (s *Server) authLogout(ctx context.Context, mode string) (AuthLogoutRespons
 		s.engine.Close()
 	}
 	if err := coreauth.ClearUserData(m); err != nil {
+		// The engine is already closed and the mount lifecycle terminal, so
+		// this daemon cannot serve anything useful; stop it even on failure.
+		if s.stop != nil {
+			go s.stopOnce.Do(s.stop)
+		}
 		return AuthLogoutResponse{}, err
 	}
 	return AuthLogoutResponse{Mode: string(m), Stopping: true}, nil

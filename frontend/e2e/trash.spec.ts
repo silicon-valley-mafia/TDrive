@@ -90,7 +90,7 @@ for (const platform of ['desktop', 'android'] as const) {
         await rows.nth(1).getByRole('button', { name: 'Delete IMG_0042.jpg permanently' }).click();
         await confirm.getByRole('button', { name: 'Delete permanently', exact: true }).click();
         await expect.poll(async () => (await mock.calls('DeleteFromTrashPermanently')).length).toBe(1);
-        expect((await mock.calls('DeleteFromTrashPermanently'))[0].args).toEqual(['f:2615']);
+        expect((await mock.calls('DeleteFromTrashPermanently'))[0].args).toEqual([expect.any(Number), 'f:2615']);
         await expect(rows).toHaveCount(2);
     });
 }

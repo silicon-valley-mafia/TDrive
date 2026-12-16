@@ -62,10 +62,10 @@ func isTranslocated(path string) bool {
 
 func (d darwinInstaller) Install(payload string, target Target) error {
 	parent := filepath.Dir(target.Path)
-	staging := stagingPath(parent)
-	if err := os.RemoveAll(staging); err != nil {
+	if err := removeStagingExcept(parent, filepath.Base(payload)); err != nil {
 		return fmt.Errorf("clear staging: %w", err)
 	}
+	staging := stagingPath(parent)
 	if err := os.MkdirAll(staging, 0o755); err != nil {
 		return fmt.Errorf("create staging: %w", err)
 	}

@@ -152,12 +152,13 @@ func (s *Server) handleHLS(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		segment, err := stream.Segment(r.Context(), rendition, index)
+		segment, err := stream.SegmentBudgeted(r.Context(), rendition, index)
 		if err != nil {
 			writeRemuxError(w, r, session, err)
 			return
 		}
-		writeHLS(w, r, session, remux.SegmentContentType, segment)
+		defer segment.Release()
+		writeHLS(w, r, session, remux.SegmentContentType, segment.Data)
 	}
 }
 
@@ -193,6 +194,10 @@ func writeRemuxError(w http.ResponseWriter, r *http.Request, session *Session, e
 		http.Error(w, "no audio track this device can decode", http.StatusUnsupportedMediaType)
 	case errors.Is(err, remux.ErrUnsupported):
 		http.Error(w, "this file cannot be repackaged for playback", http.StatusUnsupportedMediaType)
+	case errors.Is(err, remux.ErrSegmentTooLarge):
+		http.Error(w, "this playback segment exceeds the supported size limit", http.StatusRequestEntityTooLarge)
+	case errors.Is(err, remux.ErrMemoryBudgetExceeded):
+		http.Error(w, "there is not enough available memory to prepare this playback segment", http.StatusServiceUnavailable)
 	default:
 		slog.Warn("media: hls request failed", "name", session.Name(), "path", r.URL.Path, "error", err)
 		http.Error(w, "remux failed", http.StatusInternalServerError)

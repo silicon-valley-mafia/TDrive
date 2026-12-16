@@ -863,14 +863,16 @@ public class WailsBridge {
      * Backing store for secure storage. Uses EncryptedSharedPreferences (AES via
      * the Android Keystore). Requires API 23+. Returns null if secure storage
      * cannot be initialized — callers MUST check for null and report the error.
-     * The result is cached after the first call.
+     * A successful result is cached; a failed initialization is retried on the
+     * next call so a transient Keystore error does not last for the process.
+     * Synchronized because the secure* calls arrive on bridge threads.
      */
-    private SharedPreferences securePrefs() {
+    private synchronized SharedPreferences securePrefs() {
         if (securePrefsResolved) {
             return cachedSecurePrefs;
         }
-        securePrefsResolved = true;
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            securePrefsResolved = true;
             return null;
         }
         try {
@@ -880,6 +882,7 @@ public class WailsBridge {
             cachedSecurePrefs = EncryptedSharedPreferences.create(activity, "wails_secure", key,
                     EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
                     EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM);
+            securePrefsResolved = true;
         } catch (Exception e) {
             Log.e(TAG, "securePrefs initialization failed", e);
         }

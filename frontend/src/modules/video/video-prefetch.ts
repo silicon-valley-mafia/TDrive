@@ -57,6 +57,9 @@ export interface PrefetchedSession<Result> {
 export class MediaPrefetcher<Result extends { token: string; url: string }> {
     private pending: number | null = null;
     private session: PrefetchedSession<Result> | null = null;
+    // Bumped by every prepare and discard, so a prepare that was overtaken
+    // while it waited gives up instead of overwriting the newer session.
+    private generation = 0;
 
     constructor(
         private readonly deps: {
@@ -77,11 +80,13 @@ export class MediaPrefetcher<Result extends { token: string; url: string }> {
      */
     async prepare(id: number): Promise<void> {
         if (this.holds(id)) return;
-        await this.discard();
+        const generation = ++this.generation;
+        await this.release();
+        if (generation !== this.generation) return;
         this.pending = id;
         try {
             const result = await this.deps.open(id);
-            if (this.pending !== id) {
+            if (generation !== this.generation || this.pending !== id) {
                 await this.deps.close(result.token).catch(() => undefined);
                 return;
             }
@@ -89,7 +94,7 @@ export class MediaPrefetcher<Result extends { token: string; url: string }> {
             this.pending = null;
             if (result.url) await this.deps.warm(result);
         } catch {
-            if (this.pending === id) this.pending = null;
+            if (generation === this.generation && this.pending === id) this.pending = null;
         }
     }
 
@@ -102,8 +107,13 @@ export class MediaPrefetcher<Result extends { token: string; url: string }> {
         return result;
     }
 
-    /** discard closes anything held. Safe to call when nothing is. */
+    /** discard closes anything held and abandons any prepare in flight. Safe to call when nothing is. */
     async discard(): Promise<void> {
+        this.generation += 1;
+        await this.release();
+    }
+
+    private async release(): Promise<void> {
         this.pending = null;
         const held = this.session;
         this.session = null;

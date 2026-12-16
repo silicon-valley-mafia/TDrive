@@ -71,6 +71,9 @@ func (application *readApplication) validateProppatchTarget(request *http.Reques
 	} else if !os.IsNotExist(err) {
 		return fileErrorStatus(err)
 	}
+	if _, _, pending := application.pendingCreateInfo(path); pending {
+		return 0
+	}
 	// confirmMutationLocks rewrites LockTokens to only tokens proven to cover
 	// this request path, which is enough to accept Windows lock-null metadata.
 	if len(conditions.LockTokens) > 0 {

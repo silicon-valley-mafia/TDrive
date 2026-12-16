@@ -3,8 +3,10 @@ package auth
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"TDrive/backend/datadir"
 )
@@ -35,10 +37,11 @@ func ClearUserData(mode LogoutMode) error {
 	case LogoutSoft:
 		files = []string{"session.json"}
 	case LogoutFull:
-		// The backup ledger contains source identities and local paths. Its
-		// connection is closed by the app before full logout removes all three
-		// SQLite files, including any outstanding WAL and shared-memory sidecar.
-		files = []string{"session.json", "config.json", "tdrive.db", "imp_config.json", "photo-backup.db", "photo-backup.db-wal", "photo-backup.db-shm"}
+		// Both databases run in WAL mode, so unapplied pages of the projection
+		// and of the backup ledger (source identities and local paths) can sit
+		// in the WAL and shared-memory sidecars. The app closes both connections
+		// before full logout removes every SQLite file.
+		files = []string{"session.json", "config.json", "tdrive.db", "tdrive.db-wal", "tdrive.db-shm", "imp_config.json", "photo-backup.db", "photo-backup.db-wal", "photo-backup.db-shm"}
 	default:
 		return fmt.Errorf("auth: unknown logout mode %q", mode)
 	}
@@ -49,34 +52,45 @@ func ClearUserData(mode LogoutMode) error {
 		}
 	}
 	if mode == LogoutFull {
-		cacheDir, err := datadir.CacheDir()
-		if err != nil {
-			return fmt.Errorf("auth: locate cache dir: %w", err)
+		// Cache data is disposable. The persistent account state above is
+		// mandatory to remove, but an unavailable removable volume must not
+		// leave the user half-logged-out. Cleanup failures are diagnostic only.
+		cleanup := func(label string, err error) {
+			if err != nil {
+				slog.Warn("auth: best-effort cache cleanup during full logout", "area", label, "error", err)
+			}
 		}
-		// Only the disposable thumbnail subtree is account-scoped here. Keep
-		// unrelated application caches intact and make repeated logout safe.
-		if err := os.RemoveAll(filepath.Join(cacheDir, "thumbnails")); err != nil {
-			return fmt.Errorf("auth: clear thumbnail cache: %w", err)
+		// Folders that cannot be removed now, usually because the selected
+		// cache drive is unplugged, are removed on a later start instead.
+		var leftovers []string
+		removeLater := func(label, name string) {
+			if err := datadir.RemoveCacheDir(name); err != nil {
+				cleanup(label, err)
+				leftovers = append(leftovers, name)
+			}
 		}
-		if err := datadir.CleanupCacheTemps(); err != nil {
-			return fmt.Errorf("auth: clear temporary cache files: %w", err)
-		}
+		removeLater("thumbnail cache", "thumbnails")
+		cleanup("temporary cache files", datadir.CleanupCacheTemps())
+		cleanup("mount write staging", datadir.RemoveCacheDir("mount-staging"))
 		// Native backup adapters stage originals in these dedicated directories.
-		// The app drains backup work before calling us, so no worker can recreate
-		// them after logout. Never remove user-selected source folders here.
-		if err := os.RemoveAll(filepath.Join(cacheDir, "photo-backup-stage")); err != nil {
-			return fmt.Errorf("auth: clear photo backup staging: %w", err)
+		// The app drains backup work before calling us. Never remove user-selected
+		// source folders here.
+		removeLater("photo backup staging", "photo-backup-stage")
+		removeLater("desktop photo staging", "photo-backup-desktop")
+		if len(leftovers) > 0 {
+			cleanup("deferred cache cleanup", datadir.ScheduleLogoutCacheWipe(leftovers))
 		}
-		if err := os.RemoveAll(filepath.Join(cacheDir, "photo-backup-desktop")); err != nil {
-			return fmt.Errorf("auth: clear desktop photo staging: %w", err)
+		if runtime.GOOS == "ios" {
+			nativeCache, err := os.UserCacheDir()
+			if err != nil {
+				cleanup("Photos cache location", err)
+			} else {
+				cleanup("Photos library staging", os.RemoveAll(filepath.Join(nativeCache, "TDrivePhotoBackup")))
+			}
 		}
-		nativeCache, err := os.UserCacheDir()
-		if err != nil {
-			return fmt.Errorf("auth: locate native cache: %w", err)
-		}
-		if err := os.RemoveAll(filepath.Join(nativeCache, "TDrivePhotoBackup")); err != nil {
-			return fmt.Errorf("auth: clear Photos library staging: %w", err)
-		}
+		// Previous cache roots were journaled before the preference changed.
+		// Cleanup validates each old volume marker and never blocks logout.
+		cleanup("previous cache roots", datadir.CleanupPendingCacheLocationsAfterLogout())
 	}
 	return nil
 }

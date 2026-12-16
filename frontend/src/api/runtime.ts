@@ -47,6 +47,9 @@ export interface RuntimeEventMap {
     folder_download_progress: [payload: unknown];
     upload_start: [id: unknown, name: unknown, size: unknown, parentId: unknown];
     upload_progress: [id: unknown, percent: unknown];
+    url_import_progress: [receivedBytes: unknown, totalBytes: unknown];
+    /** URL acquisition stage: resolving, acquiring, processing or uploading. */
+    url_import_stage: [stage: unknown];
     upload_complete: [id: unknown, name: unknown];
     upload_accepted: [id: unknown];
     upload_error: [id: unknown, name: unknown, message: unknown];
@@ -86,6 +89,10 @@ export interface RuntimeEventMap {
     "common:filepicker": [payload: unknown];
     "updates:open": [];
     update_state: [payload: unknown];
+    /** A copy job's status, stage or progress changed: a SourceCopyResult. */
+    copy_job_changed: [payload: unknown];
+    /** A copy operation's summary changed: a CopyOperationView without jobs. */
+    copy_operation_changed: [payload: unknown];
 }
 
 export type RuntimeEventName = keyof RuntimeEventMap;

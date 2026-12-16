@@ -52,10 +52,10 @@ func (w windowsInstaller) Install(payload string, target Target) error {
 	}
 
 	dir := filepath.Dir(target.Path)
-	staging := stagingPath(dir)
-	if err := os.RemoveAll(staging); err != nil {
+	if err := removeStagingExcept(dir, filepath.Base(payload)); err != nil {
 		return fmt.Errorf("clear staging: %w", err)
 	}
+	staging := stagingPath(dir)
 	defer os.RemoveAll(staging)
 	if err := extractZip(payload, staging); err != nil {
 		return fmt.Errorf("unpack update: %w", err)

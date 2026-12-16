@@ -5,6 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
 
 	"TDrive/backend/core"
 	"TDrive/backend/mountcontroller"
@@ -343,6 +348,12 @@ func (a *App) appContext() context.Context {
 
 func mountView(status mountcontroller.Status) MountView {
 	location := status.Location
+	// Linux keeps the GVFS FUSE path internally so cache validation can
+	// reject choosing the mounted TDrive itself. Preserve the established
+	// user-facing label rather than exposing GVFS's implementation path.
+	if runtime.GOOS == "linux" && isLinuxGVFSMountPath(location) {
+		location = status.Label
+	}
 	if mountsafe.ContainsSensitive(location) {
 		location = ""
 	}
@@ -363,6 +374,46 @@ func mountView(status mountcontroller.Status) MountView {
 		},
 		WindowsDrive: status.WindowsDrive,
 	}
+}
+
+// isLinuxGVFSMountPath recognizes only the POSIX directories exported by
+// gvfsd-fuse. Other absolute mount locations remain useful to callers and must
+// not be replaced with the display label.
+func isLinuxGVFSMountPath(location string) bool {
+	if !filepath.IsAbs(location) {
+		return false
+	}
+	location = filepath.Clean(location)
+	components := strings.Split(strings.TrimPrefix(location, string(filepath.Separator)), string(filepath.Separator))
+	if len(components) >= 4 && components[0] == "run" && components[1] == "user" && components[3] == "gvfs" {
+		if _, err := strconv.ParseUint(components[2], 10, 32); err == nil {
+			return true
+		}
+	}
+
+	// Match the same roots used by the Linux connector. XDG_RUNTIME_DIR can
+	// be customized by the desktop session, so do not hard-code /run/user.
+	roots := make([]string, 0, 2)
+	if runtimeDir := os.Getenv("XDG_RUNTIME_DIR"); runtimeDir != "" && filepath.IsAbs(runtimeDir) {
+		roots = append(roots, filepath.Join(runtimeDir, "gvfs"))
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		legacyRoot := filepath.Join(home, ".gvfs")
+		if len(roots) == 0 || legacyRoot != roots[0] {
+			roots = append(roots, legacyRoot)
+		}
+	}
+
+	for _, root := range roots {
+		relative, err := filepath.Rel(root, location)
+		if err != nil || filepath.IsAbs(relative) {
+			continue
+		}
+		if relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))) {
+			return true
+		}
+	}
+	return false
 }
 
 func mountViewPhase(phase mountcontroller.Phase) string {

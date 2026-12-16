@@ -26,7 +26,7 @@ func (s *Service) PrepareRemoteRenditions(ctx context.Context, channelID, msgID 
 // PrepareRemoteRenditionsWithinBudget rechecks the authoritative pinned source
 // against the bytes admitted by the caller. A replacement between page lookup
 // and preparation must never enlarge the user's approved download budget.
-func (s *Service) PrepareRemoteRenditionsWithinBudget(ctx context.Context, channelID, msgID, maxBytes int64) (int64, error) {
+func (s *Service) PrepareRemoteRenditionsWithinBudget(ctx context.Context, channelID, msgID, maxBytes int64) (written int64, resultErr error) {
 	if ctx == nil {
 		return 0, fmt.Errorf("preparation context required")
 	}
@@ -80,7 +80,10 @@ prepare:
 	if err != nil {
 		return 0, err
 	}
-	defer func() { stored.Close(); os.Remove(stored.Name()) }()
+	defer func() {
+		datadir.LogTempFileWrite("rendition-source", stored, resultErr)
+		_ = datadir.RemoveCacheTemp(stored)
+	}()
 	// Encrypted originals remain ciphertext on disk. The private temporary file
 	// is removed for every success, cancellation and decode-failure path.
 	writer := &preparationWriter{dst: stored, remaining: snapshot.StoredSize}

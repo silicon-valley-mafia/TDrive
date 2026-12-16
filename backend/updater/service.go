@@ -75,6 +75,10 @@ type Options struct {
 	Client         *http.Client
 	UserAgent      string
 	CacheDir       string
+	// CacheValidator verifies that a caller-selected cache volume is still the
+	// same filesystem. It is checked before cache reads/writes and during payload
+	// downloads; nil retains the updater's normal default-cache behavior.
+	CacheValidator func() error
 	Installer      Installer
 	// manifestPublicKeys is test-only trust-root injection. Production callers
 	// always use the embedded ring; New copies every injected key.
@@ -162,8 +166,15 @@ func New(opts Options) *Service {
 	}
 	s.current = version
 	s.state.CurrentVersion = version.String()
-	pruneCache(opts.CacheDir, version)
+	pruneCacheWithValidator(opts.CacheDir, version, opts.CacheValidator)
 	return s
+}
+
+func (s *Service) validateCacheDir() error {
+	if s.opts.CacheValidator == nil {
+		return nil
+	}
+	return s.opts.CacheValidator()
 }
 
 // Close stops event delivery. Only tests need it.
@@ -200,6 +211,14 @@ func (s *Service) ReleasePageURL() string {
 func (s *Service) Check(ctx context.Context) State {
 	s.mu.Lock()
 	if s.dev || !s.checkAllowedLocked() {
+		snapshot := s.snapshotLocked()
+		s.mu.Unlock()
+		return snapshot
+	}
+	if err := s.validateCacheDir(); err != nil {
+		s.state.Error = fmt.Sprintf("The selected update cache is unavailable: %v", err)
+		s.state.ErrorStage = "cache"
+		s.emitLocked()
 		snapshot := s.snapshotLocked()
 		s.mu.Unlock()
 		return snapshot
@@ -333,13 +352,19 @@ func (s *Service) resolve(ctx context.Context, release Release) (resolution, err
 	res.checksums = sums
 	res.installable = true
 
+	if err := s.validateCacheDir(); err != nil {
+		return res, fmt.Errorf("update cache is unavailable: %w", err)
+	}
 	dest := s.payloadPath(name)
-	if verifyFile(dest, asset.Size, want) == nil {
+	if verifyFileWithValidator(s.opts.CacheDir, filepath.Base(dest), asset.Size, want, s.opts.CacheValidator) == nil {
 		res.payload = dest
 	} else {
-		_ = os.Remove(dest)
+		if err := s.validateCacheDir(); err != nil {
+			return res, fmt.Errorf("update cache is unavailable: %w", err)
+		}
+		_ = removeCacheFileWithValidator(s.opts.CacheDir, filepath.Base(dest), s.opts.CacheValidator)
 	}
-	pruneCacheExcept(s.opts.CacheDir, name)
+	pruneCacheExceptWithValidator(s.opts.CacheDir, name, s.opts.CacheValidator)
 	return res, nil
 }
 
@@ -388,7 +413,7 @@ func (s *Service) applyResolutionLocked(release Release, res resolution) {
 
 func (s *Service) setUpToDateLocked() {
 	if s.payload != "" {
-		_ = os.Remove(s.payload)
+		_ = removeCacheFileWithValidator(s.opts.CacheDir, filepath.Base(s.payload), s.opts.CacheValidator)
 	}
 	s.release, s.asset, s.checksums, s.payload = nil, nil, nil, ""
 	s.state.Phase = PhaseUpToDate
@@ -414,9 +439,17 @@ func (s *Service) StartDownload() error {
 		s.mu.Unlock()
 		return &NotInstallableError{Reason: s.state.InstallHint}
 	}
-	if err := ensureCacheDir(s.opts.CacheDir); err != nil {
+	if err := s.validateCacheDir(); err != nil {
+		s.mu.Unlock()
+		return fmt.Errorf("update cache is unavailable: %w", err)
+	}
+	if err := ensureCacheDirWithValidator(s.opts.CacheDir, s.opts.CacheValidator); err != nil {
 		s.mu.Unlock()
 		return fmt.Errorf("create update cache: %w", err)
+	}
+	if err := s.validateCacheDir(); err != nil {
+		s.mu.Unlock()
+		return fmt.Errorf("update cache became unavailable: %w", err)
 	}
 	asset := *s.asset
 	want := s.checksums[asset.Name]
@@ -438,9 +471,9 @@ func (s *Service) StartDownload() error {
 }
 
 func (s *Service) runDownload(ctx context.Context, id uint64, asset Asset, want, dest string) {
-	err := downloadFile(ctx, s.opts.Client, s.opts.UserAgent, asset.URL, dest, asset.Size, want, func(done, total int64) {
+	err := downloadFileWithValidator(ctx, s.opts.Client, s.opts.UserAgent, asset.URL, dest, asset.Size, want, func(done, total int64) {
 		s.progress(id, done, total)
-	})
+	}, s.opts.CacheValidator)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -514,30 +547,61 @@ func (s *Service) Install() error {
 		s.mu.Unlock()
 		return ErrNotReady
 	}
+	if err := s.validateCacheDir(); err != nil {
+		s.mu.Unlock()
+		return fmt.Errorf("update cache is unavailable: %w", err)
+	}
 	payload, target := s.payload, s.target
 	s.state.Phase = PhaseInstalling
 	s.state.Error, s.state.ErrorStage = "", ""
 	s.emitLocked()
 	s.mu.Unlock()
 
-	if err := verifyFile(payload, asset.Size, want); err != nil {
-		verificationErr := err
-		if !errors.Is(err, ErrChecksumMismatch) {
-			verificationErr = fmt.Errorf("%w: %v", ErrChecksumMismatch, err)
+	// Copy from an open file descriptor rooted in the validated cache into a
+	// private file beside the install target. The platform installer must not
+	// reopen the removable-cache pathname after checksum verification: after an
+	// unmount, that same path can identify an unrelated underlying file.
+	stagedPayload, stagedInfo, err := stageVerifiedPayloadFromCache(
+		s.opts.CacheDir,
+		filepath.Base(payload),
+		filepath.Dir(target.Path),
+		asset.Size,
+		want,
+		s.opts.CacheValidator,
+	)
+	if err != nil {
+		if errors.Is(err, ErrChecksumMismatch) {
+			if cacheErr := s.validateCacheDir(); cacheErr == nil {
+				_ = removeCacheFileWithValidator(s.opts.CacheDir, filepath.Base(payload), s.opts.CacheValidator)
+				s.mu.Lock()
+				s.payload = ""
+				s.state.Phase = PhaseAvailable
+				s.state.DownloadedBytes = 0
+				s.state.Error = userMessage(err)
+				s.state.ErrorStage = "install"
+				s.emitLocked()
+				s.mu.Unlock()
+				return err
+			}
 		}
-		_ = os.Remove(payload)
 		s.mu.Lock()
-		s.payload = ""
-		s.state.Phase = PhaseAvailable
-		s.state.DownloadedBytes = 0
-		s.state.Error = userMessage(verificationErr)
-		s.state.ErrorStage = "install"
+		s.state.Phase = PhaseReady
+		if cacheErr := s.validateCacheDir(); cacheErr != nil {
+			s.state.Error = fmt.Sprintf("The selected update cache is unavailable: %v", cacheErr)
+			s.state.ErrorStage = "cache"
+		} else {
+			// The downloaded payload remains verified. A local install-volume
+			// or staging failure must not discard it; the user can retry later.
+			s.state.Error = userMessage(err)
+			s.state.ErrorStage = "install"
+		}
 		s.emitLocked()
 		s.mu.Unlock()
-		return verificationErr
+		return err
 	}
+	defer removeStagedPayloadIfSame(stagedPayload, stagedInfo)
 
-	err := s.opts.Installer.Install(payload, target)
+	err = s.opts.Installer.Install(stagedPayload, target)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -550,7 +614,7 @@ func (s *Service) Install() error {
 	}
 	s.state.Phase = PhaseInstalled
 	s.payload = ""
-	_ = os.Remove(payload)
+	_ = removeCacheFileWithValidator(s.opts.CacheDir, filepath.Base(payload), s.opts.CacheValidator)
 	s.emitLocked()
 	return nil
 }

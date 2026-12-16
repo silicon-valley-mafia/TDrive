@@ -107,8 +107,18 @@ public class WailsForegroundService extends android.app.Service {
     // a destroyed Activity/WebView can never be retained by a long transfer.
     private static volatile WeakReference<WailsBridge> runtimeBridge = new WeakReference<>(null);
 
-    public static void attachRuntimeBridge(@Nullable WailsBridge bridge) {
+    public static synchronized void attachRuntimeBridge(@Nullable WailsBridge bridge) {
         runtimeBridge = new WeakReference<>(bridge);
+    }
+
+    /**
+     * Drops the handle only if it still belongs to this bridge, so an old
+     * activity's late teardown cannot detach the runtime of its replacement.
+     */
+    public static synchronized void detachRuntimeBridge(@Nullable WailsBridge bridge) {
+        if (runtimeBridge.get() == bridge) {
+            runtimeBridge = new WeakReference<>(null);
+        }
     }
 
     private static void emitDeadline() {
@@ -336,7 +346,7 @@ public class WailsForegroundService extends android.app.Service {
                 .setContentIntent(launchIntent(context, route));
         if (actionId != null && !actionId.isEmpty() && actionLabel != null && !actionLabel.isEmpty()) {
             builder.addAction(0, actionLabel,
-                    actionIntent(context, actionId, PROBLEM_NOTIFICATION_ID, route));
+                    openingActionIntent(context, actionId, PROBLEM_NOTIFICATION_ID, route));
         }
         manager.notify(PROBLEM_NOTIFICATION_ID, builder.build());
     }
@@ -363,7 +373,7 @@ public class WailsForegroundService extends android.app.Service {
     }
 
     /**
-     * The intent behind a notification button.
+     * The intent behind a notification button that acts without opening the app.
      *
      * Keyed by the action id so two buttons never share a PendingIntent: the
      * system matches them by requestCode plus intent equality, and extras are
@@ -378,6 +388,25 @@ public class WailsForegroundService extends android.app.Service {
                 .putExtra(WailsNotificationReceiver.EXTRA_DISMISS_ID, dismissId)
                 .putExtra(WailsNotificationReceiver.EXTRA_FALLBACK_ROUTE, route);
         return PendingIntent.getBroadcast(context, actionId.hashCode(), intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /**
+     * The intent behind a button on a row that outlives the work it reports.
+     *
+     * A problem row is still in the shade long after the page that posted it
+     * has gone, and from Android 12 a broadcast receiver may not open an
+     * activity for a notification tap. So the button opens TDrive itself, on
+     * the row's screen, and the activity hands the action to the page once it
+     * is there to take it -- and only then takes the row down.
+     */
+    private static PendingIntent openingActionIntent(Context context, String actionId,
+                                                     int dismissId, String route) {
+        Intent launch = MainActivity.routeIntent(context, route);
+        if (launch == null) return actionIntent(context, actionId, dismissId, route);
+        launch.putExtra(WailsNotificationReceiver.EXTRA_ACTION_ID, actionId)
+                .putExtra(WailsNotificationReceiver.EXTRA_DISMISS_ID, dismissId);
+        return PendingIntent.getActivity(context, actionId.hashCode(), launch,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 

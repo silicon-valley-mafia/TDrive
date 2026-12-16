@@ -170,7 +170,7 @@ func (application *readApplication) servePutResume(
 		response.WriteHeader(http.StatusNoContent)
 		return
 	}
-	defer closeAndRemoveResumeFile(assembled)
+	defer application.resume.closeAndRemoveResumeFile(assembled)
 
 	operationID, err := randomOperationID()
 	if err != nil {
@@ -298,6 +298,10 @@ func (application *readApplication) serveMove(response http.ResponseWriter, requ
 		return
 	}
 	defer release()
+	if application.pendingCreates != nil {
+		application.pendingCreates.flush(request.Context(), source)
+		application.pendingCreates.flush(request.Context(), destination)
+	}
 	slog.Debug("mountdav: serving MOVE", "source", source, "destination", destination, "overwrite", overwrite)
 	operationID, err := randomOperationID()
 	if err != nil {

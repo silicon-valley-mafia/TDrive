@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 
 	"TDrive/backend/projection"
@@ -179,5 +180,29 @@ func TestMasterKeyGates(t *testing.T) {
 	}
 	if key, err := svc.RequireMasterKeyForFile(true); err != nil || len(key) == 0 {
 		t.Fatalf("encrypted file key len=%d err=%v", len(key), err)
+	}
+}
+
+func TestConcurrentCreatePasswordPublishesOneMasterKey(t *testing.T) {
+	svc, db := newTestService(t)
+	db.SetMaxOpenConns(1)
+
+	errs := make(chan error, 2)
+	for _, password := range []string{"first-password", "second-password"} {
+		go func() { errs <- svc.CreatePassword(password, "") }()
+	}
+	var created, refused int
+	for range 2 {
+		switch err := <-errs; {
+		case err == nil:
+			created++
+		case errors.Is(err, ErrPasswordAlreadySet):
+			refused++
+		default:
+			t.Fatalf("CreatePassword: %v", err)
+		}
+	}
+	if created != 1 || refused != 1 {
+		t.Fatalf("created=%d refused=%d, want exactly one vault", created, refused)
 	}
 }

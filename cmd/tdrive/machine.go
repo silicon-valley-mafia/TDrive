@@ -159,10 +159,14 @@ var machineCommands = []machineCommandSpec{
 	{"vault lock", "vault lock", nil, true, false},
 	{"vault unlock", "vault unlock --password-stdin", []string{"--password-stdin"}, true, false},
 	{"put", "put [--encrypt] <local-file> <absolute-remote-path>", []string{"--encrypt"}, true, true},
+	{"import", "import [--encrypt] [--extract] [--dest <absolute-remote-folder>] [--preset best|smallest|audio|<height>p] [--keep-going] <url>...", []string{"--encrypt", "--extract", "--dest", "--preset", "--keep-going"}, true, true},
 	{"get", "get <absolute-remote-file> <local-file>", []string{"--yes"}, true, true},
 	{"sync", "sync [drive-id]", nil, true, true},
 	{"rebuild", "rebuild [drive-id]", []string{"--yes"}, true, true},
 	{"mount status", "mount status", nil, false, false},
+	{"cache path", "cache path", nil, false, false},
+	{"cache usage", "cache usage", nil, false, false},
+	{"cache clear", "cache clear <temporary|updates|thumbnails>", nil, true, false},
 }
 
 func machineManifest() any {
@@ -201,6 +205,17 @@ func runMachine(args []string, opts cliOptions) error {
 			return jsonSuccess(command, cliBuildInfo())
 		}
 		return jsonSuccess(command, machineManifest())
+	}
+	if command == "import" {
+		return runMachineImport(args[1:], opts)
+	}
+	if command == "cache" {
+		// Local-only: never starts or contacts the daemon.
+		data, err := cacheResult(args[1:])
+		if err != nil {
+			return err
+		}
+		return jsonSuccess("cache "+args[1], data)
 	}
 	if err := validateMachineCommand(args); err != nil {
 		return err

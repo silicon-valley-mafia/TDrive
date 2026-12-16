@@ -11,6 +11,18 @@ const bindings = vi.hoisted(() => ({
     GetFolderContents: vi.fn(),
     GetFileList: vi.fn(),
     GetMediaStats: vi.fn(),
+    ImportURLToDriveFS: vi.fn(),
+    ImportURLMediaToDriveFS: vi.fn(),
+    URLImportTools: vi.fn(),
+    AbortBrowserFileImport: vi.fn(),
+    BeginBrowserFileImport: vi.fn(),
+    ImportBrowserFileToDriveFS: vi.fn(),
+    WriteBrowserFileImportChunk: vi.fn(),
+    BeginURLImportBatch: vi.fn(),
+    EndURLImportBatch: vi.fn(),
+    ResolveURLImports: vi.fn(),
+    BeginURLImportPreflight: vi.fn(),
+    EndURLImportPreflight: vi.fn(),
     HideNativeSeekThumbnail: vi.fn(),
     MountDrive: vi.fn(),
     MountDrives: vi.fn(),
@@ -45,7 +57,11 @@ import {
     resizeNativeMedia,
     showNativeSeekThumbnail,
     updateMediaPlayback,
+    beginURLImportPreflight,
+    endURLImportPreflight,
+    resolveURLImports,
 } from "./api";
+import { importURLMediaToDriveFs, urlImportTools } from "./api/files";
 import {
     AttachNativeMedia,
     CloseMedia,
@@ -70,6 +86,89 @@ beforeEach(() => {
 function mockBackendResult<T>(mock: { mockResolvedValue(value: T): unknown }, value: unknown): void {
     mock.mockResolvedValue(value as T);
 }
+
+describe("URL import preflight API", () => {
+    it("creates, resolves within, and ends the independent review session", async () => {
+        mockBackendResult(bindings.BeginURLImportPreflight, "review-preflight-1");
+        mockBackendResult(bindings.ResolveURLImports, [{
+            url: "https://cdn.test/clip.mp4",
+            state: "valid",
+            name: "clip.mp4",
+            content_type: "video/mp4",
+            size: 1024,
+        }]);
+        mockBackendResult(bindings.EndURLImportPreflight, undefined);
+
+        await expect(beginURLImportPreflight()).resolves.toBe("review-preflight-1");
+        await expect(resolveURLImports(["https://cdn.test/clip.mp4"], 17, "review-preflight-1"))
+            .resolves.toEqual([{
+                url: "https://cdn.test/clip.mp4",
+                state: "valid",
+                name: "clip.mp4",
+                content_type: "video/mp4",
+                size: 1024,
+            }]);
+        await expect(endURLImportPreflight("review-preflight-1")).resolves.toBeUndefined();
+
+        expect(bindings.BeginURLImportPreflight).toHaveBeenCalledOnce();
+        expect(bindings.ResolveURLImports).toHaveBeenCalledWith(
+            ["https://cdn.test/clip.mp4"], 17, "review-preflight-1",
+        );
+        expect(bindings.EndURLImportPreflight).toHaveBeenCalledWith("review-preflight-1");
+    });
+
+    it("normalizes platform media, drops malformed entries, and downgrades empty platform pages", async () => {
+        mockBackendResult(bindings.ResolveURLImports, [
+            {
+                url: "https://x.com/a/status/1", state: "platform", name: "", content_type: "", size: -1,
+                platform: "x",
+                media: [
+                    {
+                        id: "x-1", kind: "video", title: "clip", name: "a-1-1.mp4", duration_seconds: 4.5,
+                        width: 720, height: 1280, default_variant: "missing",
+                        variants: [
+                            { id: "mp4-hi", label: "1280p MP4", container: "mp4", width: 720, height: 1280, size: -1, bitrate: 2176000, audio_only: false, requires_processing: false, available: true, owner: "go-http" },
+                            { id: "bad-owner", label: "bad", owner: "curl", available: true },
+                        ],
+                    },
+                    { id: "x-2", kind: "hologram", variants: [] },
+                ],
+            },
+            { url: "https://x.com/a/status/2", state: "platform", name: "", content_type: "", size: -1, platform: "x", media: [] },
+            { url: "https://youtu.be/abc", state: "tool-missing", name: "", content_type: "", size: -1, platform: "youtube", message: "Install yt-dlp" },
+        ]);
+        const results = await resolveURLImports([
+            "https://x.com/a/status/1", "https://x.com/a/status/2", "https://youtu.be/abc",
+        ], 3, "review");
+        expect(results[0]).toEqual({
+            url: "https://x.com/a/status/1", state: "platform", name: "", content_type: "", size: -1, platform: "x",
+            media: [{
+                id: "x-1", kind: "video", title: "clip", name: "a-1-1.mp4", durationSeconds: 4.5, width: 720, height: 1280,
+                defaultVariant: "mp4-hi",
+                variants: [{
+                    id: "mp4-hi", label: "1280p MP4", container: "mp4", width: 720, height: 1280, size: -1, bitrate: 2176000,
+                    audioOnly: false, requiresProcessing: false, available: true, owner: "go-http",
+                }],
+            }],
+        });
+        expect(results[1]).toMatchObject({ state: "unavailable", message: "No downloadable media was found." });
+        expect(results[2]).toMatchObject({ state: "tool-missing", platform: "youtube", message: "Install yt-dlp" });
+    });
+
+    it("imports a selected platform media variant and reports helper tools", async () => {
+        mockBackendResult(bindings.ImportURLMediaToDriveFS, { result: { ok: true }, files: [{ name: "clip.mp4", size: 10 }], failures: [] });
+        await importURLMediaToDriveFs("https://x.com/a/status/1", "x-1", "mp4-hi", "root", true, 3, "batch-1");
+        expect(bindings.ImportURLMediaToDriveFS).toHaveBeenCalledWith("https://x.com/a/status/1", "x-1", "mp4-hi", "root", true, 3, "batch-1");
+
+        mockBackendResult(bindings.URLImportTools, [
+            { name: "yt-dlp", available: true, version: "2026.11.01", purpose: "YouTube and fallback resolution" },
+            { name: "", available: true },
+        ]);
+        await expect(urlImportTools()).resolves.toEqual([
+            { name: "yt-dlp", available: true, version: "2026.11.01", purpose: "YouTube and fallback resolution" },
+        ]);
+    });
+});
 
 describe("native media API boundary", () => {
     const nativeSessionToken = "native-session-id";

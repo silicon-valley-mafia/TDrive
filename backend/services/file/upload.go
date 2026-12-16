@@ -44,6 +44,7 @@ func (s *Service) CancelUpload(uploadID int) bool {
 type uploadOptions struct {
 	observer  uploadObserver
 	peer      *tgclient.InputPeer
+	fileNames []string
 	idOffset  int
 	resumable bool
 	// pausable files wait while the user has paused interactive uploads.
@@ -69,6 +70,9 @@ func (s *Service) upload(ctx context.Context, channelID int64, filePaths []strin
 	slog.Debug("file: upload batch starting", "channel_id", channelID, "files", len(filePaths), "encrypt", encrypt)
 	if len(filePaths) != len(parentIDs) {
 		return nil, fmt.Errorf("filepaths and parentIDs length mismatch")
+	}
+	if len(options.fileNames) > 0 && len(filePaths) != len(options.fileNames) {
+		return nil, fmt.Errorf("filepaths and display names length mismatch")
 	}
 	if len(filePaths) > maxImportItems {
 		return nil, fmt.Errorf("%w: keep the batch under %d files", errImportItemLimit, maxImportItems)
@@ -135,7 +139,7 @@ func (s *Service) upload(ctx context.Context, channelID int64, filePaths []strin
 	// fail reports a file that did not upload. A file the user cancelled on
 	// its own is reported too, but the batch carried on without it, so it is
 	// not a failure of the batch.
-	fail := func(uploadID int, path string, err error) {
+	fail := func(uploadID int, name string, err error) {
 		if !errors.Is(err, errUploadCanceled) {
 			mu.Lock()
 			failed++
@@ -144,22 +148,23 @@ func (s *Service) upload(ctx context.Context, channelID int64, filePaths []strin
 			}
 			mu.Unlock()
 		}
-		observer.Failed(uploadID, filepath.Base(path), err)
+		observer.Failed(uploadID, name, err)
 	}
 
 	for i := range len(filePaths) {
 		path := filePaths[i]
+		name := displayNameForUpload(path, options.fileNames, i)
 		pid := parentIDs[i]
 		uploadID := options.idOffset + i
 		release, err := s.awaitUploadTurn(ctx, options.pausable)
 		if err != nil {
-			fail(uploadID, path, err)
+			fail(uploadID, name, err)
 			continue
 		}
 		uploadCtx, untrack, ok := s.startUpload(ctx, window, uploadID)
 		if !ok {
 			release()
-			fail(uploadID, path, errUploadCanceled)
+			fail(uploadID, name, errUploadCanceled)
 			continue
 		}
 		wg.Go(func() {
@@ -172,7 +177,9 @@ func (s *Service) upload(ctx context.Context, channelID int64, filePaths []strin
 			defer untrack()
 			defer func() {
 				if r := recover(); r != nil {
-					fail(uploadID, path, fmt.Errorf("upload panic: %v", r))
+					// The panic may come after Telegram accepted the file, so a retry
+					// is offered only after the duplicate warning.
+					fail(uploadID, name, fmt.Errorf("upload panic: %v: %w", r, tgclient.ErrSendOutcomeUnknown))
 				}
 			}()
 
@@ -180,7 +187,7 @@ func (s *Service) upload(ctx context.Context, channelID int64, filePaths []strin
 			if len(options.expectedImportSources) > 0 {
 				expected = &options.expectedImportSources[i]
 			}
-			meta, op, header, err := s.uploadSingleWithObserver(uploadCtx, uploadID, path, pid, channelID, encrypt, *peer, observer, options.resumable, expected)
+			meta, op, header, err := s.uploadSingleWithObserverNamed(uploadCtx, uploadID, path, name, pid, channelID, encrypt, *peer, observer, options.resumable, expected)
 			receivedAt := time.Now()
 			// A positive document or manifest receipt confirms a commit even
 			// when the local projection still needs repair.
@@ -200,11 +207,11 @@ func (s *Service) upload(ctx context.Context, channelID int64, filePaths []strin
 					return
 				}
 				if canceledOnItsOwn(ctx, uploadCtx, err) {
-					fail(uploadID, path, errUploadCanceled)
+					fail(uploadID, name, errUploadCanceled)
 					return
 				}
-				s.warnf("warn: upload failed for %q: %v\n", filepath.Base(path), err)
-				fail(uploadID, path, err)
+				s.warnf("warn: upload failed for %q: %v\n", name, err)
+				fail(uploadID, name, err)
 				return
 			}
 
@@ -329,12 +336,26 @@ func (s *Service) uploadVisibleSource(ctx context.Context, uploadID int, source 
 		return Metadata{}, projection.Op{}, "", err
 	}
 
-	masterKey, err := s.masterKeyForUpload(channelID, wantEncrypted)
-	defer clearOwnedKey(masterKey)
+	// #189 hook (uploads): an encrypted upload into a shared drive is sealed by
+	// SharedDriveEncryption instead of the My Drive vault.
+	sharedDrive, err := s.sharedDriveEncryptedUpload(ctx, channelID, wantEncrypted)
 	if err != nil {
 		return Metadata{}, projection.Op{}, "", err
 	}
+	var masterKey []byte
+	if !sharedDrive {
+		masterKey, err = s.masterKeyForUpload(channelID, wantEncrypted)
+		defer clearOwnedKey(masterKey)
+		if err != nil {
+			return Metadata{}, projection.Op{}, "", err
+		}
+	}
 
+	if multipart && sharedDrive {
+		// #189 hook (uploads): Seal produces one body; multipart bodies are not
+		// defined by the hook contract yet.
+		return Metadata{}, projection.Op{}, "", fmt.Errorf("%w: %s is too large for one encrypted part", ErrSharedDriveEncryptionUnavailable, filename)
+	}
 	if multipart {
 		if resumable && !wantEncrypted && sourcePath != "" && plaintextSize > s.minResumableUploadBytes() {
 			return s.startResumableUpload(ctx, uploadID, sourcePath, filename, plaintextSize, parent, channelID, peer, observer)
@@ -349,7 +370,25 @@ func (s *Service) uploadVisibleSource(ctx context.Context, uploadID int, source 
 	encrypted := wantEncrypted
 	var uploadSource io.Reader = source
 	uploadSize := plaintextSize
-	if encrypted {
+	encryptionVersion := 1
+	if encrypted && sharedDrive {
+		// #189 hook (uploads).
+		started := time.Now()
+		sealed, envelope, err := s.sealSharedDriveUpload(ctx, channelID, source, plaintextSize)
+		reportBackupTiming(ctx, "encrypt", started)
+		if err != nil {
+			return Metadata{}, projection.Op{}, "", fmt.Errorf("encrypt: %w", err)
+		}
+		defer func() {
+			_ = discardStagedTemp(sealed)
+		}()
+		if envelope.StoredSize > s.maxPartBytes() {
+			return Metadata{}, projection.Op{}, "", fmt.Errorf("%w: %s is too large for one encrypted part", ErrSharedDriveEncryptionUnavailable, filename)
+		}
+		uploadSource = sealed
+		uploadSize = envelope.StoredSize
+		encryptionVersion = envelope.EncryptionVersion
+	} else if encrypted {
 		started := time.Now()
 		tempCipher, err := s.writeCiphertextTemp(&contextReader{ctx: ctx, source: source}, plaintextSize, masterKey)
 		reportBackupTiming(ctx, "encrypt", started)
@@ -357,8 +396,7 @@ func (s *Service) uploadVisibleSource(ctx context.Context, uploadID int, source 
 			return Metadata{}, projection.Op{}, "", fmt.Errorf("encrypt: %w", err)
 		}
 		defer func() {
-			_ = tempCipher.Close()
-			_ = os.Remove(tempCipher.Name())
+			_ = discardStagedTemp(tempCipher)
 		}()
 		ciphInfo, err := tempCipher.Stat()
 		if err != nil {
@@ -379,7 +417,7 @@ func (s *Service) uploadVisibleSource(ctx context.Context, uploadID int, source 
 	if encrypted {
 		op.Encrypted = true
 		op.PlaintextSize = plaintextSize
-		op.EncryptionVersion = 1
+		op.EncryptionVersion = encryptionVersion
 	}
 	header := projection.Format(op)
 	caption := header + "\nTDrive: " + filename
@@ -633,10 +671,7 @@ func (s *Service) uploadMultipart(ctx context.Context, uploadID int, plainFile i
 			partOffset = 0
 		}
 		cleanupPart := func() {
-			if stagedPart != nil {
-				_ = stagedPart.Close()
-				_ = os.Remove(stagedPart.Name())
-			}
+			_ = discardStagedTemp(stagedPart)
 		}
 		onProgress := func(sent, total int64) {
 			progressMu.Lock()
@@ -794,4 +829,11 @@ func (s *Service) deleteMessagesChunked(ctx context.Context, peer tgclient.Input
 		}
 	}
 	return firstErr
+}
+
+func displayNameForUpload(path string, names []string, index int) string {
+	if index >= 0 && index < len(names) && names[index] != "" {
+		return names[index]
+	}
+	return filepath.Base(path)
 }

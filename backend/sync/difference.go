@@ -14,29 +14,34 @@ import (
 // tombstone their files, and channels.pts advances with every page. It
 // reports handled=false when Telegram refuses the difference (TooLong); the
 // caller then falls back to the history scan. replayOverlap covers the pages
-// that were applied either way. Caller holds the channel lock.
-func (e *Engine) differenceLocked(ctx context.Context, channelID int64, peer tgclient.InputPeer, pts, watermark int64, parseOpts ParseOptions) (handled bool, replayOverlap bool, err error) {
+// that were applied either way. deletionsComplete is false when any reported
+// deletion could not be tombstoned: pts has already moved past it, so only an
+// existence check can still catch it. Caller holds the channel lock.
+func (e *Engine) differenceLocked(ctx context.Context, channelID int64, peer tgclient.InputPeer, pts, watermark int64, parseOpts ParseOptions) (handled bool, replayOverlap bool, deletionsComplete bool, err error) {
+	deletionsComplete = true
 	for {
 		if err := ctx.Err(); err != nil {
-			return false, replayOverlap, err
+			return false, replayOverlap, false, err
 		}
 		diff, err := e.getDifference(ctx, channelID, peer, pts)
 		if err != nil {
-			return false, replayOverlap, fmt.Errorf("sync: get channel difference: %w", err)
+			return false, replayOverlap, false, fmt.Errorf("sync: get channel difference: %w", err)
 		}
 		if diff.TooLong {
 			slog.Info("sync: channel difference too long, falling back to history scan", "channel_id", channelID, "pts", pts)
-			return false, replayOverlap, nil
+			return false, replayOverlap, false, nil
 		}
 		overlap, err := e.applyDifference(channelID, diff, &watermark, parseOpts)
 		if err != nil {
-			return false, replayOverlap, err
+			return false, replayOverlap, false, err
 		}
 		replayOverlap = replayOverlap || overlap
-		e.tombstoneDeleted(channelID, diff.DeletedIDs)
+		if !e.tombstoneDeleted(channelID, diff.DeletedIDs) {
+			deletionsComplete = false
+		}
 		pts = diff.Pts
 		if diff.Final {
-			return true, replayOverlap, nil
+			return true, replayOverlap, deletionsComplete, nil
 		}
 	}
 }
@@ -103,21 +108,23 @@ func (e *Engine) applyDifference(channelID int64, diff tgclient.ChannelDifferenc
 
 // tombstoneDeleted maps message ids Telegram reported deleted to the live
 // files they back and tombstones those files, the same way ReconcileDeletions
-// does after an existence check.
-func (e *Engine) tombstoneDeleted(channelID int64, deleted []int64) {
+// does after an existence check. It reports whether every affected file was
+// tombstoned.
+func (e *Engine) tombstoneDeleted(channelID int64, deleted []int64) bool {
 	if e.EmitTomb == nil || len(deleted) == 0 {
-		return
+		return true
 	}
 	refs, err := projection.LiveFileMessageIDs(e.db, channelID)
 	if err != nil {
 		slog.Error("sync: list live files for difference", "channel_id", channelID, "error", err)
-		return
+		return false
 	}
 	missing := make(map[int64]struct{}, len(deleted))
 	for _, id := range deleted {
 		missing[id] = struct{}{}
 	}
-	e.tombstoneMissing(channelID, refs, missing)
+	_, failed := e.tombstoneMissing(channelID, refs, missing)
+	return failed == 0
 }
 
 // getDifference wraps tg.GetChannelDifference with the same bounded

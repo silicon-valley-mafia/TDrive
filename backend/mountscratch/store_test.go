@@ -2,9 +2,12 @@ package mountscratch
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -134,5 +137,208 @@ func TestNewStoreValidatesConfiguration(t *testing.T) {
 		if _, err := NewStore(config); !errors.Is(err, ErrInvalidConfig) {
 			t.Fatalf("config %#v error = %v, want ErrInvalidConfig", config, err)
 		}
+	}
+}
+
+func TestStoreKeepsOperationsOnOpenedRootAfterPathReplacement(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming an opened directory is not supported on Windows")
+	}
+	base := t.TempDir()
+	parent, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatalf("open parent root: %v", err)
+	}
+	store, err := NewStore(Config{
+		Root:         filepath.Join(base, "scratch"),
+		ParentRoot:   parent,
+		RootRelative: "scratch",
+		MaxBytes:     32,
+	})
+	if err != nil {
+		_ = parent.Close()
+		t.Fatalf("new pinned store: %v", err)
+	}
+	if err := parent.Close(); err != nil {
+		t.Fatalf("close borrowed parent: %v", err)
+	}
+	defer store.Close()
+
+	moved := base + "-opened"
+	if err := os.Rename(base, moved); err != nil {
+		t.Fatalf("move opened parent: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(moved) })
+	if err := os.MkdirAll(filepath.Join(base, "scratch"), 0o700); err != nil {
+		t.Fatalf("replace parent path: %v", err)
+	}
+
+	file, err := store.CreateExclusive("pinned.tmp", os.O_RDWR)
+	if err != nil {
+		t.Fatalf("create after path replacement: %v", err)
+	}
+	if _, err := file.WriteString("pinned"); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	pinnedPath := filepath.Join(moved, "scratch", "pinned.tmp")
+	if data, err := os.ReadFile(pinnedPath); err != nil || string(data) != "pinned" {
+		t.Fatalf("pinned file = %q, %v", data, err)
+	}
+	replacementPath := filepath.Join(base, "scratch", "pinned.tmp")
+	if _, err := os.Lstat(replacementPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("created through replaced path %q: %v", replacementPath, err)
+	}
+
+	opened, err := store.Open("pinned.tmp")
+	if err != nil {
+		t.Fatalf("open pinned file: %v", err)
+	}
+	data, readErr := io.ReadAll(opened)
+	closeErr := opened.Close()
+	if readErr != nil || closeErr != nil || string(data) != "pinned" {
+		t.Fatalf("read pinned file = %q read=%v close=%v", data, readErr, closeErr)
+	}
+	if info, err := store.Lstat("pinned.tmp"); err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("lstat pinned file = %v, %v", info, err)
+	}
+	if err := store.Remove("pinned.tmp"); err != nil {
+		t.Fatalf("remove pinned file: %v", err)
+	}
+	if _, err := os.Lstat(pinnedPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("pinned file remains: %v", err)
+	}
+
+	if err := store.Close(); err != nil {
+		t.Fatalf("close pinned store: %v", err)
+	}
+	if _, err := store.CreateExclusive("after-close.tmp", os.O_RDWR); !errors.Is(err, ErrClosed) {
+		t.Fatalf("create after close error = %v, want ErrClosed", err)
+	}
+}
+
+func TestNewStoreRejectsSymlinkedRootComponent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating directory symlinks may require elevated privileges on Windows")
+	}
+	base := t.TempDir()
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(base, "linked")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	parent, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parent.Close()
+	if _, err := NewStore(Config{
+		Root:         filepath.Join(base, "linked", "scratch"),
+		ParentRoot:   parent,
+		RootRelative: filepath.Join("linked", "scratch"),
+		MaxBytes:     10,
+	}); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("new store through symlink = %v, want ErrInvalidConfig", err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "scratch")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("symlink target was modified: %v", err)
+	}
+}
+
+func TestNewStoreRejectsDisplayPathReplacedDuringConstruction(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming an opened directory is not supported on Windows")
+	}
+	base := t.TempDir()
+	parent, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatalf("open parent root: %v", err)
+	}
+	moved := base + "-opened"
+	if err := os.Rename(base, moved); err != nil {
+		_ = parent.Close()
+		t.Fatalf("move opened parent: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(moved) })
+	if err := os.MkdirAll(filepath.Join(base, "scratch"), 0o700); err != nil {
+		_ = parent.Close()
+		t.Fatalf("replace display path: %v", err)
+	}
+	defer parent.Close()
+
+	if _, err := NewStore(Config{
+		Root:         filepath.Join(base, "scratch"),
+		ParentRoot:   parent,
+		RootRelative: "scratch",
+		MaxBytes:     10,
+	}); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("new store with replaced display path = %v, want ErrInvalidConfig", err)
+	}
+}
+
+func TestPinnedStoreSupportsUnicodeLongPathsAndConcurrentOperations(t *testing.T) {
+	base := t.TempDir()
+	relative := filepath.Join("缓存-数据", strings.Repeat("long-segment-", 4), "drive-42")
+	rootPath := filepath.Join(base, relative)
+	if err := os.MkdirAll(rootPath, 0o700); err != nil {
+		t.Fatalf("create Unicode staging root: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(rootPath, "existing.stage"), []byte("saved"), 0o600); err != nil {
+		t.Fatalf("seed existing file: %v", err)
+	}
+	parent, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatalf("open parent root: %v", err)
+	}
+	store, err := NewStore(Config{
+		Root:            rootPath,
+		ParentRoot:      parent,
+		RootRelative:    relative,
+		MaxBytes:        128,
+		AccountExisting: true,
+	})
+	if err != nil {
+		_ = parent.Close()
+		t.Fatalf("new pinned store: %v", err)
+	}
+	defer store.Close()
+	defer parent.Close()
+	if got := store.UsedBytes(); got != int64(len("saved")) {
+		t.Fatalf("startup usage = %d, want %d", got, len("saved"))
+	}
+
+	const workers = 24
+	var wait sync.WaitGroup
+	errCh := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		wait.Add(1)
+		go func(index int) {
+			defer wait.Done()
+			name := "并发-" + strconv.Itoa(index) + ".stage"
+			file, err := store.CreateExclusive(name, os.O_WRONLY)
+			if err != nil {
+				errCh <- err
+				return
+			}
+			_, writeErr := file.Write([]byte("data"))
+			closeErr := file.Close()
+			if writeErr != nil || closeErr != nil {
+				errCh <- errors.Join(writeErr, closeErr)
+			}
+		}(i)
+	}
+	wait.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Errorf("concurrent create: %v", err)
+	}
+	entries, err := os.ReadDir(rootPath)
+	if err != nil {
+		t.Fatalf("read Unicode staging root: %v", err)
+	}
+	if got, want := len(entries), workers+1; got != want {
+		t.Fatalf("entry count = %d, want %d", got, want)
 	}
 }

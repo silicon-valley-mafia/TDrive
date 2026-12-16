@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	tdcrypto "TDrive/backend/crypto"
+	"TDrive/backend/memorylimit"
 	"TDrive/backend/projection"
 	"TDrive/backend/tgclient"
 )
@@ -206,9 +207,18 @@ func (s *Service) PreviewFile(ctx context.Context, channelID int64, msgID int) (
 				plaintextSize = psz
 			}
 		}
-		if exceedsPreviewPayloadBudget(plaintextSize) {
+		if exceedsPreviewPayloadBudget(plaintextSize) || exceedsPreviewPayloadBudget(doc.Size) {
 			return errPreviewTooLarge
 		}
+		reservation, reserveErr := reservePreviewFileWorkingSet(memorylimit.ProcessBudget(), doc.Size, plaintextSize)
+		if errors.Is(reserveErr, memorylimit.ErrReservationTooLarge) {
+			return errPreviewTooLarge
+		}
+		if reserveErr != nil {
+			return reserveErr
+		}
+		defer reservation.Release()
+
 		masterKey, err := s.requireEncryptionKey(encrypted)
 		defer clearOwnedKey(masterKey)
 		if err != nil {
@@ -221,7 +231,7 @@ func (s *Service) PreviewFile(ctx context.Context, channelID int64, msgID int) (
 			if err := s.TG.DownloadFile(ctx, peer, int64(msgID), &attempt, s.previewProgress(msgID, doc.Size)); err != nil {
 				return err
 			}
-			downloaded = append(downloaded[:0], attempt.Bytes()...)
+			downloaded = attempt.Bytes()
 			return nil
 		}); err != nil {
 			return errPreviewDownloadFailed
@@ -246,4 +256,56 @@ func (s *Service) PreviewFile(ctx context.Context, channelID int64, msgID int) (
 	}
 
 	return payload, nil
+}
+
+const previewFileWorkingSetOverheadBytes uint64 = 1 << 20
+
+// previewFileWorkingSetBytes estimates the overlapping ciphertext, plaintext,
+// and base64 output buffers held while creating a preview. Buffer growth may
+// retain capacity above len, so source and plaintext are each charged twice.
+func previewFileWorkingSetBytes(storedSize, plaintextSize int64) (uint64, error) {
+	if storedSize <= 0 || plaintextSize <= 0 ||
+		exceedsPreviewPayloadBudget(storedSize) || exceedsPreviewPayloadBudget(plaintextSize) {
+		return 0, errPreviewTooLarge
+	}
+	stored := uint64(storedSize)
+	plain := uint64(plaintextSize)
+	base64Bytes := uint64(estimatedBase64Size(plaintextSize))
+	const maxUint64 = ^uint64(0)
+	if stored > maxUint64/2 || plain > maxUint64/2 {
+		return 0, errPreviewTooLarge
+	}
+	stored *= 2
+	plain *= 2
+	if stored > maxUint64-plain {
+		return 0, errPreviewTooLarge
+	}
+	total := stored + plain
+	if total > maxUint64-base64Bytes {
+		return 0, errPreviewTooLarge
+	}
+	total += base64Bytes
+	if total > maxUint64-previewFileWorkingSetOverheadBytes {
+		return 0, errPreviewTooLarge
+	}
+	return total + previewFileWorkingSetOverheadBytes, nil
+}
+
+// reservePreviewFileWorkingSet never waits on contention: preview is an
+// optional presentation path, and waiting behind resident media caches can
+// otherwise stall the preview indefinitely. The caller shows the existing
+// "File too large" feedback when the reservation does not fit.
+func reservePreviewFileWorkingSet(budget *memorylimit.Budget, storedSize, plaintextSize int64) (*memorylimit.Reservation, error) {
+	if budget == nil {
+		return nil, memorylimit.ErrReservationTooLarge
+	}
+	needed, err := previewFileWorkingSetBytes(storedSize, plaintextSize)
+	if err != nil {
+		return nil, err
+	}
+	reservation, ok := budget.TryReserve(needed)
+	if !ok {
+		return nil, memorylimit.ErrReservationTooLarge
+	}
+	return reservation, nil
 }

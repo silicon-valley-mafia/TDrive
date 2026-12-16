@@ -346,6 +346,14 @@ func (c *Coordinator) confirmCommitted(
 		}
 		return c.finalizeWithoutDurableCommit(maintenanceCtx, record, result), nil
 	}
+	if committed.Mutation.Kind == MutationHardDelete {
+		// The namespace change is durable now. Plan import, body deletion and
+		// finalize scale with the deleted tree, so they are not bounded by
+		// maintenanceTimeout; like the commit marker they also outlive caller
+		// cancellation. A remote failure still leaves the journal at its last
+		// checkpoint for a retry or recovery to resume.
+		return c.resumeHardDelete(context.WithoutCancel(ctx), committed)
+	}
 	return c.finalizeCommitted(maintenanceCtx, committed)
 }
 

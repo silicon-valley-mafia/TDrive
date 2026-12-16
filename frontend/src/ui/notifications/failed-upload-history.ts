@@ -1,7 +1,7 @@
 import { get, readonly, writable } from 'svelte/store';
 import { asRecord, boundedText } from '../../api/shared';
-import { toAppError } from '../../modules/errors';
 import type { UploadActivity, UploadActivityFile } from './upload-activity-store';
+import { clearAllSavedFailedUploadReports, clearSavedFailedUploadReports, safeUploadError as safeError, setSavedFailedUploadReportsAccount } from '../modals/failed-upload-report-history';
 
 const STORAGE_PREFIX = 'tdrive.failed-uploads.v1.';
 const SNAPSHOT_VERSION = 1;
@@ -10,7 +10,6 @@ const MAX_FAILED_FILES = 500;
 const MAX_TEXT_LENGTH = 300;
 const MAX_SNAPSHOT_LENGTH = 1_500_000;
 const ABSOLUTE_LOCATION = /^(?:[\\/]|~\/|[a-z]:[\\/]|[a-z][a-z\d+.-]*:\/\/|(?:blob|content|data|file|tg):)/i;
-const ERROR_LOCATION = /(^|[\s"'(=])(?:[\\/]{1,2}|~\/|[a-z]:[\\/]|[a-z][a-z\d+.-]*:\/\/|(?:blob|content|file|tg):)[^\r\n]*/gi;
 
 interface SavedActivity extends UploadActivity {
     failedFileCount: number;
@@ -26,6 +25,7 @@ export function setFailedUploadHistoryAccount(accountId: number): void {
     if (activeAccountId === nextAccountId) return;
     activeAccountId = nextAccountId;
     savedHistory.set(nextAccountId ? readHistory(nextAccountId) : []);
+    setSavedFailedUploadReportsAccount(nextAccountId);
 }
 
 /** Archive known failed rows when a batch finishes or is canceled. */
@@ -45,6 +45,7 @@ export function rememberFailedUploadActivity(entry: UploadActivity): void {
 
 export function clearFailedUploadHistory(): void {
     if (!activeAccountId) return;
+    clearSavedFailedUploadReports();
     try {
         localStorage.removeItem(storageKey(activeAccountId));
     } catch {
@@ -56,6 +57,7 @@ export function clearFailedUploadHistory(): void {
 /** Explicit logout removes the local record and prevents later saves. */
 export function clearAllFailedUploadHistory(): void {
     activeAccountId = 0;
+    clearAllSavedFailedUploadReports();
     try {
         for (let index = localStorage.length - 1; index >= 0; index -= 1) {
             const key = localStorage.key(index);
@@ -148,20 +150,6 @@ function relativePath(value: unknown): string {
     if (!path || path.includes('\\') ||
         path.split('/').some((segment) => !segment || segment === '.' || segment === '..' || ABSOLUTE_LOCATION.test(segment))) return '';
     return path;
-}
-
-function safeError(value: unknown): string {
-    if (typeof value !== 'string' || !value) return '';
-    // Error copy can contain a local path or a capability URL. Preserve its
-    // public wording and use the existing diagnostic redaction for secrets.
-    const message = value.replace(ERROR_LOCATION, '$1[location redacted]');
-    if (message !== value) {
-        const classified = toAppError(value, { source: 'backend' });
-        if (classified.kind !== 'unexpected') {
-            return text(classified.message.replace(ERROR_LOCATION, '$1[location redacted]'));
-        }
-    }
-    return text(toAppError(message, { source: 'backend' }).details.message);
 }
 
 function text(value: unknown): string {

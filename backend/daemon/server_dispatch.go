@@ -13,9 +13,8 @@ const daemonDrainTimeout = 10 * time.Second
 
 func (s *Server) handleStreamingRequest(ctx context.Context, req Request, writeFrame func(Frame) error) error {
 	s.streamMu.Lock()
-	defer s.streamMu.Unlock()
-
 	if err := validateRequest(req); err != nil {
+		s.streamMu.Unlock()
 		return writeFrame(ErrorResponse(req.ID, err))
 	}
 	slog.Debug("daemon: streaming command started", "command", req.Command)
@@ -24,7 +23,11 @@ func (s *Server) handleStreamingRequest(ctx context.Context, req Request, writeF
 	defer s.unsubscribeEvents(events)
 
 	done := make(chan Frame, 1)
+	// The handler, not this function, releases streamMu: after a drain timeout
+	// the handler may still be running and emitting global events, and a new
+	// streaming request must not start until it has finished.
 	go func() {
+		defer s.streamMu.Unlock()
 		done <- s.handleRequest(ctx, req)
 	}()
 

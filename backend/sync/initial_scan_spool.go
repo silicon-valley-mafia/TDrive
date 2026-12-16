@@ -42,11 +42,24 @@ func ensureInitialScanSpool(db *sql.DB) error {
 			has_media     INTEGER NOT NULL,
 			media_size    INTEGER NOT NULL,
 			document_name TEXT    NOT NULL,
+			mime_type     TEXT    NOT NULL DEFAULT '',
 			PRIMARY KEY (channel_id, msg_id)
 		)
 	`)
 	if err != nil {
 		return fmt.Errorf("sync: create initial-scan spool: %w", err)
+	}
+	// Spools created before the MIME type was carried lack the column. The
+	// parse names extensionless caption-less media from it, so a full scan
+	// must see it exactly as the incremental path does.
+	var hasMimeType int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('initial_scan_spool') WHERE name = 'mime_type'`).Scan(&hasMimeType); err != nil {
+		return fmt.Errorf("sync: inspect initial-scan spool: %w", err)
+	}
+	if hasMimeType == 0 {
+		if _, err := db.Exec(`ALTER TABLE initial_scan_spool ADD COLUMN mime_type TEXT NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("sync: add initial-scan spool mime type: %w", err)
+		}
 	}
 	return nil
 }
@@ -73,8 +86,8 @@ func spoolHistoryPage(db *sql.DB, channelID int64, page []tgclient.HistoryMessag
 
 	stmt, err := tx.Prepare(`
 		INSERT OR REPLACE INTO initial_scan_spool
-			(channel_id, msg_id, from_id, date, text, has_media, media_size, document_name)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			(channel_id, msg_id, from_id, date, text, has_media, media_size, document_name, mime_type)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`)
 	if err != nil {
 		return fmt.Errorf("sync: prepare initial-scan spool write: %w", err)
@@ -82,7 +95,7 @@ func spoolHistoryPage(db *sql.DB, channelID int64, page []tgclient.HistoryMessag
 	defer func() { _ = stmt.Close() }()
 
 	for _, m := range page {
-		if _, err := stmt.Exec(channelID, m.MsgID, m.FromID, m.Date, m.Text, m.HasMedia, m.MediaSize, m.DocumentName); err != nil {
+		if _, err := stmt.Exec(channelID, m.MsgID, m.FromID, m.Date, m.Text, m.HasMedia, m.MediaSize, m.DocumentName, m.MimeType); err != nil {
 			return fmt.Errorf("sync: spool msg=%d: %w", m.MsgID, err)
 		}
 	}
@@ -100,7 +113,7 @@ func eachSpooledBatch(tx *sql.Tx, channelID int64, apply func([]tgclient.History
 	batch := make([]tgclient.HistoryMessage, 0, initialScanSpoolBatch)
 	for {
 		rows, err := tx.Query(`
-			SELECT msg_id, from_id, date, text, has_media, media_size, document_name
+			SELECT msg_id, from_id, date, text, has_media, media_size, document_name, mime_type
 			FROM initial_scan_spool
 			WHERE channel_id = ? AND msg_id > ?
 			ORDER BY msg_id ASC
@@ -112,7 +125,7 @@ func eachSpooledBatch(tx *sql.Tx, channelID int64, apply func([]tgclient.History
 		batch = batch[:0]
 		for rows.Next() {
 			var m tgclient.HistoryMessage
-			if err := rows.Scan(&m.MsgID, &m.FromID, &m.Date, &m.Text, &m.HasMedia, &m.MediaSize, &m.DocumentName); err != nil {
+			if err := rows.Scan(&m.MsgID, &m.FromID, &m.Date, &m.Text, &m.HasMedia, &m.MediaSize, &m.DocumentName, &m.MimeType); err != nil {
 				_ = rows.Close()
 				return fmt.Errorf("sync: read initial-scan spool row: %w", err)
 			}

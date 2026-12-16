@@ -40,6 +40,14 @@ app-private, so a PID this process cannot signal belongs to another UID and does
 not block startup. Desktop legacy records with live PIDs require their older
 owner to exit before migration.
 
+Desktop cache storage can be redirected from the profile menu; see
+[Cache storage](cache-storage.md). The selected root is loaded before
+cache-backed services are constructed. If the configured volume is unavailable,
+the engine remains available for non-cache operations: disposable-cache cleanup
+is skipped, thumbnail disk access fails closed, and the updater stays disabled
+until the selected volume is restored and TDrive is restarted. This exception
+does not apply to database, schema, or persistent-data initialization failures.
+
 Photo backup belongs to the GUI application lifecycle and is assembled outside
 `core.Engine`; sharing the engine does not make the daemon a backup scheduler.
 

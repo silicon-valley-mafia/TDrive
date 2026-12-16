@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"TDrive/backend/datadir"
 )
 
 // createFolderDownloadStaging creates a private sibling staging directory
@@ -25,6 +27,7 @@ func createFolderDownloadStaging(parentPath string) (resolvedParent, stagingPath
 	if err != nil {
 		return "", "", err
 	}
+	datadir.LogStagingWrite("folder-download-workspace", stagingPath, 0, nil)
 	return resolvedParent, stagingPath, nil
 }
 

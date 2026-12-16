@@ -1,22 +1,69 @@
 package updater
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
-
 func sha256Hex(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
+
+
+func TestStageVerifiedPayloadLogsInstallTargetSeparatelyFromCache(t *testing.T) {
+	cacheDir := t.TempDir()
+	installDir := t.TempDir()
+	payload := []byte("verified updater payload")
+	name := "TDrive-v1.2.3-windows-amd64.zip"
+	if err := os.WriteFile(filepath.Join(cacheDir, name), payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("TDRIVE_CACHE_TRACE", "1")
+	previous := slog.Default()
+	var output bytes.Buffer
+	slog.SetDefault(slog.New(slog.NewTextHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	stagedPath, stagedInfo, err := stageVerifiedPayloadFromCache(
+		cacheDir, name, installDir, int64(len(payload)), sha256Hex(payload), nil,
+	)
+	if err != nil {
+		t.Fatalf("stage verified payload: %v", err)
+	}
+	defer os.Remove(stagedPath)
+	if stagedInfo == nil || stagedInfo.Size() != int64(len(payload)) {
+		t.Fatalf("staged info = %v, want %d bytes", stagedInfo, len(payload))
+	}
+
+	got := output.String()
+	for _, want := range []string{
+		"component=updater-install-stage",
+		"storage=install_target",
+		"bytes=" + strconv.Itoa(len(payload)),
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("updater handoff trace missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, stagedPath) || strings.Contains(got, string(payload)) {
+		t.Fatalf("updater handoff trace leaked a path or payload: %s", got)
+	}
+}
+
 
 func TestDownloadFileVerifiesAndRenames(t *testing.T) {
 	payload := make([]byte, 3*downloadBufferSize+17)
@@ -61,6 +108,299 @@ func TestDownloadFileVerifiesAndRenames(t *testing.T) {
 	}
 	if err := verifyFile(dest, int64(len(payload)), sha256Hex([]byte("other"))); !errors.Is(err, ErrChecksumMismatch) {
 		t.Fatalf("verifyFile with wrong digest = %v", err)
+	}
+}
+
+func TestOpenDownloadPartRejectsSymlink(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("creating symlinks may require elevated privileges on Windows")
+	}
+	part := filepath.Join(t.TempDir(), "update.zip.part")
+	outside := filepath.Join(t.TempDir(), "outside")
+	original := []byte("do not truncate the symlink target")
+	if err := os.WriteFile(outside, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, part); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	if file, err := openDownloadPart(part, nil); err == nil {
+		_ = file.Close()
+		t.Fatal("openDownloadPart followed an existing symlink")
+	}
+	if got, err := os.ReadFile(outside); err != nil || string(got) != string(original) {
+		t.Fatalf("symlink target changed: contents=%q err=%v", got, err)
+	}
+}
+
+func TestOpenDownloadPartReplacesStaleRegularPartial(t *testing.T) {
+	part := filepath.Join(t.TempDir(), "update.zip.part")
+	if err := os.WriteFile(part, []byte("stale partial"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	file, err := openDownloadPart(part, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.Write([]byte("fresh")); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(part); err != nil || string(got) != "fresh" {
+		t.Fatalf("partial file = %q, err=%v; want fresh contents", got, err)
+	}
+}
+
+func TestDownloadFileStopsWritingWhenCacheVolumeDisappears(t *testing.T) {
+	payload := []byte("first-second-chunk")
+	allowSecondChunk := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		_, _ = w.Write(payload[:5])
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		select {
+		case <-allowSecondChunk:
+			_, _ = w.Write(payload[5:])
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+
+	mounted := true
+	validate := func() error {
+		if !mounted {
+			return errors.New("selected cache volume disappeared")
+		}
+		return nil
+	}
+	dest := filepath.Join(t.TempDir(), "update.zip")
+	err := downloadFileWithLimitsAndValidator(
+		context.Background(),
+		server.Client(),
+		"",
+		server.URL,
+		dest,
+		int64(len(payload)),
+		sha256Hex(payload),
+		func(done, _ int64) {
+			if done > 0 {
+				mounted = false
+				close(allowSecondChunk)
+			}
+		},
+		downloadLimits{responseHeaderTimeout: time.Second, maxBytes: int64(len(payload))},
+		validate,
+	)
+	if err == nil {
+		t.Fatal("download continued after the selected cache volume disappeared")
+	}
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatalf("unverified payload was published after unmount: %v", err)
+	}
+	partial, err := os.ReadFile(dest + partSuffix)
+	if err != nil {
+		t.Fatalf("partial payload should be left untouched while the volume is unavailable: %v", err)
+	}
+	if string(partial) != string(payload[:5]) {
+		t.Fatalf("partial payload = %q, want only the chunk written before unmount", partial)
+	}
+}
+
+func TestOpenDownloadPartPinsParentAgainstPathReplacement(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("renaming an opened update directory is not supported on Windows")
+	}
+	parent := filepath.Join(t.TempDir(), "updates")
+	if err := os.Mkdir(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	part := filepath.Join(parent, "update.zip.part")
+	openedParent := parent + "-opened"
+	calls := 0
+	validate := func() error {
+		calls++
+		if calls == 4 {
+			if err := os.Rename(parent, openedParent); err != nil {
+				return err
+			}
+			if err := os.Mkdir(parent, 0o700); err != nil {
+				return err
+			}
+			if err := os.WriteFile(part, []byte("underlying replacement"), 0o600); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	file, root, name, err := openDownloadPartRooted(part, validate)
+	if err != nil {
+		t.Fatalf("open rooted download part: %v", err)
+	}
+	defer root.Close()
+	if _, err := file.WriteString("selected-volume payload"); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	underlying, err := os.ReadFile(part)
+	if err != nil || string(underlying) != "underlying replacement" {
+		t.Fatalf("underlying replacement changed: contents=%q err=%v", underlying, err)
+	}
+	selected, err := os.ReadFile(filepath.Join(openedParent, name))
+	if err != nil || string(selected) != "selected-volume payload" {
+		t.Fatalf("selected-volume file = %q err=%v", selected, err)
+	}
+}
+func TestDownloadFileLeavesReplacementWhenVolumeDisappearsAfterOpen(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("renaming an opened update directory is not supported on Windows")
+	}
+	payload := []byte("first-second-chunk")
+	allowSecondChunk := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		_, _ = w.Write(payload[:5])
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		select {
+		case <-allowSecondChunk:
+			_, _ = w.Write(payload[5:])
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+
+	parent := filepath.Join(t.TempDir(), "updates")
+	if err := os.Mkdir(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	openedParent := parent + "-opened"
+	dest := filepath.Join(parent, "update.zip")
+	mounted := true
+	validate := func() error {
+		if !mounted {
+			return errors.New("selected cache volume disappeared")
+		}
+		return nil
+	}
+	var replacementErr error
+	errDone := make(chan error, 1)
+	go func() {
+		errDone <- downloadFileWithLimitsAndValidator(
+			context.Background(), server.Client(), "", server.URL, dest, int64(len(payload)), sha256Hex(payload),
+			func(done, _ int64) {
+				if done == 0 || !mounted {
+					return
+				}
+				if err := os.Rename(parent, openedParent); err != nil {
+					replacementErr = err
+					mounted = false
+					close(allowSecondChunk)
+					return
+				}
+				if err := os.Mkdir(parent, 0o700); err != nil {
+					replacementErr = err
+					mounted = false
+					close(allowSecondChunk)
+					return
+				}
+				if err := os.WriteFile(dest+partSuffix, []byte("underlying replacement"), 0o600); err != nil {
+					replacementErr = err
+					mounted = false
+					close(allowSecondChunk)
+					return
+				}
+				mounted = false
+				close(allowSecondChunk)
+			},
+			downloadLimits{responseHeaderTimeout: time.Second, maxBytes: int64(len(payload))}, validate,
+		)
+	}()
+	if err := <-errDone; err == nil {
+		t.Fatal("download continued after the selected cache volume disappeared")
+	}
+	if replacementErr != nil {
+		t.Fatalf("replace cache directory: %v", replacementErr)
+	}
+	underlying, err := os.ReadFile(dest + partSuffix)
+	if err != nil || string(underlying) != "underlying replacement" {
+		t.Fatalf("underlying replacement changed: contents=%q err=%v", underlying, err)
+	}
+	partial, err := os.ReadFile(filepath.Join(openedParent, filepath.Base(dest)+partSuffix))
+	if err != nil || string(partial) != string(payload[:5]) {
+		t.Fatalf("opened-volume partial = %q err=%v; want first chunk only", partial, err)
+	}
+}
+func TestVerifyFileWithValidatorReadsOpenedRootAfterPathReplacement(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("renaming an opened updater cache directory is not supported on Windows")
+	}
+	dir := filepath.Join(t.TempDir(), "updates")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("selected release payload")
+	name := "TDrive-v1.8.0-linux-amd64.AppImage"
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	openedDir := dir + "-opened"
+	calls := 0
+	validate := func() error {
+		calls++
+		if calls == 3 {
+			if err := os.Rename(dir, openedDir); err != nil {
+				return err
+			}
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				return err
+			}
+			if err := os.WriteFile(path, []byte("underlying replacement"), 0o600); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	if err := verifyFileWithValidator(dir, name, int64(len(payload)), sha256Hex(payload), validate); err != nil {
+		t.Fatalf("verify opened payload after path replacement: %v", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "underlying replacement" {
+		t.Fatalf("underlying replacement changed: contents=%q err=%v", got, err)
+	}
+}
+
+func TestVerifyFileRejectsSymlinkedPayload(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("creating symlinks may require elevated privileges on Windows")
+	}
+	outside := filepath.Join(t.TempDir(), "payload")
+	payload := []byte("verified-looking bytes")
+	if err := os.WriteFile(outside, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "TDrive-v2.0.0-linux-amd64.AppImage")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	if err := verifyFile(link, int64(len(payload)), sha256Hex(payload)); err == nil {
+		t.Fatal("verifyFile followed a symlinked cached payload")
+	}
+	if contents, err := os.ReadFile(outside); err != nil || string(contents) != string(payload) {
+		t.Fatalf("outside target changed: contents=%q err=%v", contents, err)
 	}
 }
 

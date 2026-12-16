@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"TDrive/backend/memorylimit"
 	"golang.org/x/crypto/chacha20poly1305"
 )
 
@@ -39,6 +40,7 @@ type RandomAccessDecryptor struct {
 	lifetime       context.Context
 	cancelLifetime context.CancelFunc
 	source         ContextReaderAt
+	budget         *memorylimit.Budget
 	plaintextSize  int64
 	storedSize     int64
 	noncePrefix    []byte
@@ -55,6 +57,19 @@ func NewRandomAccessDecryptor(
 	storedSize int64,
 	masterKey []byte,
 ) (*RandomAccessDecryptor, error) {
+	return newRandomAccessDecryptorWithBudget(ctx, source, storedSize, masterKey, memorylimit.ProcessBudget())
+}
+
+func newRandomAccessDecryptorWithBudget(
+	ctx context.Context,
+	source ContextReaderAt,
+	storedSize int64,
+	masterKey []byte,
+	budget *memorylimit.Budget,
+) (*RandomAccessDecryptor, error) {
+	if budget == nil {
+		return nil, errors.New("crypto: memory budget is unavailable")
+	}
 	if ctx == nil {
 		return nil, ErrNilContext
 	}
@@ -96,7 +111,7 @@ func NewRandomAccessDecryptor(
 		}
 	}()
 
-	if err := authenticateFinalChunk(ctx, source, plaintextSize, noncePrefix, subkey); err != nil {
+	if err := authenticateFinalChunk(ctx, source, plaintextSize, noncePrefix, subkey, budget); err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -109,6 +124,7 @@ func NewRandomAccessDecryptor(
 		lifetime:       lifetime,
 		cancelLifetime: cancelLifetime,
 		source:         source,
+		budget:         budget,
 		plaintextSize:  plaintextSize,
 		storedSize:     storedSize,
 		noncePrefix:    noncePrefix,
@@ -135,6 +151,7 @@ func (decryptor *RandomAccessDecryptor) Clone(source ContextReaderAt) (*RandomAc
 	}
 	plaintextSize := decryptor.plaintextSize
 	storedSize := decryptor.storedSize
+	budget := decryptor.budget
 	noncePrefix := append([]byte(nil), decryptor.noncePrefix...)
 	subkey := append([]byte(nil), decryptor.subkey...)
 	closing := decryptor.closed.Load()
@@ -150,6 +167,7 @@ func (decryptor *RandomAccessDecryptor) Clone(source ContextReaderAt) (*RandomAc
 		lifetime:       lifetime,
 		cancelLifetime: cancelLifetime,
 		source:         source,
+		budget:         budget,
 		plaintextSize:  plaintextSize,
 		storedSize:     storedSize,
 		noncePrefix:    noncePrefix,
@@ -185,6 +203,7 @@ func authenticateFinalChunk(
 	source ContextReaderAt,
 	plaintextSize int64,
 	noncePrefix, subkey []byte,
+	budget *memorylimit.Budget,
 ) error {
 	finalIndex := plaintextSize / int64(chunkSizePlain)
 	finalPlaintextSize := plaintextSize % int64(chunkSizePlain)
@@ -193,6 +212,12 @@ func authenticateFinalChunk(
 	if !ok {
 		return ErrCiphertextSize
 	}
+
+	reservation, err := budget.Reserve(ctx, uint64(finalCiphertextSize))
+	if err != nil {
+		return err
+	}
+	defer reservation.Release()
 
 	ciphertext := make([]byte, int(finalCiphertextSize))
 	defer clear(ciphertext)
@@ -276,6 +301,18 @@ func (decryptor *RandomAccessDecryptor) ReadAt(
 	if err != nil {
 		return 0, err
 	}
+	chunkReservation, err := decryptor.budget.Reserve(
+		readCtx,
+		uint64(chunkSizePlain+streamTagLen),
+	)
+	if err != nil {
+		if decryptor.closed.Load() {
+			return 0, ErrDecryptorClosed
+		}
+		return 0, err
+	}
+	defer chunkReservation.Release()
+
 	chunkBuffer := make([]byte, chunkSizePlain+streamTagLen)
 	defer clear(chunkBuffer)
 

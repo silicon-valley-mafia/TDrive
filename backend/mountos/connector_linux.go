@@ -6,6 +6,9 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -124,12 +127,19 @@ func (c *linuxConnector) Attach(parent context.Context, config Config) (Attachme
 	id := c.nextID()
 	c.active[id] = mountURI
 	c.byEndpoint[mountURI] = id
+	location := linuxGVFSMountPath(mountURI)
+	if location == "" {
+		// Without gvfsd-fuse there is no POSIX path to expose. Keep the safe
+		// user-facing label; the file picker cannot select this virtual mount
+		// as an ordinary filesystem directory in that configuration.
+		location = validated.label
+	}
 	slog.Info("mountos: linux attached", "label", validated.label, "mode", validated.mode)
 	return Attachment{
 		owner:    c.owner,
 		id:       id,
 		kind:     KindLinux,
-		location: validated.label,
+		location: location,
 	}, nil
 }
 
@@ -300,6 +310,92 @@ func isURIOutputBoundary(value byte) bool {
 	default:
 		return false
 	}
+}
+
+// linuxGVFSMountPath resolves the POSIX path exposed by gvfsd-fuse for an
+// active DAV URI. GVFS publishes flat directories below XDG_RUNTIME_DIR/gvfs,
+// with ~/.gvfs as the legacy fallback; each directory name is its GMountSpec.
+// Return a path only when exactly one active directory matches the endpoint,
+// including its path prefix, so a stale mount left by an earlier endpoint on
+// the same port is never reported for the current one.
+func linuxGVFSMountPath(mountURI string) string {
+	parsed, err := url.Parse(mountURI)
+	if err != nil || parsed.Scheme != "dav" || parsed.Hostname() == "" || parsed.Port() == "" {
+		return ""
+	}
+	host, port, prefix := parsed.Hostname(), parsed.Port(), linuxGVFSPrefix(parsed.Path)
+	roots := make([]string, 0, 2)
+	if runtimeDir := os.Getenv("XDG_RUNTIME_DIR"); runtimeDir != "" && filepath.IsAbs(runtimeDir) {
+		roots = append(roots, filepath.Join(runtimeDir, "gvfs"))
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		legacy := filepath.Join(home, ".gvfs")
+		if len(roots) == 0 || legacy != roots[0] {
+			roots = append(roots, legacy)
+		}
+	}
+	matches := make([]string, 0, 1)
+	for _, root := range roots {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if !linuxGVFSMountSpecMatches(name, host, port, prefix) {
+				continue
+			}
+			path := filepath.Join(root, name)
+			info, err := entry.Info()
+			if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+				continue
+			}
+			matches = append(matches, path)
+		}
+	}
+	if len(matches) != 1 {
+		return ""
+	}
+	return matches[0]
+}
+
+// linuxGVFSMountSpecMatches compares a GVFS mount directory name with the
+// endpoint. GVFS percent-encodes the mount prefix (prefix=%2Fpath); a spec
+// without one is mounted at the server root, which is never a TDrive endpoint.
+func linuxGVFSMountSpecMatches(name, host, port, prefix string) bool {
+	if !strings.HasPrefix(name, "dav:") {
+		return false
+	}
+	matchedPrefix := "/"
+	var matchedHost, matchedPort string
+	for _, attribute := range strings.Split(strings.TrimPrefix(name, "dav:"), ",") {
+		key, value, ok := strings.Cut(attribute, "=")
+		if !ok {
+			continue
+		}
+		switch key {
+		case "host":
+			matchedHost = value
+		case "port":
+			matchedPort = value
+		case "prefix":
+			unescaped, err := url.PathUnescape(value)
+			if err != nil {
+				return false
+			}
+			matchedPrefix = linuxGVFSPrefix(unescaped)
+		}
+	}
+	return matchedHost == host && matchedPort == port && matchedPrefix == prefix
+}
+
+// linuxGVFSPrefix normalizes a URL path the way GVFS records a mount prefix.
+func linuxGVFSPrefix(path string) string {
+	path = strings.TrimRight(path, "/")
+	if path == "" {
+		return "/"
+	}
+	return path
 }
 
 func linuxWebDAVURI(endpoint string) string {

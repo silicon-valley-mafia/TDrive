@@ -163,6 +163,27 @@ describe('auth submission lifecycle', () => {
         });
         expect(collaborators.notify).not.toHaveBeenCalled();
     });
+
+    it('sends the Telegram password exactly as typed, including surrounding spaces', async () => {
+        showAuthView('password');
+        authApi.submitPassword.mockResolvedValue(undefined);
+
+        await props().onPassword('  spaced secret ');
+
+        expect(authApi.submitPassword).toHaveBeenCalledWith('  spaced secret ');
+    });
+
+    it('rejects a whitespace-only password inline without calling the backend', async () => {
+        showAuthView('password');
+
+        await props().onPassword('   ');
+
+        expect(authApi.submitPassword).not.toHaveBeenCalled();
+        expect(get(authSubmission).password).toEqual({
+            busy: false,
+            error: 'Enter your Telegram password.',
+        });
+    });
     it('tears down every auth event subscription exactly once', () => {
         expect(harness.events.size).toBe(6);
 

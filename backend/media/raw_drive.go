@@ -226,7 +226,7 @@ func (s *Service) openRawDrive(ctx context.Context, channelID, fileID int64, req
 	}
 	checked := &externalRangeClient{base: s.ranges, client: s.rawDrive, peer: source.peer, original: ref, validate: func(ctx context.Context) error { return s.validateRawDrive(ctx, source.file) }}
 	checked.lastRemoteCheck.Store(time.Now().UnixNano())
-	session, err := newSession(source.file, []resolvedSegment{{size: ref.Size, ref: ref}}, checked, s.thumbs, s.thumbGen, SessionOptions{Context: ctx, EnableVideoThumbnails: kind == StreamKindVideo})
+	session, err := newSession(source.file, []resolvedSegment{{size: ref.Size, ref: ref}}, checked, s.thumbs, s.thumbGen, SessionOptions{Context: ctx, EnableVideoThumbnails: kind == StreamKindVideo, RangeCache: s.rangeCache})
 	if err != nil {
 		return OpenResult{}, err
 	}

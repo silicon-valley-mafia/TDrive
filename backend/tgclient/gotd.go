@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"TDrive/backend/auth"
+	"TDrive/backend/memorylimit"
 
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/downloader"
@@ -28,6 +29,10 @@ import (
 // it, instead of dialing a fresh connection per call. The scope starts lazily
 // on first use and is torn down by Close.
 type Gotd struct {
+	// uploadPartBudget overrides the process budget in isolated tests. A nil
+	// value uses memorylimit.ProcessBudget in production.
+	uploadPartBudget *memorylimit.Budget
+
 	connect func() (*telegram.Client, error)
 	conn    *liveConn
 	writes  *writeCoordinator
@@ -44,6 +49,10 @@ type Gotd struct {
 	pools       map[int]telegram.CloseInvoker
 	poolRetryAt map[int]time.Time
 	poolFlights singleflight.Group
+	// mediaClient is the client whose run scope owns cdn and pools, nil
+	// between scopes. A dial that finishes after its scope ended must not
+	// register, or nothing would ever close it.
+	mediaClient *telegram.Client
 }
 
 // NewGotd constructs a Client that dispatches onto one shared connection built
@@ -73,6 +82,9 @@ func (g *Gotd) scope(runCtx context.Context, ready func()) error {
 		g.mu.Lock()
 		g.client = client
 		g.mu.Unlock()
+		g.mediaMu.Lock()
+		g.mediaClient = client
+		g.mediaMu.Unlock()
 		ready()
 		<-rctx.Done()
 		return rctx.Err()
@@ -130,10 +142,28 @@ func (g *Gotd) closeMediaConns() {
 	}
 	g.cdn = make(map[int]telegram.CloseInvoker)
 	g.pools = make(map[int]telegram.CloseInvoker)
+	g.mediaClient = nil
 	g.mediaMu.Unlock()
 	for _, conn := range conns {
 		_ = conn.Close()
 	}
+}
+
+// registerMediaConnLocked records invoker, dialed through client, as the
+// connection for dcID in conns and returns the one callers should use. A
+// connection already registered by the current scope wins. A dial whose scope
+// has ended is closed and refused. Caller holds mediaMu.
+func (g *Gotd) registerMediaConnLocked(conns map[int]telegram.CloseInvoker, client *telegram.Client, dcID int, invoker telegram.CloseInvoker) (telegram.CloseInvoker, error) {
+	if g.mediaClient == nil || g.mediaClient != client {
+		_ = invoker.Close()
+		return nil, fmt.Errorf("tgclient: dc %d: connection scope ended during dial", dcID)
+	}
+	if existing, ok := conns[dcID]; ok {
+		_ = invoker.Close()
+		return existing, nil
+	}
+	conns[dcID] = invoker
+	return invoker, nil
 }
 
 func normalizeError(err error) error {
@@ -203,7 +233,7 @@ func (g *Gotd) SelfProfile(ctx context.Context) (UserProfile, error) {
 			PhotoID: photo.PhotoID,
 		}
 		if _, err := downloader.NewDownloader().Download(api, loc).Stream(dlCtx, &buf); err != nil {
-			fmt.Printf("self photo download failed: %v\n", err)
+			slog.Warn("tgclient: optional self profile photo unavailable", "error", err)
 			return nil
 		}
 		out.PhotoBytes = append([]byte(nil), buf.Bytes()...)
@@ -274,7 +304,7 @@ func (g *Gotd) SendControlWithRandomID(ctx context.Context, peer InputPeer, text
 			}
 			updates, err := api.MessagesSendMessage(ctx, req)
 			if err != nil {
-				return fmt.Errorf("%w: send message: %w", ErrSendOutcomeUnknown, err)
+				return fmt.Errorf("%w: send message: %w", ErrSendOutcomeUnknown, classifyWriteError(err))
 			}
 			msgID, err = requiredSendMsgID(updates, sendRandomID, "send control")
 			return err
@@ -295,6 +325,11 @@ func (g *Gotd) sendFileWithThumbnail(ctx context.Context, peer InputPeer, r io.R
 	if sendRandomID <= 0 {
 		return SendFileResult{}, fmt.Errorf("tgclient: random id must be positive")
 	}
+	reservation, err := g.reserveUploadPartWorkingSet(ctx, totalSize, len(thumbnail))
+	if err != nil {
+		return SendFileResult{}, fmt.Errorf("tgclient: reserve upload part buffers: %w", err)
+	}
+	defer reservation.Release()
 	// The uploader keeps each 512 KiB request buffer alive until its RPC
 	// returns. Reacquiring inside retryingUploadClient therefore retries only
 	// the failed Telegram part after a connection restart, rather than rereading
@@ -320,7 +355,6 @@ func (g *Gotd) sendFileWithThumbnail(ctx context.Context, peer InputPeer, r io.R
 		}
 	}
 	var uploadResult tg.InputFileClass
-	var err error
 	if totalSize > 0 {
 		uploadResult, err = u.Upload(ctx, uploader.NewUpload(name, src, totalSize))
 	} else {
@@ -789,28 +823,47 @@ func (g *Gotd) MissingMessages(ctx context.Context, peer InputPeer, msgIDs []int
 			if err != nil {
 				return err
 			}
-			found := make(map[int64]struct{}, len(batch))
-			if mcm, ok := result.(*tg.MessagesChannelMessages); ok {
-				for _, m := range mcm.Messages {
-					switch msg := m.(type) {
-					case *tg.Message:
-						found[int64(msg.ID)] = struct{}{}
-					case *tg.MessageService:
-						found[int64(msg.ID)] = struct{}{}
-					}
-				}
+			batchMissing, err := missingFromChannelMessages(result, batch)
+			if err != nil {
+				return err
 			}
-			for _, id := range batch {
-				if _, ok := found[id]; !ok {
-					missing = append(missing, id)
-				}
-			}
+			missing = append(missing, batchMissing...)
 		}
 		return nil
 	})
 	if err != nil {
 		slog.Error("tgclient: ChannelsGetMessages failed", "channel_id", peer.ChannelID, "count", len(msgIDs), "error", err)
 		return nil, err
+	}
+	return missing, nil
+}
+
+// missingFromChannelMessages lists the ids of batch that a channels.getMessages
+// answer does not hold as a real message. Callers treat a missing id as a
+// deleted file, so an answer that cannot confirm absence (another response
+// type, or one Telegram marks inexact) is an error, never "all missing".
+func missingFromChannelMessages(result tg.MessagesMessagesClass, batch []int64) ([]int64, error) {
+	mcm, ok := result.(*tg.MessagesChannelMessages)
+	if !ok {
+		return nil, fmt.Errorf("tgclient: unexpected channels.getMessages response %T", result)
+	}
+	if mcm.Inexact {
+		return nil, errors.New("tgclient: inexact channels.getMessages response")
+	}
+	found := make(map[int64]struct{}, len(batch))
+	for _, m := range mcm.Messages {
+		switch msg := m.(type) {
+		case *tg.Message:
+			found[int64(msg.ID)] = struct{}{}
+		case *tg.MessageService:
+			found[int64(msg.ID)] = struct{}{}
+		}
+	}
+	var missing []int64
+	for _, id := range batch {
+		if _, ok := found[id]; !ok {
+			missing = append(missing, id)
+		}
 	}
 	return missing, nil
 }
@@ -1074,23 +1127,42 @@ func requiredSendMsgID(updates tg.UpdatesClass, randomID int64, operation string
 }
 
 func extractMsgIDFromUpdates(updates []tg.UpdateClass, randomID int64) int64 {
+	// The random_id mapping names this send exactly, wherever it sits in the
+	// list. A new-message update is only a fallback for answers without one.
+	claimed := make(map[int]bool)
 	for _, update := range updates {
-		switch value := update.(type) {
-		case *tg.UpdateMessageID:
-			if value.RandomID == randomID {
+		if value, ok := update.(*tg.UpdateMessageID); ok {
+			if value.RandomID == randomID && value.ID > 0 {
 				return int64(value.ID)
 			}
-		case *tg.UpdateNewMessage:
-			if message, ok := value.Message.(*tg.Message); ok {
-				return int64(message.ID)
-			}
-		case *tg.UpdateNewChannelMessage:
-			if message, ok := value.Message.(*tg.Message); ok {
-				return int64(message.ID)
-			}
+			claimed[value.ID] = true
 		}
 	}
-	return 0
+	// Every remaining mapping belongs to another send, so its message is never
+	// ours. The fallback only trusts a single unclaimed new message; with more
+	// than one, picking any would record the wrong message, so the caller
+	// reports an unknown outcome instead.
+	var found int64
+	for _, update := range updates {
+		var raw tg.MessageClass
+		switch value := update.(type) {
+		case *tg.UpdateNewMessage:
+			raw = value.Message
+		case *tg.UpdateNewChannelMessage:
+			raw = value.Message
+		default:
+			continue
+		}
+		message, ok := raw.(*tg.Message)
+		if !ok || message.ID <= 0 || claimed[message.ID] {
+			continue
+		}
+		if found != 0 && found != int64(message.ID) {
+			return 0
+		}
+		found = int64(message.ID)
+	}
+	return found
 }
 
 // channelsGetMessagesLimit is how many ids one channels.getMessages accepts.

@@ -3,12 +3,15 @@ package remux
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
+
+	"TDrive/backend/memorylimit"
 
 	"github.com/Eyevinn/mp4ff/mp4"
 )
@@ -251,6 +254,64 @@ func TestFmp4SegmentAddressing(t *testing.T) {
 	if _, err := MediaSegment([]Track{track}, map[uint64][]Sample{9: samples}, 5, nil); err == nil {
 		t.Error("a segment with no base decode time was accepted")
 	}
+}
+
+
+func TestMediaSegmentBudgetedCountsSourceAndOutputWorkingSetsTogether(t *testing.T) {
+	track := Track{
+		Number:     1,
+		Kind:       TrackAudio,
+		Audio:      AudioAAC,
+		Timescale:  48000,
+		Channels:   2,
+		SampleRate: 48000,
+	}
+	samples := map[uint64][]Sample{
+		1: {{Data: []byte{1, 2, 3, 4}, PTS: 0, DTS: 0, Duration: 1024}},
+	}
+	base := map[uint64]uint64{1: 0}
+	sourceBytes := uint64(512)
+	outputBytes, err := estimateMediaSegmentBytes([]Track{track}, samples, maxMediaSegmentBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("rejects when only max(source, output) would fit", func(t *testing.T) {
+		budget := memorylimit.NewBudget(sourceBytes + outputBytes - 1)
+		source, ok := budget.TryReserve(sourceBytes)
+		if !ok {
+			t.Fatal("source reservation did not fit")
+		}
+		segment, err := mediaSegmentBudgeted([]Track{track}, samples, 1, base, budget, source, sourceBytes)
+		if !errors.Is(err, ErrMemoryBudgetExceeded) {
+			if segment != nil {
+				segment.Release()
+			}
+			t.Fatalf("mediaSegmentBudgeted error = %v, want ErrMemoryBudgetExceeded", err)
+		}
+		if got := budget.Used(); got != 0 {
+			t.Fatalf("budget use after rejected output reservation = %d, want 0", got)
+		}
+	})
+
+	t.Run("holds both reservations through output release", func(t *testing.T) {
+		budget := memorylimit.NewBudget(sourceBytes + outputBytes)
+		source, ok := budget.TryReserve(sourceBytes)
+		if !ok {
+			t.Fatal("source reservation did not fit")
+		}
+		segment, err := mediaSegmentBudgeted([]Track{track}, samples, 1, base, budget, source, sourceBytes)
+		if err != nil {
+			t.Fatalf("mediaSegmentBudgeted: %v", err)
+		}
+		if got := budget.Used(); got != sourceBytes+outputBytes {
+			t.Fatalf("budget use while segment retained = %d, want %d", got, sourceBytes+outputBytes)
+		}
+		segment.Release()
+		if got := budget.Used(); got != 0 {
+			t.Fatalf("budget use after release = %d, want 0", got)
+		}
+	})
 }
 
 func TestFmp4DecodeTimesFilledIn(t *testing.T) {
@@ -582,4 +643,60 @@ func fmp4Probe(t *testing.T, path, kind string) fmp4Stream {
 		t.Fatalf("ffprobe found no %q stream in %s", kind, path)
 	}
 	return probed.Streams[0]
+}
+
+func TestEstimateMediaSegmentBytesEnforcesHardCap(t *testing.T) {
+	track := Track{Number: 1}
+	samples := map[uint64][]Sample{1: {{Data: []byte("payload")}}}
+	if _, err := estimateMediaSegmentBytes([]Track{track}, samples, 100); !errors.Is(err, ErrSegmentTooLarge) {
+		t.Fatalf("estimate error = %v, want ErrSegmentTooLarge", err)
+	}
+	if got, err := estimateMediaSegmentBytes([]Track{track}, samples, maxMediaSegmentBytes); err != nil || got <= uint64(len("payload")) {
+		t.Fatalf("estimate = %d, error %v; want payload plus box overhead", got, err)
+	}
+}
+
+func TestMediaSegmentBudgetReservationLivesUntilRelease(t *testing.T) {
+	budget := memorylimit.NewBudget(64 << 10)
+	track := Track{Number: 9, Kind: TrackAudio, Audio: AudioAAC, Timescale: 48000, Channels: 2, SampleRate: 48000}
+	samples := map[uint64][]Sample{9: {{Data: []byte{1, 2}, PTS: 0, DTS: 0, Duration: 1024}}}
+	segment, err := mediaSegmentBudgeted([]Track{track}, samples, 1, map[uint64]uint64{9: 0}, budget, nil, 0)
+	if err != nil {
+		t.Fatalf("budgeted segment: %v", err)
+	}
+	if len(segment.Data) == 0 || budget.Used() == 0 {
+		t.Fatalf("segment bytes=%d, budget used=%d; want non-empty and charged output", len(segment.Data), budget.Used())
+	}
+	segment.Release()
+	segment.Release()
+	if got := budget.Used(); got != 0 {
+		t.Fatalf("budget after repeated release = %d, want 0", got)
+	}
+}
+
+func TestMediaSegmentRejectsWhenBudgetCannotAdmitOutput(t *testing.T) {
+	budget := memorylimit.NewBudget(1)
+	track := Track{Number: 9, Kind: TrackAudio, Audio: AudioAAC, Timescale: 48000, Channels: 2, SampleRate: 48000}
+	samples := map[uint64][]Sample{9: {{Data: []byte{1, 2}, PTS: 0, DTS: 0, Duration: 1024}}}
+	if _, err := mediaSegmentBudgeted([]Track{track}, samples, 1, map[uint64]uint64{9: 0}, budget, nil, 0); !errors.Is(err, ErrMemoryBudgetExceeded) {
+		t.Fatalf("budgeted segment error = %v, want ErrMemoryBudgetExceeded", err)
+	}
+	if got := budget.Used(); got != 0 {
+		t.Fatalf("budget leaked %d bytes after refusal", got)
+	}
+}
+
+func TestLimitedSegmentBufferDoesNotGrowBeyondReservation(t *testing.T) {
+	var buffer limitedSegmentBuffer
+	buffer.limit = 3
+	buffer.Grow(3)
+	if _, err := buffer.Write([]byte("abc")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := buffer.Write([]byte("d")); !errors.Is(err, ErrSegmentTooLarge) {
+		t.Fatalf("over-limit write error = %v, want ErrSegmentTooLarge", err)
+	}
+	if got := buffer.Len(); got != 3 {
+		t.Fatalf("buffer length = %d, want 3", got)
+	}
 }

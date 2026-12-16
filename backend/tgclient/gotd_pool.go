@@ -113,21 +113,31 @@ func (g *Gotd) dialFilePool(ctx context.Context, client *telegram.Client, dcID i
 		// Cancellation, whether the caller's or a run scope that already
 		// ended, says nothing about the data center; only a refused dial
 		// earns the backoff.
-		if !errors.Is(err, context.Canceled) {
+		if dialFailureEarnsBackoff(ctx, err) {
 			g.poolRetryAt[dcID] = time.Now().Add(poolRetryAfter)
 			slog.Warn("tgclient: file pool unavailable, reading over the primary connection", "dc", dcID, "error", err)
 		}
 		return nil, fmt.Errorf("tgclient: file pool dc %d: %w", dcID, err)
 	}
-	if existing, ok := g.pools[dcID]; ok {
-		// The scope restarted while this dial was in flight and a newer pool
-		// is already registered; keep that one.
-		_ = invoker.Close()
-		return existing, nil
+	_, existed := g.pools[dcID]
+	registered, err := g.registerMediaConnLocked(g.pools, client, dcID, invoker)
+	if err != nil {
+		return nil, fmt.Errorf("tgclient: file pool: %w", err)
 	}
-	g.pools[dcID] = invoker
-	slog.Info("tgclient: file pool ready", "dc", dcID, "connections", MediaPoolSize, "elapsed", time.Since(started))
-	return invoker, nil
+	if !existed {
+		slog.Info("tgclient: file pool ready", "dc", dcID, "connections", MediaPoolSize, "elapsed", time.Since(started))
+	}
+	return registered, nil
+}
+
+// dialFailureEarnsBackoff reports whether a failed pool dial says something
+// about the data center. A cancellation, or a caller whose own context has
+// ended (deadline included), only means that caller stopped waiting.
+func dialFailureEarnsBackoff(ctx context.Context, err error) bool {
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	return ctx.Err() == nil
 }
 
 // isFileMigrate reports Telegram's answer that a document lives on another
