@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { copyOperationView, copyStarted, MY_DRIVE_DESTINATION, sharedDestination } from './copy-fixtures';
 import { RED_BASE64 } from './gallery-fixtures';
-import { bootTDrive, deferred, rejects, resolves, test as mockTest } from './wails-mock';
+import { bootTDrive, deferred, expect, rejects, resolves, test } from './wails-mock';
 
 // Desktop picks a file type from the top bar's File type menu; a phone keeps
 // the row of type buttons under its top bar.
@@ -110,6 +110,7 @@ test('mobile can save a basic group attachment with no viewer or Telegram link',
         PreviewSourceCopyNames: resolves([document.name]),
         CreateCopyFolder: resolves(folder),
         StartCopy: resolves({ operation: copyOperationView(), not_started: 'target folder not found' }),
+        Haptic: resolves(null),
     }, { url: '/?mobile=ios' });
     await page.getByRole('button', { name: /Switch drive/ }).click();
     await page.locator('.drive-switcher-sheet').getByRole('button', { name: 'Group Private group', exact: true }).click();
@@ -150,6 +151,7 @@ test('mobile selects source files from row actions and adds more files by tappin
         ListCopyDestinations: resolves([MY_DRIVE_DESTINATION]),
         ListCopyFolders: resolves({ drive_id: 1, folders: [] }),
         PreviewSourceCopyNames: resolves([first.name, second.name]),
+        Haptic: resolves(null),
     }, { url: '/?mobile=ios' });
     await page.getByRole('button', { name: /Switch drive/ }).click();
     await page.locator('.drive-switcher-sheet').getByRole('button', { name: 'Channel Field Recordings', exact: true }).click();
@@ -328,6 +330,7 @@ test('mobile channels open inside Files with their own way back', async ({ page 
         ListConnectedChannelSources: resolves([source]),
         ListChannelMedia: resolves(mediaPage),
         DisconnectChannelSource: resolves(null),
+        Haptic: resolves(null),
     }, { url: '/?mobile=ios' });
     await page.getByRole('button', { name: /Switch drive/ }).click();
     await page.locator('.drive-switcher-sheet').getByRole('button', { name: 'Channel Field Recordings', exact: true }).click();
@@ -383,6 +386,7 @@ test('the picker distinguishes joined chat types and verifies a public link befo
         ListChannelSourceCandidates: resolves([direct]),
         ResolvePublicChannelSource: resolves(publicChannel),
         ConnectChannelSource: resolves({ ...publicChannel, connected: true, generation: 'public-a' }),
+        ListChannelMedia: resolves({ ...mediaPage, peer_id: 89, channel_id: 89, generation: 'public-a', items: [] }),
     });
 
     await page.locator('.channel-nav-title').getByRole('button', { name: 'Add a source', exact: true }).click();
@@ -488,6 +492,7 @@ test("a channel video queues the channel's other videos in the player's playlist
         OpenChannelMedia: resolves({ ...channelStream(71, dawn.name), info: { ...channelStream(71, dawn.name).info, protected: true }, thumbnail_url: 'http://127.0.0.1:4173/forbidden-thumbnail' }),
         CloseMedia: resolves(null),
         UpdateMediaPlayback: resolves(null),
+        GetMediaStats: resolves({ playback: {}, thumbnails: {} }),
     });
     await page.locator('.sidebar').getByRole('button', { name: 'Channel Field Recordings', exact: true }).click();
     await page.getByRole('button', { name: /^Play Dawn chorus/ }).dblclick();
@@ -542,6 +547,7 @@ for (const platform of ['ios', 'android']) {
             ListConnectedChannelSources: resolves([chat, source]),
             ListChannelMedia: resolves({ ...mediaPage, peer_kind: 'user', items: [media, { ...media, msg_id: 72, name: 'expired.mp4', streamable: false, block_reason: 'expired', telegram_url: '' }] }),
             DisconnectChannelSource: resolves(null),
+            Haptic: resolves(null),
         }, { url: `/?mobile=${platform}` });
         await page.getByRole('button', { name: /Switch drive/ }).click();
         const sheet = page.locator('.drive-switcher-sheet');
@@ -605,6 +611,7 @@ for (const platform of ['ios', 'android']) {
             OpenChannelMedia: resolves({ ...opened, info: { ...opened.info, protected: true }, thumbnail_url: 'http://127.0.0.1:4173/forbidden-thumbnail' }),
             CloseMedia: resolves(null),
             UpdateMediaPlayback: resolves(null),
+            GetMediaStats: resolves({ playback: {}, thumbnails: {} }),
             ...(platform !== 'desktop' ? { SetScreenProtect: resolves(null) } : {}),
         }, { url: platform === 'desktop' ? '/' : `/?mobile=${platform}` });
         if (platform !== 'desktop') await page.getByRole('button', { name: /Switch drive/ }).click();
@@ -763,7 +770,7 @@ for (const { platform, protectedContent } of ['desktop', 'ios', 'android'].flatM
 }
 
 for (const mobile of [false, true]) {
-    mockTest(`${mobile ? 'mobile' : 'desktop'} forum topics scope files and dismiss accessibly`, async ({ page }) => {
+    test(`${mobile ? 'mobile' : 'desktop'} forum topics scope files and dismiss accessibly`, async ({ page }) => {
         if (mobile) await page.setViewportSize({ width: 390, height: 844 });
         const forum = { ...source, peer_kind: 'supergroup', forum: true };
         const general = { id: 1, title: 'Announcements', icon_color: 0, icon_emoji_id: '', closed: false, hidden: false };

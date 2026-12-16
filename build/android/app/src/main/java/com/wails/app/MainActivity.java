@@ -57,10 +57,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.HashMap;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -103,12 +105,16 @@ public class MainActivity extends AppCompatActivity {
     // The Go-side dialog ID of the in-flight file picker (-1 when idle)
     private int pendingFilePickerCallbackID = -1;
     private String pendingFolderCallbackId = null;
-    // The tree the last folder pick returned, what it holds keyed by the id the
-    // manifest handed out, and where copies of it go. Written on the picker's
-    // thread and read on whichever thread the uploader asks from.
-    private volatile Uri pickedTree;
-    private volatile File pickedCache;
-    private final Map<String, PickedFile> pickedFiles = new ConcurrentHashMap<>();
+    // The last folder pick, and the earlier ones that still have copies staged.
+    // Ids carry the generation of the pick that issued them, so an id from an
+    // earlier pick can never resolve to a file of a later one. Written on the
+    // picker's thread and read on whichever thread the uploader asks from.
+    private final Object pickLock = new Object();
+    private final AtomicInteger pickGeneration = new AtomicInteger();
+    private volatile FolderPick currentPick;
+    private final Map<Integer, FolderPick> retiredPicks = new ConcurrentHashMap<>();
+    private static final String STALE_PICK_ERROR =
+            "this folder was replaced by a newer pick; choose it again";
     private WailsJSBridge jsBridge;
 
     /**
@@ -122,6 +128,8 @@ public class MainActivity extends AppCompatActivity {
      */
     /** Set by a notification tap; read once and cleared. See routeIntent. */
     private static final String EXTRA_ROUTE = "com.wails.app.extra.ROUTE";
+    /** Set once the page has loaded and can hear a notification action. Main thread only. */
+    private boolean pageLoaded = false;
 
     private ContentObserver mediaObserver;
     private Handler mediaSignalHandler;
@@ -325,6 +333,8 @@ public class MainActivity extends AppCompatActivity {
                 // Now that JS listeners are mounted, push a snapshot of the
                 // current battery / network / theme so the UI starts populated.
                 emitSystemSnapshot();
+                pageLoaded = true;
+                deliverNotificationAction(getIntent());
             }
         });
 
@@ -1463,13 +1473,15 @@ public class MainActivity extends AppCompatActivity {
 
     /**
      * Lists every file in a chosen tree as {"root","files":[{"id","rel","size"}]}.
-     * The ids are this pick's own, and stay answerable until the next one.
+     * The ids are this pick's own ("g<generation>:<index>"), and stay answerable
+     * until the next one; after that they are refused rather than resolved
+     * against the newer tree.
      */
     private JSONObject readTree(Uri tree) throws JSONException {
-        holdTree(tree);
+        FolderPick pick = holdTree(tree);
         String rootDocId = DocumentsContract.getTreeDocumentId(tree);
         JSONArray files = new JSONArray();
-        collectTree(tree, rootDocId, "", files);
+        collectTree(pick, rootDocId, "", files);
         JSONObject manifest = new JSONObject();
         manifest.put("root", treeDisplayName(tree, rootDocId));
         manifest.put("files", files);
@@ -1481,15 +1493,11 @@ public class MainActivity extends AppCompatActivity {
      * returns dies with the activity, and a large folder is uploaded over far
      * longer than that, so every id in the manifest would stop opening partway
      * through.
+     *
+     * The pick before it stops answering for new copies at once, but keeps its
+     * grant and cache until the copies it already staged have been released.
      */
-    private void holdTree(Uri tree) {
-        if (pickedTree != null) {
-            try {
-                getContentResolver().releasePersistableUriPermission(
-                        pickedTree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            } catch (SecurityException ignored) {
-            }
-        }
+    private FolderPick holdTree(Uri tree) {
         try {
             getContentResolver().takePersistableUriPermission(
                     tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -1498,13 +1506,93 @@ public class MainActivity extends AppCompatActivity {
             // folder that finishes uploading while the app is up.
             Log.w(TAG, "No persistable permission for the chosen folder", e);
         }
-        pickedTree = tree;
-        pickedFiles.clear();
-        pickedCache = new File(getCacheDir(), "wails-folder/" + System.nanoTime());
+        FolderPick pick;
+        FolderPick previous;
+        synchronized (pickLock) {
+            previous = currentPick;
+            pick = new FolderPick(pickGeneration.incrementAndGet(), tree,
+                    new File(getCacheDir(), "wails-folder/" + System.nanoTime()));
+            currentPick = pick;
+            if (previous != null) {
+                retiredPicks.put(previous.generation, previous);
+            }
+        }
+        if (previous != null) {
+            retireIfIdle(previous);
+        }
+        return pick;
     }
 
-    private void collectTree(Uri tree, String parentDocId, String prefix, JSONArray files)
+    /**
+     * Lets go of a replaced pick once nothing it staged is still out: its grant,
+     * unless a pick still held names the same tree, and its cache directory.
+     */
+    private void retireIfIdle(FolderPick pick) {
+        boolean shared = false;
+        synchronized (pickLock) {
+            if (!pick.staged.isEmpty() || retiredPicks.get(pick.generation) != pick) {
+                return;
+            }
+            retiredPicks.remove(pick.generation);
+            FolderPick current = currentPick;
+            if (current != null && current.tree.equals(pick.tree)) {
+                shared = true;
+            }
+            for (FolderPick other : retiredPicks.values()) {
+                if (other.tree.equals(pick.tree)) {
+                    shared = true;
+                }
+            }
+        }
+        if (!shared) {
+            try {
+                getContentResolver().releasePersistableUriPermission(
+                        pick.tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (SecurityException ignored) {
+            }
+        }
+        deleteCacheTree(pick.cache);
+    }
+
+    private static void deleteCacheTree(File file) {
+        File[] entries = file.listFiles();
+        if (entries != null) {
+            for (File entry : entries) {
+                deleteCacheTree(entry);
+            }
+        }
+        file.delete();
+    }
+
+    /** The pick that issued an id, or null if it is gone or the id is not one of ours. */
+    @Nullable
+    private FolderPick pickFor(String id) {
+        int generation = generationOf(id);
+        if (generation < 0) {
+            return null;
+        }
+        FolderPick current = currentPick;
+        if (current != null && current.generation == generation) {
+            return current;
+        }
+        return retiredPicks.get(generation);
+    }
+
+    private static int generationOf(String id) {
+        int colon = id.indexOf(':');
+        if (!id.startsWith("g") || colon < 2) {
+            return -1;
+        }
+        try {
+            return Integer.parseInt(id.substring(1, colon));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    private void collectTree(FolderPick pick, String parentDocId, String prefix, JSONArray files)
             throws JSONException {
+        Uri tree = pick.tree;
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentDocId);
         try (Cursor cursor = getContentResolver().query(children, new String[]{
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -1523,11 +1611,11 @@ public class MainActivity extends AppCompatActivity {
                 }
                 String rel = prefix + safeName(rawName);
                 if (DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(2))) {
-                    collectTree(tree, docId, rel + "/", files);
+                    collectTree(pick, docId, rel + "/", files);
                     continue;
                 }
-                String id = String.valueOf(files.length());
-                pickedFiles.put(id, new PickedFile(docId, rel));
+                String id = "g" + pick.generation + ":" + files.length();
+                pick.files.put(id, new PickedFile(docId, rel));
                 files.put(new JSONObject()
                         .put("id", id)
                         .put("rel", rel)
@@ -1540,7 +1628,8 @@ public class MainActivity extends AppCompatActivity {
      * Copies the named documents into the cache and answers with where they
      * landed, as {"paths":{"<id>":"/abs/path"}}. An id that will not open is left
      * out rather than failing the batch, so one unreadable file does not stop the
-     * rest of the folder.
+     * rest of the folder. An id from a pick that has since been replaced fails
+     * the batch instead: it names a file the reader can no longer get at.
      */
     public void materializeFiles(String callbackId, String idsJson) {
         new Thread(() -> {
@@ -1555,6 +1644,9 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
                 jsBridge.sendCallback(callbackId, new JSONObject().put("paths", paths).toString(), null);
+            } catch (StalePickException e) {
+                Log.w(TAG, "Refused a file from a replaced folder pick");
+                jsBridge.sendCallback(callbackId, null, STALE_PICK_ERROR);
             } catch (JSONException e) {
                 Log.e(TAG, "Malformed file list", e);
                 jsBridge.sendCallback(callbackId, null, "malformed file list");
@@ -1565,19 +1657,35 @@ public class MainActivity extends AppCompatActivity {
     /** Deletes the cached copies of the named documents. Unknown ids are fine. */
     public void releaseFiles(String callbackId, String idsJson) {
         new Thread(() -> {
+            List<FolderPick> touched = new ArrayList<>();
             try {
                 JSONArray ids = new JSONArray(idsJson);
                 for (int i = 0; i < ids.length(); i++) {
                     String id = ids.getString(i);
-                    PickedFile file = pickedFiles.get(id);
+                    FolderPick pick = pickFor(id);
+                    if (pick == null) {
+                        continue;
+                    }
+                    PickedFile file = pick.files.get(id);
                     if (file != null) {
-                        discard(cacheSlot(id, file));
+                        discard(cacheSlot(pick, id, file));
+                    }
+                    pick.staged.remove(id);
+                    if (!touched.contains(pick)) {
+                        touched.add(pick);
                     }
                 }
             } catch (JSONException e) {
                 // A list that will not parse names no cached file, so there is
                 // nothing to delete and nothing to report.
                 Log.w(TAG, "Malformed release list", e);
+            }
+            for (FolderPick pick : touched) {
+                if (pick == currentPick) {
+                    pick.cache.delete(); // only once its last slot is gone
+                } else {
+                    retireIfIdle(pick);
+                }
             }
             jsBridge.sendCallback(callbackId, "", null);
         }).start();
@@ -1644,24 +1752,48 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Nullable
-    private File materialize(String id) {
-        PickedFile file = pickedFiles.get(id);
-        if (file == null || pickedTree == null) {
-            return null;
+    private File materialize(String id) throws StalePickException {
+        FolderPick pick;
+        PickedFile file;
+        synchronized (pickLock) {
+            pick = currentPick;
+            int generation = generationOf(id);
+            if (generation < 0) {
+                return null;
+            }
+            if (pick == null || generation != pick.generation) {
+                throw new StalePickException();
+            }
+            file = pick.files.get(id);
+            if (file == null) {
+                return null;
+            }
+            // Staged before the copy starts, so a pick arriving mid-copy keeps
+            // this one's grant and cache until the copy is released.
+            pick.staged.add(id);
         }
-        File out = cacheSlot(id, file);
+        File out = cacheSlot(pick, id, file);
         File slot = out.getParentFile();
         try {
             if (!slot.isDirectory() && !slot.mkdirs()) {
+                unstage(pick, id);
                 return null;
             }
-            copyDocument(DocumentsContract.buildDocumentUriUsingTree(pickedTree, file.docId), out);
+            copyDocument(DocumentsContract.buildDocumentUriUsingTree(pick.tree, file.docId), out);
         } catch (Exception e) {
             Log.e(TAG, "Failed to copy " + file.rel, e);
             discard(out);
+            unstage(pick, id);
             return null;
         }
         return out;
+    }
+
+    private void unstage(FolderPick pick, String id) {
+        pick.staged.remove(id);
+        if (pick != currentPick) {
+            retireIfIdle(pick);
+        }
     }
 
     /**
@@ -1670,8 +1802,9 @@ public class MainActivity extends AppCompatActivity {
      * the drive ends up calling it, and two folders in one batch can easily hold
      * the same filename.
      */
-    private File cacheSlot(String id, PickedFile file) {
-        return new File(pickedCache, id + "/" + file.rel.substring(file.rel.lastIndexOf('/') + 1));
+    private static File cacheSlot(FolderPick pick, String id, PickedFile file) {
+        String index = id.substring(id.indexOf(':') + 1);
+        return new File(pick.cache, index + "/" + file.rel.substring(file.rel.lastIndexOf('/') + 1));
     }
 
     /**
@@ -1701,6 +1834,26 @@ public class MainActivity extends AppCompatActivity {
             this.docId = docId;
             this.rel = rel;
         }
+    }
+
+    /** One folder pick: its tree, its files keyed by id, and where their copies go. */
+    private static final class FolderPick {
+        final int generation;
+        final Uri tree;
+        final File cache;
+        final Map<String, PickedFile> files = new ConcurrentHashMap<>();
+        // Ids copied into the cache and not yet released.
+        final Set<String> staged = Collections.newSetFromMap(new ConcurrentHashMap<>());
+
+        FolderPick(int generation, Uri tree, File cache) {
+            this.generation = generation;
+            this.tree = tree;
+            this.cache = cache;
+        }
+    }
+
+    /** An id issued by a folder pick that a newer one has replaced. */
+    private static final class StalePickException extends Exception {
     }
 
     private String treeDisplayName(Uri tree, String docId) {
@@ -2140,6 +2293,23 @@ public class MainActivity extends AppCompatActivity {
         bridge.emitEvent("android:OpenRoute", "{\"route\":" + JSONObject.quote(route) + "}");
     }
 
+    /**
+     * A notification button that opened the app to act (see
+     * WailsForegroundService.openingActionIntent). Held until the page has
+     * loaded, since an event sent before then has no listener, and its row is
+     * taken down only once the action is handed over.
+     */
+    private void deliverNotificationAction(Intent intent) {
+        if (intent == null || !pageLoaded) return;
+        String actionId = intent.getStringExtra(WailsNotificationReceiver.EXTRA_ACTION_ID);
+        if (actionId == null || actionId.isEmpty()) return;
+        if (!WailsForegroundService.dispatchNotificationAction(actionId)) return;
+        int dismissId = intent.getIntExtra(WailsNotificationReceiver.EXTRA_DISMISS_ID, 0);
+        intent.removeExtra(WailsNotificationReceiver.EXTRA_ACTION_ID);
+        intent.removeExtra(WailsNotificationReceiver.EXTRA_DISMISS_ID);
+        if (dismissId != 0) WailsForegroundService.cancelNotification(this, dismissId);
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -2147,6 +2317,7 @@ public class MainActivity extends AppCompatActivity {
         // is ready is still delivered by the next resume rather than dropped.
         setIntent(intent);
         deliverRoute(intent);
+        deliverNotificationAction(intent);
     }
 
     @Override
@@ -2161,6 +2332,7 @@ public class MainActivity extends AppCompatActivity {
         if (bridge != null) {
             bridge.onResume();
             deliverRoute(getIntent());
+            deliverNotificationAction(getIntent());
             // MediaStore access may have changed while the app was backgrounded
             // (notably Android 14's selected-photo grant), so the page can
             // resume its bounded discovery without polling a stale grant.

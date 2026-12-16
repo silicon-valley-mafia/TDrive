@@ -254,3 +254,54 @@ func sequenceMessageIDs(count int) []int64 {
 	}
 	return result
 }
+
+func TestCoordinatorHardDeleteBodyStagesAreNotBoundedByMaintenanceTimeout(t *testing.T) {
+	t.Parallel()
+
+	remote := &deadlineCheckingHardDeleteRemote{
+		fakeHardDeleteRemote: &fakeHardDeleteRemote{fakeRemote: &fakeRemote{}, plan: sequenceMessageIDs(150)},
+	}
+	coordinator, journal, _ := newTestCoordinator(t, remote, &fakeInvalidator{})
+	result, err := coordinator.HardDelete(context.Background(), HardDeleteRequest{
+		OperationID:      "hard-delete-unbounded",
+		DriveID:          42,
+		ObjectID:         "folder-1",
+		ExpectedRevision: 1,
+	})
+	if err != nil {
+		t.Fatalf("hard delete: %v", err)
+	}
+	if result.ObjectID != "folder-1" {
+		t.Fatalf("result = %#v", result)
+	}
+	if got := remote.deleted(); len(got) != 2 {
+		t.Fatalf("delete batches = %#v, want 2", got)
+	}
+	if remote.finalized() != 1 {
+		t.Fatalf("finalize calls = %d, want 1", remote.finalized())
+	}
+	if state := mustJournalRecord(t, journal, "hard-delete-unbounded").State; state != StateDone {
+		t.Fatalf("state = %s, want done", state)
+	}
+}
+
+// deadlineCheckingHardDeleteRemote rejects post-commit hard-delete work that
+// runs under a deadline the caller never set, as a slow remote would once
+// that deadline expired.
+type deadlineCheckingHardDeleteRemote struct {
+	*fakeHardDeleteRemote
+}
+
+func (r *deadlineCheckingHardDeleteRemote) DeleteBodies(ctx context.Context, operationID string, messageIDs []int64) error {
+	if _, bounded := ctx.Deadline(); bounded {
+		return context.DeadlineExceeded
+	}
+	return r.fakeHardDeleteRemote.DeleteBodies(ctx, operationID, messageIDs)
+}
+
+func (r *deadlineCheckingHardDeleteRemote) FinalizeHardDelete(ctx context.Context, operationID string) error {
+	if _, bounded := ctx.Deadline(); bounded {
+		return context.DeadlineExceeded
+	}
+	return r.fakeHardDeleteRemote.FinalizeHardDelete(ctx, operationID)
+}

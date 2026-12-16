@@ -6,8 +6,12 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	pathpkg "path"
+	"strings"
 	"sync"
 	"time"
+
+	"TDrive/backend/mountfs"
 )
 
 const (
@@ -42,10 +46,11 @@ type pendingCreateEntry struct {
 // its empty file committed, once the grace window elapses, preserving a
 // deliberate empty-file creation (e.g. touch(1) through the mount).
 type pendingCreateStore struct {
-	mu      sync.Mutex
-	entries map[string]*pendingCreateEntry
-	grace   time.Duration
-	now     func() time.Time
+	mu         sync.Mutex
+	entries    map[string]*pendingCreateEntry
+	committing map[string]chan struct{}
+	grace      time.Duration
+	now        func() time.Time
 
 	stopOnce sync.Once
 	stop     chan struct{}
@@ -67,11 +72,12 @@ func newPendingCreateStore(grace, pollInterval time.Duration, now func() time.Ti
 		now = time.Now
 	}
 	store := &pendingCreateStore{
-		entries: make(map[string]*pendingCreateEntry),
-		grace:   grace,
-		now:     now,
-		stop:    make(chan struct{}),
-		done:    make(chan struct{}),
+		entries:    make(map[string]*pendingCreateEntry),
+		committing: make(map[string]chan struct{}),
+		grace:      grace,
+		now:        now,
+		stop:       make(chan struct{}),
+		done:       make(chan struct{}),
 	}
 	go store.run(pollInterval)
 	return store
@@ -127,26 +133,115 @@ func (s *pendingCreateStore) supersede(path string) {
 func (s *pendingCreateStore) reapDue(ctx context.Context) {
 	s.mu.Lock()
 	now := s.now()
-	type duePath struct {
-		path  string
-		entry *pendingCreateEntry
-	}
-	due := make([]duePath, 0)
+	due := make([]pendingCommit, 0)
 	for path, entry := range s.entries {
 		if entry.superseded {
 			delete(s.entries, path)
 			continue
 		}
 		if now.Sub(entry.armedAt) >= s.grace {
-			due = append(due, duePath{path: path, entry: entry})
-			delete(s.entries, path)
+			due = append(due, s.beginCommitLocked(path, entry))
 		}
 	}
 	s.mu.Unlock()
 	for _, item := range due {
 		slog.Info("mountdav: grace period elapsed with no follow-up write, committing empty file", "path", item.path)
-		item.entry.commit(ctx)
+		s.runCommit(ctx, item)
 	}
+}
+
+// flush commits, right now, every pending entry at path or beneath it, and
+// waits for any such commit already in flight. A namespace operation such as
+// MOVE must see the empty file the client was told it created, and must not
+// leave a deferred commit behind to recreate it at the old path afterwards.
+func (s *pendingCreateStore) flush(ctx context.Context, path string) {
+	s.mu.Lock()
+	due := make([]pendingCommit, 0)
+	inFlight := make([]chan struct{}, 0)
+	for committingPath, finished := range s.committing {
+		if pendingPathWithin(committingPath, path) {
+			inFlight = append(inFlight, finished)
+		}
+	}
+	for entryPath, entry := range s.entries {
+		if !pendingPathWithin(entryPath, path) {
+			continue
+		}
+		if entry.superseded {
+			delete(s.entries, entryPath)
+			continue
+		}
+		due = append(due, s.beginCommitLocked(entryPath, entry))
+	}
+	s.mu.Unlock()
+	for _, item := range due {
+		slog.Debug("mountdav: committing pending empty create before a dependent operation", "path", item.path)
+		s.runCommit(ctx, item)
+	}
+	for _, finished := range inFlight {
+		select {
+		case <-finished:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// pending reports whether path holds a not-yet-committed empty create, and
+// when it was armed.
+func (s *pendingCreateStore) pending(path string) (time.Time, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.entries[path]
+	if !ok || entry.superseded {
+		return time.Time{}, false
+	}
+	return entry.armedAt, true
+}
+
+// pendingChildren returns the not-yet-committed empty creates directly
+// inside directory, keyed by path, with the time each was armed.
+func (s *pendingCreateStore) pendingChildren(directory string) map[string]time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	children := make(map[string]time.Time)
+	for path, entry := range s.entries {
+		if !entry.superseded && pathpkg.Dir(path) == directory {
+			children[path] = entry.armedAt
+		}
+	}
+	return children
+}
+
+type pendingCommit struct {
+	path     string
+	entry    *pendingCreateEntry
+	finished chan struct{}
+}
+
+// beginCommitLocked removes entry from the pending set and records its commit
+// as in flight. The caller must hold s.mu, and must then call runCommit.
+func (s *pendingCreateStore) beginCommitLocked(path string, entry *pendingCreateEntry) pendingCommit {
+	delete(s.entries, path)
+	finished := make(chan struct{})
+	s.committing[path] = finished
+	return pendingCommit{path: path, entry: entry, finished: finished}
+}
+
+func (s *pendingCreateStore) runCommit(ctx context.Context, item pendingCommit) {
+	defer func() {
+		s.mu.Lock()
+		if s.committing[item.path] == item.finished {
+			delete(s.committing, item.path)
+		}
+		s.mu.Unlock()
+		close(item.finished)
+	}()
+	item.entry.commit(ctx)
+}
+
+func pendingPathWithin(candidate, root string) bool {
+	return candidate == root || root == "/" || strings.HasPrefix(candidate, root+"/")
 }
 
 // Close stops the background reaper and waits for it to exit. Any entries
@@ -216,4 +311,66 @@ func (application *readApplication) commitDeferredEmptyCreate(ctx context.Contex
 		return
 	}
 	slog.Debug("mountdav: deferred empty create committed", "path", path)
+}
+
+// pendingCreateInfo reports a still-deferred empty create at name as the
+// empty file the client was already told it created, so reads issued before
+// the deferred commit lands do not find it missing. It returns name cleaned
+// the way propfindSnapshot keys its entries.
+func (application *readApplication) pendingCreateInfo(name string) (string, fileInfo, bool) {
+	if application.pendingCreates == nil {
+		return "", fileInfo{}, false
+	}
+	clean, err := cleanWebDAVName(name)
+	if err != nil {
+		return "", fileInfo{}, false
+	}
+	writable, err := cleanWritablePath(clean)
+	if err != nil {
+		return "", fileInfo{}, false
+	}
+	armedAt, ok := application.pendingCreates.pending(writable)
+	if !ok {
+		return "", fileInfo{}, false
+	}
+	return clean, pendingCreateFileInfo(writable, armedAt), true
+}
+
+// addPendingCreateChildren lists still-deferred empty creates in a Depth: 1
+// PROPFIND snapshot of their parent directory.
+func (application *readApplication) addPendingCreateChildren(snapshot *propfindSnapshot, name string) {
+	if application.pendingCreates == nil {
+		return
+	}
+	clean, err := cleanWebDAVName(name)
+	if err != nil {
+		return
+	}
+	children, listed := snapshot.children[clean]
+	if !listed {
+		return
+	}
+	writable, err := cleanWritablePath(clean)
+	if err != nil {
+		return
+	}
+	for childPath, armedAt := range application.pendingCreates.pendingChildren(writable) {
+		key := pathpkg.Join(clean, pathpkg.Base(childPath))
+		if _, exists := snapshot.entries[key]; exists {
+			continue
+		}
+		info := pendingCreateFileInfo(childPath, armedAt)
+		snapshot.entries[key] = info
+		children = append(children, info)
+	}
+	snapshot.children[clean] = children
+}
+
+func pendingCreateFileInfo(writable string, armedAt time.Time) fileInfo {
+	return newFileInfo(mountfs.Entry{
+		ID:      writable,
+		Name:    pathpkg.Base(writable),
+		Kind:    mountfs.KindFile,
+		ModTime: armedAt,
+	})
 }
