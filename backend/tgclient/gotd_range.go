@@ -233,14 +233,12 @@ func (g *Gotd) cdnClient(ctx context.Context, client *telegram.Client, dcID int)
 	}
 
 	g.mediaMu.Lock()
-	if existing, ok := g.cdn[dcID]; ok {
-		g.mediaMu.Unlock()
-		_ = invoker.Close()
-		return tg.NewClient(existing), nil
-	}
-	g.cdn[dcID] = invoker
+	registered, err := g.registerMediaConnLocked(g.cdn, client, dcID, invoker)
 	g.mediaMu.Unlock()
-	return tg.NewClient(invoker), nil
+	if err != nil {
+		return nil, fmt.Errorf("tgclient: cdn: %w", err)
+	}
+	return tg.NewClient(registered), nil
 }
 
 func (g *Gotd) verifyCDNRange(ctx context.Context, client *telegram.Client, cdn *tg.Client, redirect *tg.UploadFileCDNRedirect, offset int64, data []byte) error {

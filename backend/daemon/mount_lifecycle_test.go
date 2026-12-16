@@ -5,11 +5,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	coreauth "TDrive/backend/auth"
+	"TDrive/backend/datadir"
 	"TDrive/backend/mountcontroller"
 )
 
@@ -105,6 +108,31 @@ func TestAuthLogoutMakesMountLifecycleTerminal(t *testing.T) {
 	if _, remembered := engine.EncryptionService().LoadedMasterKey(); remembered {
 		t.Fatal("logout returned with the master key still loaded")
 	}
+}
+
+func TestAuthLogoutStopsDaemonWhenClearUserDataFails(t *testing.T) {
+	prepareDaemonLifecycleTest(t)
+	engine := newDaemonMountEngine(t, 8_400_101, 8_400_102)
+	dir, err := datadir.Dir()
+	if err != nil {
+		t.Fatalf("datadir.Dir: %v", err)
+	}
+	// A non-empty directory named session.json cannot be removed, so the
+	// soft logout fails after the engine has already been torn down.
+	if err := os.MkdirAll(filepath.Join(dir, "session.json", "blocker"), 0o700); err != nil {
+		t.Fatalf("create undeletable session: %v", err)
+	}
+
+	stopped := make(chan struct{})
+	server := &Server{
+		engine:          engine,
+		mountController: newBarrierDaemonMountController(),
+		stop:            func() { close(stopped) },
+	}
+	if _, err := server.authLogout(context.Background(), string(coreauth.LogoutSoft)); err == nil {
+		t.Fatal("authLogout() succeeded although the session could not be removed")
+	}
+	waitDaemonLifecycleSignal(t, stopped, "daemon stop after failed logout")
 }
 
 func TestDaemonMountCloseMakesLifecycleTerminal(t *testing.T) {

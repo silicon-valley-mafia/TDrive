@@ -49,6 +49,10 @@ type Gotd struct {
 	pools       map[int]telegram.CloseInvoker
 	poolRetryAt map[int]time.Time
 	poolFlights singleflight.Group
+	// mediaClient is the client whose run scope owns cdn and pools, nil
+	// between scopes. A dial that finishes after its scope ended must not
+	// register, or nothing would ever close it.
+	mediaClient *telegram.Client
 }
 
 // NewGotd constructs a Client that dispatches onto one shared connection built
@@ -78,6 +82,9 @@ func (g *Gotd) scope(runCtx context.Context, ready func()) error {
 		g.mu.Lock()
 		g.client = client
 		g.mu.Unlock()
+		g.mediaMu.Lock()
+		g.mediaClient = client
+		g.mediaMu.Unlock()
 		ready()
 		<-rctx.Done()
 		return rctx.Err()
@@ -135,10 +142,28 @@ func (g *Gotd) closeMediaConns() {
 	}
 	g.cdn = make(map[int]telegram.CloseInvoker)
 	g.pools = make(map[int]telegram.CloseInvoker)
+	g.mediaClient = nil
 	g.mediaMu.Unlock()
 	for _, conn := range conns {
 		_ = conn.Close()
 	}
+}
+
+// registerMediaConnLocked records invoker, dialed through client, as the
+// connection for dcID in conns and returns the one callers should use. A
+// connection already registered by the current scope wins. A dial whose scope
+// has ended is closed and refused. Caller holds mediaMu.
+func (g *Gotd) registerMediaConnLocked(conns map[int]telegram.CloseInvoker, client *telegram.Client, dcID int, invoker telegram.CloseInvoker) (telegram.CloseInvoker, error) {
+	if g.mediaClient == nil || g.mediaClient != client {
+		_ = invoker.Close()
+		return nil, fmt.Errorf("tgclient: dc %d: connection scope ended during dial", dcID)
+	}
+	if existing, ok := conns[dcID]; ok {
+		_ = invoker.Close()
+		return existing, nil
+	}
+	conns[dcID] = invoker
+	return invoker, nil
 }
 
 func normalizeError(err error) error {

@@ -941,7 +941,8 @@ function infoTouchHandlers(): TouchGestureHandlers {
             panel.style.transform = `translate3d(0, ${Math.max(0, dy)}px, 0)`;
         },
         dragEnd: (_dx, dy, _axis, velocity, cancelled) => {
-            if (!cancelled && dy > INFO_DISMISS_PX || (dy > 24 && velocity > INFO_DISMISS_VELOCITY)) {
+            // An interrupted drag only springs back, however fast it was moving.
+            if (!cancelled && (dy > INFO_DISMISS_PX || (dy > 24 && velocity > INFO_DISMISS_VELOCITY))) {
                 // Let the throw finish downwards while the card fades out.
                 settleInfoSheet("translateY(100%)");
                 closeInfoPanel();

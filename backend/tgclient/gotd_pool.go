@@ -119,15 +119,15 @@ func (g *Gotd) dialFilePool(ctx context.Context, client *telegram.Client, dcID i
 		}
 		return nil, fmt.Errorf("tgclient: file pool dc %d: %w", dcID, err)
 	}
-	if existing, ok := g.pools[dcID]; ok {
-		// The scope restarted while this dial was in flight and a newer pool
-		// is already registered; keep that one.
-		_ = invoker.Close()
-		return existing, nil
+	_, existed := g.pools[dcID]
+	registered, err := g.registerMediaConnLocked(g.pools, client, dcID, invoker)
+	if err != nil {
+		return nil, fmt.Errorf("tgclient: file pool: %w", err)
 	}
-	g.pools[dcID] = invoker
-	slog.Info("tgclient: file pool ready", "dc", dcID, "connections", MediaPoolSize, "elapsed", time.Since(started))
-	return invoker, nil
+	if !existed {
+		slog.Info("tgclient: file pool ready", "dc", dcID, "connections", MediaPoolSize, "elapsed", time.Since(started))
+	}
+	return registered, nil
 }
 
 // dialFailureEarnsBackoff reports whether a failed pool dial says something

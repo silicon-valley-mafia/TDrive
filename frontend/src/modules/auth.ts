@@ -396,11 +396,12 @@ async function submitCode(codeRaw: string): Promise<void> {
     }
 }
 
-async function submitPassword(passwordRaw: string): Promise<void> {
+async function submitPassword(password: string): Promise<void> {
     if (!beginAuthSubmission('password')) return;
 
-    const password = passwordRaw.trim();
-    if (!password) {
+    // Spaces only decide whether anything was typed. Telegram compares the
+    // password exactly, so one set with surrounding spaces is sent as typed.
+    if (!password.trim()) {
         failAuthSubmission('password', 'Enter your Telegram password.');
         return;
     }

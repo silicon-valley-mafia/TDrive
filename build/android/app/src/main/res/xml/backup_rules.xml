@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
     <exclude domain="file" path="TDrive/" />
+    <!-- Its keyset is wrapped by a Keystore key that never leaves this device,
+         so a restored copy can only fail to open. -->
+    <exclude domain="sharedpref" path="wails_secure.xml" />
+    <!-- Receipts name sandbox files that are not part of the backup. -->
+    <exclude domain="sharedpref" path="download_export_receipts.xml" />
 </full-backup-content>

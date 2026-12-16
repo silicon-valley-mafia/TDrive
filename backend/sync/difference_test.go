@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"TDrive/backend/projection"
@@ -87,6 +88,48 @@ func TestDifferenceAppliesDeletionsAndSkipsExistenceCheck(t *testing.T) {
 	}
 	if n != 0 || tg.MissingMessagesCalls() != 0 {
 		t.Fatalf("reconcile ran existence check: n=%d calls=%d", n, tg.MissingMessagesCalls())
+	}
+}
+
+func TestDifferenceFailedTombstoneKeepsExistenceCheck(t *testing.T) {
+	db, tg, eng := newSyncEnv(t)
+	calls := wireEmitTomb(t, db, tg, eng)
+	emit := eng.EmitTomb
+	failNext := true
+	eng.EmitTomb = func(channelID int64, fileMsgID int64) error {
+		if failNext {
+			failNext = false
+			return errors.New("tombstone unavailable")
+		}
+		return emit(channelID, fileMsgID)
+	}
+	ctx := context.Background()
+	peer := tgclient.InputPeer{ChannelID: testChan, AccessHash: 1}
+
+	fileMsgID := sendOp(t, tg, uploadOp("x.png"))
+	if err := eng.Incremental(ctx, testChan); err != nil {
+		t.Fatalf("initial incremental: %v", err)
+	}
+	if err := tg.DeleteMessages(ctx, peer, []int64{fileMsgID}); err != nil {
+		t.Fatalf("simulate external delete: %v", err)
+	}
+	if err := eng.Incremental(ctx, testChan); err != nil {
+		t.Fatalf("difference incremental: %v", err)
+	}
+	if !projection.FileExists(db, testChan, fileMsgID) {
+		t.Fatal("file tombstoned although EmitTomb failed")
+	}
+
+	// pts moved past the deletion, so the existence check must still run.
+	n, err := eng.ReconcileDeletions(ctx, testChan)
+	if err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	if n != 1 || tg.MissingMessagesCalls() == 0 {
+		t.Fatalf("reconcile n=%d existence checks=%d, want the missed deletion applied", n, tg.MissingMessagesCalls())
+	}
+	if len(*calls) != 1 || projection.FileExists(db, testChan, fileMsgID) {
+		t.Fatalf("EmitTomb calls = %v; file still live = %v", *calls, projection.FileExists(db, testChan, fileMsgID))
 	}
 }
 

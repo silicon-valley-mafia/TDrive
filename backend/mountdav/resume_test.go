@@ -573,3 +573,61 @@ func TestResumeStoreInCacheFinalFileRemovalUsesPinnedRoot(t *testing.T) {
 	}
 }
 
+
+func TestResumeStoreSeedCopyDoesNotHoldTheStoreLock(t *testing.T) {
+	store := newTestResumeStore(t)
+
+	// Path A restarts on top of 10 committed bytes whose read blocks, pinning
+	// the seed copy of a fresh sequence.
+	seed := &blockingReader{data: make([]byte, 10), started: make(chan struct{}), release: make(chan struct{})}
+	seededDone := make(chan error, 1)
+	go func() {
+		file, _, err := store.appendResumeChunk(
+			"/Docs/seeded.bin",
+			contentRange{start: 10, end: 19, total: 20},
+			nil,
+			func() (io.ReadCloser, int64, error) { return io.NopCloser(seed), 10, nil },
+			&sliceReader{data: make([]byte, 10)},
+		)
+		if file != nil {
+			store.closeAndRemoveResumeFile(file)
+		}
+		seededDone <- err
+	}()
+	<-seed.started
+
+	otherDone := make(chan error, 1)
+	go func() {
+		file, _, err := store.appendResumeChunk(
+			"/Docs/other.bin",
+			contentRange{start: 0, end: 4, total: 5},
+			nil,
+			noSeedOpenCurrent,
+			&sliceReader{data: make([]byte, 5)},
+		)
+		if file != nil {
+			store.closeAndRemoveResumeFile(file)
+		}
+		otherDone <- err
+	}()
+	select {
+	case err := <-otherDone:
+		if err != nil {
+			t.Errorf("unrelated path chunk error = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("an unrelated path waited for another path's seed copy")
+	}
+
+	close(seed.release)
+	if err := <-seededDone; err != nil {
+		t.Fatalf("seeded sequence error = %v", err)
+	}
+	if t.Failed() {
+		<-otherDone
+		return
+	}
+	if got := store.scratch.UsedBytes(); got != 0 {
+		t.Fatalf("usedBytes = %d after both sequences completed, want 0", got)
+	}
+}

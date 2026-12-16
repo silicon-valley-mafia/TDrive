@@ -163,6 +163,18 @@ describe('the phone info sheet', () => {
         expect(sheet.style.transform).toBe('translateY(100%)');
     });
 
+    it('springs back instead of closing when a quick drag down is interrupted', async () => {
+        await openInfo();
+        const sheet = document.getElementById('preview-info')!;
+
+        pointer(sheet, 'pointerdown', 120, 400);
+        pointer(sheet, 'pointermove', 120, 450);
+        pointer(sheet, 'pointercancel', 120, 450);
+
+        expect(infoOpen()).toBe(true);
+        expect(sheet.style.transform).toBe('');
+    });
+
     it('takes the BACK press before the preview does, and gives it back after', async () => {
         const backStack = await openInfo();
         expect(backStack.hasOpenSheet()).toBe(true);

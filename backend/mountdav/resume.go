@@ -397,25 +397,40 @@ func (s *resumeStore) claim(
 		return nil, ErrResumeTooLarge
 	}
 
+	// The seed is the committed object, up to maxObjectBytes. Copy it into the
+	// new buffer before retaking s.mu, so chunks for other paths, reaping and
+	// Close are never stalled behind it.
+	prepared, err := s.prepareEntry(rng.total, lockTokens, current, size)
+	if err != nil {
+		return nil, err
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.reapLocked()
 	if existing, raced := s.entries[path]; raced {
+		s.discardPrepared(prepared)
 		if existing.busy || existing.total != rng.total || !slices.Equal(existing.lockTokens, lockTokens) || rng.start != existing.accumulated {
 			return nil, ErrResumeOffsetMismatch
 		}
 		existing.busy = true
 		return existing, nil
 	}
-	created, err := s.createLocked(path, rng.total, lockTokens, current, size)
-	if err != nil {
-		return nil, err
+	if s.entries == nil {
+		s.discardPrepared(prepared)
+		return nil, fmt.Errorf("mountdav: resume store closed")
 	}
-	created.busy = true
-	return created, nil
+	prepared.lastActive = s.now()
+	prepared.busy = true
+	s.entries[path] = prepared
+	slog.Debug("mountdav: resume sequence started", "path", path, "total", prepared.total, "seed_size", size)
+	return prepared, nil
 }
 
-func (s *resumeStore) createLocked(path string, total int64, lockTokens []string, seed io.Reader, seedSize int64) (*resumeEntry, error) {
+// prepareEntry reserves quota for and seeds a new, not yet registered
+// sequence buffer. It runs without s.mu; the caller either registers the
+// entry under the lock or hands it to discardPrepared.
+func (s *resumeStore) prepareEntry(total int64, lockTokens []string, seed io.Reader, seedSize int64) (*resumeEntry, error) {
 	if err := s.scratch.Reserve(total); err != nil {
 		if errors.Is(err, mountscratch.ErrQuotaExceeded) || errors.Is(err, mountscratch.ErrInvalidSize) {
 			return nil, ErrResumeTooLarge
@@ -429,8 +444,11 @@ func (s *resumeStore) createLocked(path string, total int64, lockTokens []string
 		}
 	}()
 
+	s.mu.Lock()
 	s.serial++
-	file, err := s.scratch.CreateExclusive(strconv.FormatUint(s.serial, 10)+".resume", os.O_RDWR)
+	serial := s.serial
+	s.mu.Unlock()
+	file, err := s.scratch.CreateExclusive(strconv.FormatUint(serial, 10)+".resume", os.O_RDWR)
 	if err != nil {
 		return nil, fmt.Errorf("mountdav: create resume buffer: %w", err)
 	}
@@ -448,12 +466,17 @@ func (s *resumeStore) createLocked(path string, total int64, lockTokens []string
 		total:       total,
 		accumulated: seedSize,
 		lockTokens:  slices.Clone(lockTokens),
-		lastActive:  s.now(),
 	}
-	s.entries[path] = entry
 	reserved = false
-	slog.Debug("mountdav: resume sequence started", "path", path, "total", total, "seed_size", seedSize)
 	return entry, nil
+}
+
+// discardPrepared releases an entry from prepareEntry that was never
+// registered in s.entries.
+func (s *resumeStore) discardPrepared(entry *resumeEntry) {
+	_ = entry.file.Close()
+	_ = s.removeResumeScratchFile(entry.diskPath)
+	s.scratch.Release(entry.total)
 }
 
 // removeIfCurrentLocked removes entry from the map and releases its quota

@@ -203,7 +203,7 @@
                     {#if makingFolder}
                         <div class="copy-folder-editor">
                             <FolderIcon size={16} aria-hidden="true" />
-                            <input id="source-copy-folder-name" type="text" aria-label={$desktopCopy('Folder name')} placeholder={$desktopCopy('Folder name')} autocomplete="off" bind:this={folderNameInput} bind:value={folderName} disabled={!editing} onkeydown={(event) => {
+                            <input id="source-copy-folder-name" type="text" data-modal-escape="local" aria-label={$desktopCopy('Folder name')} placeholder={$desktopCopy('Folder name')} autocomplete="off" bind:this={folderNameInput} bind:value={folderName} disabled={!editing} onkeydown={(event) => {
                                 if (event.key === 'Enter' && editing && folderName.trim()) void makeFolder();
                                 if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); void cancelFolder(); }
                             }} />

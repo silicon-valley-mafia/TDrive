@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestListFolderContentsContextHonorsCanceledContext(t *testing.T) {
@@ -221,6 +222,39 @@ func TestFolderListingQueriesUseCoveringParentOrderIndexes(t *testing.T) {
 				t.Fatalf("query plan sorts into a temporary b-tree:\n%s", plan)
 			}
 		})
+	}
+}
+
+func TestOrphanedFilesTerminatesOnAParentCycle(t *testing.T) {
+	db := newTestDB(t)
+	mustOp(t, db, 1, Op{Type: OpMkdir, Obj: "d:a", Parent: RootParent, Name: "A"})
+	mustOp(t, db, 2, Op{Type: OpMkdir, Obj: "d:b", Parent: "d:a", Name: "B"})
+	mustOp(t, db, 3, Op{Type: OpFileUpload, Parent: "d:b", Name: "looped.txt"})
+	mustOp(t, db, 4, Op{Type: OpFileUpload, Parent: RootParent, Name: "root.txt"})
+	// A corrupted history can leave A under B: A -> B -> A never reaches root.
+	if _, err := db.Exec(`UPDATE folders SET parent_id='d:b' WHERE channel_id=? AND id='d:a'`, testChan); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	done := make(chan struct{})
+	var orphans []FileSlim
+	var err error
+	go func() {
+		defer close(done)
+		orphans, err = OrphanedFiles(db, testChan)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("OrphanedFiles did not terminate on a parent cycle")
+	}
+	if err != nil {
+		t.Fatalf("OrphanedFiles: %v", err)
+	}
+	if len(orphans) != 1 || orphans[0].Name != "looped.txt" {
+		t.Fatalf("orphans = %+v, want only looped.txt", orphans)
 	}
 }
 

@@ -183,12 +183,14 @@ export function DeleteFolder(folderID: string): $CancellablePromise<$models.Oper
 }
 
 /**
- * DeleteFromTrashPermanently destroys one object's Telegram bodies for good.
- * This is the user's explicit instruction, so it does not wait for the object's
- * retention window; that window only ever gates the automatic sweep.
+ * DeleteFromTrashPermanently destroys one object's Telegram bodies for good in
+ * the specified drive. This is the user's explicit instruction, so it does not
+ * wait for the object's retention window; that window only ever gates the
+ * automatic sweep. A stale UI request cannot purge from a drive selected after
+ * the action began.
  */
-export function DeleteFromTrashPermanently(objectID: string): $CancellablePromise<$models.OperationResult> {
-    return $Call.ByID(954326616, objectID);
+export function DeleteFromTrashPermanently(channelID: number, objectID: string): $CancellablePromise<$models.OperationResult> {
+    return $Call.ByID(954326616, channelID, objectID);
 }
 
 /**
@@ -218,12 +220,13 @@ export function DownloadFolder(channelID: number, folderID: string, requestID: s
 }
 
 /**
- * EmptyTrash purges every entry. It stops at the first failure rather than
- * carrying on, so the trash the user sees afterwards is exactly what is left to
- * deal with instead of an arbitrary subset.
+ * EmptyTrash purges every entry of the specified drive. It stops at the first
+ * failure rather than carrying on, so the trash the user sees afterwards is
+ * exactly what is left to deal with instead of an arbitrary subset. A stale UI
+ * request cannot empty a drive selected after the action began.
  */
-export function EmptyTrash(): $CancellablePromise<$models.OperationResult> {
-    return $Call.ByID(132778333);
+export function EmptyTrash(channelID: number): $CancellablePromise<$models.OperationResult> {
+    return $Call.ByID(132778333, channelID);
 }
 
 /**
@@ -944,9 +947,11 @@ export function SetURLImportSpeedLimit(bytesPerSecond: number): $CancellableProm
 }
 
 /**
- * ShareFile opens the platform share sheet for a file TDrive wrote itself.
- * Anything outside the folders it owns is refused so the webview cannot hand
- * arbitrary files to other apps. Desktop reports unsupported.
+ * ShareFile opens the platform share sheet for a file TDrive downloaded.
+ * Only files in the downloads folder qualify, so the session, credentials and
+ * database elsewhere in the data directory are never handed to other apps.
+ * Links are resolved before the check, so one placed in the downloads folder
+ * cannot point outside it. Desktop reports unsupported.
  */
 export function ShareFile(path: string): $CancellablePromise<$models.OperationResult> {
     return $Call.ByID(820449561, path);

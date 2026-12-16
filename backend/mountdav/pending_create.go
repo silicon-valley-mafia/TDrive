@@ -2,6 +2,7 @@ package mountdav
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -185,7 +186,9 @@ func (application *readApplication) tryDeferEmptyCreate(ctx context.Context, pat
 // before committing: a request this store has no visibility into (a
 // concurrent write racing the original, unlocked empty PUT) could have
 // created the path in the meantime, and this must never overwrite that with
-// empty content.
+// empty content. The Stat is only a cheap early exit: the Put also carries
+// If-None-Match: *, which the coordinator evaluates atomically with its
+// commit, so a write landing between the two cannot be clobbered either.
 func (application *readApplication) commitDeferredEmptyCreate(ctx context.Context, path string) {
 	if _, err := application.fs.Stat(ctx, path); err == nil {
 		slog.Debug("mountdav: deferred empty create skipped, path already exists from an out-of-band write", "path", path)
@@ -200,7 +203,14 @@ func (application *readApplication) commitDeferredEmptyCreate(ctx context.Contex
 		OperationID:   operationID,
 		Path:          path,
 		ContentLength: 0,
+		Conditions: MutationConditions{
+			IfNoneMatch: ETagConditions{Present: true, Any: true},
+		},
 	}, io.LimitReader(nil, 0))
+	if errors.Is(err, ErrWritePreconditionFailed) {
+		slog.Debug("mountdav: deferred empty create skipped, path was created concurrently", "path", path)
+		return
+	}
 	if err != nil {
 		slog.Warn("mountdav: deferred empty create commit failed", "path", path, "error", err)
 		return

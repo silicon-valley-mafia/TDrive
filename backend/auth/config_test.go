@@ -72,3 +72,32 @@ func TestLoadConfigUnparseableFileIsErrConfigInvalid(t *testing.T) {
 		})
 	}
 }
+
+func TestImpCredentialsFailWhenDataDirUnavailable(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatalf("write blocker: %v", err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", blocker)
+	t.Setenv("HOME", blocker)
+	t.Setenv("AppData", blocker)
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+
+	if err := SaveImpCredentials(123, "api hash"); err == nil {
+		t.Fatal("SaveImpCredentials succeeded without a data directory")
+	}
+	if _, err := LoadImpCredentials(); err == nil {
+		t.Fatal("LoadImpCredentials succeeded without a data directory")
+	}
+	if got := GetConfigPath(); got != "" {
+		t.Fatalf("GetConfigPath = %q, want empty", got)
+	}
+	entries, err := os.ReadDir(cwd)
+	if err != nil {
+		t.Fatalf("read cwd: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("credentials leaked into the working directory: %v", entries)
+	}
+}

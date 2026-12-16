@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"TDrive/backend/core"
+	readservice "TDrive/backend/services/read"
 	"context"
 	"errors"
 	"fmt"
@@ -438,18 +439,9 @@ func (s *Server) ensureFolderPath(channelID int64, cwd string, input string) (En
 		if err != nil {
 			return Entry{}, err
 		}
-		var found *Entry
-		for _, folder := range fs.Folders {
-			if folder.Name == part {
-				entry := Entry{
-					Type: "folder",
-					ID:   folder.ID,
-					Name: folder.Name,
-					Path: core.JoinRemotePath(curPath, folder.Name),
-				}
-				found = &entry
-				break
-			}
+		found, err := uniqueChildFolder(fs.Folders, part, curPath)
+		if err != nil {
+			return Entry{}, err
 		}
 		if found == nil {
 			for _, file := range fs.Files {
@@ -474,6 +466,28 @@ func (s *Server) ensureFolderPath(channelID int64, cwd string, input string) (En
 		last = *found
 	}
 	return last, nil
+}
+
+// uniqueChildFolder returns the one folder called name under parentPath, nil
+// when there is none, and an error when sibling names collide, matching
+// core.ResolveFolderPath instead of descending into whichever row came first.
+func uniqueChildFolder(folders []readservice.Folder, name, parentPath string) (*Entry, error) {
+	var found *Entry
+	for _, folder := range folders {
+		if folder.Name != name {
+			continue
+		}
+		if found != nil {
+			return nil, fmt.Errorf("folder path is ambiguous: %s", core.JoinRemotePath(parentPath, name))
+		}
+		found = &Entry{
+			Type: "folder",
+			ID:   folder.ID,
+			Name: folder.Name,
+			Path: core.JoinRemotePath(parentPath, folder.Name),
+		}
+	}
+	return found, nil
 }
 
 func (s *Server) moveTarget(channelID int64, dstAbs string, sourceName string) (parentID string, parentPath string, name string, err error) {

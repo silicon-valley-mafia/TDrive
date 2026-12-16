@@ -166,6 +166,26 @@ describe('modal overlay ownership', () => {
         expect(closeParent).not.toHaveBeenCalled();
     });
 
+    it('leaves Escape to a control that handles it locally', () => {
+        const modal = dialog('copy');
+        const field = document.createElement('input');
+        field.dataset.modalEscape = 'local';
+        modal.host.appendChild(field);
+        const close = vi.fn();
+        const local = vi.fn();
+        field.addEventListener('keydown', (event) => { if (event.key === 'Escape') local(); });
+        const a11y = installModalA11y(modal.host, { requestClose: close });
+        cleanups.push(() => a11y.deactivate());
+        a11y.activate();
+
+        field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        expect(local).toHaveBeenCalledOnce();
+        expect(close).not.toHaveBeenCalled();
+
+        modal.control.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        expect(close).toHaveBeenCalledOnce();
+    });
+
     it('stays out of the back stack when it has no close path', () => {
         const modal = dialog('static');
         const a11y = installModalA11y(modal.host, {});

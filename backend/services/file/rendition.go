@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -111,7 +112,7 @@ func (s *Service) Rendition(ctx context.Context, channelID, msgID, revision int6
 		}
 	}
 	return s.renditionFlights.do(ctx, key, func(flightCtx context.Context) (Rendition, error) {
-		return s.loadRendition(flightCtx, f, kind, ref, key)
+		return s.loadRendition(flightCtx, f, kind, ref, key, lookup)
 	})
 }
 
@@ -128,7 +129,7 @@ func isVideoDocument(name string) bool {
 
 // loadRendition owns its key and transfer slot for the complete shared flight.
 // No caller-owned key can be zeroed while another subscriber still needs it.
-func (s *Service) loadRendition(ctx context.Context, f projection.File, kind string, ref *projection.FileRendition, cacheKey string) (Rendition, error) {
+func (s *Service) loadRendition(ctx context.Context, f projection.File, kind string, ref *projection.FileRendition, cacheKey string, lookup func(*sql.DB, int64, int64) (projection.File, bool, error)) (Rendition, error) {
 	key, err := s.renditionKey(f.ChannelID, f.Encrypted)
 	defer clearOwnedKey(key)
 	if err != nil {
@@ -168,8 +169,9 @@ func (s *Service) loadRendition(ctx context.Context, f projection.File, kind str
 		return Rendition{}, err
 	}
 	// Re-check after I/O. A replacement racing this request must never publish
-	// old pixels under the new logical gallery identity.
-	current, found, err := projection.FileByID(s.DB, f.ChannelID, f.MsgID)
+	// old pixels under the new logical gallery identity. Use the lookup the
+	// request was admitted with, so a trashed file's thumbnail still caches.
+	current, found, err := lookup(s.DB, f.ChannelID, f.MsgID)
 	if err != nil {
 		return Rendition{}, err
 	}

@@ -262,12 +262,12 @@ func (e *Engine) incrementalLockedWithReplayStatus(ctx context.Context, channelI
 	// zero watermark means the channel was reset and needs the scan regardless.
 	replayOverlap := false
 	if channel.Pts > 0 && watermark > 0 {
-		handled, overlap, err := e.differenceLocked(ctx, channelID, peer, channel.Pts, watermark, parseOpts)
+		handled, overlap, deletionsComplete, err := e.differenceLocked(ctx, channelID, peer, channel.Pts, watermark, parseOpts)
 		if err != nil {
 			return false, err
 		}
 		if handled {
-			e.setDeletionsCurrent(channelID, true)
+			e.setDeletionsCurrent(channelID, deletionsComplete)
 			return overlap, nil
 		}
 		replayOverlap = overlap
@@ -349,15 +349,15 @@ func (e *Engine) ReconcileDeletions(ctx context.Context, channelID int64) (int, 
 	for _, id := range missing {
 		missingSet[id] = struct{}{}
 	}
-	return e.tombstoneMissing(channelID, refs, missingSet), nil
+	tombstoned, _ := e.tombstoneMissing(channelID, refs, missingSet)
+	return tombstoned, nil
 }
 
 // tombstoneMissing tombstones every file with at least one backing message
-// in missing and returns how many it tombstoned. Missing even one part makes
-// a multipart file's content unrecoverable, so any one missing backing
-// message tombstones the whole file.
-func (e *Engine) tombstoneMissing(channelID int64, refs []projection.FileMessageRefs, missingSet map[int64]struct{}) int {
-	tombstoned := 0
+// in missing and returns how many it tombstoned and how many it failed to.
+// Missing even one part makes a multipart file's content unrecoverable, so
+// any one missing backing message tombstones the whole file.
+func (e *Engine) tombstoneMissing(channelID int64, refs []projection.FileMessageRefs, missingSet map[int64]struct{}) (tombstoned, failed int) {
 	for _, ref := range refs {
 		gone := false
 		for _, id := range ref.BackingMsgIDs {
@@ -372,11 +372,12 @@ func (e *Engine) tombstoneMissing(channelID int64, refs []projection.FileMessage
 		slog.Warn("sync: file's backing message deleted directly on Telegram, tombstoning", "channel_id", channelID, "file_msg_id", ref.FileMsgID)
 		if err := e.EmitTomb(channelID, ref.FileMsgID); err != nil {
 			slog.Error("sync: reconcile tombstone failed", "channel_id", channelID, "file_msg_id", ref.FileMsgID, "error", err)
+			failed++
 			continue
 		}
 		tombstoned++
 	}
-	return tombstoned
+	return tombstoned, failed
 }
 
 // EnsureAuthoritative guarantees that the local projection has observed the

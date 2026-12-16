@@ -2214,7 +2214,16 @@ public class MainActivity extends AppCompatActivity {
         BiometricVault.shutdown(this);
         super.onDestroy();
         unregisterSystemEventReceivers();
-        WailsForegroundService.attachRuntimeBridge(null);
+        WailsForegroundService.detachRuntimeBridge(bridge);
+        if (!isChangingConfigurations()) {
+            // The Go runtime the service was keeping alive is about to stop, so
+            // its ongoing notification would describe work that no longer runs.
+            try {
+                stopService(new Intent(this, WailsForegroundService.class));
+            } catch (Exception e) {
+                Log.w(TAG, "Failed to stop the foreground service", e);
+            }
+        }
         if (bridge != null) {
             bridge.shutdown();
         }
