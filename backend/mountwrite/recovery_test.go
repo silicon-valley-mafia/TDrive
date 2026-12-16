@@ -312,6 +312,15 @@ func TestCoordinatorRecoveryRetriesCleanupAfterReceiptRejection(t *testing.T) {
 	if state := mustJournalRecord(t, journal, "receipt-rejected-cleanup").State; state != StateCleanupPending {
 		t.Fatalf("state = %s, want cleanup_pending", state)
 	}
+	// A same-operation retry must not report the rejected commit as success.
+	retried, err := coordinator.Put(ctx, PutRequest{
+		OperationID: "receipt-rejected-cleanup", DriveID: 42, Name: "existing.txt",
+		ExistingObjectID: "f:12", ExpectedRevision: 4,
+		ContentLength: int64(len(payload)),
+	}, bytes.NewReader(payload))
+	if err == nil {
+		t.Fatalf("retried Put = %#v, nil; want the rejection to stand", retried)
+	}
 	remote.mu.Lock()
 	remote.discardErr = nil
 	remote.mu.Unlock()
@@ -323,6 +332,45 @@ func TestCoordinatorRecoveryRetriesCleanupAfterReceiptRejection(t *testing.T) {
 		t.Fatalf("report=%#v discard=%d", report, remote.discardCalls)
 	}
 	if state := mustJournalRecord(t, journal, "receipt-rejected-cleanup").State; state != StateAborted {
+		t.Fatalf("state = %s, want aborted", state)
+	}
+}
+
+func TestCoordinatorRecoveryCleansUpWhenTheStageIsGone(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	remote := &fakeRemote{}
+	coordinator, journal, staging := newTestCoordinator(t, remote, &fakeInvalidator{})
+	payload := []byte("stage lost before cleanup")
+	staged, err := staging.Stage(ctx, plaintextStageRequest("missing-stage", int64(len(payload)), 0), bytes.NewReader(payload))
+	if err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	if err := staging.Remove(ctx, staged); err != nil {
+		t.Fatalf("remove stage: %v", err)
+	}
+	at := time.Unix(1_700_000_000, 0).UTC()
+	record := JournalRecord{
+		OperationID: "missing-stage",
+		Mutation: Mutation{
+			Kind: MutationPut, DriveID: 42, DestinationName: "lost.txt",
+			ContentLength: int64(len(payload)),
+		},
+		State: StateCleanupPending, Staged: &staged,
+		CreatedAt: at, UpdatedAt: at,
+	}
+	if err := journal.Create(ctx, record); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	report, err := coordinator.Recover(ctx)
+	if err != nil {
+		t.Fatalf("Recover: %v", err)
+	}
+	if report.Aborted != 1 || report.Failed != 0 || remote.discardCalls != 1 {
+		t.Fatalf("report=%#v discard=%d, want one legacy discard and an abort", report, remote.discardCalls)
+	}
+	if state := mustJournalRecord(t, journal, record.OperationID).State; state != StateAborted {
 		t.Fatalf("state = %s, want aborted", state)
 	}
 }

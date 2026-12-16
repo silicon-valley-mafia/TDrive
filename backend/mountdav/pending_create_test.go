@@ -131,6 +131,11 @@ func TestServePUTCommitsDeferredEmptyCreateWhenNothingFollows(t *testing.T) {
 	if writer.putRequest.Path != "/Docs/photo.png" || writer.putRequest.ContentLength != 0 {
 		t.Fatalf("after grace elapsed, coordinator putRequest = %+v, want the empty create committed", writer.putRequest)
 	}
+	// The commit must be create-only, so a write racing the re-check cannot be
+	// overwritten with empty content.
+	if ifNoneMatch := writer.putRequest.Conditions.IfNoneMatch; !ifNoneMatch.Present || !ifNoneMatch.Any {
+		t.Fatalf("deferred empty create conditions = %+v, want If-None-Match: *", writer.putRequest.Conditions)
+	}
 }
 
 // TestServePUTDoesNotDeferEmptyOverwriteOfExistingFile ensures the deferral

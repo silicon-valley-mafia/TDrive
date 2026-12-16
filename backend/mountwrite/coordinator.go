@@ -245,6 +245,11 @@ func (c *Coordinator) existingResult(ctx context.Context, record JournalRecord) 
 		if record.Result == nil {
 			return MutationResult{}, false, nil
 		}
+		// A receipt-only result in CleanupPending is a rejected commit whose
+		// hidden body still awaits cleanup (see recoverCleanup), not a success.
+		if record.State == StateCleanupPending && record.Result.ObjectID == "" {
+			return MutationResult{}, true, operationError(record, errorFromSafeLabel(record.ErrorCode))
+		}
 		return *record.Result, true, nil
 	case StateProjectionPending, StateRemoteCommitted:
 		if record.Result == nil {

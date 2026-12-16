@@ -68,16 +68,29 @@ type getChannel interface {
 	CodeRejected()
 }
 
+// GetConfigPath returns the API-credentials path, or "" when the data
+// directory cannot be resolved.
 func GetConfigPath() string {
+	path, err := impConfigPath()
+	if err != nil {
+		return ""
+	}
+	return path
+}
+
+func impConfigPath() (string, error) {
 	dir, err := datadir.Dir()
 	if err != nil {
-		return err.Error()
+		return "", fmt.Errorf("error getting config dir for API credentials: %w", err)
 	}
-	return filepath.Join(dir, "imp_config.json")
+	return filepath.Join(dir, "imp_config.json"), nil
 }
 
 func SaveImpCredentials(id int, hash string) error {
-	path := GetConfigPath()
+	path, err := impConfigPath()
+	if err != nil {
+		return err
+	}
 	credentials := ImpCredentials{
 		APIID:   id,
 		APIHash: hash,
@@ -94,7 +107,10 @@ func SaveImpCredentials(id int, hash string) error {
 }
 
 func LoadImpCredentials() (ImpCredentials, error) {
-	credentialsPath := GetConfigPath()
+	credentialsPath, err := impConfigPath()
+	if err != nil {
+		return ImpCredentials{}, err
+	}
 
 	creds, err := os.ReadFile(credentialsPath)
 	if err != nil {

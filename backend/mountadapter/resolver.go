@@ -53,19 +53,27 @@ func (resolver projectionResolver) Resolve(ctx context.Context, value string) (N
 			slog.Debug("mountadapter: resolve not found", "path", value)
 			return Node{}, false, nil
 		}
-		current, err = resolver.nodeFromDirent(ctx, dirent)
+		node, found, err := resolver.nodeFromDirent(ctx, dirent)
 		if err != nil {
 			slog.Warn("mountadapter: resolve failed to load node", "path", value, "error", err)
 			return Node{}, false, err
 		}
+		if !found {
+			slog.Debug("mountadapter: resolve not found, file row is gone", "path", value)
+			return Node{}, false, nil
+		}
+		current = node
 	}
 	slog.Debug("mountadapter: resolved", "path", value, "kind", current.Kind, "revision", current.Revision)
 	return current, true, ctx.Err()
 }
 
-func (resolver projectionResolver) nodeFromDirent(ctx context.Context, dirent projection.Dirent) (Node, error) {
+// nodeFromDirent reports found=false when the dirent names a file whose live
+// row is gone (for example tombstoned between the two lookups), so the path
+// resolves as missing rather than as an empty node.
+func (resolver projectionResolver) nodeFromDirent(ctx context.Context, dirent projection.Dirent) (Node, bool, error) {
 	if err := ctx.Err(); err != nil {
-		return Node{}, err
+		return Node{}, false, err
 	}
 	switch dirent.ObjectKind {
 	case projection.ObjectKindFolder:
@@ -75,15 +83,15 @@ func (resolver projectionResolver) nodeFromDirent(ctx context.Context, dirent pr
 			Name:     dirent.DisplayName,
 			Kind:     mountfs.KindDirectory,
 			Revision: uint64(dirent.Revision),
-		}, nil
+		}, true, nil
 	case projection.ObjectKindFile:
 		msgID, err := strconv.ParseInt(strings.TrimPrefix(dirent.ObjectID, projection.FileIDPrefix), 10, 64)
 		if err != nil || msgID <= 0 {
-			return Node{}, mountdav.ErrWriteUnavailable
+			return Node{}, false, mountdav.ErrWriteUnavailable
 		}
 		file, found, err := projection.FileByID(resolver.db, resolver.driveID, msgID)
 		if err != nil || !found {
-			return Node{}, err
+			return Node{}, false, err
 		}
 		return Node{
 			ObjectID:    dirent.ObjectID,
@@ -94,9 +102,9 @@ func (resolver projectionResolver) nodeFromDirent(ctx context.Context, dirent pr
 			Size:        file.Size,
 			ContentHash: file.ContentHash,
 			Encrypted:   file.Encrypted,
-		}, nil
+		}, true, nil
 	default:
-		return Node{}, mountdav.ErrWriteUnavailable
+		return Node{}, false, mountdav.ErrWriteUnavailable
 	}
 }
 

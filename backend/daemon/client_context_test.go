@@ -53,3 +53,22 @@ func TestUploadInDriveContextClosesTheConnectionWhenCanceled(t *testing.T) {
 		t.Fatal("daemon side never saw the connection close, so it would not cancel the upload")
 	}
 }
+
+func TestHandleConnReturnsOnShutdownWhileIdle(t *testing.T) {
+	clientConn, serverConn := net.Pipe()
+	t.Cleanup(func() { _ = clientConn.Close() })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		(&Server{}).handleConn(ctx, serverConn)
+	}()
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("handleConn kept waiting on an idle client after shutdown")
+	}
+}

@@ -26,6 +26,13 @@ func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
 		_ = conn.Close()
 	}()
 
+	// Shutdown must not wait out daemonReadTimeout on an idle client. Only the
+	// read side is interrupted, so a response being written still completes.
+	stopWatch := context.AfterFunc(ctx, func() {
+		_ = conn.SetReadDeadline(time.Now())
+	})
+	defer stopWatch()
+
 	reader := bufio.NewReader(conn)
 	enc := json.NewEncoder(conn)
 	var encMu sync.Mutex
@@ -39,7 +46,7 @@ func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
 
 	for {
 		var req Request
-		if err := readRequestFrame(conn, reader, &req); err != nil {
+		if err := readRequestFrame(ctx, conn, reader, &req); err != nil {
 			return
 		}
 		if isStreamingCommand(req.Command) {
@@ -68,9 +75,14 @@ func cancelOnConnectionClose(reader *bufio.Reader, cancel context.CancelFunc) {
 	cancel()
 }
 
-func readRequestFrame(conn net.Conn, reader *bufio.Reader, req *Request) error {
+func readRequestFrame(ctx context.Context, conn net.Conn, reader *bufio.Reader, req *Request) error {
 	_ = conn.SetReadDeadline(time.Now().Add(daemonReadTimeout))
 	defer func() { _ = conn.SetReadDeadline(time.Time{}) }()
+	// Checked after arming the deadline, so a shutdown racing the line above
+	// cannot have its immediate deadline overwritten.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	line, err := readLimitedLine(reader, daemonMaxFrameBytes)
 	if err != nil {

@@ -229,7 +229,13 @@ func Probe(ctx context.Context, src Source) (*File, error) {
 				at[id] = start
 			}
 		}
-		r.skip(stop - r.pos)
+		if r.pos > stop {
+			// A nested SeekHead was followed past the clusters; come back to
+			// the element after this one.
+			r.seek(stop)
+		} else {
+			r.skip(stop - r.pos)
+		}
 	}
 	if firstCluster < 0 {
 		return nil, fmt.Errorf("remux: segment holds no clusters: %w", ErrUnsupported)

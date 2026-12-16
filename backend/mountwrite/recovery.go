@@ -196,10 +196,18 @@ func (c *Coordinator) recoverCleanup(ctx context.Context, record JournalRecord) 
 	current := record
 	if current.Mutation.Kind == MutationPut && current.Body == nil && current.Staged != nil {
 		prepared, err := c.prepareHiddenCleanupReceipt(maintenanceCtx, current)
-		if err != nil {
+		switch {
+		case err == nil:
+			current = prepared
+		case errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalidRequest):
+			// A missing or unverifiable stage will never become readable, so
+			// failing here would fail every later recovery (and mount) too.
+			// Fall back to deleting the durably projected parts, as for a
+			// legacy journal without staging.
+			slog.Warn("mountwrite: hidden cleanup stage is missing or unverifiable, discarding projected parts only", "operation_id", current.OperationID, "error", err)
+		default:
 			return operationError(current, err)
 		}
-		current = prepared
 	}
 	if current.Body != nil {
 		if err := c.remote.DiscardHidden(maintenanceCtx, current.OperationID, current.Body); err != nil {
