@@ -16,7 +16,8 @@ import { canSaveToDownloads, saveToDownloads } from './android-downloads';
 import { rememberDownloadSharePath } from '../ui/mobile/mobile-shell-store';
 import { get } from 'svelte/store';
 import { urlImportModal } from '../ui/modals/url-import-modal-store';
-import { failedUploadsModal, failedUploadReports, rememberFailedUploadReport, setFailedUploadReportRetried, isUnconfirmedUploadFailure, type FailedUploadsPayload } from '../ui/modals/failed-uploads-store';
+import { failedUploadsModal, failedUploadReports, rememberFailedUploadReport, setFailedUploadReportRetried, isUnconfirmedUploadFailure, MAX_FAILED_UPLOAD_REPORTS, type FailedUploadsPayload } from '../ui/modals/failed-uploads-store';
+import { forgetSavedFailedUploadReport, saveFailedUploadReport, savedFailedUploadReports, updateSavedFailedUploadReport, type SavedFailedUploadReport, type SavedFailedUploadReports } from '../ui/modals/failed-upload-report-history';
 import type { ImportFileConflict, ImportPlan, ImportRetryFile, OperationError, UploadFailure } from '../types';
 import type { TransferEvent } from '../ui/notifications/notif-store';
 import { dismissNotification, notify, type NotifyOptions } from './notifications';
@@ -2770,6 +2771,7 @@ async function runDesktopImport(paths: string[], parentID: string, encrypt: bool
                 destination: destination.destination, activityId: activeUploadActivityId ?? undefined,
             };
             rememberFailedUploadReport(report);
+            persistFailedUploadReport(report);
             // The completion notice went out before the report existed; give the same toast its action.
             const notice = currentImportNotice();
             if (notice?.id) notify({ ...notice.options, id: notice.id, history: false, action: reviewFailedFilesAction(report, generation) });
@@ -2893,18 +2895,40 @@ export async function retryFailedUploads(options: { includeUnconfirmed?: boolean
             failedUploadsModal.close();
             return;
         }
+        // The saved copy of this report follows the retry: unknown while it may
+        // be sending, gone once it settles, unchanged if it never ran.
+        const savedId = payload.activityId;
+        const retriedPaths = new Set(paths);
+        const originalFailures = new Map(indexes.map((index) => [payload.paths[index], payload.failures.find((failure) => failure.index === index)]));
+        const restoreSaved = () => {
+            if (savedId) updateSavedFailedUploadReport(savedId, retriedPaths, (failure, path) => originalFailures.get(path) ?? failure);
+        };
+        if (savedId) updateSavedFailedUploadReport(savedId, retriedPaths, (failure) => ({ ...failure, code: 'outcome_unknown', retryable: false }));
+        let started = false;
         try {
             const files: UploadActivityFile[] | undefined = importFiles?.map((file, index) => ({
                 index, name: file.relativePath.split('/').pop() || 'Untitled', path: file.relativePath, size: file.size, status: 'queued',
             }));
             enqueueUpload(uploadActivity(destination, paths, payload.encrypt, paths.length, files), destination,
-                () => uploadPathsBatch(paths, payload.parentId, payload.encrypt, destination, importFiles),
-                (reason) => { if (reason === 'removed') onRemoved(); });
+                async () => {
+                    started = true;
+                    const generation = transferSurfaceGeneration;
+                    await uploadPathsBatch(paths, payload.parentId, payload.encrypt, destination, importFiles);
+                    // Files that failed again are in the retry's own report now.
+                    if (savedId && generation === transferSurfaceGeneration) updateSavedFailedUploadReport(savedId, retriedPaths, () => null);
+                },
+                (reason) => {
+                    if (reason === 'removed') onRemoved();
+                    if (reason !== 'completed' && !started) restoreSaved();
+                });
             if (retryable) consumedFailedUploadBatches.add(payload);
             if (unconfirmed) consumedUnconfirmedUploadBatches.add(payload);
             syncRetried();
             failedUploadsModal.close();
-        } catch (error) { retryError(humanizeBackendError(error)); }
+        } catch (error) {
+            if (!started) restoreSaved();
+            retryError(humanizeBackendError(error));
+        }
     });
 }
 
@@ -2928,6 +2952,47 @@ failedUploadReports.subscribe((next) => {
     if (paths.length) void releasePickedSources(paths);
 });
 const reviewSources = new WeakMap<FailedUploadsPayload, FailedUploadsPayload>();
+
+// Desktop picks and imports name plain local files, so their report can outlive
+// the app. Phone picker copies are deleted at restart and are never saved.
+function persistFailedUploadReport(payload: FailedUploadsPayload): void {
+    if (payload.android || isMobilePlatform()) return;
+    saveFailedUploadReport(payload);
+}
+
+// Reports loaded from the previous run, listed after this session's own.
+const restoredFailedUploadReports = new WeakSet<FailedUploadsPayload>();
+let restoredReportsAccount = 0;
+
+function restoredFailedUploadReport(saved: SavedFailedUploadReport): FailedUploadsPayload {
+    return {
+        paths: [...saved.paths],
+        ...(saved.importFiles ? { importFiles: saved.importFiles.map((file) => ({ ...file })) } : {}),
+        failures: saved.failures.map((failure) => ({ ...failure })),
+        parentId: saved.parentId, encrypt: saved.encrypt, driveId: saved.driveId,
+        driveTitle: saved.driveTitle, destination: saved.destination, activityId: saved.activityId,
+    };
+}
+
+function restoreFailedUploadReports(saved: SavedFailedUploadReports): void {
+    // Later saves in the same account change storage only; the listed objects stay.
+    if (saved.accountId === restoredReportsAccount) return;
+    restoredReportsAccount = saved.accountId;
+    const session = get(failedUploadReports).filter((report) => !restoredFailedUploadReports.has(report));
+    const known = new Set(session.map((report) => report.activityId));
+    const restored = isMobilePlatform() ? [] : saved.reports
+        .filter((report) => !known.has(report.activityId))
+        .map(restoredFailedUploadReport);
+    for (const report of restored) restoredFailedUploadReports.add(report);
+    const next = [...session, ...restored];
+    const evicted = next.splice(MAX_FAILED_UPLOAD_REPORTS);
+    failedUploadReports.set(next);
+    // A review of another account's report must not stay open to be retried.
+    const shown = get(failedUploadsModal.state).payload;
+    const source = shown ? reviewSources.get(shown) ?? shown : null;
+    if (source && restoredFailedUploadReports.has(source) && !next.includes(source)) closeFailedUploads();
+    for (const report of evicted) if (restoredFailedUploadReports.has(report)) forgetSavedFailedUploadReport(report.activityId);
+}
 
 export function reviewFailedUploads(payload: FailedUploadsPayload): void {
     if (!get(failedUploadReports).includes(payload)) return;
@@ -2963,6 +3028,7 @@ function reviewFailedFilesAction(payload: FailedUploadsPayload, generation: numb
 function showFailedUploadNotice(payload: FailedUploadsPayload, body: string, generation: number): void {
     if (generation !== transferSurfaceGeneration) return;
     rememberFailedUploadReport(payload);
+    persistFailedUploadReport(payload);
     notify({
         // The failed batch row and its report keep this; history needs no third copy.
         level: 'error', title: desktopText('Upload failed'), body, history: false,
@@ -3153,6 +3219,8 @@ export function activateTransferSurfaces(): () => void {
     // restart, showing verified bytes and the recovery action. Volatile folder
     // rows still use Retry to re-enter this queue.
     stopTransferPersistence = activateTransferPersistence();
+    // Desktop failed-file reports saved by an earlier run, for the signed-in account.
+    transferUnsubscribers.push(savedFailedUploadReports.subscribe(restoreFailedUploadReports));
     return teardownTransferSurfaces;
 }
 
@@ -3187,7 +3255,9 @@ export function teardownTransferSurfaces(): void {
     cancelUploadOptions();
     cancelImportOptions();
     closeFailedUploads();
+    // Saved reports stay on disk; the next activation lists them again.
     failedUploadReports.set([]);
+    restoredReportsAccount = 0;
     const unsubscribers = transferUnsubscribers;
     transferUnsubscribers = [];
     for (const unsubscribe of unsubscribers) unsubscribe();

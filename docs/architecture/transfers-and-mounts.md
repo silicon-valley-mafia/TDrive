@@ -370,7 +370,8 @@ characters or encoded separators (`%2F`, `%5C`, `%2E`) is rejected as invalid.
   already open.
 
 Queued work is session-only. Original source paths and retry actions do not
-enter persisted notification history. The backend only accepts a batch for the
+enter persisted notification history; the bounded failed-file reports described
+under Activity below are the one exception, kept apart from it. The backend only accepts a batch for the
 active drive, so a batch waits while its original drive is not selected. Order
 holds per drive: a batch for a closed drive is shown as paused with a way to
 open that drive, and does not hold back batches for the open one. The queue
@@ -403,8 +404,22 @@ folds a batch's aggregate row into the batch and owns that batch's failed-file
 review. When a batch fails, Activity saves a bounded set of failed-file details
 on this device for the signed-in account. The saved record contains the upload
 destination, file names, selection-relative paths, sizes, and display-safe
-failure reasons. Queue entries, local source paths, and retry state stay in
-memory. Clearing Activity history also clears the saved details.
+failure reasons. Queue entries and Android or browser retry state stay in
+memory. Desktop path uploads (picked files, folder imports and native drops)
+also save their failed-file report beside it, per account, so a restored batch
+still offers **Review failed files**: the failed source paths (and, for a folder
+import, each file's destination folder, relative path, size and modification
+time), the failure codes, the destination folder and drive, and whether it was
+encrypted. At most 20 reports are kept, each for 7 days. A report is dropped
+when it is dismissed or evicted, and its files are dropped once their retry
+settles; files that fail again belong to the retry's own report. While a retry
+may be sending, its files are saved as having an unknown outcome, so after a
+crash they are only offered with the duplicate warning. Phones never save these
+reports, because their picker copies are deleted at restart. A restored retry
+goes through the same backend checks as any retry: it must run on the original
+drive, and a changed or missing source fails with `source_changed` or
+`source_missing`. Clearing Activity history also clears the saved details and
+reports; a full logout removes them for every account.
 Toasts stay hidden while Activity is open. Existing journal rows
 supersede their matching legacy progress rows. Display progress is not a remote
 receipt, and ordinary uploads do not gain pause/resume or broader retry
