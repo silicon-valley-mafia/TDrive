@@ -80,6 +80,7 @@ func TestRenditionPlainThumbnailIgnoresOriginalSize(t *testing.T) {
 }
 func TestTrashedFileThumbnailIsServedAndCached(t *testing.T) {
 	s, c := renditionFixture(t)
+	s.Thumbs = thumbnail.NewCache(t.TempDir(), 1<<20)
 	project(t, s.DB, personalChannelID, 92, 7, projection.Op{
 		Type: projection.OpTrashTree, ProtocolVersion: 1, OpID: "trash-photo", Obj: "f:91",
 		ExpectedRevision: 1, DeletedAt: 1000, PurgeAfter: 2000,
