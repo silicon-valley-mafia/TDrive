@@ -14,6 +14,25 @@ This folder lists everything on `silicon-valley-mafia/TDrive` branch `integratio
 | [FILES.md](FILES.md) | Every changed file (A = added, M = modified), grouped by area |
 | [BUILD-AND-CI.md](BUILD-AND-CI.md) | Toolchain, dependency, CI, packaging and documentation changes |
 
+## Per-file details
+
+`files/` has one entry for every changed file: why it changed (the feature or fix), every added or changed function, type, component and test, and the pros and cons / risks of the change. Line counts are `+added -removed` between `d1f8b257` and `05b54353`.
+
+| File | Area | Entries |
+| --- | --- | --- |
+| [01-root-core-cli-build.md](files/01-root-core-cli-build.md) | Repository root, CI, backend core (auth, core, crypto, daemon, processlock), CLI, Android/iOS/Windows builds | 47 |
+| [02-datadir-memorylimit.md](files/02-datadir-memorylimit.md) | Cache location, cleanup, staging and memory guard | 35 |
+| [03-media-thumbnail-updater.md](files/03-media-thumbnail-updater.md) | Media, native player, thumbnails, updater | 55 |
+| [04-mount-projection-sync.md](files/04-mount-projection-sync.md) | Mounted drive, projection (local index), sync | 56 |
+| [05-services-tgclient.md](files/05-services-tgclient.md) | Auth, encryption and folder services, file transfers, Telegram client | 60 |
+| [06-link-import-copy-to.md](files/06-link-import-copy-to.md) | Link import and Copy to | 54 |
+| [07-internal-app.md](files/07-internal-app.md) | Desktop app services (internal/app) | 60 |
+| [08-frontend-bindings-e2e-api-i18n.md](files/08-frontend-bindings-e2e-api-i18n.md) | Generated bindings, end-to-end tests, API layer, translations | 78 |
+| [09-frontend-modules.md](files/09-frontend-modules.md) | Frontend modules | 74 |
+| [10-frontend-ui-docs.md](files/10-frontend-ui-docs.md) | UI components, architecture docs, screenshots (one table for the 66 screenshot files) | 63 |
+
+Together they cover all 647 files.
+
 Regenerate the raw lists with:
 
 ```
