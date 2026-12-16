@@ -120,6 +120,51 @@ func TestCodeRetryDeliversNewCodeAfterRejection(t *testing.T) {
 	}
 }
 
+func TestNewLoginAttemptSupersedesThePreviousOne(t *testing.T) {
+	events := &fakeEvents{}
+	svc := NewService(events)
+
+	oldCtx, cancelOld := context.WithCancel(context.Background())
+	defer cancelOld()
+	oldAttempt := svc.beginAttempt(stageStarted, cancelOld)
+	oldDone := make(chan error, 1)
+	go func() {
+		_, err := svc.waitCode(oldCtx, oldAttempt)
+		oldDone <- err
+	}()
+
+	newAttempt := svc.beginAttempt(stageStarted, nil)
+	select {
+	case err := <-oldDone:
+		if err == nil {
+			t.Fatal("superseded attempt received a code")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("superseded attempt kept waiting for a code")
+	}
+	if svc.finishAttempt(oldAttempt) {
+		t.Fatal("finishing the superseded attempt reset the current one")
+	}
+
+	got := make(chan string, 1)
+	go func() {
+		code, _ := svc.waitCode(context.Background(), newAttempt)
+		got <- code
+	}()
+	svc.SubmitCode("33333")
+	select {
+	case code := <-got:
+		if code != "33333" {
+			t.Fatalf("code = %q, want 33333", code)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("current attempt did not receive its code")
+	}
+	if !svc.finishAttempt(newAttempt) {
+		t.Fatal("current attempt was not current when it finished")
+	}
+}
+
 func TestSubmitPasswordWithoutPasswordRequestDoesNotBlock(t *testing.T) {
 	events := &fakeEvents{}
 	svc := NewService(events)

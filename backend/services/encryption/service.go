@@ -91,6 +91,9 @@ type Service struct {
 	ensurePolicy      mountpolicy.RefreshFunc
 	masterKeyMu       sync.RWMutex
 	masterKey         []byte
+	// createMu makes CreatePassword's existence check, publish and store one
+	// step, so two local submits cannot publish different master keys.
+	createMu          sync.Mutex
 	kdfMu             sync.Mutex
 	deriveKEK         deriveKEKFunc
 	sendSavedMessage  SendSavedMessageFunc
@@ -154,6 +157,8 @@ func (s *Service) CreatePasswordContext(ctx context.Context, password string, hi
 		return err
 	}
 
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
 	_, exists, err := mountpolicy.EnsurePersonalConfig(ctx, s.db, channelID, s.ensurePolicy)
 	if err != nil {
 		return err
