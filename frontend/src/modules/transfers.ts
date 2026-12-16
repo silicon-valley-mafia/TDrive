@@ -2357,9 +2357,10 @@ async function importAndroidFolder(parentID: string, destination: UploadDestinat
     let enqueued = false;
     const release = () => { if (androidFolderOwner === owner) androidFolderOwner = null; };
     try {
-        androidTreeGeneration += 1;
+        // Closing the picker keeps the held folder; only a new pick replaces it.
+        const manifest = await pickAndroidFolder().catch((error: unknown) => { androidTreeGeneration += 1; throw error; });
+        if (manifest) androidTreeGeneration += 1;
         const tree = androidTreeGeneration;
-        const manifest = await pickAndroidFolder();
         if (!manifest || !isCurrentDestination(destination)) return;
         // Telegram can't store an empty plaintext file; encryption gives it a header.
         const emptyFiles = manifest.files.filter((file) => file.size === 0).length;
@@ -2811,19 +2812,24 @@ export async function retryFailedUploads(options: { includeUnconfirmed?: boolean
         if (!view.open || view.busy || !shown) return;
         // A reopened review shows a copy; consumption is tracked on the report itself.
         const payload = reviewSources.get(shown) ?? shown;
+        // The modal closes for the vault prompt; later errors then need a toast.
+        const retryError = (message: string) => {
+            if (get(failedUploadsModal.state).open) failedUploadsModal.setError(message);
+            else notify({ level: 'error', title: desktopText('Could not queue upload'), body: message, history: false });
+        };
         if (payload.driveId === null || state.activeChannel?.id !== payload.driveId) {
-            failedUploadsModal.setError(desktopText('Open {drive} before retrying these files.', { drive: payload.driveTitle }));
+            retryError(desktopText('Open {drive} before retrying these files.', { drive: payload.driveTitle }));
             return;
         }
         const android = payload.android;
         const androidBlocked = () => {
             if (!android) return false;
             if (android.tree !== androidTreeGeneration) {
-                failedUploadsModal.setError(desktopText('Another folder was chosen since. Import {folder} again to upload these files.', { folder: android.root }));
+                retryError(desktopText('Another folder was chosen since. Import {folder} again to upload these files.', { folder: android.root }));
                 return true;
             }
             if (androidFolderOwner) {
-                failedUploadsModal.setError(desktopText('Finish the current Android folder import before retrying these files.'));
+                retryError(desktopText('Finish the current Android folder import before retrying these files.'));
                 return true;
             }
             return false;
@@ -2878,7 +2884,7 @@ export async function retryFailedUploads(options: { includeUnconfirmed?: boolean
                     });
             } catch (error) {
                 release();
-                failedUploadsModal.setError(humanizeBackendError(error));
+                retryError(humanizeBackendError(error));
                 return;
             }
             if (retryable) consumedFailedUploadBatches.add(payload);
@@ -2898,12 +2904,29 @@ export async function retryFailedUploads(options: { includeUnconfirmed?: boolean
             if (unconfirmed) consumedUnconfirmedUploadBatches.add(payload);
             syncRetried();
             failedUploadsModal.close();
-        } catch (error) { failedUploadsModal.setError(humanizeBackendError(error)); }
+        } catch (error) { retryError(humanizeBackendError(error)); }
     });
 }
 
 const consumedFailedUploadBatches = new WeakSet<FailedUploadsPayload>();
 const consumedUnconfirmedUploadBatches = new WeakSet<FailedUploadsPayload>();
+
+// A phone keeps a staged copy of a failed large pick for its retry. Release it
+// when the report leaves the list, unless a retry is using it or another
+// report still lists the same file.
+let listedFailedUploadReports: readonly FailedUploadsPayload[] = [];
+failedUploadReports.subscribe((next) => {
+    const gone = listedFailedUploadReports.filter((report) => !next.includes(report));
+    listedFailedUploadReports = next;
+    if (!gone.length || !isMobilePlatform()) return;
+    const held = new Set(next.flatMap((report) => report.paths));
+    const paths = gone
+        .filter((report) => !report.importFiles && !report.android
+            && !consumedFailedUploadBatches.has(report) && !consumedUnconfirmedUploadBatches.has(report))
+        .flatMap((report) => report.paths)
+        .filter((path) => !held.has(path));
+    if (paths.length) void releasePickedSources(paths);
+});
 const reviewSources = new WeakMap<FailedUploadsPayload, FailedUploadsPayload>();
 
 export function reviewFailedUploads(payload: FailedUploadsPayload): void {

@@ -225,12 +225,30 @@ describe('retrying the failed files of an Android folder import', () => {
         const report = get(failedUploadReports)[0];
         expect(report).toBeDefined();
 
-        manifestJson = '';
+        manifestJson = manifestOf('Other', ['x.jpg']);
         await importFolderWithParentID('root');
+        const copiesBefore = materialized.length;
         reviewFailedUploads(report);
         await retryFailedUploads();
 
         expect(get(failedUploadsModal.state).error).toContain('Import Holiday again');
-        expect(materialized).toEqual([['doc:0']]);
+        expect(materialized).toHaveLength(copiesBefore);
+    });
+
+    it('still retries after the folder picker was closed without a choice', async () => {
+        manifestJson = manifestOf('Holiday', ['a.jpg']);
+        unreadable = new Set(['doc:0']);
+        await importFolderWithParentID('root');
+        const report = get(failedUploadReports)[0];
+        expect(report).toBeDefined();
+
+        manifestJson = '';
+        await importFolderWithParentID('root');
+        unreadable = new Set();
+        reviewFailedUploads(report);
+        await retryFailedUploads();
+
+        expect(get(failedUploadsModal.state).error ?? '').not.toContain('Import Holiday again');
+        expect(materialized.at(-1)).toEqual(['doc:0']);
     });
 });

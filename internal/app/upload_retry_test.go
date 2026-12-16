@@ -111,7 +111,7 @@ func retainFailedStagedPick(t *testing.T, a *App, content string) (string, strin
 	if len(failures) != 1 || !failures[0].Retryable {
 		t.Fatalf("first attempt failures = %+v, want one safe retry", failures)
 	}
-	a.settleStagedUploadSources(svc, []string{original}, []string{staged}, failures)
+	a.settleStagedUploadSources(svc, []string{original}, []string{staged}, failures, nil)
 	if got, err := os.ReadFile(staged); err != nil || string(got) != content {
 		t.Fatalf("failed pick lost its staged copy: bytes = %q, error = %v", got, err)
 	}

@@ -747,14 +747,16 @@ func (a *App) uploadToDriveFS(filePaths []string, parentIDs []string, encrypt bo
 	if err := ctx.Err(); err != nil {
 		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures(sources, err)}
 	}
-	filePaths = a.resolveRetainedUploadSources(filePaths)
+	if retry {
+		filePaths = a.resolveRetainedUploadSources(filePaths)
+	}
 	filePaths, _, err = a.stageMobileUploadPaths(ctx, filePaths, encrypt)
 	if err != nil {
 		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures(sources, err)}
 	}
 	a.sweepOrphanParts(ctx, channelID)
 	files, failures, err := svc.UploadWithFailures(ctx, channelID, filePaths, parentIDs, encrypt)
-	a.settleStagedUploadSources(svc, sources, filePaths, failures)
+	a.settleStagedUploadSources(svc, sources, filePaths, failures, err)
 	return uploadOperationResult(files, failures, err)
 }
 

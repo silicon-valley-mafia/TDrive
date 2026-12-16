@@ -96,6 +96,13 @@ func (a *App) resolveRetainedUploadSources(paths []string) []string {
 		if !ok {
 			continue
 		}
+		// A new pick reused the path: send the new file, drop the old copy.
+		if !pickerSourceGone(path) {
+			if old, taken := a.transfers.takeRetainedUploadSource(path); taken {
+				a.releaseRetainedUploadSources([]string{old})
+			}
+			continue
+		}
 		if info, err := os.Lstat(stage); err != nil || !info.Mode().IsRegular() {
 			a.transfers.takeRetainedUploadSource(path)
 			continue
@@ -107,11 +114,17 @@ func (a *App) resolveRetainedUploadSources(paths []string) []string {
 
 // settleStagedUploadSources keeps a staged copy while its input can still be
 // retried and its picker original is gone. Other copies are released.
-func (a *App) settleStagedUploadSources(svc *fileservice.Service, originals, selected []string, failures []fileservice.UploadFailure) {
+func (a *App) settleStagedUploadSources(svc *fileservice.Service, originals, selected []string, failures []fileservice.UploadFailure, err error) {
 	retry := make(map[int]bool, len(failures))
 	for _, failure := range failures {
 		if failure.Retryable || failure.Code == "outcome_unknown" {
 			retry[failure.Index] = true
+		}
+	}
+	// An error that names no file leaves every outcome unknown in the app.
+	if err != nil && len(failures) == 0 {
+		for i := range selected {
+			retry[i] = true
 		}
 	}
 	keep := make(map[string]string)
