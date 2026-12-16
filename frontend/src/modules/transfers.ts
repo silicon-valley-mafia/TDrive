@@ -16,10 +16,10 @@ import { canSaveToDownloads, saveToDownloads } from './android-downloads';
 import { rememberDownloadSharePath } from '../ui/mobile/mobile-shell-store';
 import { get } from 'svelte/store';
 import { urlImportModal } from '../ui/modals/url-import-modal-store';
-import { failedUploadsModal, failedUploadReports, rememberFailedUploadReport, isUnconfirmedUploadFailure, type FailedUploadsPayload } from '../ui/modals/failed-uploads-store';
+import { failedUploadsModal, failedUploadReports, rememberFailedUploadReport, setFailedUploadReportRetried, isUnconfirmedUploadFailure, type FailedUploadsPayload } from '../ui/modals/failed-uploads-store';
 import type { ImportFileConflict, ImportPlan, ImportRetryFile, OperationError, UploadFailure } from '../types';
 import type { TransferEvent } from '../ui/notifications/notif-store';
-import { dismissNotification, notify } from './notifications';
+import { dismissNotification, notify, type NotifyOptions } from './notifications';
 import { noteNativeFileDrop } from './native-file-drop-state';
 import {
     canPickFolder,
@@ -565,6 +565,8 @@ let activeUploadActivityId: string | null = null;
 // Android currently owns one native document tree. A second picker invalidates
 // its opaque IDs, so hold this lease through waiting and active execution.
 let androidFolderOwner: symbol | null = null;
+// Bumped on every pick: document ids from an earlier tree are no longer valid.
+let androidTreeGeneration = 0;
 interface UploadDestination {
     driveId: number;
     driveTitle: string;
@@ -1789,7 +1791,7 @@ const importFailureReasons: string[] = [];
 // The same for a multi-file upload, which reports one summary for the batch:
 // two hundred files failing the same way must not raise two hundred toasts.
 const uploadBatchFailureReasons: string[] = [];
-let importCompletion: { interruption?: string } | null = null;
+let importCompletion: { interruption?: string; notice?: { id: string; options: NotifyOptions } } | null = null;
 
 /**
  * Puts a raw Telegram RPC failure into words. Other backend text is already a
@@ -2294,11 +2296,17 @@ function activateUploadProgressEvents(): void {
                 ? noticeMessage('1 item had errors')
                 : noticeMessage('{count} items had errors', { count: errorCount }));
             bits.push(...reasons, ...(interruption ? [interruption] : []));
-            notify({
+            const options: NotifyOptions = {
                 level: status === 'failed' ? 'error' : 'info',
                 title: fatal ? noticeMessage('Import failed') : resultCopy,
                 body: bits.length ? noticeList(bits, '  ·  ') : noticeMessage('The import stopped before it could finish.'),
-            });
+            };
+            // The import's report is usually saved just after this event; see runDesktopImport.
+            const report = activeUploadActivityId
+                ? get(failedUploadReports).find((candidate) => candidate.activityId === activeUploadActivityId)
+                : undefined;
+            const id = notify(report ? { ...options, action: reviewFailedFilesAction(report, transferSurfaceGeneration) } : options);
+            if (importCompletion) importCompletion.notice = { id, options };
         }
         importFailureReasons.length = 0;
     });
@@ -2349,6 +2357,8 @@ async function importAndroidFolder(parentID: string, destination: UploadDestinat
     let enqueued = false;
     const release = () => { if (androidFolderOwner === owner) androidFolderOwner = null; };
     try {
+        androidTreeGeneration += 1;
+        const tree = androidTreeGeneration;
         const manifest = await pickAndroidFolder();
         if (!manifest || !isCurrentDestination(destination)) return;
         // Telegram can't store an empty plaintext file; encryption gives it a header.
@@ -2374,7 +2384,7 @@ async function importAndroidFolder(parentID: string, destination: UploadDestinat
         const files = androidUploadFiles(manifest, choice.encrypt)
             .map((file, index): UploadActivityFile => ({ ...androidActivityFile(manifest, file, index), size: file.size, status: 'queued' }));
         const activity = uploadActivity(destination, [manifest.root], choice.encrypt, files.length, files);
-        enqueueUpload(activity, destination, () => runAndroidImport(parentID, manifest, choice.encrypt, destination), release);
+        enqueueUpload(activity, destination, () => runAndroidImport(parentID, manifest, choice.encrypt, destination, tree), release);
         enqueued = true;
     } catch (error) {
         if (isCurrentDestination(destination)) notify({ level: 'error', title: desktopText('Import failed'), body: humanizeBackendError(error), history: false });
@@ -2394,7 +2404,9 @@ function androidUploadFiles(manifest: AndroidFolderManifest, encrypt: boolean): 
 }
 
 // Only this runner materializes sources; waiting manifests keep no copied tree.
-async function runAndroidImport(parentID: string, manifest: AndroidFolderManifest, encrypt: boolean, destination: UploadDestination) {
+// A retry passes the folders the first run created, so none are made twice.
+async function runAndroidImport(parentID: string, manifest: AndroidFolderManifest, encrypt: boolean, destination: UploadDestination,
+    tree: number, knownFolderIds?: ReadonlyMap<string, string>) {
     const generation = transferSurfaceGeneration;
     const folderPaths = folderPathsFor(manifest);
     const files = androidUploadFiles(manifest, encrypt);
@@ -2439,9 +2451,16 @@ async function runAndroidImport(parentID: string, manifest: AndroidFolderManifes
     };
 
     let fatalError = '';
+    // What a retry needs: the failed files with why they failed, and the folders they belong in.
+    let createdFolderIds: Map<string, string> | null = null;
+    const failedFiles: Array<{ file: AndroidFolderFile; failure: Omit<UploadFailure, 'index'> }> = [];
+    // Files before this index have an outcome; inFlight is the window being sent.
+    let settled = 0;
+    let inFlight: AndroidFolderFile[] = [];
     try {
-        const folderIds = await createAndroidFolderTree(parentID, folderPaths, destination);
+        const folderIds = knownFolderIds ? new Map(knownFolderIds) : await createAndroidFolderTree(parentID, folderPaths, destination);
         if (!isCurrentDestination(destination)) return;
+        createdFolderIds = folderIds;
         // Show the tree before the bytes arrive, so the user can navigate into
         // it while a long upload runs.
         invalidateTransferCaches();
@@ -2461,12 +2480,21 @@ async function runAndroidImport(parentID: string, manifest: AndroidFolderManifes
             totalFiles -= slice.length - window.length;
             const batch = window.map(({ file }) => file);
             if (activityId) mergeUploadActivityFiles(activityId, window.map(({ file, index }) => ({ ...androidActivityFile(manifest, file, index), status: 'active' })));
+            inFlight = batch;
             const outcome = batch.length
                 ? await uploadAndroidWindow(batch, manifest.root, folderIds, parentID, encrypt, destination,
                     (position, uploadId) => run?.uploadIds.set(window[position].index, uploadId))
                 : { done: 0, failed: 0, failures: new Map<number, string>() };
             run?.uploadIds.clear();
             if (!isCurrentDestination(destination)) return;
+            window.forEach(({ file }, position) => {
+                const message = outcome.failures.get(position);
+                if (message === undefined || outcome.canceled?.has(position)) return;
+                const kind = outcome.kinds?.get(position) ?? { code: 'upload_failed', retryable: true };
+                failedFiles.push({ file, failure: { name: `${manifest.root}/${file.rel}`, message, ...kind } });
+            });
+            inFlight = [];
+            settled = start + slice.length;
             if (activityId) {
                 mergeUploadActivityFiles(activityId, window.map(({ file, index }, position): UploadActivityFile => {
                     const message = outcome.failures.get(position);
@@ -2494,7 +2522,24 @@ async function runAndroidImport(parentID: string, manifest: AndroidFolderManifes
         if (generation === transferSurfaceGeneration) {
             setTransferDirectionActive('upload', false);
             if (androidRun === run) androidRun = null;
-            finishAndroidImport(done, failed, fatalError, empty);
+            if (fatalError && createdFolderIds && !state.cancelingUpload) {
+                // A window that threw may already be on Telegram; the files after it were never tried.
+                const sending = new Set(inFlight);
+                for (const file of inFlight) failedFiles.push({ file, failure: { name: `${manifest.root}/${file.rel}`, message: fatalError, code: 'outcome_unknown', retryable: false } });
+                files.forEach((file, index) => {
+                    if (index < settled || sending.has(file) || run?.canceled.has(index)) return;
+                    failedFiles.push({ file, failure: { name: `${manifest.root}/${file.rel}`, message: fatalError, code: 'not_attempted', retryable: true } });
+                });
+            }
+            const report: FailedUploadsPayload | undefined = createdFolderIds && failedFiles.length && !state.cancelingUpload ? {
+                paths: failedFiles.map(({ file }) => `${manifest.root}/${file.rel}`),
+                android: { tree, root: manifest.root, files: failedFiles.map(({ file }) => file), folderIds: createdFolderIds },
+                failures: failedFiles.map(({ failure }, index) => ({ ...failure, index })),
+                parentId: parentID, encrypt, driveId: destination.driveId, driveTitle: destination.driveTitle,
+                destination: destination.destination, activityId: activeUploadActivityId ?? undefined,
+            } : undefined;
+            if (report) rememberFailedUploadReport(report);
+            finishAndroidImport(done, failed, fatalError, empty, report);
             if (activeUploadActivityId) finishUploadActivity(activeUploadActivityId, state.cancelingUpload ? 'canceled' : fatalError || failed ? 'failed' : 'done', [], fatalError || undefined);
             state.cancelingUpload = false;
         }
@@ -2528,10 +2573,12 @@ async function uploadAndroidWindow(
     encrypt: boolean,
     destination: UploadDestination,
     onUploadId?: (position: number, uploadId: number) => void,
-): Promise<{ done: number; failed: number; canceled?: ReadonlySet<number>; failures: Map<number, string> }> {
+): Promise<{ done: number; failed: number; canceled?: ReadonlySet<number>; failures: Map<number, string>; kinds?: Map<number, { code: string; retryable: boolean }> }> {
     const ids = files.map((file) => file.id);
     // Why each file of the window failed, keyed by its position in the window.
     const failures = new Map<number, string>();
+    // Whether each failure is safe to send again, for the retry report.
+    const kinds = new Map<number, { code: string; retryable: boolean }>();
     try {
         const materialized = await materializeAndroidFiles(ids);
         if (!isCurrentDestination(destination)) return { done: 0, failed: 0, failures };
@@ -2545,6 +2592,7 @@ async function uploadAndroidWindow(
                 // One file the bridge could not read does not stop the window.
                 unreadable += 1;
                 failures.set(position, 'Could not be read from the folder.');
+                kinds.set(position, { code: 'unreadable', retryable: true });
                 recordFailureReason(importFailureReasons, file.rel, 'could not be read from the folder');
                 return;
             }
@@ -2553,7 +2601,7 @@ async function uploadAndroidWindow(
             pathFiles.push(position);
             parentIDs.push(folderIds.get(folderPathFor(root, file.rel)) ?? parentID);
         });
-        if (!paths.length) return { done: 0, failed: unreadable, failures };
+        if (!paths.length) return { done: 0, failed: unreadable, failures, kinds };
 
         if (!isCurrentDestination(destination) || state.activeChannel?.id !== destination.driveId) throw new Error('The upload destination changed.');
         const upload = await withEventsDelivered(retryUploadToDriveFs(paths, parentIDs, encrypt, destination.driveId));
@@ -2564,13 +2612,19 @@ async function uploadAndroidWindow(
         const canceled = new Set<number>();
         for (const failure of named) {
             if (!needsAttention(failure)) canceled.add(pathFiles[failure.index]);
-            else failures.set(pathFiles[failure.index], failure.code === 'empty_file' ? "Empty files can't be uploaded." : humanizeBackendError(failure.message));
+            else {
+                failures.set(pathFiles[failure.index], failure.code === 'empty_file' ? "Empty files can't be uploaded." : humanizeBackendError(failure.message));
+                kinds.set(pathFiles[failure.index], { code: failure.code, retryable: failure.retryable });
+            }
         }
         // A failed call that named no file leaves every file in doubt.
         if (!upload.result.ok && !named.length) {
-            for (const position of pathFiles) failures.set(position, humanizeBackendError(upload.result.error));
+            for (const position of pathFiles) {
+                failures.set(position, humanizeBackendError(upload.result.error));
+                kinds.set(position, { code: 'outcome_unknown', retryable: false });
+            }
         }
-        return { done: upload.files.length, failed: unreadable + paths.length - upload.files.length - canceled.size, canceled, failures };
+        return { done: upload.files.length, failed: unreadable + paths.length - upload.files.length - canceled.size, canceled, failures, kinds };
     } finally {
         // Cache stays bounded only if every window is released, including the
         // one that threw or was cancelled part way through. A release that
@@ -2583,7 +2637,7 @@ async function uploadAndroidWindow(
     }
 }
 
-function finishAndroidImport(done: number, failed: number, fatalError: string, empty = 0) {
+function finishAndroidImport(done: number, failed: number, fatalError: string, empty = 0, report?: FailedUploadsPayload) {
     const canceled = state.cancelingUpload;
     const resultCopy = importResultCopy(done, failed);
     updateTransferName({
@@ -2614,6 +2668,7 @@ function finishAndroidImport(done: number, failed: number, fatalError: string, e
             level: fatalError || failed > 0 ? 'error' : 'info',
             title: fatalError ? noticeMessage('Import failed') : resultCopy,
             body: bits.length ? noticeList(bits, '  ·  ') : noticeMessage('The import stopped before it could finish.'),
+            ...(report ? { action: reviewFailedFilesAction(report, transferSurfaceGeneration) } : {}),
         });
     }
     importFailureReasons.length = 0;
@@ -2689,6 +2744,10 @@ function currentImportInterruption(): string | undefined {
     return importCompletion?.interruption;
 }
 
+function currentImportNotice(): { id: string; options: NotifyOptions } | undefined {
+    return importCompletion?.notice;
+}
+
 async function runDesktopImport(paths: string[], parentID: string, encrypt: boolean, extract: boolean, destination: UploadDestination, folderMerge?: ImportFileConflict): Promise<void> {
     const generation = transferSurfaceGeneration;
     setTransferDirectionActive('upload', true);
@@ -2698,7 +2757,7 @@ async function runDesktopImport(paths: string[], parentID: string, encrypt: bool
         const { result, retryFiles } = await withEventsDelivered(importPathsForDrive(paths, parentID, encrypt, extract, destination.driveId, folderMerge));
         if (!isCurrentDestination(destination)) return;
         if (retryFiles.length && !state.cancelingUpload && (result.ok || result.error.code !== 'canceled')) {
-            rememberFailedUploadReport({
+            const report: FailedUploadsPayload = {
                 paths: retryFiles.map((file) => file.path),
                 importFiles: retryFiles,
                 importInterruption: currentImportInterruption(),
@@ -2708,7 +2767,11 @@ async function runDesktopImport(paths: string[], parentID: string, encrypt: bool
                 })),
                 parentId: parentID, encrypt, driveId: destination.driveId, driveTitle: destination.driveTitle,
                 destination: destination.destination, activityId: activeUploadActivityId ?? undefined,
-            });
+            };
+            rememberFailedUploadReport(report);
+            // The completion notice went out before the report existed; give the same toast its action.
+            const notice = currentImportNotice();
+            if (notice?.id) notify({ ...notice.options, id: notice.id, history: false, action: reviewFailedFilesAction(report, generation) });
         }
         if (!result.ok) {
             if (result.error.code === 'canceled') state.cancelingUpload = true;
@@ -2749,9 +2812,23 @@ export async function retryFailedUploads(options: { includeUnconfirmed?: boolean
         // A reopened review shows a copy; consumption is tracked on the report itself.
         const payload = reviewSources.get(shown) ?? shown;
         if (payload.driveId === null || state.activeChannel?.id !== payload.driveId) {
-            failedUploadsModal.setError(`Open ${payload.driveTitle} before retrying these files.`);
+            failedUploadsModal.setError(desktopText('Open {drive} before retrying these files.', { drive: payload.driveTitle }));
             return;
         }
+        const android = payload.android;
+        const androidBlocked = () => {
+            if (!android) return false;
+            if (android.tree !== androidTreeGeneration) {
+                failedUploadsModal.setError(desktopText('Another folder was chosen since. Import {folder} again to upload these files.', { folder: android.root }));
+                return true;
+            }
+            if (androidFolderOwner) {
+                failedUploadsModal.setError(desktopText('Finish the current Android folder import before retrying these files.'));
+                return true;
+            }
+            return false;
+        };
+        if (androidBlocked()) return;
         // Each button sends only what it counts: Retry sends the safe files,
         // "Upload again anyway" only the unconfirmed ones Telegram may already have.
         const retryable = options.includeUnconfirmed !== true && !consumedFailedUploadBatches.has(payload);
@@ -2777,19 +2854,49 @@ export async function retryFailedUploads(options: { includeUnconfirmed?: boolean
         if (!captured) return;
         const destination = { ...captured, driveTitle: payload.driveTitle,
             destination: payload.destination || `${payload.driveTitle} / Original folder` };
+        const syncRetried = () => setFailedUploadReportRetried(payload,
+            consumedFailedUploadBatches.has(payload) || consumedUnconfirmedUploadBatches.has(payload));
+        const onRemoved = () => {
+            if (retryable) consumedFailedUploadBatches.delete(payload);
+            if (unconfirmed) consumedUnconfirmedUploadBatches.delete(payload);
+            syncRetried();
+        };
+        if (android) {
+            if (androidBlocked()) return;
+            // The copies were released with their window, so the retry copies the same documents again.
+            const manifest: AndroidFolderManifest = { root: android.root, files: indexes.map((index) => android.files[index]) };
+            const owner = Symbol('android-folder');
+            androidFolderOwner = owner;
+            const release = () => { if (androidFolderOwner === owner) androidFolderOwner = null; };
+            try {
+                const files = manifest.files.map((file, index): UploadActivityFile => ({ ...androidActivityFile(manifest, file, index), size: file.size, status: 'queued' }));
+                enqueueUpload(uploadActivity(destination, [manifest.root], payload.encrypt, files.length, files), destination,
+                    () => runAndroidImport(payload.parentId, manifest, payload.encrypt, destination, android.tree, android.folderIds),
+                    (reason) => {
+                        release();
+                        if (reason === 'removed') onRemoved();
+                    });
+            } catch (error) {
+                release();
+                failedUploadsModal.setError(humanizeBackendError(error));
+                return;
+            }
+            if (retryable) consumedFailedUploadBatches.add(payload);
+            if (unconfirmed) consumedUnconfirmedUploadBatches.add(payload);
+            syncRetried();
+            failedUploadsModal.close();
+            return;
+        }
         try {
             const files: UploadActivityFile[] | undefined = importFiles?.map((file, index) => ({
                 index, name: file.relativePath.split('/').pop() || 'Untitled', path: file.relativePath, size: file.size, status: 'queued',
             }));
             enqueueUpload(uploadActivity(destination, paths, payload.encrypt, paths.length, files), destination,
                 () => uploadPathsBatch(paths, payload.parentId, payload.encrypt, destination, importFiles),
-                (reason) => {
-                    if (reason !== 'removed') return;
-                    if (retryable) consumedFailedUploadBatches.delete(payload);
-                    if (unconfirmed) consumedUnconfirmedUploadBatches.delete(payload);
-                });
+                (reason) => { if (reason === 'removed') onRemoved(); });
             if (retryable) consumedFailedUploadBatches.add(payload);
             if (unconfirmed) consumedUnconfirmedUploadBatches.add(payload);
+            syncRetried();
             failedUploadsModal.close();
         } catch (error) { failedUploadsModal.setError(humanizeBackendError(error)); }
     });
@@ -2823,16 +2930,20 @@ function failedUploadBody(total: number, failed: number, reason = ''): string {
     return `${progress} ${attention}`;
 }
 
+function reviewFailedFilesAction(payload: FailedUploadsPayload, generation: number): NonNullable<NotifyOptions['action']> {
+    return { label: desktopText('Review failed files'), run: () => {
+        if (generation !== transferSurfaceGeneration) return;
+        reviewFailedUploads(payload);
+    } };
+}
+
 function showFailedUploadNotice(payload: FailedUploadsPayload, body: string, generation: number): void {
     if (generation !== transferSurfaceGeneration) return;
     rememberFailedUploadReport(payload);
     notify({
         // The failed batch row and its report keep this; history needs no third copy.
         level: 'error', title: desktopText('Upload failed'), body, history: false,
-        action: { label: desktopText('Review failed files'), run: () => {
-            if (generation !== transferSurfaceGeneration) return;
-            reviewFailedUploads(payload);
-        } },
+        action: reviewFailedFilesAction(payload, generation),
     });
 }
 

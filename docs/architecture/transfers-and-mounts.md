@@ -382,7 +382,12 @@ Abandoned selections release only picker copies whose ownership the backend
 recorded. A new selection adds to that ownership set instead of replacing it.
 Completing an upload drops pending picker ownership without deleting sources
 that a failed-file report may still need. Durable resumable sources keep their
-existing journal-based cleanup rules.
+existing journal-based cleanup rules. When phone staging has moved a picker
+copy into durable upload storage and the attempt fails in a way that can be
+retried (or has an unknown outcome), the staged copy is kept for the session and
+a retry with the original picker path reads it. It is removed after a retry
+that no longer needs it, when that path is passed to `ReleaseUploadSources`, at
+logout, or by the startup sweep.
 Android's native folder picker owns one document tree at a time. Its selection
 lease stays held while that folder batch is waiting or running, so another
 folder pick cannot invalidate its URI grant or reuse its file IDs. Flat file
