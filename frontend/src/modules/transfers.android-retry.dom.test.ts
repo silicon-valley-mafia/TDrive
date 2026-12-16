@@ -215,7 +215,7 @@ describe('retrying the failed files of an Android folder import', () => {
 
         reviewFailedUploads(report);
         await retryFailedUploads();
-        expect(materialized.at(-1)).toEqual(['doc:4', 'doc:5']);
+        expect(materialized[materialized.length - 1]).toEqual(['doc:4', 'doc:5']);
     });
 
     it('asks for the folder again once another folder has been picked', async () => {
@@ -249,6 +249,6 @@ describe('retrying the failed files of an Android folder import', () => {
         await retryFailedUploads();
 
         expect(get(failedUploadsModal.state).error ?? '').not.toContain('Import Holiday again');
-        expect(materialized.at(-1)).toEqual(['doc:0']);
+        expect(materialized[materialized.length - 1]).toEqual(['doc:0']);
     });
 });
