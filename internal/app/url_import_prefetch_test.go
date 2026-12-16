@@ -154,6 +154,25 @@ func TestURLImportPrefetcherCancelsWithBatch(t *testing.T) {
 	}
 }
 
+func TestRefetchAfterFailedPrefetch(t *testing.T) {
+	for _, err := range []error{errors.New("not enough free cache space"), errors.New("connection reset"), context.Canceled, fileservice.ErrURLDownloadTooLarge} {
+		if !refetchAfterFailedPrefetch(err) {
+			t.Errorf("prefetch failure %v is not downloaded again", err)
+		}
+	}
+	var budget urlImportBatchBudget
+	id := startTestURLImportBatch(t, &budget)
+	budget.mu.Lock()
+	batch := budget.active
+	budget.mu.Unlock()
+	for _, err := range []error{errURLImportBatchUnavailable, batch.bytesLimitError(), batch.itemsLimitError()} {
+		if refetchAfterFailedPrefetch(err) {
+			t.Errorf("batch error %v is downloaded again", err)
+		}
+	}
+	budget.end(id)
+}
+
 func TestDiscardURLPrefetchStagingReleasesWorkspace(t *testing.T) {
 	datadir.SetCache(t.TempDir())
 	t.Cleanup(func() { datadir.SetCache("") })

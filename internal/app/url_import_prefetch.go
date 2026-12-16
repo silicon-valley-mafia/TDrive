@@ -179,6 +179,16 @@ func (p *urlImportPrefetcher) dropBatch(batchID string) {
 	}
 }
 
+// refetchAfterFailedPrefetch reports whether an item whose download ahead
+// failed is downloaded again at its turn instead of failing with that error.
+// Batch errors would only repeat, and a prefetch the batch refused never
+// reserved the item.
+func refetchAfterFailedPrefetch(err error) bool {
+	return !errors.Is(err, errURLImportBatchUnavailable) &&
+		!errors.Is(err, errURLImportBatchLimit) &&
+		!errors.Is(err, errURLImportBatchItemsLimit)
+}
+
 func discardURLPrefetchStaging(result fileservice.URLDownloadResult) {
 	if result.Path == "" {
 		return

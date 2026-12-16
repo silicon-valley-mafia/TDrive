@@ -149,6 +149,16 @@ func (b *urlImportBatchBudget) contextFor(id string) (context.Context, error) {
 // charged before every bounded staging write, and the batch-scoped context.
 // It never keeps b.mu locked during download or upload.
 func (b *urlImportBatchBudget) acquire(id string) (int64, func(int64) error, context.Context, error) {
+	return b.acquireBytes(id, true)
+}
+
+// acquireReserved is acquire for an item that already holds its slot, such as
+// one whose download ahead failed and is fetched again at its turn.
+func (b *urlImportBatchBudget) acquireReserved(id string) (int64, func(int64) error, context.Context, error) {
+	return b.acquireBytes(id, false)
+}
+
+func (b *urlImportBatchBudget) acquireBytes(id string, reserveItem bool) (int64, func(int64) error, context.Context, error) {
 	b.mu.Lock()
 	batch, err := b.activeLocked(id)
 	if err != nil {
@@ -160,11 +170,13 @@ func (b *urlImportBatchBudget) acquire(id string) (int64, func(int64) error, con
 		b.mu.Unlock()
 		return 0, nil, nil, batch.bytesLimitError()
 	}
-	if batch.items >= batch.maxItems {
-		b.mu.Unlock()
-		return 0, nil, nil, batch.itemsLimitError()
+	if reserveItem {
+		if batch.items >= batch.maxItems {
+			b.mu.Unlock()
+			return 0, nil, nil, batch.itemsLimitError()
+		}
+		batch.items++
 	}
-	batch.items++
 	batchCtx := batch.ctx
 	b.mu.Unlock()
 

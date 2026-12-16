@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -61,7 +62,38 @@ func runMachineImport(args []string, opts cliOptions) error {
 			data.Failed++
 		}
 	}
-	return jsonSuccess("import", data)
+	return writeImportJSON(os.Stdout, data)
+}
+
+// importJSONFailure is the stdout envelope of an import where some link
+// failed: ok is false like any failed command, and the per-link results stay
+// available so an agent can see which links still need importing.
+type importJSONFailure struct {
+	SchemaVersion int              `json:"schema_version"`
+	OK            bool             `json:"ok"`
+	Command       string           `json:"command"`
+	Data          importJSONResult `json:"data"`
+	Error         commandError     `json:"error"`
+}
+
+// writeImportJSON reports ok:true only when every link was imported. Otherwise
+// it writes the results with ok:false and returns import_failed, so the exit
+// code is non-zero as in normal mode.
+func writeImportJSON(writer io.Writer, data importJSONResult) error {
+	if data.Failed == 0 {
+		return writeMachineSuccess(writer, "import", data)
+	}
+	failure := &CLIError{Code: "import_failed", Message: fmt.Sprintf("%d of %d imports failed", data.Failed, len(data.Results))}
+	classified, _ := classifyCommandError(failure)
+	if err := json.NewEncoder(writer).Encode(importJSONFailure{
+		SchemaVersion: machineSchemaVersion,
+		Command:       "import",
+		Data:          data,
+		Error:         classified,
+	}); err != nil {
+		return err
+	}
+	return failure
 }
 
 type importOptions struct {
@@ -238,6 +270,12 @@ func importURLs(args []string) ([]importResult, error) {
 	if err != nil {
 		return nil, &CLIError{Code: "invalid_argument", Message: err.Error()}
 	}
+	// Checked before anything downloads: a bad destination would otherwise
+	// fail every upload after its download.
+	dest, err := importDestination(opts.dest, cliCurrentOptions().DriveID != 0)
+	if err != nil {
+		return nil, err
+	}
 	// Downloads follow the user's cache and large-temporary-files folders,
 	// like the app does, instead of the system cache.
 	if err := loadCLICacheLocation(); err != nil {
@@ -257,11 +295,6 @@ func importURLs(args []string) ([]importResult, error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	dest := strings.TrimSpace(opts.dest)
-	if dest != "" && !strings.HasSuffix(dest, "/") {
-		// Many links go into one folder, so --dest is always a folder.
-		dest += "/"
-	}
 	results := make([]importResult, 0, len(opts.urls))
 	for _, raw := range opts.urls {
 		files, importErr := acquireImport(ctx, raw, cacheDir, opts.preset)
@@ -270,7 +303,8 @@ func importURLs(args []string) ([]importResult, error) {
 			result.Name, result.Size = staged.Name, staged.Size
 			if importErr == nil {
 				fmt.Fprintf(importLog, "upload %s\n", terminalSafeText(staged.Name))
-				out, uploadErr := client.UploadInDrive(cliCurrentOptions().DriveID, staged.Path, dest, opts.encrypt, opts.extract && fileservice.IsArchive(staged.Name), importEventHandler())
+				// Ctrl-C closes the daemon connection, which cancels the upload.
+				out, uploadErr := client.UploadInDriveContext(ctx, cliCurrentOptions().DriveID, staged.Path, dest, opts.encrypt, opts.extract && fileservice.IsArchive(staged.Name), importEventHandler())
 				fmt.Fprintln(importLog)
 				if uploadErr != nil {
 					importErr = uploadErr
@@ -294,6 +328,29 @@ func importURLs(args []string) ([]importResult, error) {
 		}
 	}
 	return results, nil
+}
+
+// importDestination turns --dest into the folder every upload goes to. Many
+// links go into one folder, so --dest is always a folder. With --drive-id
+// (always set in JSON mode) there is no working directory and the daemon
+// accepts only absolute paths, so the folder must be absolute and defaults
+// to the drive root; otherwise a relative folder follows the daemon cwd.
+func importDestination(raw string, explicitDrive bool) (string, error) {
+	dest := strings.TrimSpace(raw)
+	if explicitDrive {
+		folder := strings.TrimRight(dest, "/")
+		if folder == "" {
+			folder = "/"
+		}
+		if err := requireAbsoluteRemote(folder); err != nil {
+			return "", err
+		}
+		dest = folder
+	}
+	if dest != "" && !strings.HasSuffix(dest, "/") {
+		dest += "/"
+	}
+	return dest, nil
 }
 
 // acquireImport stages a direct file, cloud share link, or every media item

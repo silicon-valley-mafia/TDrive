@@ -348,8 +348,10 @@ characters or encoded separators (`%2F`, `%5C`, `%2E`) is rejected as invalid.
 - **Prefetch.** While one file uploads, the next item of the same batch is
   already downloaded (`PrefetchURLImport` / `PrefetchArchiveFile`, at most two
   pending per batch, inside the batch byte budget). The import then takes the
-  staged file instead of downloading again; ending or replacing a batch drops
-  its unused prefetches and their staged files.
+  staged file instead of downloading again; a prefetch that failed (no cache
+  space yet, a dropped connection) is downloaded again at the item's turn under
+  the item it already reserved. Ending or replacing a batch drops its unused
+  prefetches and their staged files.
 - **Speed limit.** Settings > **Import download speed** caps all import
   downloads together (`SetURLImportSpeedLimit`, minimum 32 KiB/s). The Go
   reader waits on a shared token bucket, aria2c gets
@@ -492,9 +494,12 @@ pending batches, active work and backend recovery journals.
   next sign-in with a "Review" action).
 - **CLI.** `tdrive import [-e] [--extract] [-d folder] [--preset
   best|smallest|audio|<h>p] [-k] <url>...` resolves, downloads and uploads each
-  link; `--json` needs `--drive-id` and reports per-link results. Queries and
-  credentials are redacted from its log. Telegram posts, Internet Archive items
-  and playlists stay app-only.
+  link; `--json` needs `--drive-id` and reports per-link results, with `ok`
+  false and a non-zero exit when any link failed. With `--drive-id` the folder
+  must be absolute (default `/`) and is checked before anything downloads.
+  Ctrl-C also cancels an upload in progress. Queries and credentials are
+  redacted from its log. Telegram posts, Internet Archive items and playlists
+  stay app-only.
 
 #### Hardening and tests
 

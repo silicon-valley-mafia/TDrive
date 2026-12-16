@@ -37,10 +37,11 @@ func ClearUserData(mode LogoutMode) error {
 	case LogoutSoft:
 		files = []string{"session.json"}
 	case LogoutFull:
-		// The backup ledger contains source identities and local paths. Its
-		// connection is closed by the app before full logout removes all three
-		// SQLite files, including any outstanding WAL and shared-memory sidecar.
-		files = []string{"session.json", "config.json", "tdrive.db", "imp_config.json", "photo-backup.db", "photo-backup.db-wal", "photo-backup.db-shm"}
+		// Both databases run in WAL mode, so unapplied pages of the projection
+		// and of the backup ledger (source identities and local paths) can sit
+		// in the WAL and shared-memory sidecars. The app closes both connections
+		// before full logout removes every SQLite file.
+		files = []string{"session.json", "config.json", "tdrive.db", "tdrive.db-wal", "tdrive.db-shm", "imp_config.json", "photo-backup.db", "photo-backup.db-wal", "photo-backup.db-shm"}
 	default:
 		return fmt.Errorf("auth: unknown logout mode %q", mode)
 	}

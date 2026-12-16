@@ -129,14 +129,34 @@
         });
     }
 
-    function saveMaintenance(change: Partial<CacheMaintenanceSettings>): Promise<void> {
+    function saveMaintenance(change: Partial<CacheMaintenanceSettings>, control: HTMLSelectElement | HTMLInputElement): Promise<void> {
         if (!maintenance) return Promise.resolve();
-        const next = { ...maintenance, ...change };
+        const saved = maintenance;
+        const next = { ...saved, ...change };
         return run('maintenance', async () => {
-            maintenance = await setCacheMaintenance(next);
+            try {
+                maintenance = await setCacheMaintenance(next);
+            } catch (cause) {
+                restoreSavedChoice(control, saved, change);
+                throw cause;
+            }
             status = desktopText('Cache settings saved.');
             await refreshUsage();
         });
+    }
+
+    // The controls bind their value one way, and a failed save leaves the
+    // saved settings unchanged, so nothing would re-render them. Put the saved
+    // choice back by hand instead of showing one that was never applied.
+    function restoreSavedChoice(control: HTMLSelectElement | HTMLInputElement, saved: CacheMaintenanceSettings, change: Partial<CacheMaintenanceSettings>): void {
+        for (const key of Object.keys(change) as (keyof CacheMaintenanceSettings)[]) {
+            const value = saved[key];
+            if (control instanceof HTMLInputElement && control.type === 'checkbox') {
+                control.checked = Boolean(value);
+            } else {
+                control.value = String(value);
+            }
+        }
     }
 
     function runHealthCheck(): Promise<void> {
@@ -234,7 +254,7 @@
         <div class="settings-row">
             <label class="settings-row-title" for="settings-thumbnail-limit">{desktopText('Thumbnail cache size')}</label>
             <div class="cache-select-field">
-            <select id="settings-thumbnail-limit" class="cache-select" value={String(maintenance.thumbnail_limit_bytes)} disabled={!!busy} onchange={(event) => void saveMaintenance({ thumbnail_limit_bytes: Number((event.currentTarget as HTMLSelectElement).value) })}>
+            <select id="settings-thumbnail-limit" class="cache-select" value={String(maintenance.thumbnail_limit_bytes)} disabled={!!busy} onchange={(event) => { const control = event.currentTarget as HTMLSelectElement; void saveMaintenance({ thumbnail_limit_bytes: Number(control.value) }, control); }}>
                 {#each thumbnailChoices as choice (choice)}
                     <option value={String(choice)}>{limitLabel(choice)}</option>
                 {/each}
@@ -245,7 +265,7 @@
         <div class="settings-row">
             <label class="settings-row-title" for="settings-thumbnail-age">{desktopText('Remove unused thumbnails')}</label>
             <div class="cache-select-field">
-            <select id="settings-thumbnail-age" class="cache-select" value={String(maintenance.max_age_days)} disabled={!!busy} onchange={(event) => void saveMaintenance({ max_age_days: Number((event.currentTarget as HTMLSelectElement).value) })}>
+            <select id="settings-thumbnail-age" class="cache-select" value={String(maintenance.max_age_days)} disabled={!!busy} onchange={(event) => { const control = event.currentTarget as HTMLSelectElement; void saveMaintenance({ max_age_days: Number(control.value) }, control); }}>
                 {#each ageChoices as choice (choice)}
                     <option value={String(choice)}>{ageLabel(choice)}</option>
                 {/each}
@@ -258,7 +278,7 @@
                 <label class="settings-row-title" for="settings-cache-clear-on-logout">{desktopText('Clear cache when signing out')}</label>
                 <div class="settings-row-description">{desktopText('Full sign-out always clears it. This also clears it when you keep the session.')}</div>
             </div>
-            <input id="settings-cache-clear-on-logout" class="cache-switch" type="checkbox" role="switch" checked={maintenance.clear_on_logout} disabled={!!busy} onchange={(event) => void saveMaintenance({ clear_on_logout: (event.currentTarget as HTMLInputElement).checked })} />
+            <input id="settings-cache-clear-on-logout" class="cache-switch" type="checkbox" role="switch" checked={maintenance.clear_on_logout} disabled={!!busy} onchange={(event) => { const control = event.currentTarget as HTMLInputElement; void saveMaintenance({ clear_on_logout: control.checked }, control); }} />
         </div>
     {/if}
 

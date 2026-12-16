@@ -282,3 +282,69 @@ func TestResetPasswordWithCodeNewVaultRequiresConfirmAndArchives(t *testing.T) {
 		t.Fatalf("code reused after reset err = %v", err)
 	}
 }
+
+func TestResetPasswordWithCodeRefreshesBeforeChoosingRewrap(t *testing.T) {
+	svc, messages, _ := newResetTestService(t)
+	stale, ok := svc.LoadedMasterKey()
+	if !ok {
+		t.Fatal("vault is not unlocked after create")
+	}
+	if _, err := svc.RequestPasswordResetCode(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	code := messages.lastCode(t)
+
+	// Another device replaced the vault; this device only learns about it
+	// from the refresh the reset performs.
+	refreshes := 0
+	svc.ensurePolicy = func(context.Context, int64) error {
+		refreshes++
+		if refreshes > 1 {
+			return nil
+		}
+		replacement := bytes.Repeat([]byte{0x5a}, masterKeySize)
+		cfg, err := svc.buildConfig(testChannelID, "other-device-password", "", replacement, 0)
+		if err != nil {
+			return err
+		}
+		return svc.publishConfig(testChannelID, cfg)
+	}
+
+	mode, err := svc.ResetPasswordWithCode(context.Background(), code, "new-password", "", false, nil)
+	if refreshes == 0 {
+		t.Fatal("reset did not refresh the vault config")
+	}
+	if !errors.Is(err, ErrResetNeedsDataLossConfirm) || mode != PasswordResetModeNewVault {
+		t.Fatalf("reset over a remotely replaced vault mode = %q, err = %v; want unconfirmed new_vault", mode, err)
+	}
+	loaded, _ := svc.LoadedMasterKey()
+	if !bytes.Equal(stale, loaded) {
+		t.Fatal("rejected reset changed the loaded master key")
+	}
+	svc.Clear()
+	if err := svc.UsePassword("other-device-password"); err != nil {
+		t.Fatalf("the other device's vault was overwritten: %v", err)
+	}
+}
+
+func TestResetPasswordWithCodeFailsClosedWhenRefreshFails(t *testing.T) {
+	svc, messages, _ := newResetTestService(t)
+	if _, err := svc.RequestPasswordResetCode(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	code := messages.lastCode(t)
+	sentinel := errors.New("telegram unavailable")
+	svc.ensurePolicy = func(context.Context, int64) error { return sentinel }
+
+	called := false
+	if _, err := svc.ResetPasswordWithCode(context.Background(), code, "new-password", "", true, func() error {
+		called = true
+		return nil
+	}); !errors.Is(err, sentinel) || called {
+		t.Fatalf("reset with failed refresh err = %v, beforeCommit called = %v", err, called)
+	}
+	svc.ensurePolicy = func(context.Context, int64) error { return nil }
+	if _, err := svc.ResetPasswordWithCode(context.Background(), code, "new-password", "", true, nil); err != nil {
+		t.Fatalf("code stopped working after a failed refresh: %v", err)
+	}
+}

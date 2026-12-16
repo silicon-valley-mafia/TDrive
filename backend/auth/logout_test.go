@@ -111,16 +111,16 @@ func TestClearUserDataFullLogoutCustomCacheKeepsDefaultAndForeignFiles(t *testin
 
 func TestClearUserData(t *testing.T) {
 	t.Run("soft keeps everything but session", func(t *testing.T) {
-		dir := setupConfigDir(t, "session.json", "config.json", "tdrive.db", "imp_config.json", "photo-backup.db", "photo-backup.db-wal", "photo-backup.db-shm")
+		dir := setupConfigDir(t, "session.json", "config.json", "tdrive.db", "tdrive.db-wal", "tdrive.db-shm", "imp_config.json", "photo-backup.db", "photo-backup.db-wal", "photo-backup.db-shm")
 		if err := ClearUserData(LogoutSoft); err != nil {
 			t.Fatalf("ClearUserData: %v", err)
 		}
 		assertGone(t, dir, "session.json")
-		assertPresent(t, dir, "config.json", "tdrive.db", "imp_config.json", "photo-backup.db", "photo-backup.db-wal", "photo-backup.db-shm")
+		assertPresent(t, dir, "config.json", "tdrive.db", "tdrive.db-wal", "tdrive.db-shm", "imp_config.json", "photo-backup.db", "photo-backup.db-wal", "photo-backup.db-shm")
 	})
 
 	t.Run("full removes all user-scoped files", func(t *testing.T) {
-		dir := setupConfigDir(t, "session.json", "config.json", "tdrive.db", "imp_config.json", "photo-backup.db", "photo-backup.db-wal", "photo-backup.db-shm")
+		dir := setupConfigDir(t, "session.json", "config.json", "tdrive.db", "tdrive.db-wal", "tdrive.db-shm", "imp_config.json", "photo-backup.db", "photo-backup.db-wal", "photo-backup.db-shm")
 		cacheDir := setupThumbnailCache(t)
 		cacheRoot := filepath.Dir(cacheDir)
 		stagingRoots := []string{filepath.Join(cacheRoot, "photo-backup-stage"), filepath.Join(cacheRoot, "photo-backup-desktop")}
@@ -161,7 +161,7 @@ func TestClearUserData(t *testing.T) {
 		if err := ClearUserData(LogoutFull); err != nil {
 			t.Fatalf("ClearUserData: %v", err)
 		}
-		assertGone(t, dir, "session.json", "config.json", "tdrive.db", "imp_config.json", "photo-backup.db", "photo-backup.db-wal", "photo-backup.db-shm")
+		assertGone(t, dir, "session.json", "config.json", "tdrive.db", "tdrive.db-wal", "tdrive.db-shm", "imp_config.json", "photo-backup.db", "photo-backup.db-wal", "photo-backup.db-shm")
 		if _, err := os.Stat(cacheDir); !os.IsNotExist(err) {
 			t.Fatalf("thumbnail cache still exists (err=%v)", err)
 		}

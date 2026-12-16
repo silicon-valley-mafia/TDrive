@@ -63,7 +63,8 @@ type copyOperationRow struct {
 	FoldersTotal    int
 	BytesTotal      int64
 	// FolderFailed reports a destination folder that could not be created,
-	// which stops the operation before its files are recorded.
+	// or whose creation was stopped by a cancel, which stops the operation
+	// before its files are recorded.
 	FolderFailed bool
 }
 
@@ -80,6 +81,12 @@ func (job sourceCopyJob) operationID() string {
 // commit, so it cannot simply be marked canceled.
 func (job sourceCopyJob) mayHaveRemoteState() bool {
 	return len(job.Parts) > 0 || job.Attempt > 0 || job.CommitID > 0 || job.CleaningUp || job.StageSHA256 != ""
+}
+
+// uploadUnsettled reports a transformed body whose hidden upload may have
+// begun without any part receipt being recorded.
+func (job sourceCopyJob) uploadUnsettled() bool {
+	return job.transforms() && job.StageSHA256 != "" && len(job.Parts) == 0
 }
 
 // ListCopyOperations lists the account's copy operations in every destination:
@@ -369,7 +376,7 @@ func (s *Service) copyOperationRows(ctx context.Context, where string, args ...a
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT id, channel_id, parent_id, root_name, encryption, created_at, finished_at,
 			cancel_requested, files_total, folders_total, bytes_total,
-			EXISTS (SELECT 1 FROM copy_folders f WHERE f.operation_id=copy_operations.id AND f.status='failed')
+			EXISTS (SELECT 1 FROM copy_folders f WHERE f.operation_id=copy_operations.id AND f.status IN ('failed', 'canceled'))
 		FROM copy_operations `+where, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read copy operations: %w", err)
@@ -481,6 +488,16 @@ func (w sourceCopyWorker) copyCancelRequested(ctx context.Context, job sourceCop
 	return err == nil && requested
 }
 
+// copyOperationCancelRequested reads a recorded operation's cancel request,
+// for work that runs before its jobs exist.
+func (w sourceCopyWorker) copyOperationCancelRequested(ctx context.Context, operationID string) bool {
+	var requested bool
+	err := w.DB.QueryRowContext(ctx, `
+		SELECT cancel_requested FROM copy_operations WHERE id=? AND account_id=?
+	`, operationID, w.accountID).Scan(&requested)
+	return err == nil && requested
+}
+
 // watchCopyCancel returns a context that ends once the job's cancel request is
 // recorded, so a long download or encrypt stops without waiting for the next
 // stage boundary. stop ends the watch and reports whether it saw the request.
@@ -520,6 +537,16 @@ func (w sourceCopyWorker) watchCopyCancel(ctx context.Context, job sourceCopyJob
 // confirmed prefix is removed; an uncertain one stays for reconciliation.
 func (w sourceCopyWorker) stopCanceledBodies(ctx context.Context, job sourceCopyJob) (sourceCopyJob, bool, error) {
 	job.CancelRequested = true
+	if job.uploadUnsettled() {
+		recorded, stopped, err := w.recordUnreceiptedUpload(ctx, job)
+		if stopped || err != nil {
+			return recorded, stopped, err
+		}
+		if len(recorded.Parts) == 0 {
+			return w.stop(ctx, recorded, sourceCopyCanceled, "Copy canceled")
+		}
+		job = recorded
+	}
 	if job.Attempt == 0 && job.lastBodyID() > 0 && !job.hasUnknownBody() {
 		return w.abandonConfirmedPrefix(ctx, job)
 	}
@@ -527,4 +554,21 @@ func (w sourceCopyWorker) stopCanceledBodies(ctx context.Context, job sourceCopy
 		return w.stop(ctx, job, sourceCopyPending, "Copy canceled. Retry from Activity to finish cleanup.")
 	}
 	return w.stop(ctx, job, sourceCopyCanceled, "Copy canceled")
+}
+
+// recordUnreceiptedUpload records the parts an interrupted hidden upload left
+// without receipts. A part accepted by Telegram is projected by a fresh sync,
+// so finding none means nothing of the upload remains in the destination.
+func (w sourceCopyWorker) recordUnreceiptedUpload(ctx context.Context, job sourceCopyJob) (sourceCopyJob, bool, error) {
+	if err := w.sync(ctx); err != nil {
+		return w.stop(ctx, job, sourceCopyPending, sourceCopyReceiptPending)
+	}
+	recorded, err := w.recordHiddenBody(ctx, job, 0)
+	if err != nil {
+		return w.stop(ctx, job, sourceCopyPending, sourceCopyReceiptPending)
+	}
+	if len(recorded.Parts) == 0 {
+		return recorded, false, nil
+	}
+	return w.pinTransformedBodies(ctx, recorded)
 }

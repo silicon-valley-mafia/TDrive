@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -67,6 +69,68 @@ func TestImportResultJSONRedactsLink(t *testing.T) {
 	}
 	if strings.Contains(string(payload), "secret") || strings.Contains(string(payload), "pw@") {
 		t.Fatalf("import JSON leaked the link: %s", payload)
+	}
+}
+
+func TestWriteImportJSONFailsWhenAnyLinkFailed(t *testing.T) {
+	var out bytes.Buffer
+	if err := writeImportJSON(&out, importJSONResult{Results: []importResult{{URL: "https://a.example/x", OK: true}}, Imported: 1}); err != nil {
+		t.Fatalf("all links imported: %v", err)
+	}
+	var success machineEnvelope
+	if err := json.Unmarshal(out.Bytes(), &success); err != nil || !success.OK {
+		t.Fatalf("full success envelope = %s (%v)", out.Bytes(), err)
+	}
+
+	out.Reset()
+	partial := importJSONResult{
+		Results:  []importResult{{URL: "https://a.example/x", OK: true}, {URL: "https://b.example/y", Error: "not found"}},
+		Imported: 1,
+		Failed:   1,
+	}
+	err := writeImportJSON(&out, partial)
+	var cliErr *CLIError
+	if !errors.As(err, &cliErr) || cliErr.Code != "import_failed" {
+		t.Fatalf("partial failure error = %v, want import_failed", err)
+	}
+	var failure struct {
+		OK    bool             `json:"ok"`
+		Data  importJSONResult `json:"data"`
+		Error commandError     `json:"error"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &failure); err != nil {
+		t.Fatal(err)
+	}
+	if failure.OK || failure.Data.Failed != 1 || len(failure.Data.Results) != 2 || failure.Error.Code != "import_failed" {
+		t.Fatalf("partial failure envelope = %s", out.Bytes())
+	}
+}
+
+func TestImportDestination(t *testing.T) {
+	for _, tc := range []struct {
+		raw      string
+		explicit bool
+		want     string
+	}{
+		{"", false, ""},
+		{"Inbox", false, "Inbox/"},
+		{"/Inbox", false, "/Inbox/"},
+		{"", true, "/"},
+		{"/", true, "/"},
+		{"/Inbox", true, "/Inbox/"},
+		{" /Inbox/ ", true, "/Inbox/"},
+	} {
+		got, err := importDestination(tc.raw, tc.explicit)
+		if err != nil || got != tc.want {
+			t.Errorf("importDestination(%q, %v) = %q, %v; want %q", tc.raw, tc.explicit, got, err, tc.want)
+		}
+	}
+	for _, bad := range []string{"Inbox", "Inbox/Sub", "/a/../b"} {
+		_, err := importDestination(bad, true)
+		var cliErr *CLIError
+		if !errors.As(err, &cliErr) || cliErr.Code != "invalid_argument" {
+			t.Errorf("importDestination(%q) with a drive ID = %v, want invalid_argument", bad, err)
+		}
 	}
 }
 

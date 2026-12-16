@@ -783,6 +783,8 @@ interface BrowserImportItem {
     prefetch?: (driveId: number, batchID: string) => Promise<void>;
     /** Called when the item is cancelled before its upload ever starts. */
     discard?: () => void;
+    /** Called when a retry queues the item again after an earlier attempt. */
+    requeue?: () => void;
 }
 
 // Activity labels for backend URL acquisition stages. "uploading" is reported
@@ -847,7 +849,11 @@ function browserReviewItemToUpload(item: URLImportReviewItem): BrowserImportItem
         const mediaExtras = Boolean(item.mediaID) && getImportMediaExtras();
         const extract = getUnpackImportedArchives();
         // Kept until this item finishes, so a restart can offer it again.
-        const pendingID = isDataURI ? null : trackPendingImport(item.url);
+        let pendingID = isDataURI ? null : trackPendingImport(item.url);
+        const finishPending = () => {
+            finishPendingImport(pendingID);
+            pendingID = null;
+        };
         const send = (parent: string, encrypt: boolean, driveId: number, batchID: string): ReturnType<typeof importURLToDriveFs> => {
             if (renamed || mediaExtras || extract) {
                 return importURLWithOptions({ url: item.url, mediaID: item.mediaID, variantID, name: renamed, parentID: parent, encrypt, expectedChannelID: driveId, batchID, extract, mediaExtras });
@@ -874,10 +880,14 @@ function browserReviewItemToUpload(item: URLImportReviewItem): BrowserImportItem
                     }
                     return result;
                 } finally {
-                    finishPendingImport(pendingID);
+                    finishPending();
                 }
             },
-            discard: () => finishPendingImport(pendingID),
+            discard: finishPending,
+            // A retried link is unfinished again until its retry ends.
+            requeue: () => {
+                if (!isDataURI && pendingID === null) pendingID = trackPendingImport(item.url);
+            },
             ...(isDataURI ? {} : {
                 prefetch: (driveId: number, batchID: string) => prefetchURLImport({
                     url: item.url, mediaID: item.mediaID, variantID, parentID: '', encrypt: false, expectedChannelID: driveId, batchID, mediaExtras,
@@ -1434,9 +1444,14 @@ export function retryFailedImports(activityId: string): boolean {
     if (!isCurrentDestination(retry.target)) return false;
     importRetries.delete(activityId);
     publishImportRetries();
+    for (const item of retry.items) item.requeue?.();
     // The offer comes back if the retry never runs: the queue was full, the
-    // vault stayed locked, or the queued retry was removed.
-    const restore = () => { if (!importRetries.has(activityId)) rememberImportRetry(activityId, retry); };
+    // vault stayed locked, or the queued retry was removed. Its links are
+    // then no longer queued, so a restart does not offer them.
+    const restore = () => {
+        for (const item of retry.items) item.discard?.();
+        if (!importRetries.has(activityId)) rememberImportRetry(activityId, retry);
+    };
     enqueueBrowserImportItems(retry.items, retry.parentID, retry.target, retry.folders, retry.encrypt, restore);
     return true;
 }

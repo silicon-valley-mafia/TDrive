@@ -95,8 +95,12 @@ func TestFolderCopyFailedFolderCreateIsRetryable(t *testing.T) {
 func TestFolderCopyCancelDuringFolderCreationStopsFiles(t *testing.T) {
 	svc, telegram, deps := newFolderCopyFixture(t)
 	operationID := projection.NewUploadUUID()
-	svc.CreateFolder = telegramFolderCreator(telegram, func(name string) error {
-		if name == "Trips" {
+	creates := 0
+	// The cancel arrives while the last folder is created, after its cancel
+	// check, so it reaches the files when they are recorded.
+	svc.CreateFolder = telegramFolderCreator(telegram, func(string) error {
+		creates++
+		if creates == 3 {
 			if _, err := svc.CancelCopyOperation(context.Background(), 7, operationID); err != nil {
 				t.Errorf("cancel = %v", err)
 			}

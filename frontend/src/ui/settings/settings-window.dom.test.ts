@@ -746,6 +746,33 @@ describe('SettingsWindow', () => {
         await vi.waitFor(() => expect(host?.querySelector('#settings-cache-health')?.textContent).toContain('Write 410 MB/s'));
     });
 
+    it('shows the saved cache settings again when saving fails', async () => {
+        cacheLocationApi.getCacheLocation.mockResolvedValue({ directory: '/home/test/.cache/TDrive', base: '' });
+        cacheLocationApi.getCacheLocationStartupIssue.mockResolvedValue('');
+        maintenanceApi.setCacheMaintenance.mockRejectedValueOnce(new Error('cache settings are read-only'));
+        maintenanceApi.setCacheMaintenance.mockRejectedValueOnce(new Error('cache settings are read-only'));
+        setup();
+        openSettings('storage');
+        await settle();
+
+        await vi.waitFor(() => expect(host?.querySelector('#settings-thumbnail-limit')).not.toBeNull());
+        const limit = host?.querySelector<HTMLSelectElement>('#settings-thumbnail-limit');
+        if (!limit) throw new Error('thumbnail limit missing');
+        limit.value = String(512 * 1024 * 1024);
+        limit.dispatchEvent(new Event('change', { bubbles: true }));
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-storage-error')?.textContent).toContain('read-only'));
+        expect(limit.value).toBe('0');
+
+        const clearOnLogout = host?.querySelector<HTMLInputElement>('#settings-cache-clear-on-logout');
+        if (!clearOnLogout) throw new Error('clear on logout switch missing');
+        await vi.waitFor(() => expect(clearOnLogout.disabled).toBe(false));
+        clearOnLogout.checked = true;
+        clearOnLogout.dispatchEvent(new Event('change', { bubbles: true }));
+        await vi.waitFor(() => expect(maintenanceApi.setCacheMaintenance).toHaveBeenCalledWith(expect.objectContaining({ clear_on_logout: true })));
+        await vi.waitFor(() => expect(clearOnLogout.checked).toBe(false));
+        expect(host?.querySelector('#settings-cache-storage-status')).toBeNull();
+    });
+
     it('chooses a temporary files folder and offers a restart', async () => {
         cacheLocationApi.getCacheLocation.mockResolvedValue({ directory: '/home/test/.cache/TDrive', base: '' });
         cacheLocationApi.getCacheLocationStartupIssue.mockResolvedValue('');

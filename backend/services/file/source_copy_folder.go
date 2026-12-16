@@ -134,9 +134,13 @@ func (s *Service) StartFolderCopy(ctx context.Context, channelID, accountID int6
 	if len(folders) == 0 || folders[0].Depth != 0 || folders[0].SourceDriveID != folder.DriveID || folders[0].SourceFolderID != folder.FolderID {
 		return nil, errors.New("This copy batch belongs to another folder")
 	}
-	dest, err := worker.publishCopyFolders(ctx, channelID, parent, operationID, manifest, folders)
+	dest, canceled, err := worker.publishCopyFolders(ctx, channelID, parent, operationID, manifest, folders)
 	if err != nil {
 		return nil, err
+	}
+	if canceled {
+		// The remaining folders and the files stay unrecorded until a retry.
+		return s.listSourceCopyBatch(ctx, channelID, accountID, operationID)
 	}
 	jobs, err := s.folderCopyJobs(ctx, channelID, accountID, operationID, folder.DriveID, encryption, manifest, dest)
 	if err != nil {
@@ -270,8 +274,10 @@ func (s *Service) persistCopyFolder(ctx context.Context, operationID string, f c
 }
 
 // publishCopyFolders creates every unsaved destination folder, parents before
-// children, and maps each source folder ID to its destination folder ID.
-func (w sourceCopyWorker) publishCopyFolders(ctx context.Context, channelID int64, parent, operationID string, manifest projection.FolderDownloadManifest, folders []copyFolder) (map[string]string, error) {
+// children, and maps each source folder ID to its destination folder ID. A
+// cancel request recorded for the operation stops it before the next folder;
+// canceled then reports that the files must not be recorded.
+func (w sourceCopyWorker) publishCopyFolders(ctx context.Context, channelID int64, parent, operationID string, manifest projection.FolderDownloadManifest, folders []copyFolder) (map[string]string, bool, error) {
 	sourceParents := make(map[string]string, len(manifest.Folders))
 	for _, folder := range manifest.Folders {
 		sourceParents[folder.ID] = folder.ParentID
@@ -279,27 +285,36 @@ func (w sourceCopyWorker) publishCopyFolders(ctx context.Context, channelID int6
 	dest := make(map[string]string, len(folders))
 	for _, f := range folders {
 		if f.Status != sourceCopySaved {
+			if w.copyOperationCancelRequested(ctx, operationID) {
+				// The candidate stays, so a retry adopts a folder an earlier
+				// create made.
+				f.Status, f.Message = sourceCopyCanceled, "Copy canceled"
+				if err := w.persistCopyFolder(ctx, operationID, f); err != nil {
+					return nil, false, err
+				}
+				return nil, true, nil
+			}
 			destParent := parent
 			if f.Depth > 0 {
 				sourceParent, known := sourceParents[f.SourceFolderID]
 				if !known {
-					return nil, errCopyFolderChanged
+					return nil, false, errCopyFolderChanged
 				}
 				var created bool
 				destParent, created = dest[sourceParent]
 				if !created {
-					return nil, errCopyFolderChanged
+					return nil, false, errCopyFolderChanged
 				}
 			}
 			var err error
 			f, err = w.publishCopyFolder(ctx, channelID, operationID, f, destParent)
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 		}
 		dest[f.SourceFolderID] = f.DestFolderID
 	}
-	return dest, nil
+	return dest, false, nil
 }
 
 // publishCopyFolder creates one destination folder through the file service's
@@ -408,6 +423,11 @@ func (s *Service) folderCopyJobs(ctx context.Context, channelID, accountID int64
 		_ = tx.Rollback()
 		return s.pendingCopyBatchJobs(ctx, channelID, accountID, operationID)
 	}
+	// A resumed operation whose source folder could no longer be read has no
+	// manifest; recording no files would finish it as copied.
+	if len(manifest.Folders) == 0 {
+		return nil, errCopyFolderChanged
+	}
 	jobs := make([]sourceCopyJob, 0, len(manifest.Files))
 	for _, file := range manifest.Files {
 		parent, ok := dest[file.ParentID]
@@ -434,6 +454,13 @@ func (s *Service) folderCopyJobs(ctx context.Context, channelID, accountID int64
 			return nil, err
 		}
 		jobs = append(jobs, job)
+	}
+	// A resumed operation reads its files from a newer manifest than the one
+	// it was recorded with, so the totals follow the files actually recorded.
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE copy_operations SET files_total=?, bytes_total=? WHERE id=? AND account_id=?
+	`, len(manifest.Files), manifest.TotalStoredBytes, operationID, accountID); err != nil {
+		return nil, fmt.Errorf("record copied files: %w", err)
 	}
 	// A cancel requested while the folders were created has no job rows to
 	// mark yet; carry it onto the new jobs so they stop before any send.
