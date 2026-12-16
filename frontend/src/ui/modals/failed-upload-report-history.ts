@@ -51,45 +51,71 @@ export function setSavedFailedUploadReportsAccount(accountId: number): void {
 export function saveFailedUploadReport(payload: FailedUploadsPayload, now = Date.now()): void {
     if (!activeAccountId || !payload.activityId || payload.android) return;
     const report = compactReport(payload, now);
-    if (!report) return;
+    // One report too large to keep would otherwise push out every other one.
+    if (!report || snapshot([report], activeAccountId).length > MAX_SNAPSHOT_LENGTH) return;
     write([report, ...current.filter((entry) => entry.activityId !== report.activityId)], now);
 }
 
 /**
- * Change the failures of one saved report whose source path is in `paths`.
+ * Change the failures of one saved report whose file key (see savedFailedUploadFileKey) is in `paths`.
  * Returning null drops that file; a report with no files left is removed.
  */
 export function updateSavedFailedUploadReport(activityId: string, paths: ReadonlySet<string>,
-    change: (failure: UploadFailure, path: string) => UploadFailure | null): void {
-    const target = current.find((entry) => entry.activityId === activityId);
-    if (!activeAccountId || !target) return;
+    change: (failure: UploadFailure, path: string, key: string) => UploadFailure | null, accountId = activeAccountId): void {
+    if (!accountId) return;
+    const reports = reportsOf(accountId);
+    const target = reports.find((entry) => entry.activityId === activityId);
+    if (!target) return;
     const kept: Array<{ path: string; failure: UploadFailure; importFile?: ImportRetryFile }> = [];
     target.failures.forEach((failure, index) => {
         const path = target.paths[index];
-        const next = paths.has(path) ? change(failure, path) : failure;
-        if (next) kept.push({ path, failure: next, importFile: target.importFiles?.[index] });
+        const importFile = target.importFiles?.[index];
+        const key = fileKey(path, importFile);
+        const next = paths.has(key) ? change(failure, path, key) : failure;
+        if (next) kept.push({ path, failure: next, importFile });
     });
-    const others = current.filter((entry) => entry !== target);
-    if (!kept.length) { write(others); return; }
+    const others = reports.filter((entry) => entry !== target);
+    if (!kept.length) { write(others, Date.now(), accountId); return; }
     const updated: SavedFailedUploadReport = {
         ...target,
         paths: kept.map((entry) => entry.path),
         failures: kept.map((entry, index) => ({ ...entry.failure, index })),
         ...(target.importFiles ? { importFiles: kept.map((entry) => entry.importFile as ImportRetryFile) } : {}),
     };
-    write(current.map((entry) => entry === target ? updated : entry));
+    write(reports.map((entry) => entry === target ? updated : entry), Date.now(), accountId);
 }
 
-export function forgetSavedFailedUploadReport(activityId: string | undefined): void {
-    if (!activeAccountId || !activityId || !current.some((entry) => entry.activityId === activityId)) return;
-    write(current.filter((entry) => entry.activityId !== activityId));
+export function forgetSavedFailedUploadReport(activityId: string | undefined, accountId = activeAccountId): void {
+    if (!accountId || !activityId) return;
+    const reports = reportsOf(accountId);
+    if (!reports.some((entry) => entry.activityId === activityId)) return;
+    write(reports.filter((entry) => entry.activityId !== activityId), Date.now(), accountId);
+}
+
+/** The account whose reports are loaded now, to pass back to later updates. */
+export function savedFailedUploadReportsAccount(): number {
+    return activeAccountId;
+}
+
+/** A retry settles files by source path, and for imports by entry too. */
+export function savedFailedUploadFileKey(path: string, importFile?: ImportRetryFile): string {
+    return fileKey(path, importFile);
+}
+
+function fileKey(path: string, importFile?: ImportRetryFile): string {
+    return importFile ? `${path}\0${importFile.relativePath}` : path;
+}
+
+function reportsOf(accountId: number): SavedFailedUploadReport[] {
+    return accountId === activeAccountId ? current : readReports(accountId);
 }
 
 /** Clearing Activity history drops the saved reports with it. */
 export function clearSavedFailedUploadReports(): void {
     if (!activeAccountId) return;
     try {
-        localStorage.removeItem(storageKey(activeAccountId));
+        const key = storageKey(activeAccountId);
+        if (localStorage.getItem(key) !== null) localStorage.removeItem(key);
     } catch {
         // The in-memory list still clears.
     }
@@ -112,26 +138,29 @@ export function clearAllSavedFailedUploadReports(): void {
     saved.set({ accountId: 0, reports: current });
 }
 
-function write(reports: SavedFailedUploadReport[], now = Date.now()): void {
+function write(reports: SavedFailedUploadReport[], now = Date.now(), accountId = activeAccountId): void {
+    if (!accountId) return;
     const next = reports.filter((entry) => fresh(entry.createdAt, now)).slice(0, MAX_SAVED_FAILED_UPLOAD_REPORTS);
     try {
-        let value = snapshot(next);
+        let value = snapshot(next, accountId);
         // Oldest reports give way when the record would grow too large.
         while (next.length && value.length > MAX_SNAPSHOT_LENGTH) {
             next.pop();
-            value = snapshot(next);
+            value = snapshot(next, accountId);
         }
-        if (next.length) localStorage.setItem(storageKey(activeAccountId), value);
-        else localStorage.removeItem(storageKey(activeAccountId));
+        if (next.length) localStorage.setItem(storageKey(accountId), value);
+        else localStorage.removeItem(storageKey(accountId));
     } catch {
         // A full or unavailable store keeps the reports for this session only.
     }
+    // Reports of an account that is not signed in now are only rewritten on disk.
+    if (accountId !== activeAccountId) return;
     current = next;
     saved.set({ accountId: activeAccountId, reports: current });
 }
 
-function snapshot(reports: SavedFailedUploadReport[]): string {
-    return JSON.stringify({ version: SNAPSHOT_VERSION, accountId: activeAccountId, reports });
+function snapshot(reports: SavedFailedUploadReport[], accountId: number): string {
+    return JSON.stringify({ version: SNAPSHOT_VERSION, accountId, reports });
 }
 
 function storageKey(accountId: number): string {
@@ -176,10 +205,12 @@ function compactReport(payload: FailedUploadsPayload, now: number): SavedFailedU
         const path = sourcePath(payload.paths[failure.index]);
         const original = payload.importFiles?.[failure.index];
         const importFile = original ? savedImportFile(original, path) : null;
-        if (!path || seen.has(path) || (payload.importFiles && !importFile)) continue;
+        if (!path || (payload.importFiles && !importFile)) continue;
+        const key = fileKey(path, importFile ?? undefined);
+        if (seen.has(key)) continue;
         const entry = savedFailure(failure, paths.length);
         if (!entry) continue;
-        seen.add(path);
+        seen.add(key);
         paths.push(path);
         failures.push(entry);
         if (importFile) importFiles.push(importFile);

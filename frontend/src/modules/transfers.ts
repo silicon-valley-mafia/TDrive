@@ -17,7 +17,7 @@ import { rememberDownloadSharePath } from '../ui/mobile/mobile-shell-store';
 import { get } from 'svelte/store';
 import { urlImportModal } from '../ui/modals/url-import-modal-store';
 import { failedUploadsModal, failedUploadReports, rememberFailedUploadReport, setFailedUploadReportRetried, isUnconfirmedUploadFailure, MAX_FAILED_UPLOAD_REPORTS, type FailedUploadsPayload } from '../ui/modals/failed-uploads-store';
-import { forgetSavedFailedUploadReport, saveFailedUploadReport, savedFailedUploadReports, updateSavedFailedUploadReport, type SavedFailedUploadReport, type SavedFailedUploadReports } from '../ui/modals/failed-upload-report-history';
+import { forgetSavedFailedUploadReport, saveFailedUploadReport, savedFailedUploadFileKey, savedFailedUploadReports, savedFailedUploadReportsAccount, updateSavedFailedUploadReport, type SavedFailedUploadReport, type SavedFailedUploadReports } from '../ui/modals/failed-upload-report-history';
 import type { ImportFileConflict, ImportPlan, ImportRetryFile, OperationError, UploadFailure } from '../types';
 import type { TransferEvent } from '../ui/notifications/notif-store';
 import { dismissNotification, notify, type NotifyOptions } from './notifications';
@@ -2896,14 +2896,16 @@ export async function retryFailedUploads(options: { includeUnconfirmed?: boolean
             return;
         }
         // The saved copy of this report follows the retry: unknown while it may
-        // be sending, gone once it settles, unchanged if it never ran.
+        // be sending, gone once it settles, unchanged if it never ran. It stays
+        // with the account that queued the retry.
         const savedId = payload.activityId;
-        const retriedPaths = new Set(paths);
-        const originalFailures = new Map(indexes.map((index) => [payload.paths[index], payload.failures.find((failure) => failure.index === index)]));
+        const savedAccount = savedFailedUploadReportsAccount();
+        const keyOf = (index: number) => savedFailedUploadFileKey(payload.paths[index], payload.importFiles?.[index]);
+        const retriedKeys = new Set(indexes.map(keyOf));
+        const originalFailures = new Map(indexes.map((index) => [keyOf(index), payload.failures.find((failure) => failure.index === index)]));
         const restoreSaved = () => {
-            if (savedId) updateSavedFailedUploadReport(savedId, retriedPaths, (failure, path) => originalFailures.get(path) ?? failure);
+            if (savedId) updateSavedFailedUploadReport(savedId, retriedKeys, (failure, _path, key) => originalFailures.get(key) ?? failure, savedAccount);
         };
-        if (savedId) updateSavedFailedUploadReport(savedId, retriedPaths, (failure) => ({ ...failure, code: 'outcome_unknown', retryable: false }));
         let started = false;
         try {
             const files: UploadActivityFile[] | undefined = importFiles?.map((file, index) => ({
@@ -2913,9 +2915,13 @@ export async function retryFailedUploads(options: { includeUnconfirmed?: boolean
                 async () => {
                     started = true;
                     const generation = transferSurfaceGeneration;
+                    const retryActivityId = activeUploadActivityId;
+                    if (savedId) updateSavedFailedUploadReport(savedId, retriedKeys, (failure) => ({ ...failure, code: 'outcome_unknown', retryable: false }), savedAccount);
                     await uploadPathsBatch(paths, payload.parentId, payload.encrypt, destination, importFiles);
-                    // Files that failed again are in the retry's own report now.
-                    if (savedId && generation === transferSurfaceGeneration) updateSavedFailedUploadReport(savedId, retriedPaths, () => null);
+                    // Files that failed again are in the retry's own report now. A
+                    // canceled retry makes no report, so its files stay saved as unknown.
+                    const canceled = get(uploadActivities).find((entry) => entry.id === retryActivityId)?.status === 'canceled';
+                    if (savedId && generation === transferSurfaceGeneration && !canceled) updateSavedFailedUploadReport(savedId, retriedKeys, () => null, savedAccount);
                 },
                 (reason) => {
                     if (reason === 'removed') onRemoved();
@@ -2975,8 +2981,15 @@ function restoredFailedUploadReport(saved: SavedFailedUploadReport): FailedUploa
 }
 
 function restoreFailedUploadReports(saved: SavedFailedUploadReports): void {
-    // Later saves in the same account change storage only; the listed objects stay.
-    if (saved.accountId === restoredReportsAccount) return;
+    // Later saves in the same account change storage only; the listed objects
+    // stay, except restored ones no longer saved (cleared history, settled retry).
+    if (saved.accountId === restoredReportsAccount) {
+        const ids = new Set(saved.reports.map((report) => report.activityId));
+        const listed = get(failedUploadReports);
+        const kept = listed.filter((report) => !restoredFailedUploadReports.has(report) || ids.has(report.activityId ?? ''));
+        if (kept.length !== listed.length) failedUploadReports.set(kept);
+        return;
+    }
     restoredReportsAccount = saved.accountId;
     const session = get(failedUploadReports).filter((report) => !restoredFailedUploadReports.has(report));
     const known = new Set(session.map((report) => report.activityId));
