@@ -13,6 +13,7 @@ This folder lists everything on `silicon-valley-mafia/TDrive` branch `integratio
 | [FIXES.md](FIXES.md) | Every bug fix, grouped by area, including the three review rounds |
 | [FILES.md](FILES.md) | Every changed file (A = added, M = modified), grouped by area |
 | [BUILD-AND-CI.md](BUILD-AND-CI.md) | Toolchain, dependency, CI, packaging and documentation changes |
+| [FEATURE-REQUESTS.md](FEATURE-REQUESTS.md) | Features requested for this branch that are not built yet |
 
 ## Per-file details
 
