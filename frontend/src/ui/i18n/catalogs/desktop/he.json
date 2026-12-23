@@ -597,7 +597,7 @@
   "Start": "התחלה",
   "Started": "התחיל",
   "Starting copy…": "מתחיל להעתיק…",
-  "Starts after the current upload. Keep TDrive open; it pauses while another drive is open.": "מתחיל לאחר ההעלאה הנוכחית. שמור על TDrive פתוח; הוא מושהה בזמן שכונן אחר פתוח.",
+  "Starts after the current upload. Keep TDrive open.": "מתחיל לאחר ההעלאה הנוכחית. השאר את TDrive פתוח.",
   "Still waiting for approval": "עדיין מחכה לאישור",
   "Stop copying": "תפסיק להעתיק",
   "Stop saving": "תפסיק לשמור",

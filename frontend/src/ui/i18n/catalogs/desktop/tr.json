@@ -597,7 +597,7 @@
   "Start": "Başlat",
   "Started": "başlamış",
   "Starting copy…": "Kopyalama başlatılıyor…",
-  "Starts after the current upload. Keep TDrive open; it pauses while another drive is open.": "Geçerli yüklemeden sonra başlar. TDrive'ı açık tutun; Başka bir sürücü açıkken duraklar.",
+  "Starts after the current upload. Keep TDrive open.": "Geçerli yüklemeden sonra başlar. TDrive'ı açık tutun.",
   "Still waiting for approval": "Hala onay bekliyorum",
   "Stop copying": "Kopyalamayı Durdur",
   "Stop saving": "Kaydetmeyi durdur",

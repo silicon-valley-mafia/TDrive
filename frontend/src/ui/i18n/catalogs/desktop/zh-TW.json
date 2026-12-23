@@ -597,7 +597,7 @@
   "Start": "開始",
   "Started": "開始",
   "Starting copy…": "正在開始複製…",
-  "Starts after the current upload. Keep TDrive open; it pauses while another drive is open.": "在目前上傳後開始。 保持 TDrive 開啟； 當另一個驅動器打開時，它會暫停。",
+  "Starts after the current upload. Keep TDrive open.": "目前上傳完成後開始。請保持 TDrive 開啟。",
   "Still waiting for approval": "仍在等待批准",
   "Stop copying": "停止複製",
   "Stop saving": "停止儲存",

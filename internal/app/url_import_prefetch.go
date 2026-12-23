@@ -280,8 +280,8 @@ func archiveAcquirer(identifier, entryPath string, expectedSize int64, expectedM
 }
 
 func (a *App) startURLPrefetch(batchID string, expectedChannelID int64, key string, acquire urlImportAcquirer) error {
-	if expectedChannelID == 0 || a.ActiveChannelID() != expectedChannelID {
-		return errors.New("upload destination changed")
+	if err := requireUploadDestination(expectedChannelID); err != nil {
+		return err
 	}
 	batchCtx, err := a.urlImportBatchBudget.contextFor(batchID)
 	if err != nil {

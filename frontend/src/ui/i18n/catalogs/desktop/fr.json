@@ -597,7 +597,7 @@
   "Start": "Démarrer",
   "Started": "Commencé",
   "Starting copy…": "Démarrage de la copie…",
-  "Starts after the current upload. Keep TDrive open; it pauses while another drive is open.": "Démarre après le téléchargement actuel. Gardez TDrive ouvert ; Il s'arrête pendant qu'un autre lecteur est ouvert.",
+  "Starts after the current upload. Keep TDrive open.": "Démarre après le téléversement en cours. Gardez TDrive ouvert.",
   "Still waiting for approval": "toujours en attente d'approbation",
   "Stop copying": "arrêter de copier",
   "Stop saving": "Arrêter l’enregistrement",

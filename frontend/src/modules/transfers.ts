@@ -133,6 +133,15 @@ function invalidateTransferCaches(): void {
         state.telegramRootCacheDriveKey = null;
     }
 }
+
+/**
+ * Reloads the file list only while it shows the drive the transfer wrote to.
+ * An upload queued for another drive is recorded for that drive and appears
+ * when the user opens it.
+ */
+function refreshFilesForTransferDrive(): void {
+    if (activeTransferDriveId === null || state.activeChannel?.id === activeTransferDriveId) appActions().refreshFiles();
+}
 type FolderDownloadProgressPayload = {
     request_id?: unknown;
     folder_id?: unknown;
@@ -591,8 +600,21 @@ function captureUploadDestination(parentID: string): UploadDestination | null {
 function isCurrentDestination(destination: UploadDestination): boolean {
     return destination.generation === transferSurfaceGeneration;
 }
+/** A failed-file retry goes back to its own drive and folder, whichever drive is open. */
+function retryDestination(driveId: number, driveTitle: string, parentID: string, label: string | undefined): UploadDestination {
+    const open = state.activeChannel?.id === driveId ? captureUploadDestination(parentID) : null;
+    const known = state.channels.find((channel) => channel.id === driveId);
+    return {
+        ...(open ?? { personal: known?.kind === 'personal', generation: transferSurfaceGeneration }),
+        driveId,
+        driveTitle,
+        destination: label || `${driveTitle} / Original folder`,
+    };
+}
 function createSessionUploadQueue() {
-    return createUploadQueue({ canRun: (activity) => !flowBusy && (!selectionBusy || reviewWindowOpen) && !activeURLImportRun && state.activeChannel?.id === activity.driveId });
+    // Every batch carries its own drive and the backend writes there whichever
+    // drive is open, so batches run in order without waiting for a drive.
+    return createUploadQueue({ canRun: () => !flowBusy && (!selectionBusy || reviewWindowOpen) && !activeURLImportRun });
 }
 let sessionUploadQueue = createSessionUploadQueue();
 function selectionIsQueued(): boolean { return flowBusy || sessionUploadQueue.pending; }
@@ -641,8 +663,7 @@ export async function withTransferFlow(run: () => Promise<void>): Promise<void> 
 }
 /** Recovery never replaces an active upload or a pending user selection. */
 export async function tryWithTransferFlow(run: () => Promise<void>): Promise<boolean> {
-    const waitingForThisDrive = sessionUploadQueue.waitingFor(state.activeChannel?.id);
-    if (flowBusy || selectionBusy || activeURLImportRun || waitingForThisDrive) return false;
+    if (flowBusy || selectionBusy || activeURLImportRun || sessionUploadQueue.hasWaiting) return false;
     const generation = transferSurfaceGeneration;
     flowBusy = true;
     try { await run(); return true; }
@@ -975,6 +996,10 @@ function queueBrowserImportReview(items: URLImportReviewItem[], parentID: string
                 // The picker may open another drive; the session follows it
                 // so later drops and the final queue use the new drive.
                 const stopSwitching = setURLImportDriveSwitcher((driveId) => switchReviewDrive(session, driveId));
+                // Waiting uploads run behind the review, each in its own drive.
+                const queue = sessionUploadQueue;
+                reviewWindowOpen = true;
+                void queue.wake();
                 let result: Awaited<ReturnType<typeof openURLImportReview>>;
                 try {
                     result = await openURLImportReview({
@@ -982,6 +1007,7 @@ function queueBrowserImportReview(items: URLImportReviewItem[], parentID: string
                         destinationChoice: initialImportDestination(destination.driveTitle, parentID, state.folderPath, remembered),
                     }, reviewItems.length ? reviewItems : undefined);
                 } finally {
+                    reviewWindowOpen = false;
                     stopSwitching();
                 }
                 selected = result?.items ?? null;
@@ -993,9 +1019,7 @@ function queueBrowserImportReview(items: URLImportReviewItem[], parentID: string
                     if (selected?.length) rememberImportDestination(target.driveId, { parentID: choice.parentID, path: choice.path });
                 }
             } else {
-                // This review cannot switch drives, so a queued upload can run
-                // behind it. The destination picker variant can, and keeps the
-                // queue waiting.
+                // Waiting uploads run behind the review, each in its own drive.
                 const queue = sessionUploadQueue;
                 reviewWindowOpen = true;
                 void queue.wake();
@@ -1038,14 +1062,11 @@ function queueBrowserImportReview(items: URLImportReviewItem[], parentID: string
 }
 
 /**
- * Opens another drive for the review the picker is showing. Refused while an
- * upload is running, because that upload must stay on its own drive.
+ * Opens another drive for the review the picker is showing. A running upload
+ * keeps writing to its own drive, so switching does not wait for it.
  */
 async function switchReviewDrive(session: BrowserImportReviewSession, driveId: number): Promise<URLImportDriveTarget> {
     if (activeBrowserImportReviewSession !== session) throw new Error(desktopText('This import is no longer open.'));
-    if (flowBusy || activeURLImportRun) {
-        throw new Error(desktopText('Wait for the running upload to finish before switching drives.'));
-    }
     if (state.activeChannel?.id !== driveId) {
         const { switchActiveChannel } = await import('./channels');
         await switchActiveChannel(driveId);
@@ -1979,7 +2000,7 @@ function finalizeUploadBatch(uploadThrew: boolean, failures?: UploadFailure[]): 
         direction: 'up',
         status: canceled ? 'canceled' : (uploadThrew || batch.failures > 0 || (problems?.length ?? 0) > 0) ? 'failed' : 'done',
     });
-    appActions().refreshFiles();
+    refreshFilesForTransferDrive();
 
     if (batchReasons && !failures?.length) {
         notify({
@@ -2112,7 +2133,7 @@ function activateUploadProgressEvents(): void {
 
         if (batchFinished) {
             invalidateTransferCaches();
-            appActions().refreshFiles();
+            refreshFilesForTransferDrive();
         }
     });
 
@@ -2202,7 +2223,7 @@ function activateUploadProgressEvents(): void {
 
         if (batchFinished) {
             invalidateTransferCaches();
-            appActions().refreshFiles();
+            refreshFilesForTransferDrive();
         }
     });
 
@@ -2296,7 +2317,7 @@ function activateUploadProgressEvents(): void {
         state.importBatch = null;
 
         invalidateTransferCaches();
-        appActions().refreshFiles();
+        refreshFilesForTransferDrive();
 
         if (!canceled && (status === 'failed' || oversize > 0 || empty > 0 || conflictsSkipped > 0 || errorCount > 0)) {
             const bits: Array<NoticeMessage | string> = [];
@@ -2481,7 +2502,7 @@ async function runAndroidImport(parentID: string, manifest: AndroidFolderManifes
         // Show the tree before the bytes arrive, so the user can navigate into
         // it while a long upload runs.
         invalidateTransferCaches();
-        appActions().refreshFiles();
+        refreshFilesForTransferDrive();
         updateTransferName({ id: IMPORT_TRANSFER_ID, direction: 'up', name: manifest.root || 'Folder' });
         report();
 
@@ -2489,7 +2510,6 @@ async function runAndroidImport(parentID: string, manifest: AndroidFolderManifes
         // bounding the loop by it would skip the files at the end.
         for (let start = 0; start < files.length && !state.cancelingUpload; start += ANDROID_UPLOAD_WINDOW) {
             if (!isCurrentDestination(destination)) return;
-            if (state.activeChannel?.id !== destination.driveId) throw new Error(`Open ${destination.driveTitle} before continuing this folder import.`);
             const slice = files.slice(start, start + ANDROID_UPLOAD_WINDOW);
             const activityId = activeUploadActivityId;
             // Rows the user cancelled while they waited never reach the bridge.
@@ -2570,7 +2590,6 @@ async function createAndroidFolderTree(parentID: string, folderPaths: string[], 
     const folderIds = new Map<string, string>([['', parentID]]);
     for (const path of folderPaths) {
         if (!isCurrentDestination(destination)) throw new Error('This upload session has ended.');
-        if (state.activeChannel?.id !== destination.driveId) throw new Error(`Open ${destination.driveTitle} before continuing this folder import.`);
         if (state.cancelingUpload) break;
         const cut = path.lastIndexOf('/');
         const parent = folderIds.get(cut < 0 ? '' : path.slice(0, cut)) ?? parentID;
@@ -2620,7 +2639,7 @@ async function uploadAndroidWindow(
         });
         if (!paths.length) return { done: 0, failed: unreadable, failures, kinds };
 
-        if (!isCurrentDestination(destination) || state.activeChannel?.id !== destination.driveId) throw new Error('The upload destination changed.');
+        if (!isCurrentDestination(destination)) return { done: 0, failed: 0, failures };
         const upload = await withEventsDelivered(retryUploadToDriveFs(paths, parentIDs, encrypt, destination.driveId));
         if (!isCurrentDestination(destination)) return { done: 0, failed: 0, failures };
         if (!upload.result.ok && upload.result.error.code === 'canceled') state.cancelingUpload = true;
@@ -2669,7 +2688,7 @@ function finishAndroidImport(done: number, failed: number, fatalError: string, e
     });
     state.importBatch = null;
     invalidateTransferCaches();
-    appActions().refreshFiles();
+    refreshFilesForTransferDrive();
 
     if (!canceled && (fatalError || failed > 0 || empty > 0)) {
         // The row carries only a status, so the reasons the backend gave for
@@ -2834,7 +2853,9 @@ export async function retryFailedUploads(options: { includeUnconfirmed?: boolean
             if (get(failedUploadsModal.state).open) failedUploadsModal.setError(message);
             else notify({ level: 'error', title: desktopText('Could not queue upload'), body: message, history: false });
         };
-        if (payload.driveId === null || state.activeChannel?.id !== payload.driveId) {
+        // The retry goes back to the report's own drive, whichever drive is open.
+        const driveId = payload.driveId;
+        if (driveId === null) {
             retryError(desktopText('Open {drive} before retrying these files.', { drive: payload.driveTitle }));
             return;
         }
@@ -2871,12 +2892,9 @@ export async function retryFailedUploads(options: { includeUnconfirmed?: boolean
             try { unlocked = await requireEncryptionPassword(); } catch (error) {
                 notify({ level: 'error', title: desktopText('Could not queue upload'), body: backendErrorNotice(error) });
             }
-            if (!unlocked || state.activeChannel?.id !== payload.driveId) return;
+            if (!unlocked) return;
         }
-        const captured = captureUploadDestination(payload.parentId);
-        if (!captured) return;
-        const destination = { ...captured, driveTitle: payload.driveTitle,
-            destination: payload.destination || `${payload.driveTitle} / Original folder` };
+        const destination = retryDestination(driveId, payload.driveTitle, payload.parentId, payload.destination);
         const syncRetried = () => setFailedUploadReportRetried(payload,
             consumedFailedUploadBatches.has(payload) || consumedUnconfirmedUploadBatches.has(payload));
         const onRemoved = () => {

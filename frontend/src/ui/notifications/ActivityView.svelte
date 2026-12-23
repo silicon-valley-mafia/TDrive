@@ -29,7 +29,7 @@
     import { uploadActivities, uploadsPaused, clearUploadActivityHistory } from './upload-activity-store';
     import { failedUploadHistory } from './failed-upload-history';
     import { activityView, closeActivity, type ActivityTab } from './activity-store';
-    import { ACTIVITY_FILTERS, activityEntries, activityTimestamp, isBatchPaused, matchesActivity, type ActivityEntry, type ActivityFilter } from './activity-model';
+    import { ACTIVITY_FILTERS, activityEntries, activityTimestamp, matchesActivity, type ActivityEntry, type ActivityFilter } from './activity-model';
     import { formatAge, transferPercent } from './transfer-view';
 
     // Desktop docks Activity beside the content as a panel you can work next
@@ -55,13 +55,12 @@
         const timer = setInterval(() => set(Date.now()), 30_000);
         return () => clearInterval(timer);
     });
-    const activeDriveId = $derived($sidebarState.activeChannelId);
     const batches = $derived.by(() => {
         const sessionIds = new Set($uploadActivities.map((batch) => batch.id));
         return [...$uploadActivities, ...$failedUploadHistory.filter((batch) => !sessionIds.has(batch.id))];
     });
     const entries = $derived(activityEntries(batches, $visibleHistory, $resumableUploads, $resumableDownloads,
-        { allEvents: $historyEvents, activeDriveId, now: $clock, uploadsPaused: $uploadsPaused, copies: $copyOperations, copyDriveTitle, desktopCopy: $desktopCopy }));
+        { allEvents: $historyEvents, now: $clock, uploadsPaused: $uploadsPaused, copies: $copyOperations, copyDriveTitle, desktopCopy: $desktopCopy }));
     const transfers = $derived(entries.filter((entry) => (
         filter === 'All' || entry.status === filter
     ) && matchesActivity(entry, query)));
@@ -95,7 +94,8 @@
     const queuedAhead = $derived.by(() => {
         if (selectedTransfer?.kind !== 'batch' || selectedTransfer.batch.status !== 'queued') return 0;
         const { batch } = selectedTransfer;
-        return $uploadActivities.filter((entry) => entry.status === 'queued' && entry.driveId === batch.driveId && entry.addedAt < batch.addedAt).length;
+        // One queue for every drive: each earlier batch runs first.
+        return $uploadActivities.filter((entry) => entry.status === 'queued' && entry.addedAt < batch.addedAt).length;
     });
     const uploadRunning = $derived($uploadActivities.some((entry) => entry.status === 'active'));
     // Reports from a batch still listed belong to its detail page, not a second card.
@@ -272,14 +272,13 @@
                         {#if tab === 'transfers'}
                             {#each transfers.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE) as entry (entry.id)}
                                 {@const percent = entryPercent(entry)}
-                                {@const paused = entry.kind === 'batch' && isBatchPaused(entry.batch, activeDriveId)}
                                 <li><button type="button" class="activity-item" class:selected={selectedTransfer?.id === entry.id} aria-label={$desktopCopy('View {name}', { name: entry.name })} aria-pressed={selectedTransfer?.id === entry.id} onclick={() => select(entry.id)}>
-                                    <span class="item-glyph" data-tone={entry.status === 'Needs attention' ? 'danger' : paused ? 'warning' : entry.status === 'Queued' ? 'muted' : 'accent'}>
+                                    <span class="item-glyph" data-tone={entry.status === 'Needs attention' ? 'danger' : entry.status === 'Queued' ? 'muted' : 'accent'}>
                                         {#if entry.status === 'Queued'}<ClockIcon size={16} aria-hidden="true" />{:else if entry.kind === 'download' || (entry.kind === 'transfer' && entry.transfer.direction === 'down')}<ArrowDownIcon size={16} aria-hidden="true" />{:else if entry.kind === 'copy'}<CopyIcon size={16} aria-hidden="true" />{:else}<ArrowUpIcon size={16} aria-hidden="true" />{/if}
                                     </span>
                                     <span class="item-copy">
                                         <span class="item-title">{entry.name}</span>
-                                        <span class="item-summary" data-tone={paused ? 'warning' : entry.status === 'Needs attention' ? 'danger' : undefined}>{entry.summary}</span>
+                                        <span class="item-summary" data-tone={entry.status === 'Needs attention' ? 'danger' : undefined}>{entry.summary}</span>
                                         {#if percent !== null}<span class="item-bar" aria-hidden="true"><span style={`width:${percent}%`}></span></span>{/if}
                                     </span>
                                 </button></li>
@@ -300,7 +299,7 @@
                 <div class="activity-detail-pane">
                     <button type="button" class="activity-back" onclick={backToList}><ArrowLeftIcon size={16} aria-hidden="true" /> {$desktopCopy('Activity')}</button>
                     {#if tab === 'transfers' && selectedTransfer}
-                        {#key selectedTransfer.id}<ActivityDetails entry={selectedTransfer} {activeDriveId} {queuedAhead} {uploadRunning} />{/key}
+                        {#key selectedTransfer.id}<ActivityDetails entry={selectedTransfer} {queuedAhead} {uploadRunning} />{/key}
                     {:else if tab === 'notifications' && selectedNotice}
                         {#key selectedNotice.id}
                             <section class="notice-details" aria-label={$desktopCopy('Details for {name}', { name: selectedNotice.title })}>

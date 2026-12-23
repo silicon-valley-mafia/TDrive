@@ -26,19 +26,13 @@ export function batchFailedFileCount(batch: UploadActivity): number {
     return batch.failedFileCount ?? batch.files.filter((file) => file.status === 'failed').length;
 }
 
-/** A queued batch only runs while its drive is open; the backend rejects any other. */
-export function isBatchPaused(batch: UploadActivity, activeDriveId: number | null | undefined): boolean {
-    return batch.status === 'queued' && typeof activeDriveId === 'number' && batch.driveId !== activeDriveId;
-}
-
-export function batchLabel(batch: UploadActivity, jobs: readonly ResumableUpload[] = [], activeDriveId?: number | null, paused = false, desktopCopy: DesktopTranslator = englishCopy): string {
+export function batchLabel(batch: UploadActivity, jobs: readonly ResumableUpload[] = [], paused = false, desktopCopy: DesktopTranslator = englishCopy): string {
     const linked = jobs.filter((job) => batch.resumableJobIds?.includes(job.jobId));
     if (batch.status !== 'active' && batch.status !== 'queued' && linked.length > 0) {
         if (linked.some((job) => job.status === 'uploading')) return desktopCopy('Resuming upload');
         if (linked.some((job) => job.status === 'canceling')) return desktopCopy('Discarding upload');
         return desktopCopy('Upload recovery needs attention');
     }
-    if (isBatchPaused(batch, activeDriveId)) return desktopCopy('Paused until {drive} is open', { drive: batch.driveTitle });
     return batch.status === 'queued' ? desktopCopy('Queued')
         : batch.status === 'active' ? (paused ? desktopCopy('Paused') : desktopCopy('Uploading'))
         : batch.status === 'done' ? desktopCopy('Completed')
@@ -46,8 +40,8 @@ export function batchLabel(batch: UploadActivity, jobs: readonly ResumableUpload
 }
 
 /** The list line: the state first, then the one figure worth reading beside it. */
-export function batchSummary(batch: UploadActivity, jobs: readonly ResumableUpload[] = [], activeDriveId?: number | null, transfer?: TransferEvent, now = Date.now(), paused = false, desktopCopy: DesktopTranslator = englishCopy): string {
-    const label = batchLabel(batch, jobs, activeDriveId, paused, desktopCopy);
+export function batchSummary(batch: UploadActivity, jobs: readonly ResumableUpload[] = [], transfer?: TransferEvent, now = Date.now(), paused = false, desktopCopy: DesktopTranslator = englishCopy): string {
+    const label = batchLabel(batch, jobs, paused, desktopCopy);
     const failed = batchFailedFileCount(batch);
     const percent = batch.status === 'active' && transfer ? transferPercent(transfer) : null;
     const files = fileCountLabel(batch.fileCount, desktopCopy);
@@ -121,20 +115,19 @@ function compareEntries(a: ActivityEntry, b: ActivityEntry): number {
 
 export function activityEntries(batches: readonly UploadActivity[], events: readonly HistoryEvent[], uploads: readonly ResumableUpload[], downloads: readonly ResumableDownload[], options: {
     allEvents?: readonly HistoryEvent[];
-    activeDriveId?: number | null;
     now?: number;
     uploadsPaused?: boolean;
     copies?: readonly CopyOperation[];
     copyDriveTitle?: (driveId: number) => string;
     desktopCopy?: DesktopTranslator;
 } = {}): ActivityEntry[] {
-    const { allEvents = events, activeDriveId, now = Date.now(), uploadsPaused = false, copies = [], copyDriveTitle, desktopCopy = englishCopy } = options;
+    const { allEvents = events, now = Date.now(), uploadsPaused = false, copies = [], copyDriveTitle, desktopCopy = englishCopy } = options;
     const entries: ActivityEntry[] = batches.map((batch) => {
         const transfer = allEvents.find((event): event is TransferEvent => event.kind === 'transfer' && event.id === batch.transferId);
         return {
             kind: 'batch', id: batch.id, name: batch.name,
             status: batchActivityFilter(batch, uploads),
-            summary: batchSummary(batch, uploads, activeDriveId, transfer, now, uploadsPaused, desktopCopy),
+            summary: batchSummary(batch, uploads, transfer, now, uploadsPaused, desktopCopy),
             at: batch.status === 'queued' ? batch.addedAt : batch.finishedAt || batch.startedAt || batch.addedAt,
             batch, transfer,
         };

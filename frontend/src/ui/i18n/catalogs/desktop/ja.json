@@ -597,7 +597,7 @@
   "Start": "開始",
   "Started": "始めました",
   "Starting copy…": "コピーを開始しています…",
-  "Starts after the current upload. Keep TDrive open; it pauses while another drive is open.": "現在のアップロード後に開始します。 TDrive を開いたままにします。 別のドライブが開いている間に一時停止します。",
+  "Starts after the current upload. Keep TDrive open.": "現在のアップロードの後に開始します。TDrive を開いたままにしてください。",
   "Still waiting for approval": "まだ承認待ちです",
   "Stop copying": "コピーを停止します",
   "Stop saving": "保存をやめてください",

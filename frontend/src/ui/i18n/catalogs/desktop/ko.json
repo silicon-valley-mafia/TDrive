@@ -597,7 +597,7 @@
   "Start": "시작",
   "Started": "시작",
   "Starting copy…": "복사를 시작하는 중…",
-  "Starts after the current upload. Keep TDrive open; it pauses while another drive is open.": "현재 업로드 후 시작됩니다. TDrive를 열어 두십시오. 다른 드라이브가 열려 있는 동안 일시 중지됩니다.",
+  "Starts after the current upload. Keep TDrive open.": "현재 업로드 후 시작됩니다. TDrive를 열어 두십시오.",
   "Still waiting for approval": "아직 승인을 기다리고 있습니다",
   "Stop copying": "복사를 중지합니다",
   "Stop saving": "저장을 중지합니다",

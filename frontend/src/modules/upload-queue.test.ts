@@ -26,21 +26,21 @@ describe('interactive upload queue', () => {
         queue.dispose();
     });
 
-    it('runs the open drive in order while another drive waits', async () => {
-        let driveId = 2;
+    it('lets an eligible batch pass one the caller holds back', async () => {
+        let released = false;
         const run = vi.fn(async (_id: string) => {});
-        const queue = createUploadQueue({ canRun: (entry) => entry.driveId === driveId });
+        const queue = createUploadQueue({ canRun: (entry) => released || entry.driveId === 2 });
         await queue.add({ activity: metadata('one', 1), run: () => run('one') });
         await queue.add({ activity: metadata('two', 2), run: () => run('two') });
         await queue.add({ activity: metadata('three', 2), run: () => run('three') });
         expect(run.mock.calls).toEqual([['two'], ['three']]);
         expect(get(uploadActivities).find(({ id }) => id === 'one')).toMatchObject({ status: 'queued' });
         expect(get(uploadActivities).find(({ id }) => id === 'one')?.error).toBeUndefined();
-        expect(queue.waitingFor(1)).toBe(true);
-        expect(queue.waitingFor(2)).toBe(false);
-        driveId = 1;
+        expect(queue.hasWaiting).toBe(true);
+        released = true;
         await queue.wake();
         expect(run.mock.calls).toEqual([['two'], ['three'], ['one']]);
+        expect(queue.hasWaiting).toBe(false);
         queue.dispose();
     });
 

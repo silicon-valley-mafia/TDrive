@@ -5,7 +5,6 @@
     import { removeQueuedUpload } from '../../modules/upload-queue';
     import { cancelTransfersInDirection, cancelUploadFile } from '../../modules/notif-bell';
     import { cancelActivityFile, downloadRetryFor, reviewFailedUploads, setUploadsPaused } from '../../modules/transfers';
-    import { switchActiveChannel } from '../../modules/channels';
     import { importRetryDetails, retryImport, retryableImports } from '../../modules/import-retry-store';
     import { activeCopyActions, cancelCopyOperation, isCopyCancelable, isCopyRetryable, loadCopyJobs, retryCopyOperation } from '../../modules/source-copies';
     import { formatBytes } from '../../utils';
@@ -20,15 +19,15 @@
     import { fileTypeFamily, fileTypeIcon } from '../file-list/file-type';
     import { uploadsPaused, type UploadActivityFile } from './upload-activity-store';
     import type { ActivityEntry } from './activity-model';
-    import { activityTimestamp, batchFailedFileCount, batchLabel, copyStageLabel, fileCountLabel, groupFilesByFolder, isBatchPaused } from './activity-model';
+    import { activityTimestamp, batchFailedFileCount, batchLabel, copyStageLabel, fileCountLabel, groupFilesByFolder } from './activity-model';
     import { etaSeconds, formatEta, formatSizePair, transferPercent, transferredBytes } from './transfer-view';
     import TransferRow from './TransferRow.svelte';
     import ResumableUploadRow from './ResumableUploadRow.svelte';
     import ResumableDownloadRow from './ResumableDownloadRow.svelte';
     import ActivityMessage from './ActivityMessage.svelte';
 
-    interface Props { entry: ActivityEntry; activeDriveId?: number | null; queuedAhead?: number; uploadRunning?: boolean }
-    let { entry, activeDriveId, queuedAhead = 0, uploadRunning = false }: Props = $props();
+    interface Props { entry: ActivityEntry; queuedAhead?: number; uploadRunning?: boolean }
+    let { entry, queuedAhead = 0, uploadRunning = false }: Props = $props();
     let filePage = $state(0);
     let collapsed = $state<string[]>([]);
     type FileFilter = 'all' | 'active' | 'queued' | 'failed' | 'done' | 'canceled';
@@ -66,7 +65,6 @@
     const linkedJobs = $derived(batch ? $resumableUploads.filter((job) => batch.resumableJobIds?.includes(job.jobId)) : []);
     const showTransfer = $derived(transfer && (linkedJobs.length === 0 || batch?.status === 'active'));
     const destinationPath = $derived(batch && batch.destination !== batch.driveTitle ? batch.destination.replace(`${batch.driveTitle} / `, '') : '');
-    const paused = $derived(batch ? isBatchPaused(batch, activeDriveId) : false);
     const report = $derived(batch ? $failedUploadReports.find((candidate) => candidate.activityId === batch.id) : undefined);
     // Browser, URL and Internet Archive batches keep their failed items for one retry.
     const importRetry = $derived(Boolean(batch && !batch.restored && $retryableImports.includes(batch.id)));
@@ -149,9 +147,9 @@
         if (batch.status === 'done' || batch.status === 'canceled') return '';
         if (batch.status === 'failed' && !linkedJobs.length) {
             const failed = batchFailedFileCount(batch);
-            return failed ? $desktopCopy("{count} of {files} didn't upload", { count: failed, files: fileCountLabel(batch.fileCount, $desktopCopy) }) : batchLabel(batch, $resumableUploads, activeDriveId, false, $desktopCopy);
+            return failed ? $desktopCopy("{count} of {files} didn't upload", { count: failed, files: fileCountLabel(batch.fileCount, $desktopCopy) }) : batchLabel(batch, $resumableUploads, false, $desktopCopy);
         }
-        if (batch.status !== 'queued' || paused) return batchLabel(batch, $resumableUploads, activeDriveId, false, $desktopCopy);
+        if (batch.status !== 'queued') return batchLabel(batch, $resumableUploads, false, $desktopCopy);
         if (queuedAhead > 0) return (queuedAhead === 1 ? $desktopCopy('Queued · {count} upload ahead', { count: queuedAhead })
             : $desktopCopy('Queued · {count} uploads ahead', { count: queuedAhead }));
         return uploadRunning ? $desktopCopy('Queued · Starts after the current upload') : $desktopCopy('Queued · Starting soon');
@@ -227,7 +225,6 @@
                             </button>
                             <button type="button" class="pill quiet" onclick={() => cancelTransfersInDirection('up')}><XIcon size={14} aria-hidden="true" />{$desktopCopy('Cancel upload')}</button>
                         {/if}
-                        {#if paused}<button type="button" class="pill accent" onclick={() => void switchActiveChannel(batch.driveId)}>{$desktopCopy('Open {drive}', { drive: batch.driveTitle })}</button>{/if}
                         {#if report}<button type="button" class="pill accent" onclick={() => reviewFailedUploads(report)}>{$desktopCopy('Review failed files')}</button>{/if}
                         {#if importRetry && !running}<button type="button" class="pill accent" data-testid="retry-failed-imports" onclick={() => onRetryImport(batch.id)}>{confirmingImportRetry ? $desktopCopy('Retry anyway') : importRetryInfo?.files ? $desktopCopy('Retry failed files') : $desktopCopy('Retry failed links')}</button>{/if}
                         {#if batch.status === 'queued'}<button type="button" class="pill quiet" onclick={() => removeQueuedUpload(batch.id)}><XIcon size={14} aria-hidden="true" />{$desktopCopy('Remove from queue')}</button>{/if}
@@ -241,7 +238,7 @@
                 </div>
                 <div class="batch-figures"><span>{figures.left}</span><span>{figures.right}</span></div>
             {/if}
-            {#if status}<p class="detail-status" data-tone={paused ? 'warning' : entry.status === 'Needs attention' ? 'danger' : undefined}>{status}</p>{/if}
+            {#if status}<p class="detail-status" data-tone={entry.status === 'Needs attention' ? 'danger' : undefined}>{status}</p>{/if}
             {#if batch.status === 'queued'}<p class="detail-note">{$desktopCopy('Keep TDrive open. Queued uploads are lost if it closes.')}</p>{/if}
             {#if importRetry && confirmingImportRetry && !running}<p class="detail-note" data-testid="retry-unconfirmed-note">{$desktopCopy('Telegram may already have some of these files. Retrying can create duplicates.')}</p>{/if}
             {#if !report && !importRetry && (batch.restored || (batch.status === 'failed' && !running))}<p class="detail-note">{$desktopCopy('To retry, upload these files again.')}</p>{/if}

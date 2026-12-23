@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activityEntries, activityTimestamp, batchLabel, batchActivityFilter, copyActivityFilter, copySummary, fileCountLabel, isBatchPaused, matchesActivity } from './activity-model';
+import { activityEntries, activityTimestamp, batchLabel, batchActivityFilter, copyActivityFilter, copySummary, fileCountLabel, matchesActivity } from './activity-model';
 import { desktopCopyFor } from '../i18n/desktop-copy';
 import type { TransferEvent } from './notif-store';
 import type { UploadActivity, UploadActivityStatus } from './upload-activity-store';
@@ -50,17 +50,6 @@ describe('activity view model', () => {
         expect(entry.summary).toMatch(/ · 5 файлов$/u);
         expect(fileCountLabel(12345, copy)).toBe('12\u00a0345 файлов');
         expect(fileCountLabel(12345, desktopCopyFor('en'))).toBe('12,345 files');
-    });
-
-    it('pauses a queued batch while another drive is open', () => {
-        const source = batch();
-        expect(isBatchPaused(source, 3)).toBe(false);
-        expect(isBatchPaused(source, 4)).toBe(true);
-        expect(isBatchPaused(source, undefined)).toBe(false);
-        expect(isBatchPaused(source, null)).toBe(false);
-        expect(isBatchPaused({ ...source, status: 'active' }, 4)).toBe(false);
-        expect(batchLabel(source, [], 4)).toBe('Paused until Family is open');
-        expect(activityEntries([source], [], [], [], { activeDriveId: 4 })[0].summary).toBe('Paused until Family is open · 2 files');
     });
 
     it('lists running work, then the queue in run order, then attention and newest history', () => {

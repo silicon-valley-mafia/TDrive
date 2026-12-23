@@ -597,7 +597,7 @@
   "Start": "Bắt đầu",
   "Started": "bắt đầu",
   "Starting copy…": "Đang bắt đầu sao chép…",
-  "Starts after the current upload. Keep TDrive open; it pauses while another drive is open.": "bắt đầu sau khi tải lên hiện tại. giữ cho TDrive mở; Nó tạm dừng trong khi một ổ đĩa khác đang mở.",
+  "Starts after the current upload. Keep TDrive open.": "Bắt đầu sau khi tải lên hiện tại. Giữ TDrive mở.",
   "Still waiting for approval": "Vẫn đang chờ phê duyệt",
   "Stop copying": "Dừng sao chép",
   "Stop saving": "Dừng lưu",

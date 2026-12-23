@@ -18,7 +18,6 @@
     import { visibleActiveTransfers, visibleRecentEvents, standaloneResumableUploads as resumableUploads } from './visible-history';
     import { uploadActivities, clearUploadActivityHistory } from './upload-activity-store';
     import QueuedUploadRow from './QueuedUploadRow.svelte';
-    import { sidebarState } from '../sidebar/sidebar-store';
     import {
         bellMode,
         notifPanelOpen,
@@ -300,7 +299,7 @@
                         </div>
                     {/each}
                     {#each queued as batch (batch.id)}
-                        <QueuedUploadRow {batch} activeDriveId={$sidebarState.activeChannelId} onOpen={() => openFullActivity(batch.id)} />
+                        <QueuedUploadRow {batch} onOpen={() => openFullActivity(batch.id)} />
                     {/each}
                 </div>
             {/if}

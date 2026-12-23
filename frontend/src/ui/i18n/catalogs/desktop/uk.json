@@ -597,7 +597,7 @@
   "Start": "Почати",
   "Started": "запущений",
   "Starting copy…": "Запуск копіювання…",
-  "Starts after the current upload. Keep TDrive open; it pauses while another drive is open.": "починається після поточного завантаження. Тримайте TDrive відкритим; Він призупиняється, поки відкритий інший диск.",
+  "Starts after the current upload. Keep TDrive open.": "Почнеться після поточного завантаження. Тримайте TDrive відкритим.",
   "Still waiting for approval": "Все ще чекаємо схвалення",
   "Stop copying": "Припиніть копіювання",
   "Stop saving": "Припиніть економити",

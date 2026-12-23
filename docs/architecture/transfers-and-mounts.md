@@ -156,10 +156,10 @@ browser ([picker](../../frontend/src/ui/modals/ImportDestinationPicker.svelte)):
   the picker there instead of at the open folder.
 - **Drive** opens another of your drives (`switchActiveChannel`) and keeps the
   review: rows, media and Archive selections and results stay; links still
-  being checked are checked again for the new drive. Imports run only on the
-  active drive (`expectedChannelID`), so the switch is refused while an upload
-  is running. The review session follows the switch, so later drops in the new
-  drive join it.
+  being checked are checked again for the new drive. Uploads that are already
+  queued or running keep their own drive (`expectedChannelID`), so the switch
+  is allowed while an upload runs. The review session follows the switch, so
+  later drops in the new drive join it.
 
 The confirmed folder becomes the parent for every queued item, and Archive
 folder trees are created under it. With the option on, a reviewed drop from a
@@ -378,10 +378,13 @@ characters or encoded separators (`%2F`, `%5C`, `%2E`) is rejected as invalid.
 
 Queued work is session-only. Original source paths and retry actions do not
 enter persisted notification history; the bounded failed-file reports described
-under Activity below are the one exception, kept apart from it. The backend only accepts a batch for the
-active drive, so a batch waits while its original drive is not selected. Order
-holds per drive: a batch for a closed drive is shown as paused with a way to
-open that drive, and does not hold back batches for the open one. The queue
+under Activity below are the one exception, kept apart from it. Each batch
+carries the drive it was queued for, and runs in queue order whichever drive is
+open. The backend accepts a batch for My Drive or for a shared drive the account
+has joined (`requireUploadDestination`), not only for the open drive, and the
+file service resolves that drive's peer and encryption itself. Switching drives
+never redirects queued work; the file list reloads after an upload only when it
+shows the destination drive. Leaving a shared drive fails its queued batches. The queue
 must invalidate pending selections and callbacks on logout or transfer-surface
 teardown. Native picker sources retain their platform
 ownership rules; a queued selection does not establish durable source access or
@@ -475,8 +478,8 @@ pending batches, active work and backend recovery journals.
   `www.` and the `/s/` web form) is reviewed as state `telegram`. Preflight
   only resolves the public channel and finds the post; it never connects the
   channel. Queueing connects it and saves the post's media as a source copy
-  (`SaveSourceCopies`), which can only land in My Drive, so a post queued while
-  another drive is open goes to the My Drive root. Encryption is refused for
+  (`SaveSourceCopies`), which can only land in My Drive, so a post queued for
+  a shared drive goes to the My Drive root. Encryption is refused for
   posts. Private links (`/c/`, `+invite`, `joinchat`) and padded or out-of-range
   post IDs are rejected.
 - **Cloud share links.** `url_cloud_share.go` rewrites Google Drive files,

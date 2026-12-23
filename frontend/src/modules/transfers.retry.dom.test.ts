@@ -242,17 +242,17 @@ describe('a folder import that leaves failed files', () => {
         }
     });
 
-    it('says which drive to open, in the copy the modal shows, before a retry on another drive', async () => {
+    it('retries into the report\'s own drive while another drive is open', async () => {
         const { reviewFailedUploads } = await import('./transfers');
         importWithOneFailure();
         await importFolderWithParentID('d:parent');
+        app.RetryImportedFilesForDrive.mockResolvedValueOnce({ result: { ok: true }, files: [], failures: [] });
         reviewFailedUploads(get(failedUploadReports)[0]);
         state.activeChannel = { id: 2, title: 'Other drive', kind: 'shared' };
 
         await retryFailedUploads();
 
-        expect(get(failedUploadsModal.state).error).toBe('Open Test drive before retrying these files.');
-        expect(app.RetryImportedFilesForDrive).not.toHaveBeenCalled();
+        await vi.waitFor(() => expect(app.RetryImportedFilesForDrive).toHaveBeenCalledWith([failedFile], false, 1));
     });
 });
 

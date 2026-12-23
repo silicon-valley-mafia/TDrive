@@ -44,7 +44,7 @@
     </div>
 {/if}
 {#if queued}
-    <p class="queue-note">{$desktopCopy('Starts after the current upload. Keep TDrive open; it pauses while another drive is open.')}</p>
+    <p class="queue-note">{$desktopCopy('Starts after the current upload. Keep TDrive open.')}</p>
 {/if}
 
 <style>

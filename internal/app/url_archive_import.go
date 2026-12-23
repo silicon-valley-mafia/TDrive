@@ -1,7 +1,6 @@
 package app
 
 import (
-	"errors"
 	"path"
 	"strings"
 
@@ -33,8 +32,8 @@ func (a *App) BeginURLImportBatchFor(itemCount int) (string, error) {
 // ListURLImportPlaylistPage lists the next videos of a YouTube playlist or
 // channel for "Load more" in the review, within the review's preflight.
 func (a *App) ListURLImportPlaylistPage(listURL string, start int, expectedChannelID int64, preflightID string) (fileservice.URLImportPlaylist, error) {
-	if expectedChannelID == 0 || a.ActiveChannelID() != expectedChannelID {
-		return fileservice.URLImportPlaylist{}, errors.New("upload destination changed")
+	if err := requireUploadDestination(expectedChannelID); err != nil {
+		return fileservice.URLImportPlaylist{}, err
 	}
 	preflightCtx, err := a.urlImportPreflightSessions.contextFor(preflightID)
 	if err != nil {
@@ -46,8 +45,8 @@ func (a *App) ListURLImportPlaylistPage(listURL string, start int, expectedChann
 // ResolveArchiveItem lists one Internet Archive item for a collection review.
 // Like ResolveURLImports it runs inside the review's preflight session.
 func (a *App) ResolveArchiveItem(identifier string, expectedChannelID int64, preflightID string) (fileservice.URLImportArchive, error) {
-	if expectedChannelID == 0 || a.ActiveChannelID() != expectedChannelID {
-		return fileservice.URLImportArchive{}, errors.New("upload destination changed")
+	if err := requireUploadDestination(expectedChannelID); err != nil {
+		return fileservice.URLImportArchive{}, err
 	}
 	preflightCtx, err := a.urlImportPreflightSessions.contextFor(preflightID)
 	if err != nil {
@@ -73,8 +72,8 @@ func (a *App) ImportArchiveFileToDriveFS(identifier, entryPath string, expectedS
 // name already used by a sibling becomes "name (2)", "name (3)" and so on, so
 // an import never merges into or fails on an existing folder.
 func (a *App) CreateImportFolderForDrive(name string, parentID string, expectedChannelID int64) (backend.Folder, error) {
-	if expectedChannelID == 0 || a.ActiveChannelID() != expectedChannelID {
-		return backend.Folder{}, errors.New("upload destination changed; switch back to the original drive before creating this folder")
+	if err := requireUploadDestination(expectedChannelID); err != nil {
+		return backend.Folder{}, err
 	}
 	name = fileservice.SafeURLImportDisplayName(path.Base(strings.ReplaceAll(name, "\\", "/")))
 	svc, err := a.requireFolderService()

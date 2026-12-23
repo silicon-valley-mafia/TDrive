@@ -398,8 +398,8 @@ func (a *App) ResolveURLImports(rawURLs []string, expectedChannelID int64, prefl
 	if len(rawURLs) > urlImportBatchMaxItems {
 		return nil, errURLImportBatchItemsLimit
 	}
-	if expectedChannelID == 0 || a.ActiveChannelID() != expectedChannelID {
-		return nil, errors.New("upload destination changed")
+	if err := requireUploadDestination(expectedChannelID); err != nil {
+		return nil, err
 	}
 	preflightCtx, err := a.urlImportPreflightSessions.contextFor(preflightID)
 	if err != nil {
@@ -467,9 +467,8 @@ func (a *App) importURLSourceWith(rawURL, prefetchKey, nameOverride, parentID st
 // importURLSourceWithUpload is importURLSourceWith with an option to unpack
 // a downloaded archive into a folder instead of uploading the archive.
 func (a *App) importURLSourceWithUpload(rawURL, prefetchKey, nameOverride, parentID string, encrypt bool, expectedChannelID int64, batchID string, acquire urlImportAcquirer, extract bool) UploadResult {
-	if expectedChannelID == 0 || a.ActiveChannelID() != expectedChannelID {
-		err := errors.New("upload destination changed")
-		return UploadResult{Result: operationFailureMessage(err, "Switch back to the original drive before importing this URL"), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
+	if err := requireUploadDestination(expectedChannelID); err != nil {
+		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{urlFailureName(rawURL)}, err)}
 	}
 	svc, err := a.requireFileService()
 	if err != nil {
@@ -628,8 +627,8 @@ func (a *App) importURLSourceWithUpload(rawURL, prefetchKey, nameOverride, paren
 // BeginBrowserFileImport opens backend-owned private staging for one browser
 // File. Its size, item count, cache headroom and drive are checked in Go.
 func (a *App) BeginBrowserFileImport(name string, size int64, expectedChannelID int64, batchID string, dataURI bool) (string, error) {
-	if expectedChannelID <= 0 || a.ActiveChannelID() != expectedChannelID {
-		return "", errors.New("upload destination changed")
+	if err := requireUploadDestination(expectedChannelID); err != nil {
+		return "", err
 	}
 	if size <= 0 || size > fileservice.URLDownloadMaxBytes {
 		return "", fileservice.ErrURLDownloadTooLarge
@@ -688,10 +687,14 @@ func (a *App) ImportBrowserFileToDriveFS(token, parentID string, encrypt bool, e
 	if err != nil {
 		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{"Browser file"}, err)}
 	}
-	if stage.batchID != batchID || stage.channelID != expectedChannelID || expectedChannelID <= 0 || a.ActiveChannelID() != expectedChannelID {
+	if stage.batchID != batchID || stage.channelID != expectedChannelID {
 		destinationErr := errors.New("upload destination changed")
 		stage.cleanup(true)
-		return UploadResult{Result: operationFailureMessage(destinationErr, "Switch back to the original drive before importing this file"), Failures: fileservice.NotSentFailures([]string{stage.name}, destinationErr)}
+		return UploadResult{Result: operationFailure(destinationErr), Failures: fileservice.NotSentFailures([]string{stage.name}, destinationErr)}
+	}
+	if err := requireUploadDestination(expectedChannelID); err != nil {
+		stage.cleanup(true)
+		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{stage.name}, err)}
 	}
 	svc, err := a.requireFileService()
 	if err != nil {
@@ -738,9 +741,8 @@ func (a *App) UploadToDriveFS(filePaths []string, parentIDs []string, encrypt bo
 // RetryUploadToDriveFS pins the original destination and never replaces another
 // upload. Callers select only failures explicitly reported as safe to retry.
 func (a *App) RetryUploadToDriveFS(filePaths []string, parentIDs []string, encrypt bool, expectedChannelID int64) UploadResult {
-	if expectedChannelID == 0 || a.ActiveChannelID() != expectedChannelID {
-		err := errors.New("upload destination changed")
-		return UploadResult{Result: operationFailureMessage(err, "Switch back to the original drive before retrying these files"), Failures: fileservice.NotSentFailures(filePaths, err)}
+	if err := requireUploadDestination(expectedChannelID); err != nil {
+		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures(filePaths, err)}
 	}
 	return a.uploadToDriveFS(filePaths, parentIDs, encrypt, expectedChannelID, true)
 }
@@ -885,8 +887,8 @@ func (a *App) ImportPaths(paths []string, parentID string, encrypt bool, extract
 	return a.importPaths(paths, parentID, encrypt, extractArchives, a.ActiveChannelID(), false, "", nil)
 }
 
-// ImportPathsForDrive starts a waiting import only in its original drive and
-// never replaces an active upload.
+// ImportPathsForDrive starts a waiting import in its original drive, whichever
+// drive is open, and never replaces an active upload.
 func (a *App) ImportPathsForDrive(paths []string, parentID string, encrypt bool, extractArchives bool, expectedChannelID int64) OperationResult {
 	return a.importPathsForDrive(paths, parentID, encrypt, extractArchives, expectedChannelID, "", nil)
 }
@@ -901,8 +903,8 @@ func (a *App) MergeImportPathsForDrive(paths []string, parentID string, encrypt 
 }
 
 func (a *App) importPathsForDrive(paths []string, parentID string, encrypt bool, extractArchives bool, expectedChannelID int64, fileConflict string, retryFiles *[]fileservice.ImportRetryFile) OperationResult {
-	if expectedChannelID == 0 || a.ActiveChannelID() != expectedChannelID {
-		return operationFailureMessage(errors.New("upload destination changed"), "Switch back to the original drive before starting this import")
+	if err := requireUploadDestination(expectedChannelID); err != nil {
+		return operationFailure(err)
 	}
 	return a.importPaths(paths, parentID, encrypt, extractArchives, expectedChannelID, true, fileConflict, retryFiles)
 }
@@ -1193,10 +1195,11 @@ func (a *App) CreateFolder(foldername string, parentID string) (backend.Folder, 
 	return a.createFolder(foldername, parentID, a.ActiveChannelID())
 }
 
-// CreateFolderForDrive keeps queued folder preparation in its original drive.
+// CreateFolderForDrive keeps queued folder preparation in its original drive,
+// whichever drive is open.
 func (a *App) CreateFolderForDrive(foldername string, parentID string, expectedChannelID int64) (backend.Folder, error) {
-	if expectedChannelID == 0 || a.ActiveChannelID() != expectedChannelID {
-		return backend.Folder{}, errors.New("upload destination changed; switch back to the original drive before creating this folder")
+	if err := requireUploadDestination(expectedChannelID); err != nil {
+		return backend.Folder{}, err
 	}
 	return a.createFolder(foldername, parentID, expectedChannelID)
 }

@@ -161,7 +161,7 @@
                     <MobileCopyRow {op} driveTitle={copyDriveTitle(op.driveId)} onOpen={() => openCopy(op)} />
                 {/each}
                 {#each queued as batch (batch.id)}
-                    <QueuedUploadRow {batch} mobile activeDriveId={$sidebarState.activeChannelId} onOpen={() => openActivity({ selectedId: batch.id, restoreFocus: '#mobile-view-activity' })} />
+                    <QueuedUploadRow {batch} mobile onOpen={() => openActivity({ selectedId: batch.id, restoreFocus: '#mobile-view-activity' })} />
                 {/each}
             </div>
         {/if}

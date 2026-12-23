@@ -34,8 +34,8 @@ export function createUploadQueue(options: { canRun: (activity: NewUploadActivit
     };
     const wake = async (): Promise<void> => {
         if (disposed || running) return;
-        // Order holds per drive. A batch for a drive that is not open waits
-        // without holding back the open drive's batches.
+        // The first batch allowed to run goes next; one the caller holds back
+        // does not block the batches behind it.
         const entry = waiting.find((item) => options.canRun(item.activity));
         if (!entry) return;
         waiting = waiting.filter((item) => item !== entry);
@@ -62,7 +62,7 @@ export function createUploadQueue(options: { canRun: (activity: NewUploadActivit
         wake,
         remove,
         get pending(): boolean { return running || waiting.length > 0; },
-        waitingFor(driveId: number | undefined): boolean { return waiting.some((item) => item.activity.driveId === driveId); },
+        get hasWaiting(): boolean { return waiting.length > 0; },
         register(): void { removeWaiting = remove; },
         dispose(): void {
             disposed = true;

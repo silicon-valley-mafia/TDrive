@@ -71,7 +71,7 @@ for (const platform of ['desktop', 'android'] as const) {
     });
 }
 
-test('a batch for a closed drive pauses without holding back the open drive', async ({ page }) => {
+test('a queued batch runs in its own drive while another drive is open', async ({ page }) => {
     const mock = await bootTDrive(page, {
         ListChannels: resolves([
             { id: 1, title: 'Personal', kind: 'personal', is_active: true, invite_link: '' },
@@ -91,23 +91,23 @@ test('a batch for a closed drive pauses without holding back the open drive', as
     await mock.setPlan('SelectFiles', resolves(['/tmp/holiday.mov']));
     await mock.setPlan('RetryUploadToDriveFS', resolves({ result: { ok: true }, files: [], failures: [] }));
     await chooseUpload(page);
-    await page.getByRole('button', { name: 'Team', exact: true }).click();
-    await mock.release('first');
-    await mock.setPlan('SelectFiles', resolves(['/tmp/team-notes.pdf']));
-    await chooseUpload(page);
-    await expect.poll(async () => (await mock.calls('RetryUploadToDriveFS')).map(({ args }) => args[0])).toEqual([
-        ['/tmp/first.txt'], ['/tmp/team-notes.pdf'],
-    ]);
-
     await openActivity(page);
     const activity = page.getByRole('dialog', { name: 'Activity', exact: true });
     await activity.getByRole('button', { name: 'View holiday.mov', exact: true }).click();
     const details = activity.getByRole('region', { name: 'Details for holiday.mov', exact: true });
-    await expect(details).toContainText('Paused until Personal is open');
-    await activity.screenshot({ path: test.info().outputPath('paused-batch-desktop.png') });
-    await details.getByRole('button', { name: 'Open Personal', exact: true }).click();
-    await expect.poll(async () => (await mock.calls('RetryUploadToDriveFS')).map(({ args }) => args[0])).toEqual([
-        ['/tmp/first.txt'], ['/tmp/team-notes.pdf'], ['/tmp/holiday.mov'],
+    await expect(details).toContainText('Queued · Starts after the current upload');
+    await activity.getByRole('button', { name: 'Close activity', exact: true }).click();
+
+    await page.getByRole('button', { name: 'Team', exact: true }).click();
+    await mock.release('first');
+    // The Personal batch runs while Team is open, still writing to Personal.
+    await expect.poll(async () => (await mock.calls('RetryUploadToDriveFS')).map(({ args }) => [args[0], args[3]])).toEqual([
+        [['/tmp/first.txt'], 1], [['/tmp/holiday.mov'], 1],
+    ]);
+    await mock.setPlan('SelectFiles', resolves(['/tmp/team-notes.pdf']));
+    await chooseUpload(page);
+    await expect.poll(async () => (await mock.calls('RetryUploadToDriveFS')).map(({ args }) => [args[0], args[3]])).toEqual([
+        [['/tmp/first.txt'], 1], [['/tmp/holiday.mov'], 1], [['/tmp/team-notes.pdf'], 2],
     ]);
 });
 

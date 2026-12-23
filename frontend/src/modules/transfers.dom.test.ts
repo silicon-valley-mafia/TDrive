@@ -237,7 +237,7 @@ describe('aggregate import completion', () => {
     });
 
     it('retries only reported import failures and preserves their individual folder destinations', async () => {
-        const { failedUploadReports, failedUploadsModal } = await import('../ui/modals/failed-uploads-store');
+        const { failedUploadReports } = await import('../ui/modals/failed-uploads-store');
         const { reviewFailedUploads, retryFailedUploads } = await import('./transfers');
         const first = { path: '/tmp/tree/one/same.txt', relativePath: 'tree/one/same.txt', parentId: 'd:one', size: 1,
             modifiedAt: '2026-11-23T00:00:00Z', code: 'temporary_failure', message: 'Connection lost' };
@@ -258,11 +258,6 @@ describe('aggregate import completion', () => {
         const report = get(failedUploadReports)[0];
         expect(report?.failures.map(({ name }) => name)).toEqual([first.relativePath, second.relativePath]);
         reviewFailedUploads(report);
-        state.activeChannel = { id: 2, title: 'Other drive', kind: 'shared' };
-        await retryFailedUploads();
-        expect(get(failedUploadsModal.state).error).toContain('Test drive');
-        expect(app.RetryImportedFilesForDrive).not.toHaveBeenCalled();
-        state.activeChannel = { id: 1, title: 'Test drive', kind: 'shared' };
         const { removeQueuedUpload } = await import('./upload-queue');
         const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
         let finishUpload = (_result: unknown) => {};
@@ -1121,12 +1116,13 @@ describe('safe failed-file retry', () => {
         expect(mocks.notify).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Upload failed' }));
     });
 
-    it('rejects recovery into a different drive', async () => {
+    it('retries into the original drive while another drive is open', async () => {
         await partialBatch();
         state.activeChannel = { id: 2, title: 'Other', kind: 'shared' };
         const { retryFailedUploads } = await import('./transfers');
         await retryFailedUploads();
-        expect(app.RetryUploadToDriveFS).toHaveBeenCalledTimes(1);
+        await vi.waitFor(() => expect(app.RetryUploadToDriveFS).toHaveBeenCalledTimes(2));
+        expect(app.RetryUploadToDriveFS).toHaveBeenNthCalledWith(2, ['/tmp/b/same.txt'], ['folder-1'], false, 1);
     });
 });
 
@@ -1367,7 +1363,7 @@ describe('interactive upload FIFO ownership', () => {
         state.currentFolderId = '';
     });
 
-    it('waits for the selected drive instead of retargeting a queued batch', async () => {
+    it('runs a queued batch in its own drive while another drive is open', async () => {
         let finishFirst = (_result: unknown) => {};
         app.PlanImport.mockResolvedValue({ files: 1, folders: 0, archives: 0 });
         app.SelectFiles.mockResolvedValueOnce(['/tmp/first.txt']).mockResolvedValueOnce(['/tmp/queued.txt']);
@@ -1377,17 +1373,14 @@ describe('interactive upload FIFO ownership', () => {
         await vi.waitFor(() => expect(app.RetryUploadToDriveFS).toHaveBeenCalledTimes(1));
         await uploadWithParentID('original');
         state.activeChannel = { id: 2, title: 'Other', kind: 'shared' };
+        mocks.refreshFiles.mockClear();
         finishFirst({ result: { ok: true }, files: [] });
         await first;
-        expect(app.RetryUploadToDriveFS).toHaveBeenCalledTimes(1);
-        const { tryWithTransferFlow } = await import('./transfers');
-        const recoverOtherDrive = vi.fn(async () => {});
-        await expect(tryWithTransferFlow(recoverOtherDrive)).resolves.toBe(true);
-        expect(recoverOtherDrive).toHaveBeenCalledOnce();
-        state.activeChannel = { id: 1, title: 'Test drive', kind: 'shared' };
-        sidebarState.update((current) => ({ ...current, activeChannelId: 1 }));
         await vi.waitFor(() => expect(app.RetryUploadToDriveFS).toHaveBeenCalledTimes(2));
         expect(app.RetryUploadToDriveFS).toHaveBeenLastCalledWith(['/tmp/queued.txt'], ['original'], false, 1);
+        // The open drive's list is not reloaded for files that went elsewhere.
+        expect(mocks.refreshFiles).not.toHaveBeenCalled();
+        state.activeChannel = { id: 1, title: 'Test drive', kind: 'shared' };
     });
 
     it('releases a late native selection after teardown without opening a modal or sending files', async () => {

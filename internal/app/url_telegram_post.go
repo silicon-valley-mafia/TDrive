@@ -153,15 +153,15 @@ func (a *App) resolveTelegramPostPreflight(ctx context.Context, rawURL string) f
 }
 
 // importTelegramPost copies the post's attachment into My Drive. When My
-// Drive is the open drive the reviewed folder is used; otherwise the copy
-// lands in the My Drive root.
+// Drive is the batch's destination the reviewed folder is used; otherwise
+// the copy lands in the My Drive root.
 func (a *App) importTelegramPost(request URLImportRequest) UploadResult {
 	name := "Telegram post"
 	if request.Encrypt {
 		return urlImportFailure(request.URL, errTelegramPostEncrypted)
 	}
-	if request.ExpectedChannelID == 0 || a.ActiveChannelID() != request.ExpectedChannelID {
-		return urlImportFailure(request.URL, errors.New("upload destination changed"))
+	if err := requireUploadDestination(request.ExpectedChannelID); err != nil {
+		return urlImportFailure(request.URL, err)
 	}
 	batchCtx, err := a.urlImportBatchBudget.reserveItem(request.BatchID)
 	if err != nil {

@@ -597,7 +597,7 @@
   "Start": "เริ่ม",
   "Started": "ที่เริ่มต้น",
   "Starting copy…": "กำลังเริ่มคัดลอก…",
-  "Starts after the current upload. Keep TDrive open; it pauses while another drive is open.": "เริ่มต้นหลังจากการอัปโหลดปัจจุบัน เปิด TDrive; มันหยุดชั่วคราวในขณะที่ไดรฟ์อื่นเปิดอยู่",
+  "Starts after the current upload. Keep TDrive open.": "เริ่มหลังจากการอัปโหลดปัจจุบัน เปิด TDrive ไว้",
   "Still waiting for approval": "ยังรอการอนุมัติ",
   "Stop copying": "หยุดคัดลอก",
   "Stop saving": "หยุดการออม",
