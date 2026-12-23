@@ -206,3 +206,45 @@ func TestLiveInstalledTools(t *testing.T) {
 		}
 	}
 }
+
+// TestLiveDownloadURLImportTools downloads every helper this system has an
+// official build for into an empty tools folder and runs each one.
+func TestLiveDownloadURLImportTools(t *testing.T) {
+	before := urlToolVersionTimeout
+	urlToolVersionTimeout = 2 * time.Minute
+	t.Cleanup(func() { urlToolVersionTimeout = before })
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	dir := filepath.Join(t.TempDir(), "tools")
+	for _, name := range []string{URLToolYTDLP, URLToolAria2c, URLToolFFmpeg} {
+		if _, err := urlToolDownloadPlan(ctx, name, runtime.GOOS, runtime.GOARCH); err != nil {
+			t.Logf("%s: no download for this system: %v", name, err)
+			continue
+		}
+		start := time.Now()
+		saved, err := downloadURLTool(ctx, name, dir, runtime.GOOS, runtime.GOARCH)
+		if err != nil {
+			t.Errorf("download %s: %v", name, err)
+			continue
+		}
+		info, err := os.Stat(saved)
+		if err != nil {
+			t.Errorf("%s was not saved: %v", name, err)
+			continue
+		}
+		version, err := urlToolVersion(ctx, name, saved)
+		t.Logf("%s: %s, %d MB in %s, version %q", name, saved, info.Size()>>20, time.Since(start).Round(time.Second), version)
+		if err != nil || version == "" {
+			t.Errorf("downloaded %s does not run: %v", name, err)
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".") {
+			t.Errorf("temporary file %s was left in the tools folder", entry.Name())
+		}
+	}
+}

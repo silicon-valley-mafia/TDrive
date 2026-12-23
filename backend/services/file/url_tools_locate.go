@@ -20,6 +20,9 @@ const (
 	// URLToolSourceFolder: a well-known install folder (TDrive's tools folder,
 	// winget, Scoop, Chocolatey, pip/pipx, Homebrew, MacPorts, Snap).
 	URLToolSourceFolder = "folder"
+	// URLToolSourceDownloaded: TDrive's own per-user tools folder, where
+	// Settings > Imports downloads the helpers that are missing.
+	URLToolSourceDownloaded = "downloaded"
 
 	urlToolMaxGlobMatches = 200
 )
@@ -51,7 +54,8 @@ func urlToolNames(name string) []string {
 
 // locateURLTool resolves a tool deterministically and reports where it came
 // from: an explicit environment override wins, then the PATH TDrive started
-// with, then the PATH as saved now, then a fixed list of install folders.
+// with, then the PATH as saved now, then a fixed list of install folders and
+// last the folder TDrive downloads helpers into.
 // The result is an absolute path; tools are never run through a shell.
 func locateURLTool(name string) (string, string, error) {
 	if envName := urlToolEnv[name]; envName != "" {
@@ -78,6 +82,10 @@ func locateURLTool(name string) (string, string, error) {
 	}
 	if found := findURLToolIn(urlToolSearchDirsFunc(), names); found != "" {
 		return found, URLToolSourceFolder, nil
+	}
+	// Downloaded copies come last, so a tool the user installs later wins.
+	if found := findURLToolIn([]string{urlToolDownloadDirFunc()}, names); found != "" {
+		return found, URLToolSourceDownloaded, nil
 	}
 	return "", "", fmt.Errorf("%w: %s", ErrURLToolMissing, name)
 }

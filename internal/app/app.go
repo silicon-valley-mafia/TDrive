@@ -449,6 +449,13 @@ func (a *App) URLImportTools() []fileservice.URLToolStatus {
 	return fileservice.URLImportToolStatuses(a.appContext())
 }
 
+// DownloadURLImportTools downloads the missing import helpers (yt-dlp, aria2c,
+// FFmpeg) into TDrive's own tools folder and reports them again. Copies the
+// user installed are kept and still preferred.
+func (a *App) DownloadURLImportTools() []fileservice.URLToolStatus {
+	return fileservice.DownloadURLImportTools(a.appContext())
+}
+
 type urlImportAcquirer func(ctx context.Context, downloader *fileservice.URLDownloader, cacheDir string, progress func(int64, int64), stage func(string)) (fileservice.URLDownloadResult, error)
 
 func urlImportFailure(rawURL string, err error) UploadResult {

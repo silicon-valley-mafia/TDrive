@@ -78,6 +78,7 @@ type URLToolStatus struct {
 	Purpose   string `json:"purpose"`
 	Path      string `json:"path"`
 	Source    string `json:"source"`
+	Message   string `json:"message"`
 }
 
 type urlToolCacheEntry struct {

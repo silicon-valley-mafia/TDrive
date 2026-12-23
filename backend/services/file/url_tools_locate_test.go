@@ -23,11 +23,12 @@ func isolateURLToolLookup(t *testing.T, pathDir string, systemDirs, folders []st
 		t.Setenv(envName, "")
 	}
 	t.Setenv("PATH", pathDir)
-	systemBefore, foldersBefore := urlToolSystemPathFunc, urlToolSearchDirsFunc
+	systemBefore, foldersBefore, downloadBefore := urlToolSystemPathFunc, urlToolSearchDirsFunc, urlToolDownloadDirFunc
 	urlToolSystemPathFunc = func() []string { return systemDirs }
 	urlToolSearchDirsFunc = func() []string { return folders }
+	urlToolDownloadDirFunc = func() string { return "" }
 	t.Cleanup(func() {
-		urlToolSystemPathFunc, urlToolSearchDirsFunc = systemBefore, foldersBefore
+		urlToolSystemPathFunc, urlToolSearchDirsFunc, urlToolDownloadDirFunc = systemBefore, foldersBefore, downloadBefore
 	})
 }
 
