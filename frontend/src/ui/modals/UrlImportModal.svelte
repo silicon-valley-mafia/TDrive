@@ -34,7 +34,6 @@
     } from '../../modules/import-filters';
     import { sidebarState } from '../sidebar/sidebar-store';
     import { listURLImportPlaylistPage, resolveURLImports } from '../../api/files';
-    import { applyImportXBackups } from '../../modules/import-download-preferences';
     import { formatBytes } from '../../utils';
     import {
         MAX_URL_IMPORT_ITEMS,
@@ -106,8 +105,6 @@
 
     function enqueuePreflight(urls: string[], preflightID: string, expectedChannelID: number, generation: number): void {
         preflightQueue = preflightQueue.catch(() => undefined).then(async () => {
-            // X lookups follow the "Use backup services for X posts" setting.
-            await applyImportXBackups();
             for (let offset = 0; offset < urls.length; offset += 4) {
                 if (!isCurrentPreflight(preflightID, generation)) return;
                 const group = urls.slice(offset, offset + 4);

@@ -121,3 +121,7 @@ export function setImportXBackups(enabled: boolean): void {
     }
     void applyImportXBackups();
 }
+
+// The backend starts with the backups on; when they were turned off, say so
+// as soon as the app loads, before any link is checked.
+if (readXBackups() === false) void applyImportXBackups();
