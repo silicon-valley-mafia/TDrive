@@ -159,7 +159,8 @@ export function CreateFolder(foldername: string, parentID: string): $Cancellable
 }
 
 /**
- * CreateFolderForDrive keeps queued folder preparation in its original drive.
+ * CreateFolderForDrive keeps queued folder preparation in its original drive,
+ * whichever drive is open.
  */
 export function CreateFolderForDrive(foldername: string, parentID: string, expectedChannelID: number): $CancellablePromise<backend$0.Folder> {
     return $Call.ByID(453123593, foldername, parentID, expectedChannelID);
@@ -435,8 +436,8 @@ export function ImportPaths(paths: string[] | null, parentID: string, encrypt: b
 }
 
 /**
- * ImportPathsForDrive starts a waiting import only in its original drive and
- * never replaces an active upload.
+ * ImportPathsForDrive starts a waiting import in its original drive, whichever
+ * drive is open, and never replaces an active upload.
  */
 export function ImportPathsForDrive(paths: string[] | null, parentID: string, encrypt: boolean, extractArchives: boolean, expectedChannelID: number): $CancellablePromise<$models.OperationResult> {
     return $Call.ByID(63775042, paths, parentID, encrypt, extractArchives, expectedChannelID);
