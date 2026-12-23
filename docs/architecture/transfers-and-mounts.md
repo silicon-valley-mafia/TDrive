@@ -254,9 +254,12 @@ never replayed. Thumbnails are not fetched or rendered.
 
 Every item has exactly one acquisition owner: TDrive's Go HTTP client, aria2c or
 yt-dlp. Helper tools are optional and discovered at runtime
-(`TDRIVE_YTDLP_PATH`, `TDRIVE_ARIA2C_PATH`, `TDRIVE_FFMPEG_PATH`, then `PATH`
-and well-known install directories) with a version probe and a 30-second cache;
-`URLImportTools` reports them. Tools are started with an argument vector (no
+(`TDRIVE_YTDLP_PATH`, `TDRIVE_ARIA2C_PATH`, `TDRIVE_FFMPEG_PATH`, then `PATH`,
+well-known install directories and last TDrive's own tools folder) with a
+version probe and a 30-second cache; `URLImportTools` reports them and
+`DownloadURLImportTools` (Settings > Imports, desktop only) saves missing ones
+from their official GitHub releases, SHA-256 checked, into that tools folder.
+Tools are started with an argument vector (no
 shell), a minimal environment without proxy variables, bounded output, at most
 three concurrent processes, and their own process group (Unix) or a hidden
 process tree (Windows, `taskkill /T`), so cancellation kills the whole tree.

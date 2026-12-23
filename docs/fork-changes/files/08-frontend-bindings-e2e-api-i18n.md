@@ -59,6 +59,7 @@ This area covers the TypeScript side that connects the Svelte UI to the Go backe
 - `URLImportPreflightResult` interface: new, per-link preflight outcome with optional platform, media, archive, playlist, provider and `insufficient_space`.
 - `URLImportPreflightState` enum: new, values `valid`, `unknown-size`, `invalid`, `unsupported-scheme`, `unsafe`, `inaccessible`, `too-large`, `no-space`, `telegram`, `platform`, `tool-missing`, `unavailable`, `playlist`, `archive`. Declared in one Go block so the generator output is stable.
 - `URLToolStatus` interface: new, availability, version and purpose of an optional helper (yt-dlp, aria2c, FFmpeg).
+- `DownloadURLImportTools()` binding, `URLToolStatus.message`, `downloadURLImportTools()` in `src/api/files.ts`, its e2e mock plan and the desktop catalog strings: Settings > Imports downloads missing helpers (desktop only).
 
 **Pros:**
 - One typed contract for the large link import feature surface.

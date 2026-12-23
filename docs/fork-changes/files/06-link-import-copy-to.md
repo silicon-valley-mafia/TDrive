@@ -557,6 +557,22 @@ This area holds the backend for two fork features. The `url_*.go` and `data_url_
 - More folders are probed on a miss (bounded: 200 matches per pattern; misses cached 30 seconds).
 - Running a copy next to TDrive.exe trusts whatever the user put in that folder.
 
+### `backend/services/file/url_tools_download.go`, `url_tools_download_test.go` (Added)
+
+**Reason:** Settings > Imports can download the helpers that are missing, so link import works without installing anything by hand.
+
+**Changes:**
+- `DownloadURLImportTools(ctx)`: downloads only the tools that are not found (override, PATH, saved PATH, install folders), one at a time, then reports every tool again; the new `URLToolStatus.Message` says why a tool is still missing. Desktop operating systems only.
+- `urlToolDownloadDir`: `%LocalAppData%\TDrive\tools` on Windows, `<user config dir>/TDrive/tools` elsewhere (`~/.config/TDrive/tools`, `~/Library/Application Support/TDrive/tools`). `locateURLTool` checks it last and reports the source `downloaded`, so a copy the user installs later wins.
+- `urlToolDownloadPlan`: official GitHub releases only. yt-dlp from `yt-dlp/yt-dlp` `releases/latest/download` (`yt-dlp.exe`, `yt-dlp_x86.exe`, `yt-dlp_arm64.exe`, `yt-dlp_macos`, `yt-dlp_linux`, `yt-dlp_linux_aarch64`), checked against `SHA2-256SUMS`. aria2c on Windows only: the `-win-64bit-build1.zip` (or 32-bit) asset of the latest `aria2/aria2` release, found through the GitHub API and checked against the SHA-256 digest GitHub records when there is one. FFmpeg on Windows and Linux from BtbN/FFmpeg-Builds `latest` (`win64`, `winarm64`, `linux64`, `linuxarm64` GPL builds), checked against `checksums.sha256`. Elsewhere the reply carries an install hint (Homebrew, package manager, pip).
+- Downloads go to a hidden temporary file in the tools folder, are capped at 400 MB, fail only after 60 seconds without data (never on total time), are verified, unpacked (zip in Go, `.tar.xz` with the system `tar`), marked executable and renamed into place.
+- Tests: checksum, mismatch, Windows zip, Linux tar.xz, GitHub API asset and digest, foreign links, install hints, stalled transfer, lookup precedence and downloading only missing tools; `TestLiveDownloadURLImportTools` (`livenet`) downloads and runs the real builds.
+
+**Cons / risks:**
+- Release asset names are upstream conventions and may change.
+- aria2 publishes no checksum file; without a GitHub digest the zip is trusted on HTTPS from github.com alone.
+- Downloaded copies are not updated automatically; delete them from the tools folder to fetch the latest again.
+
 ### `backend/services/file/url_tools_test.go` (Added, +138 -0)
 
 **Reason:** Import from links. Tests for tool running and related helpers.
