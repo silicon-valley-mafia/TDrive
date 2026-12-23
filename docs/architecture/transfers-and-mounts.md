@@ -240,8 +240,10 @@ never replayed. Thumbnails are not fetched or rendered.
   `orig` rendition and videos the MP4 variants sorted by bitrate). When it fails
   or reports nothing, the public FixTweet mirror (`api.fxtwitter.com`, only the
   post ID is sent) is tried with the same rules and the same normaliser, so media
-  IDs and names match. Only then is yt-dlp used if installed; yt-dlp returns X
-  videos only, so photo posts depend on the first two resolvers.
+  IDs and names match, then the public vxTwitter mirror (`api.vxtwitter.com`,
+  one MP4 per video; a variant picked from another resolver is matched by
+  height). Only then is yt-dlp used if installed; yt-dlp returns X videos only,
+  so photo posts depend on the first three resolvers.
 - **YouTube** and other pages are resolved with `yt-dlp --dump-single-json
   --skip-download`. Muxed formats are offered per height; separate video+audio
   pairs are offered as merged variants that are only `available` when FFmpeg is
@@ -483,6 +485,12 @@ pending batches, active work and backend recovery journals.
   downloads in both preflight and download. Rows show the provider; a share
   that still answers with HTML (private, quota exceeded) gets a
   provider-specific message instead of importing a web page.
+  Google Drive links are recognised with `/u/N/` account prefixes, on
+  `drive.usercontent.google.com` and as `docs.google.com/uc`. Before the
+  request, one small ranged GET reads Drive's virus-scan page when it appears
+  and follows its own download form (`uuid` and the other hidden values);
+  Drive's quota page gets its own message. Folder links get a message asking
+  for the file links, since a folder is not one file.
 - **Space check.** Preflight marks a link `no-space` when its known size does
   not fit the cache folder's free space minus a 1 GiB reserve.
 - **Playlists.** Long playlists list 50 videos at a time;

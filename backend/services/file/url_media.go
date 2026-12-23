@@ -132,8 +132,8 @@ func xStatusID(path string) string {
 // ResolvePlatform resolves a page URL into media items. The X resolver tries
 // the public syndication endpoint first (unofficial, best effort, bounded
 // by its own timeout), then the public FixTweet mirror (needed for photos
-// when syndication is refused, since yt-dlp only returns X videos), and
-// falls back to yt-dlp. Other platforms use yt-dlp.
+// when syndication is refused, since yt-dlp only returns X videos), then the
+// public vxTwitter mirror, and falls back to yt-dlp. Other platforms use yt-dlp.
 func (d *URLDownloader) ResolvePlatform(ctx context.Context, rawURL string) (URLImportResolvedPage, error) {
 	page := URLImportResolvedPage{PageURL: strings.TrimSpace(rawURL)}
 	source, err := url.Parse(page.PageURL)
@@ -153,21 +153,24 @@ func (d *URLDownloader) ResolvePlatform(ctx context.Context, rawURL string) (URL
 
 	var syndicationErr error
 	if platform == urlImportPlatformX && statusID != "" && !d.DisableSyndication {
-		media, err := d.resolveXSyndication(resolveCtx, statusID)
-		if err == nil && len(media) > 0 {
-			page.Resolver = urlImportResolverXSyndic
-			page.Media = media
-			return page, nil
+		xResolvers := []struct {
+			name    string
+			resolve func(context.Context, string) ([]URLImportMedia, error)
+		}{
+			{urlImportResolverXSyndic, d.resolveXSyndication},
+			{urlImportResolverXFixTweet, d.resolveXFixTweet},
+			{urlImportResolverXVxTwitter, d.resolveXVxTwitter},
 		}
-		syndicationErr = err
-		fixMedia, fixErr := d.resolveXFixTweet(resolveCtx, statusID)
-		if fixErr == nil && len(fixMedia) > 0 {
-			page.Resolver = urlImportResolverXFixTweet
-			page.Media = fixMedia
-			return page, nil
-		}
-		if !errors.Is(err, ErrURLMediaUnavailable) && errors.Is(fixErr, ErrURLMediaUnavailable) {
-			syndicationErr = fixErr
+		for index, resolver := range xResolvers {
+			media, err := resolver.resolve(resolveCtx, statusID)
+			if err == nil && len(media) > 0 {
+				page.Resolver = resolver.name
+				page.Media = media
+				return page, nil
+			}
+			if index == 0 || (errors.Is(err, ErrURLMediaUnavailable) && !errors.Is(syndicationErr, ErrURLMediaUnavailable)) {
+				syndicationErr = err
+			}
 		}
 		if errors.Is(syndicationErr, ErrURLMediaUnavailable) {
 			// A definitive "not found" from X is still double-checked by

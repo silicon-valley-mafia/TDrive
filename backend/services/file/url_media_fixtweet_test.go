@@ -185,6 +185,7 @@ func TestResolvePlatformReportsUnavailableWhenBothXEndpointsSayGone(t *testing.T
 	d.dialOverride = localURLDialer(t, server.Listener)
 	d.syndicationEndpoint = testServerURL(t, server, "syndication.test") + "/tweet-result"
 	d.fixTweetEndpoint = testServerURL(t, server, "fixtweet.test") + "/status/"
+	d.vxTwitterEndpoint = testServerURL(t, server, "vxtwitter.test") + "/i/status/"
 	if _, err := d.ResolvePlatform(context.Background(), "https://x.com/a/status/1866500000000000001"); !errors.Is(err, ErrURLMediaUnavailable) {
 		t.Fatalf("error = %v, want ErrURLMediaUnavailable when FixTweet says the post is gone and yt-dlp is missing", err)
 	}

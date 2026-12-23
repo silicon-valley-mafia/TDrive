@@ -68,6 +68,12 @@ func (d *URLDownloader) AcquireMedia(ctx context.Context, pageURL, mediaID, vari
 		return result, err
 	}
 	item, variant, err := findVariant(page.Media, mediaID, variantID)
+	if errors.Is(err, ErrURLMediaNotFound) && page.Platform == urlImportPlatformX {
+		// The X resolvers list different variant sets (vxTwitter has one MP4
+		// per video), so a variant picked from another resolver's review is
+		// matched by height, then by the item's default.
+		item, variant, err = closestXVariant(page.Media, mediaID, variantID)
+	}
 	if err != nil {
 		return result, err
 	}

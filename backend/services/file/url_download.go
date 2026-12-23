@@ -137,12 +137,13 @@ type URLDownloader struct {
 	// EmbedMediaExtras asks yt-dlp to embed subtitles and cover art when
 	// FFmpeg is installed and the chosen container supports them.
 	EmbedMediaExtras bool
-	// DisableSyndication skips the unofficial X endpoints (syndication and
-	// FixTweet) and resolves X posts with yt-dlp only.
+	// DisableSyndication skips the unofficial X endpoints (syndication,
+	// FixTweet and vxTwitter) and resolves X posts with yt-dlp only.
 	DisableSyndication bool
-	// syndicationEndpoint, fixTweetEndpoint and toolWorkDir are test seams.
+	// The X endpoints and toolWorkDir are test seams.
 	syndicationEndpoint string
 	fixTweetEndpoint    string
+	vxTwitterEndpoint   string
 	toolWorkDir         string
 	// archiveBaseURL is a test seam for https://archive.org.
 	archiveBaseURL string
@@ -234,6 +235,12 @@ func (d *URLDownloader) Resolve(ctx context.Context, rawURL string) URLImportPre
 	case archiveURLItem:
 		return d.resolveArchivePreflight(ctx, result, identifier, subpath)
 	}
+	if folderErr := cloudShareFolderError(source); folderErr != nil {
+		result.State = URLImportPreflightUnavailable
+		result.Provider = CloudShareGoogleDrive
+		result.Message, _ = cloudShareMessage(folderErr)
+		return result
+	}
 	provider := ""
 	if direct, name, ok := cloudShareDirectURL(source); ok {
 		source, provider = direct, name
@@ -253,11 +260,29 @@ func (d *URLDownloader) Resolve(ctx context.Context, rawURL string) URLImportPre
 	client, closeClient := d.newHTTPClient(connectTimeout, headerTimeout)
 	defer closeClient()
 
-	request, err := http.NewRequestWithContext(preflightCtx, http.MethodHead, source.String(), nil)
+	method := http.MethodHead
+	if provider == CloudShareGoogleDrive {
+		confirmed, confirmErr := d.googleDriveConfirmedURL(preflightCtx, client, source)
+		if message, ok := cloudShareMessage(confirmErr); ok {
+			result.State = URLImportPreflightInaccessible
+			result.Message = message
+			return result
+		}
+		if confirmed != nil {
+			source = confirmed
+		}
+		// Drive's download host answers a ranged GET with the file's
+		// name and size; HEAD is not needed there.
+		method = http.MethodGet
+	}
+	request, err := http.NewRequestWithContext(preflightCtx, method, source.String(), nil)
 	if err != nil {
 		return result
 	}
 	request.Header.Set("Accept", "*/*")
+	if method == http.MethodGet {
+		request.Header.Set("Range", "bytes=0-0")
+	}
 	response, err := client.Do(request)
 	if err != nil {
 		result.State = urlImportPreflightErrorState(err)
@@ -451,6 +476,9 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	if parseErr != nil || !validDirectURL(source) {
 		return result, ErrURLDownloadInvalid
 	}
+	if folderErr := cloudShareFolderError(source); folderErr != nil {
+		return result, folderErr
+	}
 	cloudProvider := ""
 	if direct, provider, ok := cloudShareDirectURL(source); ok {
 		source, cloudProvider = direct, provider
@@ -466,6 +494,13 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	client, closeClient := d.newHTTPClient(connectTimeout, headerTimeout)
 	defer closeClient()
 
+	if cloudProvider == CloudShareGoogleDrive {
+		confirmed, confirmErr := d.googleDriveConfirmedURL(ctx, client, source)
+		if confirmErr != nil {
+			return result, confirmErr
+		}
+		source = confirmed
+	}
 	request, requestErr := http.NewRequestWithContext(ctx, http.MethodGet, source.String(), nil)
 	if requestErr != nil {
 		return result, ErrURLDownloadInvalid
