@@ -31,6 +31,10 @@ const cacheLocationApi = vi.hoisted(() => ({
         ramKnown: true,
         reason: 'Saved preference',
     })),
+    urlImportTools: vi.fn(async (): Promise<Array<{ name: string; available: boolean; version: string; purpose: string; path: string; source: string }>> => [
+        { name: 'yt-dlp', available: true, version: '2026.12.01', purpose: 'Import videos', path: 'C:\\Tools\\yt-dlp.exe', source: 'path' },
+        { name: 'aria2c', available: false, version: '', purpose: 'Faster downloads', path: '', source: '' },
+    ]),
 }));
 
 vi.mock('../../api', async (importOriginal) => {
@@ -45,6 +49,7 @@ vi.mock('../../api', async (importOriginal) => {
         openCacheLocation: cacheLocationApi.openCacheLocation,
         getMemoryLimit: cacheLocationApi.getMemoryLimit,
         setMemoryLimit: cacheLocationApi.setMemoryLimit,
+        urlImportTools: cacheLocationApi.urlImportTools,
     };
 });
 
@@ -158,6 +163,7 @@ afterEach(async () => {
     cacheLocationApi.selectCacheLocation.mockReset();
     cacheLocationApi.useDefaultCacheLocation.mockReset();
     cacheLocationApi.openCacheLocation.mockReset();
+    cacheLocationApi.urlImportTools.mockClear();
     for (const mock of Object.values(maintenanceApi)) mock.mockClear();
 });
 
@@ -349,6 +355,24 @@ describe('SettingsWindow', () => {
         await settle();
         const restoredHost = document.getElementById('settings-modal');
         expect(restoredHost?.querySelector<HTMLSelectElement>('#dropped-paste-mode')?.value).toBe('review');
+    });
+
+    it('lists helper tools already installed on the system and checks again on request', async () => {
+        setup();
+        openSettings('imports');
+        await settle();
+        await settle();
+        expect(cacheLocationApi.urlImportTools).toHaveBeenCalledTimes(1);
+        const ytdlp = host?.querySelector('[data-tool="yt-dlp"]')?.textContent ?? '';
+        expect(ytdlp).toContain('2026.12.01');
+        expect(ytdlp).toContain('found on PATH');
+        expect(ytdlp).toContain('C:\\Tools\\yt-dlp.exe');
+        expect(host?.querySelector('[data-tool="aria2c"]')?.textContent).toContain('not found');
+
+        host?.querySelector<HTMLButtonElement>('#settings-import-tools-check')?.click();
+        await settle();
+        await settle();
+        expect(cacheLocationApi.urlImportTools).toHaveBeenCalledTimes(2);
     });
 
     it('toggles encrypting new uploads and imports by default and explains shared drives', async () => {

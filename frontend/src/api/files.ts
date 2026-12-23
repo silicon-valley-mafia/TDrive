@@ -900,11 +900,16 @@ export interface URLImportToolStatus {
     available: boolean;
     version: string;
     purpose: string;
+    /** Absolute path of the copy in use; empty when not found. */
+    path: string;
+    /** "path", "folder" or "override": where the copy was found. */
+    source: string;
 }
 
 /**
  * Reports the optional helper tools (yt-dlp, aria2c, FFmpeg) the backend can
- * use. Older builds without the binding report an empty list.
+ * use, including copies already installed on the system PATH. Older builds
+ * without the binding report an empty list.
  */
 export async function urlImportTools(): Promise<URLImportToolStatus[]> {
     const binding = Reflect.get(appBindingNamespace, "URLImportTools");
@@ -918,6 +923,8 @@ export async function urlImportTools(): Promise<URLImportToolStatus[]> {
             available: tool.available === true,
             version: boundedText(tool.version),
             purpose: boundedText(tool.purpose),
+            path: boundedText(tool.path),
+            source: boundedText(tool.source),
         };
     }).filter((tool) => tool.name !== "");
 }

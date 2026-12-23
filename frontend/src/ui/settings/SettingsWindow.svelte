@@ -10,7 +10,7 @@
     import PaletteIcon from '@lucide/svelte/icons/palette';
     import XIcon from '@lucide/svelte/icons/x';
     import LanguagesIcon from '@lucide/svelte/icons/languages';
-    import { tick } from 'svelte';
+    import { tick, untrack } from 'svelte';
     import ModalShell from '../modals/ModalShell.svelte';
     import SwitchRow from '../SwitchRow.svelte';
     import Avatar from '../chrome/Avatar.svelte';
@@ -28,6 +28,7 @@
     import { updateBadge } from '../updates/update-store';
     import { checkForUpdates } from '../../modules/updates';
     import { getCacheLocation, getCacheLocationStartupIssue, getMemoryLimit, isMobilePlatform, openCacheLocation, selectCacheLocation, setMemoryLimit, useDefaultCacheLocation, type CacheLocation, type MemoryLimitMode, type MemoryLimitPreference } from '../../api';
+    import { urlImportTools, type URLImportToolStatus } from '../../api';
     import { openAnalyticsPrivacyNotice } from '../../modules/analytics-privacy';
     import { encryptUploads, setEncryptUploads } from '../../modules/upload-preferences';
     import { SHARED_DRIVE_ENCRYPTION_UNAVAILABLE, sharedDriveEncryptionAvailable } from '../../modules/encryption-capabilities';
@@ -159,6 +160,35 @@
         if (visible && !storageWasVisible) void refreshStorageSettings();
         storageWasVisible = visible;
     });
+
+    // Helper tools (yt-dlp, aria2c, FFmpeg) are looked up each time Imports
+    // is shown, so one installed while TDrive runs appears without a restart.
+    let importTools = $state<URLImportToolStatus[] | null>(null);
+    let importToolsBusy = $state(false);
+    let importToolsWasVisible = false;
+    $effect(() => {
+        const visible = $settingsView.open && current.id === 'imports';
+        if (visible && !importToolsWasVisible) untrack(() => void refreshImportTools());
+        importToolsWasVisible = visible;
+    });
+
+    async function refreshImportTools(): Promise<void> {
+        if (importToolsBusy) return;
+        importToolsBusy = true;
+        try {
+            importTools = await urlImportTools();
+        } catch {
+            importTools = [];
+        } finally {
+            importToolsBusy = false;
+        }
+    }
+
+    function importToolSource(source: string): string {
+        if (source === 'override') return 'set by its TDRIVE_*_PATH variable';
+        if (source === 'folder') return 'found in an install folder';
+        return 'found on PATH';
+    }
 
     async function refreshCacheLocation(): Promise<void> {
         cacheLocationError = '';
@@ -562,6 +592,31 @@
                                 </span>
                             </div>
                         </div>
+                        <div class="settings-row" id="settings-import-tools">
+                            <div class="settings-row-copy">
+                                <div class="settings-row-title">Helper tools</div>
+                                <div class="settings-row-description">yt-dlp, aria2c and FFmpeg are used when they are already installed: on PATH, next to TDrive or in a tools folder beside it, or in a winget, Scoop, Chocolatey, pip, Homebrew or MacPorts folder.</div>
+                                {#if importTools === null}
+                                    <div class="settings-row-description">Checking…</div>
+                                {:else if importTools.length === 0}
+                                    <div class="settings-row-description">This build cannot report helper tools.</div>
+                                {:else}
+                                    <ul class="settings-tool-list">
+                                        {#each importTools as tool (tool.name)}
+                                            <li data-tool={tool.name}>
+                                                <strong>{tool.name}</strong>:
+                                                {#if tool.available}
+                                                    {tool.version || 'installed'}, {importToolSource(tool.source)}{#if tool.path}: <span class="settings-tool-path">{tool.path}</span>{/if}
+                                                {:else}
+                                                    not found. {tool.purpose}.
+                                                {/if}
+                                            </li>
+                                        {/each}
+                                    </ul>
+                                {/if}
+                            </div>
+                            <button id="settings-import-tools-check" class="secondary-btn" type="button" disabled={importToolsBusy} onclick={() => void refreshImportTools()}>Check again</button>
+                        </div>
                     </div>
                 {:else if current.id === 'appearance'}
                     <AppearancePanel layout="settings" />
@@ -917,6 +972,9 @@
        language: each line takes the direction of its own text. */
     .settings-row-title, .settings-row-description { unicode-bidi: plaintext; }
     .settings-row .secondary-btn { flex: 0 0 auto; min-height: var(--control-md); padding: 0 var(--space-3); }
+    .settings-tool-list { margin: 4px 0 0; padding-inline-start: 18px; color: var(--color-text-muted); font-size: var(--type-xs); line-height: 1.6; }
+    .settings-tool-list strong { color: var(--color-text); font-weight: var(--weight-medium); }
+    .settings-tool-path { overflow-wrap: anywhere; unicode-bidi: plaintext; }
     .settings-danger { color: var(--color-danger); }
     .settings-cache-location-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; }
 

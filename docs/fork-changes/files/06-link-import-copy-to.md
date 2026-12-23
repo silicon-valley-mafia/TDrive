@@ -523,10 +523,10 @@ This area holds the backend for two fork features. The `url_*.go` and `data_url_
 - `URLToolYTDLP`, `URLToolAria2c`, `URLToolFFmpeg`: new tool names; private limits for version timeout, output buffers, three concurrent tools and stop wait.
 - `ErrURLToolMissing`, `ErrURLMediaUnavailable`, `ErrURLMediaNotFound`, `ErrURLProcessingFailed`, `urlToolSlots`: new errors and a concurrency semaphore.
 - `urlToolEnv`: new; environment variables that can pin a tool path.
-- `URLTool`, `URLToolStatus`: new exported types.
-- `urlToolCacheEntry`, `urlToolCacheMu`, `urlToolCache`, `resetURLToolCache`: new short-lived lookup cache.
-- `urlToolSearchDirs`, `urlToolExecutableName`, `regularExecutable`, `locateURLTool(name)`: new; env override, then PATH, then well-known folders, always an absolute path and never a shell.
-- `FindURLTool(ctx, name)`, `urlToolVersion`, `URLImportToolStatuses(ctx)`: new; resolve, version-check and report tools.
+- `URLTool`, `URLToolStatus`: new exported types; both carry the path in use and its `Source` (`path`, `folder` or `override`).
+- `urlToolCacheEntry`, `urlToolCacheMu`, `urlToolCache`, `resetURLToolCache`: new lookup cache; a find is kept 5 minutes while its file exists, a miss 30 seconds.
+- `urlToolExecutableName`, `regularExecutable`: new; `.exe` suffix on Windows and an executable regular-file check.
+- `FindURLTool(ctx, name)`, `urlToolVersion`, `URLImportToolStatuses(ctx)`: new; resolve, version-check (20 s, so a cold standalone yt-dlp.exe is not reported missing; a timeout is not cached) and report tools. Settings' check forgets cached misses and probes the three tools in parallel.
 - `urlToolResult`, `boundedBuffer` (`Write`): new bounded output capture.
 - `urlToolEnvironment(workDir)`: new; minimal child environment without inherited proxy variables.
 - `runURLTool(...)`, `runURLToolWithSlot(...)`: new; run a tool with an argument vector, private work folder, bounded output, line callback and process-tree cancellation.
@@ -540,6 +540,22 @@ This area holds the backend for two fork features. The `url_*.go` and `data_url_
 **Cons / risks:**
 - Search directory lists are platform-specific and need upkeep.
 - Depends on users installing external tools.
+
+### `backend/services/file/url_tools_locate.go`, `url_tools_path_windows.go`, `url_tools_path_other.go` (Added)
+
+**Reason:** Use yt-dlp, aria2c and FFmpeg the user already installed, even when the PATH TDrive was started with does not show them.
+
+**Changes:**
+- `locateURLTool(name)`: an explicit `TDRIVE_*_PATH` wins, then the PATH TDrive started with, then the PATH as saved now, then install folders. Always an absolute path, never a shell.
+- `urlToolNames`: also accepts yt-dlp's standalone release names (`yt-dlp_x86`, `yt-dlp_macos`, `yt-dlp_linux`).
+- `urlToolSystemPathDirs`: Windows reads the user and machine `Path` from the registry (a tool installed while TDrive or Explorer runs); macOS reads `/etc/paths` and `/etc/paths.d` (apps opened from Finder get a minimal PATH).
+- `urlToolSearchDirs`, `windowsURLToolDirs`, `globURLToolDirs`: TDrive's own folder and its `tools` subfolder; winget Links and portable packages; Scoop (user, `SCOOP`, global); Chocolatey; pip `--user`, python.org and pipx Scripts; Homebrew, MacPorts, Linuxbrew, Snap and `~/.local/bin`.
+- `findURLToolIn`: skips relative and repeated folders.
+- Tests: `url_tools_locate_test.go` (PATH, saved PATH, folders, release name, precedence, install after a miss, removed file, slow first start) and `url_tools_path_windows_test.go` (registry PATH, package-manager folders).
+
+**Cons / risks:**
+- More folders are probed on a miss (bounded: 200 matches per pattern; misses cached 30 seconds).
+- Running a copy next to TDrive.exe trusts whatever the user put in that folder.
 
 ### `backend/services/file/url_tools_test.go` (Added, +138 -0)
 

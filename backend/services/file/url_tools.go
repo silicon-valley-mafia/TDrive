@@ -25,11 +25,15 @@ const (
 	URLToolAria2c = "aria2c"
 	URLToolFFmpeg = "ffmpeg"
 
-	urlToolVersionTimeout  = 5 * time.Second
 	urlToolMaxStdoutBytes  = 24 << 20
 	urlToolMaxStderrBytes  = 64 << 10
 	urlToolMaxConcurrent   = 3
 	urlToolProcessWaitStop = 5 * time.Second
+
+	// A cached find is trusted this long while its file still exists; a
+	// miss is retried sooner so a newly installed tool shows up quickly.
+	urlToolFoundCacheTTL   = 5 * time.Minute
+	urlToolMissingCacheTTL = 30 * time.Second
 )
 
 var (
@@ -45,6 +49,10 @@ var (
 	ErrURLProcessingFailed = errors.New("media processing failed")
 
 	urlToolSlots = make(chan struct{}, urlToolMaxConcurrent)
+
+	// urlToolVersionTimeout allows for the first start of a standalone
+	// yt-dlp.exe, which unpacks itself and is scanned by antivirus software.
+	urlToolVersionTimeout = 20 * time.Second
 )
 
 // urlToolEnv maps a tool to the environment variable that may pin its path.
@@ -59,6 +67,7 @@ type URLTool struct {
 	Name    string `json:"name"`
 	Path    string `json:"path"`
 	Version string `json:"version"`
+	Source  string `json:"source"`
 }
 
 // URLToolStatus is the user-visible availability of one optional helper.
@@ -67,6 +76,8 @@ type URLToolStatus struct {
 	Available bool   `json:"available"`
 	Version   string `json:"version"`
 	Purpose   string `json:"purpose"`
+	Path      string `json:"path"`
+	Source    string `json:"source"`
 }
 
 type urlToolCacheEntry struct {
@@ -78,32 +89,6 @@ var (
 	urlToolCacheMu sync.Mutex
 	urlToolCache   = map[string]urlToolCacheEntry{}
 )
-
-// urlToolSearchDirs are checked after PATH because GUI apps on macOS and
-// Linux desktop launchers often start with a minimal PATH.
-func urlToolSearchDirs() []string {
-	dirs := []string{}
-	if exe, err := os.Executable(); err == nil {
-		dirs = append(dirs, filepath.Join(filepath.Dir(exe), "tools"))
-	}
-	switch runtime.GOOS {
-	case "darwin":
-		dirs = append(dirs, "/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin")
-	case "linux", "freebsd", "openbsd", "netbsd":
-		dirs = append(dirs, "/usr/local/bin", "/usr/bin", "/snap/bin")
-		if home, err := os.UserHomeDir(); err == nil {
-			dirs = append(dirs, filepath.Join(home, ".local", "bin"))
-		}
-	case "windows":
-		if local := os.Getenv("LOCALAPPDATA"); local != "" {
-			dirs = append(dirs, filepath.Join(local, "Microsoft", "WinGet", "Links"))
-		}
-		if profile := os.Getenv("USERPROFILE"); profile != "" {
-			dirs = append(dirs, filepath.Join(profile, "scoop", "shims"))
-		}
-	}
-	return dirs
-}
 
 func urlToolExecutableName(name string) string {
 	if runtime.GOOS == "windows" {
@@ -123,63 +108,48 @@ func regularExecutable(path string) bool {
 	return info.Mode().Perm()&0o111 != 0
 }
 
-// locateURLTool resolves a tool deterministically: an explicit environment
-// override wins, then PATH, then a fixed list of well-known directories. The
-// result is an absolute path; tools are never run through a shell.
-func locateURLTool(name string) (string, error) {
-	if envName := urlToolEnv[name]; envName != "" {
-		if override := strings.TrimSpace(os.Getenv(envName)); override != "" {
-			if !filepath.IsAbs(override) || !regularExecutable(override) {
-				return "", fmt.Errorf("%w: %s points to an unusable file", ErrURLToolMissing, envName)
-			}
-			return override, nil
-		}
-	}
-	if found, err := exec.LookPath(urlToolExecutableName(name)); err == nil {
-		if absolute, absErr := filepath.Abs(found); absErr == nil && regularExecutable(absolute) {
-			return absolute, nil
-		}
-	}
-	for _, dir := range urlToolSearchDirs() {
-		candidate := filepath.Join(dir, urlToolExecutableName(name))
-		if regularExecutable(candidate) {
-			return candidate, nil
-		}
-	}
-	return "", fmt.Errorf("%w: %s", ErrURLToolMissing, name)
-}
-
-// FindURLTool returns the resolved tool, caching positive and negative
-// answers briefly so preflight of many URLs does not spawn version checks.
+// FindURLTool returns the resolved tool. Finds are cached while the file
+// still exists and misses briefly, so preflight of many URLs does not spawn
+// version checks; see locateURLTool for where tools are looked for.
 func FindURLTool(ctx context.Context, name string) (*URLTool, error) {
 	urlToolCacheMu.Lock()
-	if entry, ok := urlToolCache[name]; ok && time.Since(entry.checked) < 30*time.Second {
-		urlToolCacheMu.Unlock()
-		if entry.tool == nil {
+	if entry, ok := urlToolCache[name]; ok {
+		age := time.Since(entry.checked)
+		if entry.tool == nil && age < urlToolMissingCacheTTL {
+			urlToolCacheMu.Unlock()
 			return nil, fmt.Errorf("%w: %s", ErrURLToolMissing, name)
 		}
-		return entry.tool, nil
+		if entry.tool != nil && age < urlToolFoundCacheTTL && regularExecutable(entry.tool.Path) {
+			urlToolCacheMu.Unlock()
+			return entry.tool, nil
+		}
 	}
 	urlToolCacheMu.Unlock()
 
-	path, err := locateURLTool(name)
+	path, source, err := locateURLTool(name)
 	var tool *URLTool
+	cacheResult := true
 	if err == nil {
 		version, versionErr := urlToolVersion(ctx, name, path)
 		if versionErr == nil {
-			tool = &URLTool{Name: name, Path: path, Version: version}
+			tool = &URLTool{Name: name, Path: path, Version: version, Source: source}
 		} else {
 			if ctx != nil && ctx.Err() != nil {
 				// A cancelled caller says nothing about the tool; do not
 				// cache it as missing for everyone else.
 				return nil, ctx.Err()
 			}
+			// A slow first start (antivirus scan, unpacking) is retried
+			// next time instead of being remembered as missing.
+			cacheResult = !errors.Is(versionErr, context.DeadlineExceeded)
 			err = fmt.Errorf("%w: %s did not report a version", ErrURLToolMissing, name)
 		}
 	}
-	urlToolCacheMu.Lock()
-	urlToolCache[name] = urlToolCacheEntry{tool: tool, checked: time.Now()}
-	urlToolCacheMu.Unlock()
+	if cacheResult {
+		urlToolCacheMu.Lock()
+		urlToolCache[name] = urlToolCacheEntry{tool: tool, checked: time.Now()}
+		urlToolCacheMu.Unlock()
+	}
 	if tool == nil {
 		return nil, err
 	}
@@ -206,6 +176,9 @@ func urlToolVersion(ctx context.Context, name, path string) (string, error) {
 	// hold the shared tool slots, or a busy app would report tools missing.
 	result, err := runURLToolWithSlot(versionCtx, path, []string{flag}, "", nil, false)
 	if err != nil {
+		if errors.Is(versionCtx.Err(), context.DeadlineExceeded) {
+			return "", fmt.Errorf("%w: %v", context.DeadlineExceeded, err)
+		}
 		return "", err
 	}
 	line, _, _ := strings.Cut(strings.TrimSpace(string(result.stdout)), "\n")
@@ -220,21 +193,37 @@ func urlToolVersion(ctx context.Context, name, path string) (string, error) {
 }
 
 // URLImportToolStatuses reports optional helper availability for Settings.
+// It is an explicit check: tools remembered as missing are looked for again,
+// so one installed a moment ago shows up without restarting TDrive.
 func URLImportToolStatuses(ctx context.Context) []URLToolStatus {
 	purposes := []struct{ name, purpose string }{
 		{URLToolYTDLP, "Import videos from X, YouTube and other supported pages"},
 		{URLToolAria2c, "Faster, resumable downloads of large direct files"},
 		{URLToolFFmpeg, "Combine separate video and audio streams"},
 	}
-	statuses := make([]URLToolStatus, 0, len(purposes))
-	for _, item := range purposes {
-		status := URLToolStatus{Name: item.name, Purpose: item.purpose}
-		if tool, err := FindURLTool(ctx, item.name); err == nil {
-			status.Available = true
-			status.Version = tool.Version
+	urlToolCacheMu.Lock()
+	for name, entry := range urlToolCache {
+		if entry.tool == nil {
+			delete(urlToolCache, name)
 		}
-		statuses = append(statuses, status)
 	}
+	urlToolCacheMu.Unlock()
+	statuses := make([]URLToolStatus, len(purposes))
+	var wait sync.WaitGroup
+	for index, item := range purposes {
+		statuses[index] = URLToolStatus{Name: item.name, Purpose: item.purpose}
+		wait.Add(1)
+		go func(status *URLToolStatus) {
+			defer wait.Done()
+			if tool, err := FindURLTool(ctx, status.Name); err == nil {
+				status.Available = true
+				status.Version = tool.Version
+				status.Path = tool.Path
+				status.Source = tool.Source
+			}
+		}(&statuses[index])
+	}
+	wait.Wait()
 	return statuses
 }
 

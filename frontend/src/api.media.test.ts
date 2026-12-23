@@ -161,11 +161,11 @@ describe("URL import preflight API", () => {
         expect(bindings.ImportURLMediaToDriveFS).toHaveBeenCalledWith("https://x.com/a/status/1", "x-1", "mp4-hi", "root", true, 3, "batch-1");
 
         mockBackendResult(bindings.URLImportTools, [
-            { name: "yt-dlp", available: true, version: "2026.11.01", purpose: "YouTube and fallback resolution" },
+            { name: "yt-dlp", available: true, version: "2026.11.01", purpose: "YouTube and fallback resolution", path: "C:\\Tools\\yt-dlp.exe", source: "path" },
             { name: "", available: true },
         ]);
         await expect(urlImportTools()).resolves.toEqual([
-            { name: "yt-dlp", available: true, version: "2026.11.01", purpose: "YouTube and fallback resolution" },
+            { name: "yt-dlp", available: true, version: "2026.11.01", purpose: "YouTube and fallback resolution", path: "C:\\Tools\\yt-dlp.exe", source: "path" },
         ]);
     });
 });

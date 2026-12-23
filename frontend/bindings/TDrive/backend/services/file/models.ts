@@ -420,6 +420,8 @@ export interface URLToolStatus {
     "available": boolean;
     "version": string;
     "purpose": string;
+    "path": string;
+    "source": string;
 }
 
 /**

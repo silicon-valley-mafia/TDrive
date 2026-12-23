@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -172,4 +173,36 @@ func TestLiveXPhotoPost(t *testing.T) {
 		}
 	}
 	SetURLImportXBackups(true)
+}
+
+// TestLiveInstalledTools expects yt-dlp and aria2c installed by the workflow
+// where the PATH this test runs with cannot see them; LIVE_EXPECT_YTDLP names
+// the yt-dlp copy that must be picked.
+func TestLiveInstalledTools(t *testing.T) {
+	minimal := "/nonexistent"
+	if runtime.GOOS == "windows" {
+		minimal = filepath.Join(os.Getenv("SystemRoot"), "System32")
+	}
+	t.Setenv("PATH", minimal)
+	for _, envName := range urlToolEnv {
+		t.Setenv(envName, "")
+	}
+	resetURLToolCache()
+	t.Cleanup(resetURLToolCache)
+	start := time.Now()
+	for _, status := range URLImportToolStatuses(liveContext(t)) {
+		t.Logf("%s available=%v version=%q source=%q path=%q", status.Name, status.Available, status.Version, status.Source, status.Path)
+	}
+	t.Logf("status check took %s", time.Since(start).Round(time.Millisecond))
+	for _, name := range []string{URLToolYTDLP, URLToolAria2c} {
+		if _, err := FindURLTool(liveContext(t), name); err != nil {
+			t.Errorf("%s installed but not found: %v", name, err)
+		}
+	}
+	if want := os.Getenv("LIVE_EXPECT_YTDLP"); want != "" {
+		tool, err := FindURLTool(liveContext(t), URLToolYTDLP)
+		if err == nil && !strings.EqualFold(filepath.Clean(tool.Path), filepath.Clean(want)) {
+			t.Errorf("yt-dlp = %s, want %s", tool.Path, want)
+		}
+	}
 }
