@@ -227,6 +227,8 @@
   "Download could not be changed": "לא ניתן היה לשנות את ההורדה",
   "Download could not continue": "ההורדה לא יכלה להמשיך",
   "Download failed": "הורדה נכשלה",
+  "Download helper tools": "הורדת כלי עזר",
+  "Download helper tools gets the missing ones from their official GitHub releases and saves them in TDrive's own tools folder. Copies you installed yourself are still used first.": "„הורדת כלי עזר” מוריד את הכלים החסרים מהגרסאות הרשמיות שלהם ב-GitHub ושומר אותם בתיקיית הכלים של TDrive. עותקים שהתקנת בעצמך עדיין משמשים קודם.",
   "Download original": "הורד מקורי",
   "Download unavailable": "הורד לא זמין",
   "Downloaded": "הורד",

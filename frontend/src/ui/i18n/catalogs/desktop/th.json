@@ -227,6 +227,8 @@
   "Download could not be changed": "ไม่สามารถเปลี่ยนการดาวน์โหลดได้",
   "Download could not continue": "ดาวน์โหลดไม่สามารถดำเนินการต่อได้",
   "Download failed": "ดาวน์โหลดล้มเหลว",
+  "Download helper tools": "ดาวน์โหลดเครื่องมือเสริม",
+  "Download helper tools gets the missing ones from their official GitHub releases and saves them in TDrive's own tools folder. Copies you installed yourself are still used first.": "“ดาวน์โหลดเครื่องมือเสริม” จะดึงเครื่องมือที่ขาดจากรุ่นทางการบน GitHub มาเก็บไว้ในโฟลเดอร์เครื่องมือของ TDrive เอง โดยยังคงใช้สำเนาที่คุณติดตั้งเองก่อน",
   "Download original": "ดาวน์โหลดต้นฉบับ",
   "Download unavailable": "ดาวน์โหลดไม่พร้อมใช้งาน",
   "Downloaded": "ที่ดาวน์โหลดได้",

@@ -227,6 +227,8 @@
   "Download could not be changed": "Impossibile modificare il download",
   "Download could not continue": "Il download non può continuare",
   "Download failed": "Scaricamento fallito",
+  "Download helper tools": "Scarica strumenti di supporto",
+  "Download helper tools gets the missing ones from their official GitHub releases and saves them in TDrive's own tools folder. Copies you installed yourself are still used first.": "«Scarica strumenti di supporto» prende quelli mancanti dalle release ufficiali su GitHub e li salva nella cartella strumenti di TDrive. Le copie installate da te restano le prime a essere usate.",
   "Download original": "Scarica Originale",
   "Download unavailable": "Scarica non disponibile",
   "Downloaded": "scaricato",

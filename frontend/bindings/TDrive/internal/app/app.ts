@@ -220,6 +220,15 @@ export function DownloadFolder(channelID: number, folderID: string, requestID: s
 }
 
 /**
+ * DownloadURLImportTools downloads the missing import helpers (yt-dlp, aria2c,
+ * FFmpeg) into TDrive's own tools folder and reports them again. Copies the
+ * user installed are kept and still preferred.
+ */
+export function DownloadURLImportTools(): $CancellablePromise<file$0.URLToolStatus[] | null> {
+    return $Call.ByID(353098527);
+}
+
+/**
  * EmptyTrash purges every entry of the specified drive. It stops at the first
  * failure rather than carrying on, so the trash the user sees afterwards is
  * exactly what is left to deal with instead of an arbitrary subset. A stale UI

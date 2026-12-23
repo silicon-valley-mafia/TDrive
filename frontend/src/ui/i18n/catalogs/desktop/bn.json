@@ -227,6 +227,8 @@
   "Download could not be changed": "ডাউনলোড পরিবর্তন করা যায়নি",
   "Download could not continue": "ডাউনলোড চালিয়ে যেতে পারেনি",
   "Download failed": "ডাউনলোড ব্যর্থ হয়েছে",
+  "Download helper tools": "সহায়ক টুল ডাউনলোড করুন",
+  "Download helper tools gets the missing ones from their official GitHub releases and saves them in TDrive's own tools folder. Copies you installed yourself are still used first.": "“সহায়ক টুল ডাউনলোড করুন” অনুপস্থিত টুলগুলো তাদের অফিসিয়াল GitHub রিলিজ থেকে এনে TDrive-এর নিজস্ব টুল ফোল্ডারে রাখে। আপনার নিজের ইনস্টল করা কপিগুলোই আগে ব্যবহার করা হয়।",
   "Download original": "আসল ডাউনলোড করুন",
   "Download unavailable": "ডাউনলোড অনুপলব্ধ",
   "Downloaded": "ডাউনলোড করা হয়েছে",

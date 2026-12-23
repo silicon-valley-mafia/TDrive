@@ -227,6 +227,8 @@
   "Download could not be changed": "Downloaden kon niet worden gewijzigd",
   "Download could not continue": "downloaden kon niet doorgaan",
   "Download failed": "Downloaden mislukt",
+  "Download helper tools": "Hulpprogramma's downloaden",
+  "Download helper tools gets the missing ones from their official GitHub releases and saves them in TDrive's own tools folder. Copies you installed yourself are still used first.": "‘Hulpprogramma's downloaden’ haalt ontbrekende programma's op uit hun officiële GitHub-releases en bewaart ze in de eigen toolsmap van TDrive. Zelf geïnstalleerde kopieën worden nog steeds eerst gebruikt.",
   "Download original": "Origineel downloaden",
   "Download unavailable": "download niet beschikbaar",
   "Downloaded": "gedownload",

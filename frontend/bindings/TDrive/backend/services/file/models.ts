@@ -422,6 +422,7 @@ export interface URLToolStatus {
     "purpose": string;
     "path": string;
     "source": string;
+    "message": string;
 }
 
 /**

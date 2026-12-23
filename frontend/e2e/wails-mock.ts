@@ -184,6 +184,8 @@ const DEFAULT_METHODS: Record<string, MockPlan> = {
     SetURLImportXBackups: resolves(true),
     // Settings > Imports lists the helper tools each time it is shown.
     URLImportTools: resolves([]),
+    // Settings > Imports downloads missing helper tools on request.
+    DownloadURLImportTools: resolves([]),
 };
 
 // The generated bindings call `$Call.ByID(<numeric id>, ...args)` for every

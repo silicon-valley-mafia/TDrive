@@ -28,7 +28,7 @@
     import { updateBadge } from '../updates/update-store';
     import { checkForUpdates } from '../../modules/updates';
     import { getCacheLocation, getCacheLocationStartupIssue, getMemoryLimit, isMobilePlatform, openCacheLocation, selectCacheLocation, setMemoryLimit, useDefaultCacheLocation, type CacheLocation, type MemoryLimitMode, type MemoryLimitPreference } from '../../api';
-    import { urlImportTools, type URLImportToolStatus } from '../../api';
+    import { downloadURLImportTools, urlImportTools, type URLImportToolStatus } from '../../api';
     import { openAnalyticsPrivacyNotice } from '../../modules/analytics-privacy';
     import { encryptUploads, setEncryptUploads } from '../../modules/upload-preferences';
     import { SHARED_DRIVE_ENCRYPTION_UNAVAILABLE, sharedDriveEncryptionAvailable } from '../../modules/encryption-capabilities';
@@ -165,6 +165,8 @@
     // is shown, so one installed while TDrive runs appears without a restart.
     let importTools = $state<URLImportToolStatus[] | null>(null);
     let importToolsBusy = $state(false);
+    let importToolsDownloading = $state(false);
+    let importToolsDownloadError = $state('');
     let importToolsWasVisible = false;
     $effect(() => {
         const visible = $settingsView.open && current.id === 'imports';
@@ -184,9 +186,29 @@
         }
     }
 
+    // Only missing helpers are downloaded; copies the user installed stay in
+    // use. Mobile builds cannot run helper tools, so they never offer it.
+    const canDownloadImportTools = $derived(!isMobilePlatform() && (importTools?.some((tool) => !tool.available) ?? false));
+
+    async function downloadImportTools(): Promise<void> {
+        if (importToolsBusy) return;
+        importToolsBusy = true;
+        importToolsDownloading = true;
+        importToolsDownloadError = '';
+        try {
+            importTools = await downloadURLImportTools();
+        } catch (error) {
+            importToolsDownloadError = error instanceof Error ? error.message : String(error);
+        } finally {
+            importToolsBusy = false;
+            importToolsDownloading = false;
+        }
+    }
+
     function importToolSource(source: string): string {
         if (source === 'override') return 'set by its TDRIVE_*_PATH variable';
         if (source === 'folder') return 'found in an install folder';
+        if (source === 'downloaded') return 'downloaded by TDrive';
         return 'found on PATH';
     }
 
@@ -596,6 +618,9 @@
                             <div class="settings-row-copy">
                                 <div class="settings-row-title">Helper tools</div>
                                 <div class="settings-row-description">yt-dlp, aria2c and FFmpeg are used when they are already installed: on PATH, next to TDrive or in a tools folder beside it, or in a winget, Scoop, Chocolatey, pip, Homebrew or MacPorts folder.</div>
+                                {#if canDownloadImportTools}
+                                    <div class="settings-row-description">{$desktopCopy("Download helper tools gets the missing ones from their official GitHub releases and saves them in TDrive's own tools folder. Copies you installed yourself are still used first.")}</div>
+                                {/if}
                                 {#if importTools === null}
                                     <div class="settings-row-description">Checking…</div>
                                 {:else if importTools.length === 0}
@@ -609,13 +634,22 @@
                                                     {tool.version || 'installed'}, {importToolSource(tool.source)}{#if tool.path}: <span class="settings-tool-path">{tool.path}</span>{/if}
                                                 {:else}
                                                     not found. {tool.purpose}.
+                                                    {#if tool.message}<span class="settings-tool-message">{tool.message}</span>{/if}
                                                 {/if}
                                             </li>
                                         {/each}
                                     </ul>
                                 {/if}
+                                {#if importToolsDownloadError}
+                                    <div class="settings-row-description" role="alert">{importToolsDownloadError}</div>
+                                {/if}
                             </div>
-                            <button id="settings-import-tools-check" class="secondary-btn" type="button" disabled={importToolsBusy} onclick={() => void refreshImportTools()}>Check again</button>
+                            <div class="settings-tool-actions">
+                                {#if canDownloadImportTools}
+                                    <button id="settings-import-tools-download" class="secondary-btn" type="button" disabled={importToolsBusy} onclick={() => void downloadImportTools()}>{importToolsDownloading ? `${$desktopCopy('Downloading')}…` : $desktopCopy('Download helper tools')}</button>
+                                {/if}
+                                <button id="settings-import-tools-check" class="secondary-btn" type="button" disabled={importToolsBusy} onclick={() => void refreshImportTools()}>Check again</button>
+                            </div>
                         </div>
                     </div>
                 {:else if current.id === 'appearance'}
@@ -974,6 +1008,8 @@
     .settings-row .secondary-btn { flex: 0 0 auto; min-height: var(--control-md); padding: 0 var(--space-3); }
     .settings-tool-list { margin: 4px 0 0; padding-inline-start: 18px; color: var(--color-text-muted); font-size: var(--type-xs); line-height: 1.6; }
     .settings-tool-list strong { color: var(--color-text); font-weight: var(--weight-medium); }
+    .settings-tool-message { display: block; color: var(--color-text); overflow-wrap: anywhere; }
+    .settings-tool-actions { display: flex; flex-direction: column; align-items: stretch; gap: 8px; flex-shrink: 0; }
     .settings-tool-path { overflow-wrap: anywhere; unicode-bidi: plaintext; }
     .settings-danger { color: var(--color-danger); }
     .settings-cache-location-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; }

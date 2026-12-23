@@ -227,6 +227,8 @@
   "Download could not be changed": "İndir değiştirilemedi",
   "Download could not continue": "indirme devam edemedi",
   "Download failed": "İndirme Başarısız",
+  "Download helper tools": "Yardımcı araçları indir",
+  "Download helper tools gets the missing ones from their official GitHub releases and saves them in TDrive's own tools folder. Copies you installed yourself are still used first.": "“Yardımcı araçları indir”, eksik araçları resmi GitHub sürümlerinden alıp TDrive'ın kendi araç klasörüne kaydeder. Kendi kurduğunuz kopyalar yine önce kullanılır.",
   "Download original": "Orijinal İndir",
   "Download unavailable": "Kullanılamıyor İndir",
   "Downloaded": "indirilmiş",

@@ -227,6 +227,8 @@
   "Download could not be changed": "ڈاؤن لوڈ کو تبدیل نہیں کیا جا سکا",
   "Download could not continue": "ڈاؤن لوڈ کو جاری نہیں کیا جا سکا",
   "Download failed": "ڈاؤنلوڈ ناکام ہوا",
+  "Download helper tools": "معاون ٹولز ڈاؤن لوڈ کریں",
+  "Download helper tools gets the missing ones from their official GitHub releases and saves them in TDrive's own tools folder. Copies you installed yourself are still used first.": "”معاون ٹولز ڈاؤن لوڈ کریں“ غائب ٹولز کو ان کی سرکاری GitHub ریلیزز سے لے کر TDrive کے اپنے ٹولز فولڈر میں محفوظ کرتا ہے۔ آپ کی خود انسٹال کی ہوئی کاپیاں بدستور پہلے استعمال ہوتی ہیں۔",
   "Download original": "اصل فائل ڈاؤنلوڈ کریں",
   "Download unavailable": "ڈاؤنلوڈ ناممکن ہے",
   "Downloaded": "ڈاؤنلوڈ شدہ",

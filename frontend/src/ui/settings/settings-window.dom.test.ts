@@ -35,6 +35,10 @@ const cacheLocationApi = vi.hoisted(() => ({
         { name: 'yt-dlp', available: true, version: '2026.12.01', purpose: 'Import videos', path: 'C:\\Tools\\yt-dlp.exe', source: 'path' },
         { name: 'aria2c', available: false, version: '', purpose: 'Faster downloads', path: '', source: '' },
     ]),
+    downloadURLImportTools: vi.fn(async () => [
+        { name: 'yt-dlp', available: true, version: '2026.12.01', purpose: 'Import videos', path: 'C:\\Tools\\yt-dlp.exe', source: 'path', message: '' },
+        { name: 'aria2c', available: true, version: 'aria2 version 1.37.0', purpose: 'Faster downloads', path: 'C:\\Users\\me\\AppData\\Local\\TDrive\\tools\\aria2c.exe', source: 'downloaded', message: '' },
+    ]),
 }));
 
 vi.mock('../../api', async (importOriginal) => {
@@ -50,6 +54,7 @@ vi.mock('../../api', async (importOriginal) => {
         getMemoryLimit: cacheLocationApi.getMemoryLimit,
         setMemoryLimit: cacheLocationApi.setMemoryLimit,
         urlImportTools: cacheLocationApi.urlImportTools,
+        downloadURLImportTools: cacheLocationApi.downloadURLImportTools,
     };
 });
 
@@ -164,6 +169,7 @@ afterEach(async () => {
     cacheLocationApi.useDefaultCacheLocation.mockReset();
     cacheLocationApi.openCacheLocation.mockReset();
     cacheLocationApi.urlImportTools.mockClear();
+    cacheLocationApi.downloadURLImportTools.mockClear();
     for (const mock of Object.values(maintenanceApi)) mock.mockClear();
 });
 
@@ -373,6 +379,39 @@ describe('SettingsWindow', () => {
         await settle();
         await settle();
         expect(cacheLocationApi.urlImportTools).toHaveBeenCalledTimes(2);
+    });
+
+    it('downloads only the missing helper tools on desktop and shows why one is still missing', async () => {
+        cacheLocationApi.downloadURLImportTools.mockResolvedValueOnce([
+            { name: 'yt-dlp', available: true, version: '2026.12.01', purpose: 'Import videos', path: 'C:\\Tools\\yt-dlp.exe', source: 'path', message: '' },
+            { name: 'aria2c', available: true, version: 'aria2 version 1.37.0', purpose: 'Faster downloads', path: 'C:\\Users\\me\\AppData\\Local\\TDrive\\tools\\aria2c.exe', source: 'downloaded', message: '' },
+            { name: 'ffmpeg', available: false, version: '', purpose: 'Combine streams', path: '', source: '', message: 'Could not download: github.com answered HTTP 503' },
+        ]);
+        setup();
+        openSettings('imports');
+        await settle();
+        await settle();
+        const download = host?.querySelector<HTMLButtonElement>('#settings-import-tools-download');
+        if (!download) throw new Error('download button did not render');
+        expect(download.textContent).toContain('Download helper tools');
+
+        download.click();
+        await settle();
+        await settle();
+        expect(cacheLocationApi.downloadURLImportTools).toHaveBeenCalledTimes(1);
+        const aria2c = host?.querySelector('[data-tool="aria2c"]')?.textContent ?? '';
+        expect(aria2c).toContain('downloaded by TDrive');
+        expect(aria2c).toContain('TDrive\\tools\\aria2c.exe');
+        expect(host?.querySelector('[data-tool="ffmpeg"]')?.textContent).toContain('HTTP 503');
+    });
+
+    it('does not offer helper tool downloads on mobile', async () => {
+        cacheLocationApi.isMobilePlatform.mockReturnValue(true);
+        setup();
+        openSettings('imports');
+        await settle();
+        await settle();
+        expect(host?.querySelector('#settings-import-tools-download')).toBeNull();
     });
 
     it('toggles encrypting new uploads and imports by default and explains shared drives', async () => {

@@ -227,6 +227,8 @@
   "Download could not be changed": "Скачать не удалось",
   "Download could not continue": "Скачать не удалось продолжить",
   "Download failed": "Загрузка не удалась",
+  "Download helper tools": "Скачать вспомогательные инструменты",
+  "Download helper tools gets the missing ones from their official GitHub releases and saves them in TDrive's own tools folder. Copies you installed yourself are still used first.": "«Скачать вспомогательные инструменты» загружает недостающие инструменты из официальных релизов на GitHub в собственную папку инструментов TDrive. Копии, установленные вами, по-прежнему используются в первую очередь.",
   "Download original": "Скачать оригинал",
   "Download unavailable": "Скачать недоступно",
   "Downloaded": "Загруженный",

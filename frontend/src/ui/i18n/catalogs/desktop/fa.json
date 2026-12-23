@@ -227,6 +227,8 @@
   "Download could not be changed": "نمی‌توان تغییر داد دانلود کردن",
   "Download could not continue": "نمی‌توان ادامه داد دانلود کردن",
   "Download failed": "لود کردن شکست خورد",
+  "Download helper tools": "دانلود ابزارهای کمکی",
+  "Download helper tools gets the missing ones from their official GitHub releases and saves them in TDrive's own tools folder. Copies you installed yourself are still used first.": "«دانلود ابزارهای کمکی» ابزارهای ناموجود را از نسخه‌های رسمی‌شان در GitHub می‌گیرد و در پوشهٔ ابزارهای خود TDrive ذخیره می‌کند. نسخه‌هایی که خودتان نصب کرده‌اید همچنان اول استفاده می‌شوند.",
   "Download original": "لود کردن نسخه اصلی",
   "Download unavailable": "لود کردن غیرقابل دسترسی",
   "Downloaded": "لود شد",

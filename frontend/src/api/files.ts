@@ -902,19 +902,13 @@ export interface URLImportToolStatus {
     purpose: string;
     /** Absolute path of the copy in use; empty when not found. */
     path: string;
-    /** "path", "folder" or "override": where the copy was found. */
+    /** "path", "folder", "downloaded" or "override": where the copy was found. */
     source: string;
+    /** Why a requested download did not provide the tool; empty otherwise. */
+    message: string;
 }
 
-/**
- * Reports the optional helper tools (yt-dlp, aria2c, FFmpeg) the backend can
- * use, including copies already installed on the system PATH. Older builds
- * without the binding report an empty list.
- */
-export async function urlImportTools(): Promise<URLImportToolStatus[]> {
-    const binding = Reflect.get(appBindingNamespace, "URLImportTools");
-    if (typeof binding !== "function") return [];
-    const raw = await invokeBackend(binding as URLImportToolsBinding);
+function parseURLImportTools(raw: unknown): URLImportToolStatus[] {
     if (!Array.isArray(raw)) return [];
     return raw.map((value) => {
         const tool = asRecord(value);
@@ -925,8 +919,31 @@ export async function urlImportTools(): Promise<URLImportToolStatus[]> {
             purpose: boundedText(tool.purpose),
             path: boundedText(tool.path),
             source: boundedText(tool.source),
+            message: boundedText(tool.message),
         };
     }).filter((tool) => tool.name !== "");
+}
+
+/**
+ * Reports the optional helper tools (yt-dlp, aria2c, FFmpeg) the backend can
+ * use, including copies already installed on the system PATH. Older builds
+ * without the binding report an empty list.
+ */
+export async function urlImportTools(): Promise<URLImportToolStatus[]> {
+    const binding = Reflect.get(appBindingNamespace, "URLImportTools");
+    if (typeof binding !== "function") return [];
+    return parseURLImportTools(await invokeBackend(binding as URLImportToolsBinding));
+}
+
+/**
+ * Downloads the helper tools that are missing into TDrive's own tools folder
+ * (desktop only) and reports every tool again; copies already installed are
+ * kept. Throws when this build cannot download them.
+ */
+export async function downloadURLImportTools(): Promise<URLImportToolStatus[]> {
+    const binding = Reflect.get(appBindingNamespace, "DownloadURLImportTools");
+    if (typeof binding !== "function") throw new Error("Downloading helper tools is unavailable in this application build.");
+    return parseURLImportTools(await invokeBackend(binding as URLImportToolsBinding));
 }
 
 export async function importURLMediaToDriveFs(

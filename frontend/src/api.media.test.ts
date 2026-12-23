@@ -14,6 +14,7 @@ const bindings = vi.hoisted(() => ({
     ImportURLToDriveFS: vi.fn(),
     ImportURLMediaToDriveFS: vi.fn(),
     URLImportTools: vi.fn(),
+    DownloadURLImportTools: vi.fn(),
     AbortBrowserFileImport: vi.fn(),
     BeginBrowserFileImport: vi.fn(),
     ImportBrowserFileToDriveFS: vi.fn(),
@@ -61,7 +62,7 @@ import {
     endURLImportPreflight,
     resolveURLImports,
 } from "./api";
-import { importURLMediaToDriveFs, urlImportTools } from "./api/files";
+import { downloadURLImportTools, importURLMediaToDriveFs, urlImportTools } from "./api/files";
 import {
     AttachNativeMedia,
     CloseMedia,
@@ -165,7 +166,16 @@ describe("URL import preflight API", () => {
             { name: "", available: true },
         ]);
         await expect(urlImportTools()).resolves.toEqual([
-            { name: "yt-dlp", available: true, version: "2026.11.01", purpose: "YouTube and fallback resolution", path: "C:\\Tools\\yt-dlp.exe", source: "path" },
+            { name: "yt-dlp", available: true, version: "2026.11.01", purpose: "YouTube and fallback resolution", path: "C:\\Tools\\yt-dlp.exe", source: "path", message: "" },
+        ]);
+
+        mockBackendResult(bindings.DownloadURLImportTools, [
+            { name: "aria2c", available: true, version: "aria2 version 1.37.0", purpose: "Faster downloads", path: "C:\\TDrive\\tools\\aria2c.exe", source: "downloaded" },
+            { name: "ffmpeg", available: false, version: "", purpose: "Merge streams", path: "", source: "", message: "Could not download: HTTP 503" },
+        ]);
+        await expect(downloadURLImportTools()).resolves.toEqual([
+            { name: "aria2c", available: true, version: "aria2 version 1.37.0", purpose: "Faster downloads", path: "C:\\TDrive\\tools\\aria2c.exe", source: "downloaded", message: "" },
+            { name: "ffmpeg", available: false, version: "", purpose: "Merge streams", path: "", source: "", message: "Could not download: HTTP 503" },
         ]);
     });
 });

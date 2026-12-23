@@ -227,6 +227,8 @@
   "Download could not be changed": "Завантаження не вдалося змінити",
   "Download could not continue": "Завантаження не вдалося продовжити",
   "Download failed": "Помилка завантаження",
+  "Download helper tools": "Завантажити допоміжні інструменти",
+  "Download helper tools gets the missing ones from their official GitHub releases and saves them in TDrive's own tools folder. Copies you installed yourself are still used first.": "«Завантажити допоміжні інструменти» отримує відсутні інструменти з офіційних релізів на GitHub і зберігає їх у власній папці інструментів TDrive. Копії, встановлені вами, і надалі використовуються першими.",
   "Download original": "Завантажити оригінал",
   "Download unavailable": "Завантажити недоступно",
   "Downloaded": "завантажений",

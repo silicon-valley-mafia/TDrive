@@ -227,6 +227,8 @@
   "Download could not be changed": "ダウンロードは変更できませんでした",
   "Download could not continue": "ダウンロードを続行できませんでした",
   "Download failed": "ダウンロードに失敗しました",
+  "Download helper tools": "補助ツールをダウンロード",
+  "Download helper tools gets the missing ones from their official GitHub releases and saves them in TDrive's own tools folder. Copies you installed yourself are still used first.": "「補助ツールをダウンロード」は、不足しているツールを公式の GitHub リリースから取得し、TDrive 専用のツールフォルダーに保存します。ご自身でインストールしたものが引き続き優先されます。",
   "Download original": "オリジナルをダウンロードします",
   "Download unavailable": "ダウンロードできません",
   "Downloaded": "ダウンロードしました",

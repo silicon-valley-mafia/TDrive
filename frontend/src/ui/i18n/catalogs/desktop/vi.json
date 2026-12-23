@@ -227,6 +227,8 @@
   "Download could not be changed": "Không thể thay đổi tải xuống",
   "Download could not continue": "Không thể tiếp tục tải xuống",
   "Download failed": "Tải xuống không thành công",
+  "Download helper tools": "Tải công cụ hỗ trợ",
+  "Download helper tools gets the missing ones from their official GitHub releases and saves them in TDrive's own tools folder. Copies you installed yourself are still used first.": "“Tải công cụ hỗ trợ” lấy các công cụ còn thiếu từ bản phát hành chính thức trên GitHub và lưu vào thư mục công cụ riêng của TDrive. Các bản bạn tự cài vẫn được dùng trước.",
   "Download original": "Tải xuống bản gốc",
   "Download unavailable": "Tải xuống không khả dụng",
   "Downloaded": "Đã tải xuống",

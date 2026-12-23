@@ -228,6 +228,8 @@
   "Download could not be changed": "डाउनलोड नहीं बदला जा सका",
   "Download could not continue": "डाउनलोड जारी नहीं रह सका",
   "Download failed": "डाउनलोड विफल रहा",
+  "Download helper tools": "सहायक टूल डाउनलोड करें",
+  "Download helper tools gets the missing ones from their official GitHub releases and saves them in TDrive's own tools folder. Copies you installed yourself are still used first.": "“सहायक टूल डाउनलोड करें” गायब टूल उनके आधिकारिक GitHub रिलीज़ से लेकर TDrive के अपने टूल फ़ोल्डर में सहेजता है। आपके द्वारा स्वयं इंस्टॉल की गई प्रतियाँ अब भी पहले इस्तेमाल होती हैं।",
   "Download original": "मूल फ़ाइल डाउनलोड करें",
   "Download unavailable": "डाउनलोड अनुपलब्ध",
   "Downloaded": "डाउनलोड किया हुआ",

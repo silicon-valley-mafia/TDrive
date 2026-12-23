@@ -227,6 +227,8 @@
   "Download could not be changed": "O download não pôde ser alterado",
   "Download could not continue": "O download não pôde continuar",
   "Download failed": "Falha no download",
+  "Download helper tools": "Transferir ferramentas auxiliares",
+  "Download helper tools gets the missing ones from their official GitHub releases and saves them in TDrive's own tools folder. Copies you installed yourself are still used first.": "«Transferir ferramentas auxiliares» obtém as que faltam das versões oficiais no GitHub e guarda-as na pasta de ferramentas do próprio TDrive. As cópias que instalou continuam a ser usadas primeiro.",
   "Download original": "Baixe o original",
   "Download unavailable": "Transferir indisponível",
   "Downloaded": "baixado",

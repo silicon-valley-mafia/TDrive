@@ -227,6 +227,8 @@
   "Download could not be changed": "Unduhan tidak dapat diubah",
   "Download could not continue": "Unduhan tidak dapat dilanjutkan",
   "Download failed": "UNDUH GAGAL",
+  "Download helper tools": "Unduh alat bantu",
+  "Download helper tools gets the missing ones from their official GitHub releases and saves them in TDrive's own tools folder. Copies you installed yourself are still used first.": "“Unduh alat bantu” mengambil alat yang belum ada dari rilis resmi GitHub-nya dan menyimpannya di folder alat milik TDrive. Salinan yang Anda pasang sendiri tetap dipakai lebih dulu.",
   "Download original": "Unduh Asli",
   "Download unavailable": "Unduh tidak tersedia",
   "Downloaded": "diunduh",

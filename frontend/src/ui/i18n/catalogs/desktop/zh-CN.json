@@ -227,6 +227,8 @@
   "Download could not be changed": "下载无法更改",
   "Download could not continue": "下载无法继续",
   "Download failed": "下载失败",
+  "Download helper tools": "下载辅助工具",
+  "Download helper tools gets the missing ones from their official GitHub releases and saves them in TDrive's own tools folder. Copies you installed yourself are still used first.": "“下载辅助工具”会从官方 GitHub 发布页获取缺少的工具，并保存到 TDrive 自己的工具文件夹。你自行安装的副本仍会优先使用。",
   "Download original": "下载原件",
   "Download unavailable": "下载不可用",
   "Downloaded": "下载",
