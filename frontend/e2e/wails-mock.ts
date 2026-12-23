@@ -182,6 +182,8 @@ const DEFAULT_METHODS: Record<string, MockPlan> = {
     // URL import applies the saved speed limit before every queue run.
     SetURLImportSpeedLimit: resolves(null),
     SetURLImportXBackups: resolves(true),
+    // Settings > Imports lists the helper tools each time it is shown.
+    URLImportTools: resolves([]),
 };
 
 // The generated bindings call `$Call.ByID(<numeric id>, ...args)` for every
