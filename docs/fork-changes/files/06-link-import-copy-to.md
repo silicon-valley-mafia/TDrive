@@ -403,7 +403,7 @@ This area holds the backend for two fork features. The `url_*.go` and `data_url_
 - Constants: owners `URLImportOwnerGoHTTP`, `URLImportOwnerAria2c`, `URLImportOwnerYTDLP`; `URLImportVariantBest`; resolve timeout (45 s), item and variant caps (10 each), syndication size and timeout, platform and resolver names, syndication endpoint URL.
 - `URLImportVariant`, `URLImportMedia`, `URLImportResolvedPage`: new exported types for formats, media items and a resolved page.
 - `platformURLKind(u)`, `xStatusPattern`, `xStatusID(path)`: new; classify X and YouTube URLs.
-- `(*URLDownloader).ResolvePlatform(ctx, rawURL)`: new; X via syndication then yt-dlp, other platforms via yt-dlp.
+- `(*URLDownloader).ResolvePlatform(ctx, rawURL)`: new; X via syndication, then FixTweet (`url_media_fixtweet.go`, needed for photos), then yt-dlp; other platforms via yt-dlp.
 - `resolvePlatformPreflight`: new; turns the result into a preflight row without downloading.
 - `xSyndicationResponse`, `xSyndicationMedia`, `xSyndicationToken`, `formatJSRadix`, `resolveXSyndication`, `xVideoDimensionsPattern`, `parseXSyndication`, `twimgURL`: new; reproduce the embed widget token and normalise syndication posts, accepting only https twimg.com targets.
 - `minPositive`, `pathExtension`, `mediaIDUnsafe`, `sanitizeMediaID`, `truncateRunes`, `dedupeVariantIDs`, `firstNonEmpty`: new helpers.
@@ -433,6 +433,7 @@ This area holds the backend for two fork features. The `url_*.go` and `data_url_
 - `TestFindVariantUsesDefaultForBest`: "best" selects the default variant.
 - `TestClassifyYTDLPErrorGivesSpecificReasons`, `TestClassifyYTDLPErrorRecognizesUnavailablePosts`, `TestClassifyYTDLPErrorDoesNotMislabelSiteErrors`: error classification.
 - `TestResolvePlatformUsesSyndicationForXPosts`, `TestResolvePlatformReportsMissingYTDLP`: resolver selection and missing tool.
+- `url_media_fixtweet_test.go`: FixTweet photo-only and mixed posts (same IDs and names as syndication), GIF URL without variants, removed posts, and the fallback when syndication answers HTTP 403.
 - `startTestEgressProxy`, `proxyConnect`, `TestEgressProxyRequiresItsCredential`, `TestEgressProxyBlocksPrivateDestinationsForTools`, `TestEgressProxyTunnelsAndForwardsToPublicDestinations`: proxy credential, policy and forwarding.
 - `TestToolDiagnosticsStayValidUTF8AndHideCredentials`: tool error text is valid UTF-8 and has no credentials.
 

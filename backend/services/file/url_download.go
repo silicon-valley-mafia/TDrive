@@ -137,11 +137,12 @@ type URLDownloader struct {
 	// EmbedMediaExtras asks yt-dlp to embed subtitles and cover art when
 	// FFmpeg is installed and the chosen container supports them.
 	EmbedMediaExtras bool
-	// DisableSyndication skips the unofficial X syndication endpoint and
-	// resolves X posts with yt-dlp only.
+	// DisableSyndication skips the unofficial X endpoints (syndication and
+	// FixTweet) and resolves X posts with yt-dlp only.
 	DisableSyndication bool
-	// syndicationEndpoint and toolWorkDir are test seams.
+	// syndicationEndpoint, fixTweetEndpoint and toolWorkDir are test seams.
 	syndicationEndpoint string
+	fixTweetEndpoint    string
 	toolWorkDir         string
 	// archiveBaseURL is a test seam for https://archive.org.
 	archiveBaseURL string

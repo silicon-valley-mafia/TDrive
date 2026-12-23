@@ -238,7 +238,10 @@ never replayed. Thumbnails are not fetched or rendered.
 - **X** is resolved first through the public syndication endpoint (best effort,
   unofficial; only `https` media on `twimg.com` hosts is accepted; photos use the
   `orig` rendition and videos the MP4 variants sorted by bitrate). When it fails
-  or reports nothing, yt-dlp is used if installed.
+  or reports nothing, the public FixTweet mirror (`api.fxtwitter.com`, only the
+  post ID is sent) is tried with the same rules and the same normaliser, so media
+  IDs and names match. Only then is yt-dlp used if installed; yt-dlp returns X
+  videos only, so photo posts depend on the first two resolvers.
 - **YouTube** and other pages are resolved with `yt-dlp --dump-single-json
   --skip-download`. Muxed formats are offered per height; separate video+audio
   pairs are offered as merged variants that are only `available` when FFmpeg is
