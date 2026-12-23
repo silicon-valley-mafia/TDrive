@@ -947,6 +947,14 @@ export function SetURLImportSpeedLimit(bytesPerSecond: number): $CancellableProm
 }
 
 /**
+ * SetURLImportXBackups turns the FixTweet and vxTwitter backups for X posts
+ * on or off and returns the setting now in effect.
+ */
+export function SetURLImportXBackups(enabled: boolean): $CancellablePromise<boolean> {
+    return $Call.ByID(943183507, enabled);
+}
+
+/**
  * ShareFile opens the platform share sheet for a file TDrive downloaded.
  * Only files in the downloads folder qualify, so the session, credentials and
  * database elsewhere in the data directory are never handed to other apps.

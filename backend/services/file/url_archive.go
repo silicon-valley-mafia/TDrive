@@ -796,6 +796,14 @@ func archiveKnownTotal(entries []URLImportArchiveEntry) int64 {
 // ErrURLArchiveChanged instead of silently importing a different file. After
 // the download the size and MD5 (when listed) are verified.
 func (d *URLDownloader) AcquireArchiveFile(ctx context.Context, identifier, entryPath string, expectedSize int64, expectedMD5, stagingDir string, progress func(int64, int64)) (URLDownloadResult, error) {
+	// Google Drive folder listings share the archive picker and import calls.
+	if strings.HasPrefix(identifier, URLImportDriveFolderPrefix) {
+		folderID, ok := driveFolderIdentifier(identifier)
+		if !ok {
+			return URLDownloadResult{}, fmt.Errorf("%w: invalid Google Drive folder", ErrURLDownloadInvalid)
+		}
+		return d.AcquireDriveFolderFile(ctx, folderID, entryPath, stagingDir, progress)
+	}
 	if !validArchiveIdentifier(identifier) {
 		return URLDownloadResult{}, fmt.Errorf("%w: invalid Internet Archive identifier", ErrURLDownloadInvalid)
 	}

@@ -315,3 +315,10 @@ func (a *App) SetURLImportSpeedLimit(bytesPerSecond int64) int64 {
 	fileservice.SetURLImportRateLimit(bytesPerSecond)
 	return fileservice.URLImportRateLimit()
 }
+
+// SetURLImportXBackups turns the FixTweet and vxTwitter backups for X posts
+// on or off and returns the setting now in effect.
+func (a *App) SetURLImportXBackups(enabled bool) bool {
+	fileservice.SetURLImportXBackups(enabled)
+	return fileservice.URLImportXBackupsEnabled()
+}

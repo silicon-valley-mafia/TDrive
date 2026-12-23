@@ -62,11 +62,9 @@ func TestGoogleDriveFolderLinksGetAClearMessage(t *testing.T) {
 		t.Fatal("a file link was treated as a folder")
 	}
 
+	// Preflight lists folders (url_drive_folder_test.go); a direct download
+	// of a folder link still explains itself.
 	d := testURLDownloader()
-	result := d.Resolve(context.Background(), "https://drive.google.com/drive/folders/15uNXeRBIhVvZJIhL4yTw4IsStMhUaaxl")
-	if result.State != URLImportPreflightUnavailable || result.Provider != CloudShareGoogleDrive || !strings.Contains(result.Message, "folder") {
-		t.Fatalf("folder preflight = %+v, want unavailable with the folder message", result)
-	}
 	_, err := d.Download(context.Background(), "https://drive.google.com/drive/folders/15uNXeRBIhVvZJIhL4yTw4IsStMhUaaxl", t.TempDir(), nil)
 	if !errors.Is(err, ErrURLDownloadNotDirectFile) || !strings.Contains(err.Error(), "folder") {
 		t.Fatalf("folder download error = %v", err)

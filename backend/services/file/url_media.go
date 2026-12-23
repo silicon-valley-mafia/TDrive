@@ -134,6 +134,8 @@ func xStatusID(path string) string {
 // by its own timeout), then the public FixTweet mirror (needed for photos
 // when syndication is refused, since yt-dlp only returns X videos), then the
 // public vxTwitter mirror, and falls back to yt-dlp. Other platforms use yt-dlp.
+// FixTweet and vxTwitter are third-party backups that Settings can turn off
+// (SetURLImportXBackups).
 func (d *URLDownloader) ResolvePlatform(ctx context.Context, rawURL string) (URLImportResolvedPage, error) {
 	page := URLImportResolvedPage{PageURL: strings.TrimSpace(rawURL)}
 	source, err := url.Parse(page.PageURL)
@@ -156,12 +158,17 @@ func (d *URLDownloader) ResolvePlatform(ctx context.Context, rawURL string) (URL
 		xResolvers := []struct {
 			name    string
 			resolve func(context.Context, string) ([]URLImportMedia, error)
+			// backup marks the third-party mirrors Settings can turn off.
+			backup bool
 		}{
-			{urlImportResolverXSyndic, d.resolveXSyndication},
-			{urlImportResolverXFixTweet, d.resolveXFixTweet},
-			{urlImportResolverXVxTwitter, d.resolveXVxTwitter},
+			{urlImportResolverXSyndic, d.resolveXSyndication, false},
+			{urlImportResolverXFixTweet, d.resolveXFixTweet, true},
+			{urlImportResolverXVxTwitter, d.resolveXVxTwitter, true},
 		}
 		for index, resolver := range xResolvers {
+			if resolver.backup && !URLImportXBackupsEnabled() {
+				continue
+			}
 			media, err := resolver.resolve(resolveCtx, statusID)
 			if err == nil && len(media) > 0 {
 				page.Resolver = resolver.name

@@ -28,7 +28,7 @@ const (
 	// when looking for its download form; the pages are a few kilobytes.
 	googleDriveConfirmMaxBytes = 512 << 10
 
-	googleDriveFolderMessage = "This is a Google Drive folder link. TDrive imports single files: open the folder and paste the link of each file you want (Share > Copy link on the file)."
+	googleDriveFolderMessage = "This is a Google Drive folder link. Paste it into Import from URL to choose which of its files to import."
 	googleDriveQuotaMessage  = "Google Drive is not allowing downloads of this file right now because too many people downloaded it recently. Try again later; Google says this can take up to 24 hours."
 )
 

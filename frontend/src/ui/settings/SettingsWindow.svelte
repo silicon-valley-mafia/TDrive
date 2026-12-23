@@ -54,8 +54,10 @@
         importDownloadsAtOnce,
         importSpeedLabel,
         importSpeedLimit,
+        importXBackups,
         setImportDownloadsAtOnce,
         setImportSpeedLimit,
+        setImportXBackups,
     } from '../../modules/import-download-preferences';
     import { closeSettings, openSettings, settingsView, showSettingsSection, type SettingsSection } from './settings-store';
     import { locale, localePreference, setLocalePreference } from '../i18n/locale-store';
@@ -497,6 +499,12 @@
                             description="Videos and audio imported with yt-dlp keep their subtitles and thumbnail inside the file. Needs FFmpeg; MP4, MKV, M4A and MP3 only."
                             checked={$importMediaExtras}
                             onchange={(checked) => setImportMediaExtras(checked)}
+                        />
+                        <SwitchRow
+                            title="Use backup services for X posts"
+                            description="When X does not return a post's photos or videos, TDrive asks the public FixTweet and vxTwitter services. Only the post's ID is sent. Off uses only X itself and yt-dlp, which finds videos but not photos."
+                            checked={$importXBackups}
+                            onchange={(checked) => setImportXBackups(checked)}
                         />
                         <SwitchRow
                             title="Remember where imports came from"

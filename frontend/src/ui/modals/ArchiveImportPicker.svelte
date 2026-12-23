@@ -60,6 +60,8 @@
     const allSelected = $derived(visibleKeys.length > 0 && visibleKeys.every((key) => selection.selected.has(key)));
     const overLimit = $derived(stats.files > MAX_ARCHIVE_IMPORT_FILES);
     const warnings = $derived([...archive.warnings, ...selection.sources.filter((source) => source.identifier !== archive.identifier).flatMap((source) => source.warnings)]);
+    // Google Drive folders reuse this picker; their identifier is "gdrive:<id>".
+    const isDriveFolder = $derived(archive.identifier.startsWith('gdrive:'));
 
     function isOpen(node: ArchiveTreeNode): boolean {
         if (filtering) return true;
@@ -202,11 +204,11 @@
     </ul>
 {/snippet}
 
-<section class="archive-picker" aria-label={$desktopCopy('Import from Internet Archive')}>
+<section class="archive-picker" aria-label={$desktopCopy(isDriveFolder ? 'Import from Google Drive' : 'Import from Internet Archive')}>
     <header class="archive-head">
         <div class="archive-title">
             <strong title={archive.title}>{archive.title}</strong>
-            <span class="archive-meta">{$desktopCopy(archive.kind === 'collection' ? 'Collection' : 'Item')} · {archive.identifier}</span>
+            <span class="archive-meta">{#if isDriveFolder}{$desktopCopy('Google Drive folder')}{:else}{$desktopCopy(archive.kind === 'collection' ? 'Collection' : 'Item')} · {archive.identifier}{/if}</span>
         </div>
         <button type="button" class="secondary-btn" onclick={onDone}>{$desktopCopy('Done')}</button>
     </header>

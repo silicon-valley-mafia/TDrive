@@ -147,6 +147,9 @@ type URLDownloader struct {
 	toolWorkDir         string
 	// archiveBaseURL is a test seam for https://archive.org.
 	archiveBaseURL string
+	// driveFolderBaseURL is a test seam for Google Drive's folder pages
+	// (https://drive.google.com).
+	driveFolderBaseURL string
 	// allowHTML lets Internet Archive acquisition import an item's own HTML
 	// files; ordinary URL imports refuse HTML landing pages.
 	allowHTML bool
@@ -235,11 +238,10 @@ func (d *URLDownloader) Resolve(ctx context.Context, rawURL string) URLImportPre
 	case archiveURLItem:
 		return d.resolveArchivePreflight(ctx, result, identifier, subpath)
 	}
-	if folderErr := cloudShareFolderError(source); folderErr != nil {
-		result.State = URLImportPreflightUnavailable
-		result.Provider = CloudShareGoogleDrive
-		result.Message, _ = cloudShareMessage(folderErr)
-		return result
+	if folderID := googleDriveFolderID(source); folderID != "" {
+		// Public folders open the same file picker as Internet Archive
+		// items, with their subfolders.
+		return d.resolveDriveFolderPreflight(ctx, result, folderID)
 	}
 	provider := ""
 	if direct, name, ok := cloudShareDirectURL(source); ok {

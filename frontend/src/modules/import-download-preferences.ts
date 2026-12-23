@@ -1,8 +1,9 @@
 import { get, writable } from 'svelte/store';
-import { setURLImportSpeedLimit } from '../api/files';
+import { setURLImportSpeedLimit, setURLImportXBackups } from '../api/files';
 
 const SPEED_KEY = 'tdrive.import-speed-limit.v1';
 const PARALLEL_KEY = 'tdrive.import-downloads-at-once.v1';
+const X_BACKUPS_KEY = 'tdrive.import-x-backups.v1';
 
 /** Choices offered in Settings, in bytes per second (0 = no limit). */
 export const IMPORT_SPEED_LIMITS: readonly number[] = [0, 256 << 10, 512 << 10, 1 << 20, 2 << 20, 5 << 20, 10 << 20, 25 << 20, 50 << 20];
@@ -58,13 +59,14 @@ export function getImportDownloadsAtOnce(): number {
     return clampParallel(readNumber(PARALLEL_KEY) ?? get(importDownloadsAtOnce));
 }
 
-/** Sends the stored speed limit to the backend; failures leave downloads uncapped. */
+/** Sends the stored speed limit and X backup choice to the backend; failures leave the defaults. */
 export async function applyImportSpeedLimit(): Promise<void> {
     try {
         await setURLImportSpeedLimit(getImportSpeedLimit());
     } catch {
         // An older backend without the binding simply does not cap downloads.
     }
+    await applyImportXBackups();
 }
 
 export function setImportSpeedLimit(bytesPerSecond: number): void {
@@ -78,4 +80,44 @@ export function setImportDownloadsAtOnce(count: number): void {
     const value = clampParallel(count);
     importDownloadsAtOnce.set(value);
     writeNumber(PARALLEL_KEY, value);
+}
+
+function readXBackups(): boolean | null {
+    try {
+        const stored = globalThis.localStorage?.getItem(X_BACKUPS_KEY);
+        if (stored === 'on') return true;
+        if (stored === 'off') return false;
+    } catch {
+        // Fall back to the default below.
+    }
+    return null;
+}
+
+/**
+ * Use the public FixTweet and vxTwitter services when X itself does not
+ * return a post's media. On by default; only the post ID is sent to them.
+ */
+export const importXBackups = writable<boolean>(readXBackups() ?? true);
+
+export function getImportXBackups(): boolean {
+    return readXBackups() ?? get(importXBackups);
+}
+
+/** Sends the X backup choice to the backend; an older backend ignores it. */
+export async function applyImportXBackups(): Promise<void> {
+    try {
+        await setURLImportXBackups(getImportXBackups());
+    } catch {
+        // Older builds keep the backups on.
+    }
+}
+
+export function setImportXBackups(enabled: boolean): void {
+    importXBackups.set(enabled);
+    try {
+        globalThis.localStorage?.setItem(X_BACKUPS_KEY, enabled ? 'on' : 'off');
+    } catch {
+        // Keep the current-session choice when storage is unavailable.
+    }
+    void applyImportXBackups();
 }

@@ -34,6 +34,7 @@
     } from '../../modules/import-filters';
     import { sidebarState } from '../sidebar/sidebar-store';
     import { listURLImportPlaylistPage, resolveURLImports } from '../../api/files';
+    import { applyImportXBackups } from '../../modules/import-download-preferences';
     import { formatBytes } from '../../utils';
     import {
         MAX_URL_IMPORT_ITEMS,
@@ -105,6 +106,8 @@
 
     function enqueuePreflight(urls: string[], preflightID: string, expectedChannelID: number, generation: number): void {
         preflightQueue = preflightQueue.catch(() => undefined).then(async () => {
+            // X lookups follow the "Use backup services for X posts" setting.
+            await applyImportXBackups();
             for (let offset = 0; offset < urls.length; offset += 4) {
                 if (!isCurrentPreflight(preflightID, generation)) return;
                 const group = urls.slice(offset, offset + 4);
@@ -758,6 +761,7 @@
             {$desktopCopy('YouTube playlist and channel links list their videos so you can tick which ones to add.')}
             {$desktopCopy('Ctrl+Enter queues the list.')}
             {$desktopCopy('Internet Archive item and collection links open a file picker so you can import a whole item, folders or single files.')}
+            {$desktopCopy('Public Google Drive folder links open the same picker, including subfolders.')}
         </p>
         {#if parsed.inputTooLarge}
             <p class="url-import-error" role="alert">{$desktopCopy('The pasted URL list exceeds the text limit.')}</p>
@@ -870,7 +874,7 @@
                                         {@const archive = preflight.archive}
                                         {@const archiveStats = archiveSelectionStats(archiveSelectionFor(item.url) ?? initialArchiveSelection(archive))}
                                         <span class="url-import-metadata">
-                                            {$desktopCopy('Internet Archive')}
+                                            {archive.identifier.startsWith('gdrive:') ? 'Google Drive' : $desktopCopy('Internet Archive')}
                                             · {archive.kind === 'collection'
                                                 ? $desktopCopy('Collection of {count} items', { count: archive.totalMembers })
                                                 : $desktopCopy('{count} files', { count: archive.entries.length })}

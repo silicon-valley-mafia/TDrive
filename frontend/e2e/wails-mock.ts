@@ -181,6 +181,7 @@ const DEFAULT_METHODS: Record<string, MockPlan> = {
     SyncChannel: resolves(null),
     // URL import applies the saved speed limit before every queue run.
     SetURLImportSpeedLimit: resolves(null),
+    SetURLImportXBackups: resolves(true),
 };
 
 // The generated bindings call `$Call.ByID(<numeric id>, ...args)` for every

@@ -56,14 +56,16 @@ func (a *App) ResolveArchiveItem(identifier string, expectedChannelID int64, pre
 	return fileservice.NewURLDownloader().ResolveArchiveItem(preflightCtx, strings.TrimSpace(identifier))
 }
 
-// ImportArchiveFileToDriveFS imports one reviewed Internet Archive file. The
-// backend re-reads the item manifest, refuses an entry that disappeared or
-// changed size/checksum since review, downloads it through the URL policy
-// client, verifies it, and hands it to the same upload path as any URL import.
+// ImportArchiveFileToDriveFS imports one reviewed Internet Archive file, or
+// one file of a reviewed Google Drive folder ("gdrive:<folder id>"). The
+// backend re-reads the item manifest (or folder), refuses an entry that
+// disappeared or changed size/checksum since review, downloads it through the
+// URL policy client, verifies it, and hands it to the same upload path as any
+// URL import.
 // name is the reviewed TDrive file name (collision-free within its folder);
 // an empty name keeps the item's own file name.
 func (a *App) ImportArchiveFileToDriveFS(identifier, entryPath string, expectedSize int64, expectedMD5, name, parentID string, encrypt bool, expectedChannelID int64, batchID string) UploadResult {
-	label := "https://archive.org/download/" + identifier + "/" + entryPath
+	label := fileservice.URLImportArchiveSourceURL(identifier, entryPath)
 	return a.importURLSourceWith(label, archiveImportPrefetchKey(identifier, entryPath), name, parentID, encrypt, expectedChannelID, batchID, archiveAcquirer(identifier, entryPath, expectedSize, expectedMD5))
 }
 

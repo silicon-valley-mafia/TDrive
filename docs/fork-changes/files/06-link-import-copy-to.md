@@ -105,6 +105,7 @@ This area holds the backend for two fork features. The `url_*.go` and `data_url_
 - `fetchArchiveJSON`, `fetchArchiveManifest`, `archiveManifestCache`, `archiveCachedManifest`, `cachedArchiveManifest`: new; bounded fetches and a short-lived manifest cache for multi-file imports.
 - `ResolveArchive(ctx, identifier, subpath)`, `ResolveArchiveItem(ctx, identifier)`, `archiveListingHasPath`, `resolveArchiveCollection`, `resolveArchivePreflight`, `archiveKnownTotal`: new; list items and collections (paged, capped, no recursion) and feed the preflight result.
 - `AcquireArchiveFile(ctx, identifier, entryPath, expectedSize, expectedMD5, stagingDir, ...)`: new; re-reads the manifest, refuses changed entries and verifies the MD5 after download.
+  `gdrive:<folder id>` identifiers go to `AcquireDriveFolderFile` instead (Google Drive folders share the picker).
 - `fileMD5(name)`: new helper.
 
 **Pros:**
@@ -114,6 +115,38 @@ This area holds the backend for two fork features. The `url_*.go` and `data_url_
 **Cons / risks:**
 - Depends on archive.org metadata and advanced-search API shapes.
 - Global manifest cache is process-wide state that tests must reset.
+
+### `backend/services/file/url_drive_folder.go` (Added)
+
+**Reason:** Import from links. Public Google Drive folder links open the archive file picker, including subfolders.
+
+**Changes:**
+- `URLImportDriveFolderPrefix` ("gdrive:"), `driveFolderIdentifier`, `URLImportArchiveSourceURL(identifier, entryPath)`: new; tag Drive folder listings so the shared archive calls can route them, and label Activity entries with the Drive file link.
+- `parseDriveFolderPage`, `fetchDriveFolderPage`: new; read Drive's public embedded folder view (`/embeddedfolderview?id=`) without an account or API key. Files, subfolders and Google Docs/Sheets/Slides/Drawings (exported as DOCX/XLSX/PPTX/PDF) are listed; forms, sites and other items are counted as skipped.
+- `walkDriveFolder`, `buildDriveFolderListing`: new; breadth-first walk (at most 1000 files, 60 folder pages, 10 levels, cycle-safe) into a collision-free `URLImportArchive` (duplicate names become "name (2).ext"). Subfolders that are not shared are skipped and counted.
+- `ResolveDriveFolder`, `resolveDriveFolderPreflight`: new; preflight returns state `archive` with platform `gdrive`, or `unavailable` with a sharing hint for private or missing folders.
+- `cachedDriveFolder`, `AcquireDriveFolderFile`: new; re-list the folder (2-minute cache), refuse files no longer in it, then download through the ordinary Drive file path (`Download`, virus-scan confirmation included).
+
+**Pros:**
+- No new UI: the Internet Archive picker, folder creation and batch limits are reused.
+- A file is only downloaded if the folder still lists it.
+
+**Cons / risks:**
+- Depends on the HTML of Drive's embedded folder view; a layout change makes folders show as unavailable.
+- Drive does not list sizes there, so sizes are only known when each file downloads.
+
+### `backend/services/file/url_media_x_backups.go` (Added)
+
+**Reason:** Import from links. Settings switch for the third-party X backups.
+
+**Changes:**
+- `SetURLImportXBackups(enabled)`, `URLImportXBackupsEnabled()`: new; process-wide switch (on by default). When off, `ResolvePlatform` skips FixTweet and vxTwitter; X syndication and yt-dlp still run. Bound as `App.SetURLImportXBackups` and set from Settings > "Use backup services for X posts".
+
+**Pros:**
+- Users who do not want third-party lookups can turn them off.
+
+**Cons / risks:**
+- With the backups off, photo-only X posts fail again when X refuses syndication.
 
 ### `backend/services/file/url_archive_test.go` (Added, +345 -0)
 

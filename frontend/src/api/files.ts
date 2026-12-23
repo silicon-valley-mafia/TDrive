@@ -527,7 +527,9 @@ const MAX_ARCHIVE_MEMBERS = 200;
 const MAX_ARCHIVE_PATH = 1024;
 const MAX_ARCHIVE_WARNINGS = 20;
 const ARCHIVE_GROUPS = new Set<URLImportArchiveGroup>(["original", "derivative", "metadata", "unclassified"]);
-const ARCHIVE_IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+// Internet Archive identifiers, or "gdrive:<folder id>" for a Google Drive
+// folder listed through the same picker.
+const ARCHIVE_IDENTIFIER = /^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,99}|gdrive:[A-Za-z0-9_-]{10,200})$/;
 
 function archiveSize(value: unknown): number {
     const size = Number(value);
@@ -871,6 +873,15 @@ export async function setURLImportSpeedLimit(bytesPerSecond: number): Promise<vo
     if (typeof binding !== "function") return;
     const limit = Number.isSafeInteger(bytesPerSecond) && bytesPerSecond > 0 ? bytesPerSecond : 0;
     await invokeBackend(binding as SetURLImportSpeedLimitBinding, limit);
+}
+
+type SetURLImportXBackupsBinding = (enabled: boolean) => Promise<unknown>;
+
+/** Turns the FixTweet and vxTwitter backups for X posts on or off. Older builds ignore it. */
+export async function setURLImportXBackups(enabled: boolean): Promise<void> {
+    const binding = Reflect.get(appBindingNamespace, "SetURLImportXBackups");
+    if (typeof binding !== "function") return;
+    await invokeBackend(binding as SetURLImportXBackupsBinding, enabled === true);
 }
 
 /** Starts an acquisition batch sized for itemCount queued items. */
