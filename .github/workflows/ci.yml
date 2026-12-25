@@ -783,6 +783,7 @@ jobs:
           path: |
             dist/TDrive-windows-amd64-ci.zip
             dist/TDrive-windows-amd64-ci-setup.exe
+            dist/TDrive-ci-windows-amd64-cli.zip
           if-no-files-found: error
           retention-days: 7
 
