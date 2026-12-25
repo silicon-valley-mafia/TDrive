@@ -5,6 +5,7 @@ import (
 	"os"
 	"time"
 
+	"TDrive/backend/datadir"
 	"TDrive/backend/processlock"
 	"TDrive/backend/updater"
 
@@ -24,6 +25,9 @@ func Run(assets fs.FS, version string) error {
 	if pid, ok := updater.WaitPIDFromArgs(os.Args[1:]); ok {
 		updater.WaitForExit(pid, relaunchWait, processlock.ProcessRunning)
 	}
+
+	// A TDrive-portable folder next to the program keeps data and cache there.
+	datadir.ApplyPortableMode()
 
 	app := NewApp(version)
 

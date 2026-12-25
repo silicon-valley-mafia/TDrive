@@ -91,10 +91,10 @@ export async function restoreFromTrash(channelId: number, objectId: string): Pro
     return normalizeOperationResult(await invokeBackend(binding('RestoreFromTrash'), channelId, objectId), 'Could not restore this item');
 }
 
-export async function deleteFromTrashPermanently(objectId: string): Promise<OperationResult> {
-    return normalizeOperationResult(await invokeBackend(binding('DeleteFromTrashPermanently'), objectId), 'Could not delete this item');
+export async function deleteFromTrashPermanently(channelId: number, objectId: string): Promise<OperationResult> {
+    return normalizeOperationResult(await invokeBackend(binding('DeleteFromTrashPermanently'), channelId, objectId), 'Could not delete this item');
 }
 
-export async function emptyTrash(): Promise<OperationResult> {
-    return normalizeOperationResult(await invokeBackend(binding('EmptyTrash')), 'Could not empty the trash');
+export async function emptyTrash(channelId: number): Promise<OperationResult> {
+    return normalizeOperationResult(await invokeBackend(binding('EmptyTrash'), channelId), 'Could not empty the trash');
 }

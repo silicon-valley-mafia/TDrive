@@ -32,22 +32,27 @@ const (
 // startTrashSweep launches the background sweep. It is safe to call once per
 // process; ServiceShutdown stops it through the same channel.
 func (a *App) startTrashSweep() {
-	a.trashSweepStop = make(chan struct{})
+	if a.trashSweepStop != nil {
+		return
+	}
+	stop := make(chan struct{})
+	a.trashSweepStop = stop
+
 	startup := time.NewTimer(trashSweepStartupDelay)
 	ticker := time.NewTicker(trashSweepInterval)
 	go func() {
 		defer startup.Stop()
 		defer ticker.Stop()
-		runTrashSweeps(a.trashSweepStop, startup.C, ticker.C, a.sweepExpiredTrash)
+		runTrashSweeps(stop, startup.C, ticker.C, a.sweepExpiredTrash)
 	}()
 }
 
 func (a *App) stopTrashSweep() {
-	if a.trashSweepStop == nil {
-		return
-	}
-	close(a.trashSweepStop)
+	stop := a.trashSweepStop
 	a.trashSweepStop = nil
+	if stop != nil {
+		close(stop)
+	}
 }
 
 // runTrashSweeps runs one startup pass and then one pass per tick until stop is

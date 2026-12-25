@@ -37,7 +37,7 @@ func (l linuxInstaller) Target() (Target, error) {
 
 func (l linuxInstaller) Install(payload string, target Target) error {
 	dir := filepath.Dir(target.Path)
-	_ = removeStaging(dir)
+	_ = removeStagingExcept(dir, filepath.Base(payload))
 	staging := stagingPath(dir)
 	if err := copyFile(payload, staging, 0o755); err != nil {
 		return fmt.Errorf("stage update: %w", err)

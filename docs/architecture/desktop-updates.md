@@ -45,8 +45,9 @@ flowchart TD
     D --> C[Verify cached file or download into .part]
     C --> H[Check expected size and SHA-256]
     H --> Ready[Ready payload]
-    Ready --> Again[Verify file again immediately before install]
-    Again --> I[Platform installer]
+    Ready --> Again[Open payload from validated cache root]
+    Again --> Stage[Copy and rehash exact bytes beside install target]
+    Stage --> I[Platform installer receives private staged file]
 ```
 
 [`manifest_signature.go`](../../backend/updater/manifest_signature.go) defines the
@@ -84,8 +85,20 @@ without bytes. These controls do not impose a 60-second total download deadline.
 
 The [cache layer](../../backend/updater/cache.go) creates an owner-only cache,
 uses a private unpredictable fallback when needed, and removes stale or partial
-payloads. A cached file is reused only after validation. A second check immediately
-before installation detects a payload changed after reaching `ready`; it does not
+payloads. A cached file is reused only after validation. Immediately before
+installation, `stageVerifiedPayloadFromCache` opens the payload relative to a
+validated cache-root handle, copies those exact bytes into a private temporary
+file beside the install target, and recomputes the size and SHA-256 while copying.
+The platform installer receives that staged file rather than reopening the
+removable-cache pathname, so a volume change after staging cannot substitute
+different bytes at the original cache path. The staged file is removed after the
+installer returns, and stale verified-stage files are removed by installer or
+startup cleanup.
+
+If the payload is missing, replaced or fails its checksum, it is discarded and
+the service returns to `available`. If the cache volume or local install staging
+directory is temporarily unavailable, the verified payload remains in `ready`
+for retry. This protects the staged bytes from path replacement; it does not
 claim to protect against an attacker already controlling the running process.
 
 ```mermaid
@@ -98,10 +111,10 @@ stateDiagram-v2
     available --> downloading: installable release
     downloading --> ready: size and digest match
     downloading --> available: cancel or failure
-    ready --> installing: reverify local payload
+    ready --> installing: stage and reverify exact payload bytes
     installing --> installed: swap succeeds
-    installing --> ready: installer fails
-    installing --> available: local payload validation fails
+    installing --> ready: cache or local staging unavailable, or installer fails
+    installing --> available: payload integrity check fails
     installed --> [*]: restart requested
 ```
 

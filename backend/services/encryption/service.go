@@ -45,6 +45,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	tdcrypto "TDrive/backend/crypto"
 	"TDrive/backend/datadir"
@@ -78,6 +79,9 @@ type Config struct {
 	// the local encryption config is absent. It prevents stale projections from
 	// creating an unrelated replacement master key.
 	EnsurePolicy mountpolicy.RefreshFunc
+	// SendSavedMessage delivers the temporary password reset code to the
+	// signed-in account's Saved Messages. Nil disables code delivery.
+	SendSavedMessage SendSavedMessageFunc
 }
 
 type Service struct {
@@ -87,8 +91,18 @@ type Service struct {
 	ensurePolicy      mountpolicy.RefreshFunc
 	masterKeyMu       sync.RWMutex
 	masterKey         []byte
+	// createMu makes CreatePassword's existence check, publish and store one
+	// step, so two local submits cannot publish different master keys.
+	createMu          sync.Mutex
 	kdfMu             sync.Mutex
 	deriveKEK         deriveKEKFunc
+	sendSavedMessage  SendSavedMessageFunc
+	// TEMPORARY: Saved Messages reset state; see password_reset.go.
+	resetMu         sync.Mutex
+	reset           *passwordResetState
+	resetLastIssued time.Time
+	resetSeq        uint64
+	now             func() time.Time
 }
 
 func NewService(cfg Config) *Service {
@@ -98,6 +112,7 @@ func NewService(cfg Config) *Service {
 		emitOp:            cfg.EmitOp,
 		ensurePolicy:      cfg.EnsurePolicy,
 		deriveKEK:         tdcrypto.DeriveKEK,
+		sendSavedMessage:  cfg.SendSavedMessage,
 	}
 }
 
@@ -142,6 +157,8 @@ func (s *Service) CreatePasswordContext(ctx context.Context, password string, hi
 		return err
 	}
 
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
 	_, exists, err := mountpolicy.EnsurePersonalConfig(ctx, s.db, channelID, s.ensurePolicy)
 	if err != nil {
 		return err
@@ -283,15 +300,14 @@ func (s *Service) WriteCiphertextTemp(plain io.Reader, plaintextSize int64, mast
 	if err != nil {
 		return nil, err
 	}
-	if err := tdcrypto.EncryptStream(plain, tmp, masterKey, plaintextSize); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmp.Name())
-		return nil, err
+	writeErr := tdcrypto.EncryptStream(plain, tmp, masterKey, plaintextSize)
+	if writeErr == nil {
+		_, writeErr = tmp.Seek(0, io.SeekStart)
 	}
-	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmp.Name())
-		return nil, err
+	datadir.LogTempFileWrite("encryption-ciphertext", tmp, writeErr)
+	if writeErr != nil {
+		_ = datadir.RemoveCacheTemp(tmp)
+		return nil, writeErr
 	}
 	return tmp, nil
 }

@@ -78,6 +78,29 @@ func TestRenditionPlainThumbnailIgnoresOriginalSize(t *testing.T) {
 		t.Fatal("wrong download path")
 	}
 }
+func TestTrashedFileThumbnailIsServedAndCached(t *testing.T) {
+	s, c := renditionFixture(t)
+	s.Thumbs = thumbnail.NewCache(t.TempDir(), 1<<20)
+	project(t, s.DB, personalChannelID, 92, 7, projection.Op{
+		Type: projection.OpTrashTree, ProtocolVersion: 1, OpID: "trash-photo", Obj: "f:91",
+		ExpectedRevision: 1, DeletedAt: 1000, PurgeAfter: 2000,
+	})
+	raw := makePNG(t, 32, 16)
+	c.doc.Thumbs = []tgclient.FileThumb{{Type: "m", Width: 32, Height: 16, Size: len(raw)}}
+	c.thumbnail = func(_ context.Context, w io.Writer) error { _, err := w.Write(raw); return err }
+	for i := range 2 {
+		got, err := s.Rendition(context.Background(), personalChannelID, 91, 0, "thumbnail")
+		if err != nil {
+			t.Fatalf("thumbnail %d of a trashed file: %v", i, err)
+		}
+		if !bytes.Equal(got.Bytes, raw) {
+			t.Fatalf("thumbnail %d bytes differ", i)
+		}
+	}
+	if got := c.thumbs.Load(); got != 1 {
+		t.Fatalf("thumbnail downloads = %d, want 1 (the second read comes from cache)", got)
+	}
+}
 func TestVideoRenditionAllowsOnlyBoundedThumbnail(t *testing.T) {
 	s, c := renditionFixture(t)
 	if _, err := s.DB.Exec(`UPDATE files SET name='clip.mp4' WHERE channel_id=? AND msg_id=?`, personalChannelID, 91); err != nil {

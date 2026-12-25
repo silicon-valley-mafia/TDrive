@@ -46,6 +46,9 @@ type Coordinator struct {
 	accepting   bool
 	active      int
 	idle        chan struct{}
+
+	closeOnce sync.Once
+	closeErr  error
 }
 
 // NewCoordinator constructs an online-only writable coordinator. Schema and
@@ -119,7 +122,15 @@ func (c *Coordinator) Drain(ctx context.Context) error {
 
 // Close drains the coordinator. It is safe to call more than once.
 func (c *Coordinator) Close(ctx context.Context) error {
-	return c.Drain(ctx)
+	if err := c.Drain(ctx); err != nil {
+		return err
+	}
+	c.closeOnce.Do(func() {
+		if closer, ok := c.staging.(interface{ Close() error }); ok {
+			c.closeErr = closer.Close()
+		}
+	})
+	return c.closeErr
 }
 
 func (c *Coordinator) begin(ctx context.Context) (func(), error) {
@@ -233,6 +244,11 @@ func (c *Coordinator) existingResult(ctx context.Context, record JournalRecord) 
 	case StateDone, StateCleanupPending:
 		if record.Result == nil {
 			return MutationResult{}, false, nil
+		}
+		// A receipt-only result in CleanupPending is a rejected commit whose
+		// hidden body still awaits cleanup (see recoverCleanup), not a success.
+		if record.State == StateCleanupPending && record.Result.ObjectID == "" {
+			return MutationResult{}, true, operationError(record, errorFromSafeLabel(record.ErrorCode))
 		}
 		return *record.Result, true, nil
 	case StateProjectionPending, StateRemoteCommitted:

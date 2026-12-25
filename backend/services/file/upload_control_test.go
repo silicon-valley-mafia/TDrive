@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"TDrive/backend/memorylimit"
 	"TDrive/backend/tgclient"
 )
 
@@ -240,6 +241,9 @@ func TestCancellingOneImportFileLetsTheImportFinish(t *testing.T) {
 	mkfile(t, filepath.Join(root, "a.jpg"), "a")
 	mkfile(t, filepath.Join(root, "b.jpg"), "b")
 	synctest.Test(t, func(t *testing.T) {
+		// RunImport uploads .jpg files, so its photo snapshot reservation must
+		// use a Budget created inside this synctest bubble.
+		svc.photoSnapshotBudget = memorylimit.NewBudget(1 << 20)
 		entered := make(chan struct{}, 2)
 		release := make(chan struct{})
 		svc.TG = &countingClient{Fake: fakeTG, entered: entered, release: release}

@@ -179,7 +179,10 @@ func New(ctx context.Context, cfg Config) (*Engine, error) {
 		}
 	}
 	if err := datadir.CleanupCacheTemps(); err != nil {
-		return nil, fmt.Errorf("core: clean interrupted cache files: %w", err)
+		if !datadir.CustomCacheConfigured() {
+			return nil, fmt.Errorf("core: clean interrupted cache files: %w", err)
+		}
+		cfg.Warnf("Warning: skipping cache cleanup because the configured cache location is unavailable: %v\n", err)
 	}
 
 	e := &Engine{
@@ -766,6 +769,16 @@ func (e *Engine) newEncryptionService() *encservice.Service {
 			_, err := e.EmitAndProject(channelID, op)
 			return err
 		},
+		// TEMPORARY: Saved Messages reset. Replace when the maintainer ships a
+		// native recovery design. The code only proves control of the signed-in
+		// Telegram session; it does not add cryptographic protection.
+		SendSavedMessage: func(ctx context.Context, text string) error {
+			if e == nil || e.tg == nil {
+				return fmt.Errorf("tg client not ready")
+			}
+			_, err := e.tg.SendControl(ctx, tgclient.InputPeer{Kind: tgclient.PeerSelf}, text, false)
+			return err
+		},
 	})
 }
 
@@ -854,6 +867,9 @@ func (e *Engine) newFileService() *fileservice.Service {
 		Thumbs:               thumbs,
 		CacheNamespace:       cacheNamespace,
 		MaxConcurrentUploads: e.maxUploads,
+		// Shared-drive encryption (upstream #189) registers here once it exists:
+		// SharedDriveEncryption: <implementation of fileservice.SharedDriveEncryption>,
+		// While unset, Copy to refuses to encrypt into or decrypt out of shared drives.
 	}
 }
 

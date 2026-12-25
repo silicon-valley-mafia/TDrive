@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"TDrive/backend/mountdav"
@@ -31,7 +32,26 @@ type Session struct {
 	recoveryReport mountwrite.RecoveryReport
 	encryptWrites  bool
 	masterKeys     MasterKeyProvider
+
+	// plaintextNewFiles is the user's choice to store new files unencrypted.
+	// encryptWrites still reports whether the session can handle encrypted
+	// content; this only narrows which Puts are encrypted.
+	plaintextNewFiles bool
+
+	// vacated remembers, for vacatedEncryptedTTL, the paths an encrypted file
+	// was just renamed away from or deleted at while plaintextNewFiles is on.
+	// See rememberVacatedEncrypted.
+	vacatedMu sync.Mutex
+	vacated   map[string]time.Time
+	now       func() time.Time
 }
+
+const (
+	// vacatedEncryptedTTL covers the gap between the steps of an
+	// application's safe save, which run within seconds of each other.
+	vacatedEncryptedTTL = time.Minute
+	maxVacatedEncrypted = 256
+)
 
 func (s *Session) Put(ctx context.Context, request mountdav.PutRequest, body io.Reader) (mountdav.MutationResult, error) {
 	if err := s.ready(ctx); err != nil || body == nil {
@@ -40,10 +60,10 @@ func (s *Session) Put(ctx context.Context, request mountdav.PutRequest, body io.
 		}
 		return mountdav.MutationResult{}, mountdav.ErrWriteInvalid
 	}
-	if s.encryptWrites && request.ContentLength < 0 {
+	if s.encryptWrites && !s.plaintextNewFiles && request.ContentLength < 0 {
 		return mountdav.MutationResult{}, mountdav.ErrWriteLengthRequired
 	}
-	slog.Debug("mountadapter: Session.Put", "path", request.Path, "content_length", request.ContentLength, "encrypt_writes", s.encryptWrites)
+	slog.Debug("mountadapter: Session.Put", "path", request.Path, "content_length", request.ContentLength, "encrypt_writes", s.encryptWrites, "plaintext_new_files", s.plaintextNewFiles)
 	parent, name, target, found, err := s.resolveDestination(ctx, request.Path)
 	if err != nil {
 		return mountdav.MutationResult{}, err
@@ -55,6 +75,10 @@ func (s *Session) Put(ctx context.Context, request mountdav.PutRequest, body io.
 	if found && target.Encrypted && !s.encryptWrites {
 		slog.Debug("mountadapter: Put forbidden, target is encrypted but this session cannot write encrypted content", "path", request.Path)
 		return mountdav.MutationResult{}, mountdav.ErrWriteForbidden
+	}
+	encrypt := s.encryptsPut(target, found) || (!found && s.recentlyVacatedEncrypted(request.Path))
+	if encrypt && request.ContentLength < 0 {
+		return mountdav.MutationResult{}, mountdav.ErrWriteLengthRequired
 	}
 	resource, err := resourceForNode(ctx, s.driveID, target, found)
 	if err != nil {
@@ -73,7 +97,7 @@ func (s *Session) Put(ctx context.Context, request mountdav.PutRequest, body io.
 		ContentLength: request.ContentLength,
 		MaxBytes:      s.maxObjectBytes,
 	}
-	if s.encryptWrites {
+	if encrypt {
 		key, keyErr := s.masterKeys.Key()
 		if keyErr != nil {
 			return mountdav.MutationResult{}, mountdav.ErrWriteUnavailable
@@ -93,6 +117,23 @@ func (s *Session) Put(ctx context.Context, request mountdav.PutRequest, body io.
 		return mountdav.MutationResult{}, mapped
 	}
 	return davResult(ctx, s.driveID, result)
+}
+
+// encryptsPut reports whether one Put stores its content encrypted. By default
+// an encrypted session encrypts every Put, including a replacement of a
+// plaintext file. When the user turns off encryption for new files, a Put keeps
+// the state of the file it replaces: an encrypted file stays encrypted so a save
+// never silently downgrades it, while new files and replaced plaintext files
+// stay plaintext. Move refuses to overwrite an encrypted file with a plaintext
+// one for the same reason; see replacesEncryptedWithPlaintext.
+func (s *Session) encryptsPut(target Node, found bool) bool {
+	if !s.encryptWrites {
+		return false
+	}
+	if !s.plaintextNewFiles {
+		return true
+	}
+	return found && target.Encrypted
 }
 
 func (s *Session) Mkdir(ctx context.Context, request mountdav.MkdirRequest) (mountdav.MutationResult, error) {
@@ -172,6 +213,10 @@ func (s *Session) Move(ctx context.Context, request mountdav.MoveRequest) (mount
 		if source.Kind != mountfs.KindFile || destination.Kind != mountfs.KindFile {
 			return mountdav.MutationResult{}, mountdav.ErrWriteConflict
 		}
+		if s.replacesEncryptedWithPlaintext(source, destination) {
+			slog.Debug("mountadapter: Move forbidden, a plaintext file would replace an encrypted one", "source", request.SourcePath, "destination", request.DestinationPath)
+			return mountdav.MutationResult{}, mountdav.ErrWriteForbidden
+		}
 	}
 
 	sourceResource, err := resourceForNode(ctx, s.driveID, source, true)
@@ -211,7 +256,20 @@ func (s *Session) Move(ctx context.Context, request mountdav.MoveRequest) (mount
 		return mountdav.MutationResult{}, mapWriteError(err)
 	}
 	result.Created = !destinationFound
+	if source.Kind == mountfs.KindFile && source.Encrypted {
+		s.rememberVacatedEncrypted(request.SourcePath)
+	}
 	return davResultWithContentHash(ctx, s.driveID, result, source.ContentHash)
+}
+
+// replacesEncryptedWithPlaintext reports whether an overwriting Move would put
+// a plaintext file in place of an encrypted one. Many apps save by writing a
+// temporary file and renaming it over the original. With new files stored as
+// plaintext that temporary file is plaintext, so allowing the rename would
+// silently downgrade the encrypted original. The app sees a failed save
+// instead and the encrypted file is kept.
+func (s *Session) replacesEncryptedWithPlaintext(source, destination Node) bool {
+	return s.plaintextNewFiles && destination.Encrypted && !source.Encrypted
 }
 
 func (s *Session) Delete(ctx context.Context, request mountdav.DeleteRequest) (mountdav.MutationResult, error) {
@@ -253,7 +311,94 @@ func (s *Session) Delete(ctx context.Context, request mountdav.DeleteRequest) (m
 	if err != nil {
 		return mountdav.MutationResult{}, mapWriteError(err)
 	}
+	if target.Kind == mountfs.KindFile && target.Encrypted {
+		s.rememberVacatedEncrypted(request.Path)
+	}
 	return davResult(ctx, s.driveID, result)
+}
+
+// rememberVacatedEncrypted records that an encrypted file just left path.
+// Many editors save by renaming the original to a backup name (or deleting
+// it) and then writing the new content to the original name. With
+// plaintextNewFiles on, that PUT creates a new file and would silently
+// replace an encrypted document with a plaintext one even though no single
+// request overwrote an encrypted file. For a short time a PUT that creates a
+// file at a vacated path is therefore encrypted, the same as a PUT that
+// replaces the encrypted file in place. A plaintext file renamed into the
+// vacated name is still allowed: refusing it would leave the original
+// stranded under the backup name.
+func (s *Session) rememberVacatedEncrypted(path string) {
+	if !s.plaintextNewFiles {
+		return
+	}
+	key, ok := vacatedPathKey(path)
+	if !ok {
+		return
+	}
+	now := s.clock()
+	s.vacatedMu.Lock()
+	defer s.vacatedMu.Unlock()
+	if s.vacated == nil {
+		s.vacated = make(map[string]time.Time)
+	}
+	for candidate, at := range s.vacated {
+		if now.Sub(at) >= vacatedEncryptedTTL || now.Before(at) {
+			delete(s.vacated, candidate)
+		}
+	}
+	if len(s.vacated) >= maxVacatedEncrypted {
+		oldestKey, oldest := "", now
+		for candidate, at := range s.vacated {
+			if oldestKey == "" || at.Before(oldest) {
+				oldestKey, oldest = candidate, at
+			}
+		}
+		delete(s.vacated, oldestKey)
+	}
+	s.vacated[key] = now
+}
+
+// recentlyVacatedEncrypted reports whether an encrypted file left path within
+// vacatedEncryptedTTL.
+func (s *Session) recentlyVacatedEncrypted(path string) bool {
+	if !s.plaintextNewFiles {
+		return false
+	}
+	key, ok := vacatedPathKey(path)
+	if !ok {
+		return false
+	}
+	s.vacatedMu.Lock()
+	defer s.vacatedMu.Unlock()
+	at, found := s.vacated[key]
+	if !found {
+		return false
+	}
+	age := s.clock().Sub(at)
+	return age >= 0 && age < vacatedEncryptedTTL
+}
+
+func (s *Session) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
+// vacatedPathKey normalizes path the same way resolveDestination does and
+// folds it like the namespace does, so a different spelling of the same name
+// cannot step around the record. A false match only encrypts a file that
+// would otherwise stay plaintext.
+func vacatedPathKey(value string) (string, bool) {
+	parentPath, rawName, err := splitParentPath(value)
+	if err != nil {
+		return "", false
+	}
+	name, err := mountfs.NormalizeWritableName(rawName)
+	if err != nil {
+		return "", false
+	}
+	return mountfs.NameKey(joinPath(parentPath, name)), true
 }
 
 func (s *Session) Status() mountwrite.Status {

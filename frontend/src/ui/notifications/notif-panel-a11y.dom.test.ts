@@ -145,10 +145,10 @@ describe('notification panel keyboard reachability', () => {
         if (!open) throw new Error('Expected the panel');
         expect(open.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('40');
         expect(open.textContent).toContain('Queued · 1 file · Personal');
-        expect(open.textContent).toContain('Paused until Team is open');
+        // A batch for a drive that is not open waits in the same queue.
+        expect(open.textContent).toContain('Queued · 1 file · Team');
+        expect(open.textContent).not.toContain('Open Team');
         const buttons = Array.from(open.querySelectorAll('button'));
-        buttons.find((button) => button.textContent === 'Open Team')?.click();
-        expect(actions.switchActiveChannel).toHaveBeenCalledWith(2);
         buttons.find((button) => button.getAttribute('aria-label') === 'Remove report.pdf from queue')?.click();
         expect(actions.removeQueuedUpload).toHaveBeenCalledWith('report');
         buttons.find((button) => button.textContent === 'Uploading 3 files')?.click();

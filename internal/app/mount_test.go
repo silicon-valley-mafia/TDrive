@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -414,4 +416,114 @@ func (fake *fakeAppMountController) Stop(ctx context.Context) (mountcontroller.S
 func (fake *fakeAppMountController) Close(context.Context) error {
 	fake.closeCalls++
 	return fake.closeErr
+}
+
+func TestIsLinuxGVFSMountPathMatchesOnlyGVFSRoots(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux GVFS filesystem paths are only exposed by the Linux connector")
+	}
+	runtimeDir := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
+	t.Setenv("HOME", home)
+	runtimeRoot := filepath.Join(runtimeDir, "gvfs")
+	cases := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{name: "configured runtime GVFS", path: filepath.Join(runtimeRoot, "dav:host=127.0.0.1,port=49123"), want: true},
+		{name: "configured runtime GVFS root", path: runtimeRoot, want: true},
+		{name: "configured runtime GVFS nested Unicode path", path: filepath.Join(runtimeRoot, strings.Repeat("長", 80), "nested"), want: true},
+		{name: "legacy GVFS", path: filepath.Join(home, ".gvfs", "dav:host=127.0.0.1,port=49123"), want: true},
+		{name: "legacy GVFS nested Unicode path", path: filepath.Join(home, ".gvfs", strings.Repeat("長", 80), "nested"), want: true},
+		{name: "empty path", path: "", want: false},
+		{name: "ordinary absolute path", path: "/safe/mount", want: false},
+		{name: "different runtime root", path: filepath.Join(t.TempDir(), "gvfs", "mount"), want: false},
+		{name: "runtime path outside GVFS", path: filepath.Join(runtimeDir, "doc"), want: false},
+		{name: "normalized path escaping GVFS", path: filepath.Join(runtimeRoot, "..", "other"), want: false},
+		{name: "standard GVFS root", path: "/run/user/1000/gvfs/mount", want: true},
+		{name: "nonstandard runtime path", path: "/run/session/1000/gvfs/mount", want: false},
+		{name: "similar runtime directory", path: filepath.Join(runtimeDir, "gvfs-other", "mount"), want: false},
+		{name: "legacy sibling directory", path: filepath.Join(home, ".gvfs-other", "mount"), want: false},
+		{name: "relative path", path: "gvfs/mount", want: false},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isLinuxGVFSMountPath(tt.path); got != tt.want {
+				t.Fatalf("isLinuxGVFSMountPath(%q) = %v, want %v", tt.path, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestIsLinuxGVFSMountPathFallsBackToLegacyHomeWithoutAbsoluteRuntimeDir(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux GVFS filesystem paths are only exposed by the Linux connector")
+	}
+	home := t.TempDir()
+	legacyPath := filepath.Join(home, ".gvfs", "dav:host=127.0.0.1,port=49123")
+	for _, runtimeDir := range []struct {
+		name  string
+		value string
+	}{
+		{name: "unset", value: ""},
+		{name: "relative", value: "relative/runtime"},
+	} {
+		t.Run(runtimeDir.name, func(t *testing.T) {
+			t.Setenv("HOME", home)
+			t.Setenv("XDG_RUNTIME_DIR", runtimeDir.value)
+			if !isLinuxGVFSMountPath(legacyPath) {
+				t.Fatalf("legacy GVFS path %q was not recognized with XDG_RUNTIME_DIR=%q", legacyPath, runtimeDir.value)
+			}
+			if isLinuxGVFSMountPath("/run/session/1000/gvfs/dav:host=127.0.0.1,port=49123") {
+				t.Fatalf("nonstandard unconfigured GVFS path was recognized with XDG_RUNTIME_DIR=%q", runtimeDir.value)
+			}
+		})
+	}
+}
+
+func TestMountViewRedactsConfiguredGVFSMountPath(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux GVFS filesystem paths are only exposed by the Linux connector")
+	}
+	runtimeDir := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
+	customGVFSPath := filepath.Join(runtimeDir, "gvfs", "dav:host=127.0.0.1,port=49123")
+	view := mountView(mountcontroller.Status{
+		Phase:    mountcontroller.PhaseMounted,
+		Mounted:  true,
+		Location: customGVFSPath,
+		Label:    "TDrive",
+	})
+	if view.Location != "TDrive" {
+		t.Fatalf("MountView.Location = %q, want user-facing label TDrive", view.Location)
+	}
+
+	ordinaryPath := filepath.Join(runtimeDir, "gvfs-other", "mount")
+	view = mountView(mountcontroller.Status{
+		Phase:    mountcontroller.PhaseMounted,
+		Mounted:  true,
+		Location: ordinaryPath,
+		Label:    "TDrive",
+	})
+	if view.Location != ordinaryPath {
+		t.Fatalf("MountView.Location = %q, want ordinary absolute path %q", view.Location, ordinaryPath)
+	}
+}
+
+func TestMountViewKeepsLinuxGVFSPathInternal(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux GVFS filesystem paths are only exposed by the Linux connector")
+	}
+	internalPath := "/run/user/1000/gvfs/dav:host=127.0.0.1,port=49123"
+	view := mountView(mountcontroller.Status{
+		Phase:    mountcontroller.PhaseMounted,
+		Mounted:  true,
+		Location: internalPath,
+		Label:    "TDrive",
+	})
+	if view.Location != "TDrive" {
+		t.Fatalf("MountView.Location = %q, want user-facing label TDrive", view.Location)
+	}
 }

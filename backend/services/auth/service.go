@@ -17,6 +17,10 @@
 // An invalid code is a retry inside the same attempt, not a restart: the flow
 // keeps its phone code hash and asks again, so the UI clears the field and
 // stays put instead of requesting a fresh code.
+//
+// Starting a new login cancels the previous attempt. Each attempt carries a
+// generation number, so a superseded flow can neither take a code meant for
+// its successor nor reset the successor's stage when it ends.
 package auth
 
 import (
@@ -39,6 +43,38 @@ type Service struct {
 	passch chan string
 	mu     sync.Mutex
 	stage  loginStage
+
+	// attempt is the generation of the current login attempt and
+	// cancelAttempt stops its flow; both are guarded by mu.
+	attempt       uint64
+	cancelAttempt context.CancelFunc
+}
+
+// loginFlow is the callback set one attempt hands to the protocol flow. Every
+// callback is bound to that attempt's generation.
+type loginFlow struct {
+	service *Service
+	attempt uint64
+}
+
+func (f loginFlow) WaitCode(ctx context.Context) (string, error) {
+	return f.service.waitCode(ctx, f.attempt)
+}
+
+func (f loginFlow) WaitPassword(ctx context.Context, hint string) (string, error) {
+	return f.service.waitPassword(ctx, f.attempt, hint)
+}
+
+func (f loginFlow) SendHint(hint string) {
+	if f.service.isCurrent(f.attempt) {
+		f.service.SendHint(hint)
+	}
+}
+
+func (f loginFlow) CodeRejected() {
+	if f.service.isCurrent(f.attempt) {
+		f.service.CodeRejected()
+	}
 }
 
 type loginStage int
@@ -60,33 +96,41 @@ func NewService(events EventSink) *Service {
 
 func (s *Service) StartLogin(ctx context.Context, phoneNumber string) error {
 	slog.Info("auth: login attempt starting")
-	s.resetAttempt(stageStarted)
+	attemptCtx, cancel := context.WithCancel(ctx)
+	attempt := s.beginAttempt(stageStarted, cancel)
 	client, err := coreauth.Connect()
 	if err != nil {
 		slog.Warn("auth: telegram connect failed", "error", err)
-		s.finishAttempt()
-		s.emit("login-error", err.Error())
+		cancel()
+		if s.finishAttempt(attempt) {
+			s.emit("login-error", err.Error())
+		}
 		return err
 	}
 
 	go func() {
+		defer cancel()
 		defer func() {
 			if r := recover(); r != nil {
 				slog.Error("auth: login flow panicked", "recovered", r)
-				s.finishAttempt()
-				s.emit("login-error", fmt.Sprintf("login panic: %v", r))
+				if s.finishAttempt(attempt) {
+					s.emit("login-error", fmt.Sprintf("login panic: %v", r))
+				}
 			}
 		}()
-		err := coreauth.StartLogin(ctx, client, s, phoneNumber)
+		err := coreauth.StartLogin(attemptCtx, client, loginFlow{service: s, attempt: attempt}, phoneNumber)
 		if err != nil {
+			if !s.finishAttempt(attempt) {
+				slog.Debug("auth: superseded login attempt ended", "error", err)
+				return
+			}
 			slog.Warn("auth: login attempt failed", "error", err)
-			s.finishAttempt()
 			s.emit("login-error", err.Error())
 			return
 		}
 
 		slog.Info("auth: login succeeded")
-		s.finishAttempt()
+		s.finishAttempt(attempt)
 		s.emit("login-success", true)
 	}()
 	return nil
@@ -152,12 +196,30 @@ func (s *Service) CodeRejected() {
 	s.emit("login-code-invalid", true)
 }
 
+// WaitCode waits for a code on behalf of the current attempt.
 func (s *Service) WaitCode(ctx context.Context) (string, error) {
-	s.setStage(stageWaitingCode)
+	return s.waitCode(ctx, s.currentAttempt())
+}
+
+// WaitPassword waits for a password on behalf of the current attempt.
+func (s *Service) WaitPassword(ctx context.Context, hint string) (string, error) {
+	return s.waitPassword(ctx, s.currentAttempt(), hint)
+}
+
+func (s *Service) waitCode(ctx context.Context, attempt uint64) (string, error) {
+	if !s.setStageFor(attempt, stageWaitingCode) {
+		return "", context.Canceled
+	}
 	slog.Debug("auth: waiting for login code")
 	s.emit("login-code-required", true)
 	select {
 	case code := <-s.codech:
+		// A superseded attempt is canceled before its successor accepts input,
+		// so a code seen after cancellation belongs to the successor.
+		if err := ctx.Err(); err != nil {
+			putBack(s.codech, code)
+			return "", err
+		}
 		return code, nil
 	case <-ctx.Done():
 		slog.Debug("auth: wait for login code canceled", "error", ctx.Err())
@@ -165,13 +227,19 @@ func (s *Service) WaitCode(ctx context.Context) (string, error) {
 	}
 }
 
-func (s *Service) WaitPassword(ctx context.Context, hint string) (string, error) {
-	s.setStage(stageWaitingPassword)
+func (s *Service) waitPassword(ctx context.Context, attempt uint64, hint string) (string, error) {
+	if !s.setStageFor(attempt, stageWaitingPassword) {
+		return "", context.Canceled
+	}
 	slog.Debug("auth: waiting for 2FA password")
 	s.emit("login-password-required", true)
 	s.SendHint(hint)
 	select {
 	case password := <-s.passch:
+		if err := ctx.Err(); err != nil {
+			putBack(s.passch, password)
+			return "", err
+		}
 		return password, nil
 	case <-ctx.Done():
 		slog.Debug("auth: wait for 2FA password canceled", "error", ctx.Err())
@@ -201,26 +269,58 @@ func (s *Service) emit(name string, args ...any) {
 	}
 }
 
-func (s *Service) resetAttempt(stage loginStage) {
+func (s *Service) resetAttempt(stage loginStage) uint64 {
+	return s.beginAttempt(stage, nil)
+}
+
+// beginAttempt cancels any previous attempt and starts a new generation.
+func (s *Service) beginAttempt(stage loginStage, cancel context.CancelFunc) uint64 {
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cancelAttempt != nil {
+		s.cancelAttempt()
+	}
+	s.attempt++
+	s.cancelAttempt = cancel
 	s.stage = stage
 	drain(s.codech)
 	drain(s.passch)
-	s.mu.Unlock()
+	return s.attempt
 }
 
-func (s *Service) finishAttempt() {
+// finishAttempt ends attempt and reports whether it was still current. A
+// superseded attempt leaves its successor's stage and input untouched.
+func (s *Service) finishAttempt(attempt uint64) bool {
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.attempt != attempt {
+		return false
+	}
+	s.cancelAttempt = nil
 	s.stage = stageIdle
 	drain(s.codech)
 	drain(s.passch)
-	s.mu.Unlock()
+	return true
 }
 
-func (s *Service) setStage(stage loginStage) {
+func (s *Service) currentAttempt() uint64 {
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.attempt
+}
+
+func (s *Service) isCurrent(attempt uint64) bool {
+	return s.currentAttempt() == attempt
+}
+
+func (s *Service) setStageFor(attempt uint64, stage loginStage) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.attempt != attempt {
+		return false
+	}
 	s.stage = stage
-	s.mu.Unlock()
+	return true
 }
 
 func (s *Service) accepts(stages ...loginStage) bool {
@@ -244,6 +344,14 @@ func sendLatest(ch chan string, value string) {
 	case <-ch:
 	default:
 	}
+	select {
+	case ch <- value:
+	default:
+	}
+}
+
+// putBack returns a value taken by mistake unless a newer one replaced it.
+func putBack(ch chan string, value string) {
 	select {
 	case ch <- value:
 	default:

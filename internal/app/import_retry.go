@@ -32,9 +32,8 @@ func (a *App) RetryImportedFilesForDrive(sources []fileservice.ImportRetryFile, 
 	if application.System.IsMobile() {
 		return UploadResult{Result: operationFailure(errors.New("folder upload retry is only available on desktop"))}
 	}
-	if expectedChannelID == 0 || a.ActiveChannelID() != expectedChannelID {
-		err := errors.New("upload destination changed")
-		return importRetryNotSent(sources, operationFailureMessage(err, "Switch back to the original drive before retrying these files"))
+	if err := requireUploadDestination(expectedChannelID); err != nil {
+		return importRetryNotSent(sources, operationFailure(err))
 	}
 	svc, err := a.requireFileService()
 	if err != nil {

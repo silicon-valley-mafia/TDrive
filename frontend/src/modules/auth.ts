@@ -137,6 +137,8 @@ async function showDashboardForFlow(flowVersion: number): Promise<void> {
     // A phone the OS closed in the background reopens where it was left.
     await restorePlace();
     if (!isCurrentPersonalDriveFlow(flowVersion)) return;
+    // Links left queued at the last close (opt-in) are offered for review.
+    void import('./transfers').then(({ offerPendingImports }) => offerPendingImports()).catch(() => undefined);
 
     // Pull Telegram metadata before reading encryption state. On a fresh
     // reinstall this is what restores the wrapped master key into SQLite.
@@ -394,11 +396,12 @@ async function submitCode(codeRaw: string): Promise<void> {
     }
 }
 
-async function submitPassword(passwordRaw: string): Promise<void> {
+async function submitPassword(password: string): Promise<void> {
     if (!beginAuthSubmission('password')) return;
 
-    const password = passwordRaw.trim();
-    if (!password) {
+    // Spaces only decide whether anything was typed. Telegram compares the
+    // password exactly, so one set with surrounding spaces is sent as typed.
+    if (!password.trim()) {
         failAuthSubmission('password', 'Enter your Telegram password.');
         return;
     }

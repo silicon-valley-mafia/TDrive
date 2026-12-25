@@ -115,12 +115,10 @@ func (s *Service) OpenExternal(ctx context.Context, source ExternalMedia, publis
 		return OpenResult{}, err
 	}
 	if kind == StreamKindImage {
-		mimeType, err := admitImage(ctx, session, name, s.imageLimits)
-		if err != nil {
+		if err := s.admitViewerImage(ctx, session, true); err != nil {
 			session.Close()
 			return OpenResult{}, err
 		}
-		session.mimeType = mimeType
 	}
 	if err := publish(func() error { return s.server.Add(session) }); err != nil {
 		session.Close()
@@ -129,7 +127,7 @@ func (s *Service) OpenExternal(ctx context.Context, source ExternalMedia, publis
 	return OpenResult{
 		Token: session.Token(), URL: session.URL(), ThumbnailURL: session.ThumbnailURL(),
 		HLSURL: session.HLSURL(), Name: name, Kind: kind, MimeType: session.MimeType(),
-		SupportsRange: true, Info: file,
+		SupportsRange: true, ImagePreview: session.previewSize > 0, Info: file,
 	}, nil
 }
 

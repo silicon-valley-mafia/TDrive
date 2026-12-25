@@ -1,17 +1,20 @@
 package file
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"TDrive/backend/datadir"
 	"TDrive/backend/projection"
 )
 
@@ -336,6 +339,206 @@ func TestRunImportSkipsOversize(t *testing.T) {
 	if got := fileParentID(t, db, personalChannelID, "small.txt"); got == "" {
 		t.Error("small.txt should have been uploaded")
 	}
+}
+
+func captureArchiveImportTrace(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	previous := slog.Default()
+	var output bytes.Buffer
+	slog.SetDefault(slog.New(slog.NewTextHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return &output
+}
+
+func TestRunImportArchiveWorkspaceUsesSelectedCacheRoot(t *testing.T) {
+	cacheBase := t.TempDir()
+	datadir.SetCache(cacheBase)
+	t.Cleanup(func() {
+		datadir.SetCache("")
+		datadir.Set("")
+	})
+	t.Setenv("TDRIVE_CACHE_TRACE", "1")
+	output := captureArchiveImportTrace(t)
+
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve selected cache directory: %v", err)
+	}
+	svc, db, _, _ := newTestService(t)
+	svc.CreateFolder = testFolderCreator(db)
+	archivePath := buildZip(t, map[string]string{"doc.txt": "archive body"}, nil, nil)
+	if err := svc.RunImport(t.Context(), personalChannelID, []string{archivePath}, "", false, true); err != nil {
+		t.Fatalf("RunImport archive: %v", err)
+	}
+
+	trace := output.String()
+	if !strings.Contains(trace, "component=archive-import-workspace") ||
+		!strings.Contains(trace, "storage=tdrive_cache") ||
+		!strings.Contains(trace, "cache_dir="+cacheDir) {
+		t.Fatalf("archive workspace was not traced under selected cache %q; trace:\n%s", cacheDir, trace)
+	}
+	if strings.Contains(trace, "component=archive-import-workspace") && strings.Contains(trace, "storage=os_temp_dir") {
+		t.Fatalf("archive workspace was created in OS temp despite custom cache; trace:\n%s", trace)
+	}
+	entries, err := os.ReadDir(cacheDir)
+	if err != nil {
+		t.Fatalf("read selected cache directory: %v", err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "tdrive-import-") {
+			t.Errorf("archive workspace %q remains after successful import", entry.Name())
+		}
+	}
+}
+
+func TestRunImportArchiveFailsClosedWhenSelectedCacheVolumeIsUnavailable(t *testing.T) {
+	cacheBase := t.TempDir()
+	const markerToken = "selected-volume-token"
+	markerPath := filepath.Join(cacheBase, datadir.CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte(markerToken), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	datadir.SetCustomCache(cacheBase, markerToken)
+	t.Cleanup(func() {
+		datadir.SetCache("")
+		datadir.Set("")
+	})
+	if err := os.WriteFile(markerPath, []byte("replacement-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	svc, db, fakeTG, _ := newTestService(t)
+	svc.CreateFolder = testFolderCreator(db)
+	archivePath := buildZip(t, map[string]string{"doc.txt": "archive body"}, nil, nil)
+	err := svc.RunImport(t.Context(), personalChannelID, []string{archivePath}, "", false, true)
+	if err == nil {
+		t.Fatal("RunImport succeeded after the selected cache volume identity changed")
+	}
+	if files := fakeTG.SentFiles(); len(files) != 0 {
+		t.Fatalf("uploaded %d archive entries after selected cache became unavailable", len(files))
+	}
+}
+
+func assertNoArchiveImportWorkspaces(t *testing.T, cacheDir string) {
+	t.Helper()
+	entries, err := os.ReadDir(cacheDir)
+	if err != nil {
+		t.Fatalf("read selected cache directory: %v", err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "tdrive-import-") {
+			t.Errorf("archive workspace %q remains after RunImport", entry.Name())
+		}
+	}
+}
+
+func TestRunImportMultipleArchivesKeepWorkspacesThroughUploadFlush(t *testing.T) {
+	cacheBase := t.TempDir()
+	datadir.SetCache(cacheBase)
+	t.Cleanup(func() {
+		datadir.SetCache("")
+		datadir.Set("")
+	})
+	t.Setenv("TDRIVE_CACHE_TRACE", "1")
+	output := captureArchiveImportTrace(t)
+
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve selected cache directory: %v", err)
+	}
+	firstZip := buildZip(t, map[string]string{"one.txt": "first archive"}, nil, nil)
+	firstArchive := filepath.Join(filepath.Dir(firstZip), "first.zip")
+	if err := os.Rename(firstZip, firstArchive); err != nil {
+		t.Fatalf("name first archive: %v", err)
+	}
+	secondZip := buildZip(t, map[string]string{"two.txt": "second archive"}, nil, nil)
+	secondArchive := filepath.Join(filepath.Dir(secondZip), "second.zip")
+	if err := os.Rename(secondZip, secondArchive); err != nil {
+		t.Fatalf("name second archive: %v", err)
+	}
+
+	svc, db, fakeTG, _ := newTestService(t)
+	svc.CreateFolder = testFolderCreator(db)
+	if err := svc.RunImport(t.Context(), personalChannelID, []string{firstArchive, secondArchive}, "", false, true); err != nil {
+		t.Fatalf("RunImport multiple archives: %v", err)
+	}
+	if files := fakeTG.SentFiles(); len(files) != 2 {
+		t.Fatalf("uploaded files = %d, want both extracted archive entries", len(files))
+	}
+
+	workspaceLogs := 0
+	for _, line := range strings.Split(output.String(), "\n") {
+		if !strings.Contains(line, "component=archive-import-workspace") {
+			continue
+		}
+		workspaceLogs++
+		if !strings.Contains(line, "storage=tdrive_cache") || !strings.Contains(line, "cache_dir="+cacheDir) {
+			t.Errorf("archive workspace was not logged under selected cache %q: %s", cacheDir, line)
+		}
+	}
+	if workspaceLogs != 2 {
+		t.Fatalf("archive workspace logs = %d, want one per archive; trace:\n%s", workspaceLogs, output.String())
+	}
+	assertNoArchiveImportWorkspaces(t, cacheDir)
+}
+
+func TestRunImportArchiveCancellationRemovesWorkspace(t *testing.T) {
+	cacheBase := t.TempDir()
+	datadir.SetCache(cacheBase)
+	t.Cleanup(func() {
+		datadir.SetCache("")
+		datadir.Set("")
+	})
+	t.Setenv("TDRIVE_CACHE_TRACE", "1")
+	output := captureArchiveImportTrace(t)
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve selected cache directory: %v", err)
+	}
+
+	archivePath := buildZip(t, map[string]string{"inside.txt": "must not upload"}, nil, nil)
+	svc, _, fakeTG, _ := newTestService(t)
+	events := &importTestEventRecorder{}
+	svc.Events = events
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	folderCreated := false
+	svc.CreateFolder = func(folderCtx context.Context, _ int64, _, _ string) (string, error) {
+		if err := folderCtx.Err(); err != nil {
+			return "", err
+		}
+		folderCreated = true
+		cancel()
+		return projection.FolderIDPrefix + "cancelled-archive", nil
+	}
+
+	err = svc.RunImport(ctx, personalChannelID, []string{archivePath}, "", false, true)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("RunImport error = %v, want context.Canceled", err)
+	}
+	if !folderCreated {
+		t.Fatal("archive folder creation was not reached before cancellation")
+	}
+	if files := fakeTG.SentFiles(); len(files) != 0 {
+		t.Fatalf("uploaded %d files after archive traversal was canceled, want 0", len(files))
+	}
+	if _, ok := events.lastPayload("import_complete"); !ok {
+		t.Fatal("import_complete event missing after cancellation")
+	}
+	workspaceLogs := 0
+	for _, line := range strings.Split(output.String(), "\n") {
+		if !strings.Contains(line, "component=archive-import-workspace") {
+			continue
+		}
+		workspaceLogs++
+		if !strings.Contains(line, "storage=tdrive_cache") || !strings.Contains(line, "cache_dir="+cacheDir) {
+			t.Errorf("archive workspace was not logged under selected cache %q: %s", cacheDir, line)
+		}
+	}
+	if workspaceLogs != 1 {
+		t.Fatalf("archive workspace logs = %d, want one before cancellation; trace:\n%s", workspaceLogs, output.String())
+	}
+	assertNoArchiveImportWorkspaces(t, cacheDir)
 }
 
 func TestRunImportArchiveExtract(t *testing.T) {

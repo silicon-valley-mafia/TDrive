@@ -45,8 +45,9 @@ type Installer interface {
 }
 
 const (
-	previousSuffix = ".previous"
-	stagingPrefix  = ".tdrive-update-"
+	previousSuffix               = ".previous"
+	stagingPrefix                = ".tdrive-update-"
+	verifiedPayloadStagingPrefix = ".tdrive-verified-update-"
 )
 
 // stagingPath returns a per-process staging location inside dir. Staging next
@@ -70,16 +71,24 @@ func dirWritable(dir string) bool {
 // removeStaging deletes every staging entry left in dir, including those of
 // earlier processes that crashed mid-install.
 func removeStaging(dir string) error {
+	return removeStagingExcept(dir, "")
+}
+
+// removeStagingExcept removes stale updater staging entries while retaining
+// one active payload file that a platform installer is about to consume.
+func removeStagingExcept(dir, preserve string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
 	var firstErr error
 	for _, entry := range entries {
-		if !strings.HasPrefix(entry.Name(), stagingPrefix) {
+		name := entry.Name()
+		if name == preserve ||
+			(!strings.HasPrefix(name, stagingPrefix) && !strings.HasPrefix(name, verifiedPayloadStagingPrefix)) {
 			continue
 		}
-		if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil && firstErr == nil {
+		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}

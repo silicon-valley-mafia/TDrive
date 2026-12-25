@@ -34,6 +34,7 @@ export const workspaceEnglish = {
     uploadFolder: 'Upload folder',
     newFolder: 'New folder',
     checkForUpdates: 'Check for updates',
+    cacheLocation: 'Cache location',
     ready: 'Ready',
     emptyFolder: 'This folder is empty',
     emptyFolderHelp: 'Upload files or create a folder to start organizing this drive.',

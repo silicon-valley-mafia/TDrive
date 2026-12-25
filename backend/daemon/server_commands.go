@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"TDrive/backend/core"
+	readservice "TDrive/backend/services/read"
 	"context"
 	"errors"
 	"fmt"
@@ -254,26 +255,47 @@ func (s *Server) move(ctx context.Context, source string, destination string, dr
 		return EntryResponse{}, err
 	}
 
+	// A move and a rename are two operations, and the services refuse a name
+	// a sibling already uses. When the destination already holds the entry's
+	// current name, rename first so the move lands under the free target name.
+	moving, renaming := src.ParentID != targetParentID, src.Name != targetName
+	renameFirst := moving && renaming && s.nameUsedIgnoringCase(drive.ID, targetParentID, src.Name)
 	switch src.Type {
 	case "file":
-		if src.ParentID != targetParentID {
+		rename := func() error {
+			return s.engine.FileService().Rename(ctx, drive.ID, int(src.MsgID), targetName)
+		}
+		if renameFirst {
+			if err := rename(); err != nil {
+				return EntryResponse{}, err
+			}
+		}
+		if moving {
 			if err := s.engine.FileService().Move(ctx, drive.ID, int(src.MsgID), targetParentID); err != nil {
 				return EntryResponse{}, err
 			}
 		}
-		if src.Name != targetName {
-			if err := s.engine.FileService().Rename(ctx, drive.ID, int(src.MsgID), targetName); err != nil {
+		if renaming && !renameFirst {
+			if err := rename(); err != nil {
 				return EntryResponse{}, err
 			}
 		}
 	case "folder":
-		if src.ParentID != targetParentID {
+		rename := func() error {
+			return s.engine.FolderService().Rename(drive.ID, src.ID, targetName)
+		}
+		if renameFirst {
+			if err := rename(); err != nil {
+				return EntryResponse{}, err
+			}
+		}
+		if moving {
 			if err := s.engine.FolderService().Move(drive.ID, src.ID, targetParentID); err != nil {
 				return EntryResponse{}, err
 			}
 		}
-		if src.Name != targetName {
-			if err := s.engine.FolderService().Rename(drive.ID, src.ID, targetName); err != nil {
+		if renaming && !renameFirst {
+			if err := rename(); err != nil {
 				return EntryResponse{}, err
 			}
 		}
@@ -417,18 +439,9 @@ func (s *Server) ensureFolderPath(channelID int64, cwd string, input string) (En
 		if err != nil {
 			return Entry{}, err
 		}
-		var found *Entry
-		for _, folder := range fs.Folders {
-			if folder.Name == part {
-				entry := Entry{
-					Type: "folder",
-					ID:   folder.ID,
-					Name: folder.Name,
-					Path: core.JoinRemotePath(curPath, folder.Name),
-				}
-				found = &entry
-				break
-			}
+		found, err := uniqueChildFolder(fs.Folders, part, curPath)
+		if err != nil {
+			return Entry{}, err
 		}
 		if found == nil {
 			for _, file := range fs.Files {
@@ -453,6 +466,28 @@ func (s *Server) ensureFolderPath(channelID int64, cwd string, input string) (En
 		last = *found
 	}
 	return last, nil
+}
+
+// uniqueChildFolder returns the one folder called name under parentPath, nil
+// when there is none, and an error when sibling names collide, matching
+// core.ResolveFolderPath instead of descending into whichever row came first.
+func uniqueChildFolder(folders []readservice.Folder, name, parentPath string) (*Entry, error) {
+	var found *Entry
+	for _, folder := range folders {
+		if folder.Name != name {
+			continue
+		}
+		if found != nil {
+			return nil, fmt.Errorf("folder path is ambiguous: %s", core.JoinRemotePath(parentPath, name))
+		}
+		found = &Entry{
+			Type: "folder",
+			ID:   folder.ID,
+			Name: folder.Name,
+			Path: core.JoinRemotePath(parentPath, folder.Name),
+		}
+	}
+	return found, nil
 }
 
 func (s *Server) moveTarget(channelID int64, dstAbs string, sourceName string) (parentID string, parentPath string, name string, err error) {
@@ -548,7 +583,7 @@ func (s *Server) ensureNameFree(channelID int64, parentID string, name string, a
 		return err
 	}
 	for _, folder := range fs.Folders {
-		if folder.Name != name {
+		if !strings.EqualFold(folder.Name, name) {
 			continue
 		}
 		if allow.Type == "folder" && allow.ID == folder.ID {
@@ -557,7 +592,7 @@ func (s *Server) ensureNameFree(channelID int64, parentID string, name string, a
 		return fmt.Errorf("destination already exists: %s", name)
 	}
 	for _, file := range fs.Files {
-		if file.Name != name {
+		if !strings.EqualFold(file.Name, name) {
 			continue
 		}
 		if allow.Type == "file" && allow.MsgID == file.MsgID {
@@ -566,4 +601,25 @@ func (s *Server) ensureNameFree(channelID int64, parentID string, name string, a
 		return fmt.Errorf("destination already exists: %s", name)
 	}
 	return nil
+}
+
+// nameUsedIgnoringCase reports whether any entry under parentID uses name,
+// ignoring case. A listing error counts as unused; the services still refuse
+// a clash.
+func (s *Server) nameUsedIgnoringCase(channelID int64, parentID, name string) bool {
+	fs, err := s.engine.ReadService().FolderContents(channelID, parentID)
+	if err != nil {
+		return false
+	}
+	for _, folder := range fs.Folders {
+		if strings.EqualFold(folder.Name, name) {
+			return true
+		}
+	}
+	for _, file := range fs.Files {
+		if strings.EqualFold(file.Name, name) {
+			return true
+		}
+	}
+	return false
 }

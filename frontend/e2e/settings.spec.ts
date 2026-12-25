@@ -20,6 +20,12 @@ test('the shortcut opens Settings, arrows move between sections, Escape returns 
     await expect(account).toHaveAttribute('aria-current', 'page');
 
     await page.keyboard.press('ArrowDown');
+    const imports = settings.getByRole('button', { name: 'Imports', exact: true });
+    await expect(imports).toBeFocused();
+    await expect(settings.getByRole('heading', { name: 'Imports', level: 3 })).toBeVisible();
+    await expect(settings.getByLabel('Dropped, pasted and typed links')).toHaveValue('immediate');
+
+    await page.keyboard.press('ArrowDown');
     const appearance = settings.getByRole('button', { name: 'Appearance', exact: true });
     await expect(appearance).toBeFocused();
     await expect(settings.getByRole('heading', { name: 'Appearance', level: 3 })).toBeVisible();
@@ -46,6 +52,71 @@ test('the account menu keeps only Settings, updates and log out', async ({ page 
     const menu = page.getByRole('menu');
     await expect(menu.getByRole('menuitem')).toHaveText([/Settings…/, /Check for updates/, /Log out/]);
 });
+test('Storage settings show the active cache location and handle changes', async ({ page }) => {
+    const selectedDirectory = '/mnt/fast-cache/TDrive';
+    const nextDirectory = '/mnt/new-cache/TDrive';
+    const mock = await bootTDrive(page, {
+        GetCacheLocation: resolves({ directory: selectedDirectory, base: '/mnt/fast-cache' }),
+        GetCacheLocationStartupIssue: resolves(''),
+        GetMemoryLimit: resolves({
+            preference: { mode: 'auto', custom_mib: 0 },
+            physical_mib: 8192,
+            effective_mib: 819,
+            max_mib: 1228,
+            minimum_custom_mib: 128,
+            mobile: false,
+            ram_known: true,
+            reason: 'Auto: 819 MiB of 8192 MiB physical RAM',
+        }),
+        SelectCacheLocation: resolves({ directory: nextDirectory, base: '/mnt/new-cache' }),
+        UseDefaultCacheLocation: resolves(undefined),
+        OpenCacheLocation: resolves(undefined),
+    });
+
+    const settings = await openSettingsSection(page, 'Storage');
+    await expect(settings.locator('#settings-section-title')).toHaveText('Storage');
+    await expect(settings.locator('#settings-memory-limit-mode')).toBeVisible();
+    await expect.poll(() => mock.calls('GetMemoryLimit')).toHaveLength(1);
+    await expect(settings.locator('#settings-cache-location-path')).toContainText(selectedDirectory);
+    await expect(settings.locator('#settings-cache-location-default')).toBeVisible();
+
+    await settings.locator('#settings-cache-location-change').click();
+    await expect.poll(() => mock.calls('SelectCacheLocation')).toHaveLength(1);
+    await expect(settings.locator('#settings-cache-location-path')).toContainText(nextDirectory);
+    await expect(settings.locator('#settings-cache-location-status')).toHaveText('Restart TDrive to use the new location.');
+
+    await settings.locator('#settings-cache-location-default').click();
+    await expect.poll(() => mock.calls('UseDefaultCacheLocation')).toHaveLength(1);
+    await expect(settings.locator('#settings-cache-location-status')).toHaveText('Restart TDrive to use the new location.');
+
+    await settings.locator('#settings-cache-location-open').click();
+    await expect.poll(() => mock.calls('OpenCacheLocation')).toHaveLength(1);
+});
+
+test('Storage settings show cache usage, clear thumbnails and test the folder', async ({ page }) => {
+    const mock = await bootTDrive(page, {
+        GetMemoryLimit: resolves({
+            preference: { mode: 'auto', custom_mib: 0 },
+            physical_mib: 8192,
+            effective_mib: 819,
+            max_mib: 1228,
+            minimum_custom_mib: 128,
+            mobile: false,
+            ram_known: true,
+            reason: 'Auto: 819 MiB of 8192 MiB physical RAM',
+        }),
+    });
+    const settings = await openSettingsSection(page, 'Storage');
+    await expect(settings.locator('#settings-cache-usage-total')).toContainText('50 MB used');
+    const thumbnails = settings.locator('[data-category="thumbnails"]');
+    await expect(thumbnails).toContainText('Thumbnails');
+    await thumbnails.getByRole('button', { name: 'Clear' }).click();
+    await expect.poll(async () => (await mock.calls('ClearCache')).map((call) => call.args)).toEqual([['thumbnails']]);
+    await expect(settings.locator('#settings-cache-storage-status')).toContainText('Cleared 50 MB');
+
+    await settings.locator('#settings-cache-health-run').click();
+    await expect(settings.locator('#settings-cache-health')).toContainText('Write 500 MB/s, read 1200 MB/s');
+});
 
 test('choosing a theme for the other mode keeps the current one on screen', async ({ page }) => {
     await bootTDrive(page);
@@ -60,10 +131,16 @@ test('choosing a theme for the other mode keeps the current one on screen', asyn
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'chalk');
 });
 
-test('Mount is hidden where drives have no letters', async ({ page }) => {
-    await bootTDrive(page);
-    const settings = await openSettingsSection(page, 'Account');
-    await expect(settings.getByRole('button', { name: 'Mount', exact: true })).toHaveCount(0);
+test('Mount offers only the encryption choice where drives have no letters', async ({ page }) => {
+    const mock = await bootTDrive(page);
+    const settings = await openSettingsSection(page, 'Mount');
+    await expect(settings.getByLabel('Drive letter', { exact: true })).toHaveCount(0);
+    const encrypt = settings.getByRole('switch', { name: 'Encrypt new files saved to the mounted drive' });
+    await expect(encrypt).toHaveAttribute('aria-checked', 'true');
+
+    await encrypt.click();
+    await expect(encrypt).toHaveAttribute('aria-checked', 'false');
+    await expect.poll(async () => (await mock.calls('SetMountEncryptNewFiles')).map((call) => call.args)).toEqual([[false]]);
 });
 
 test('Mount saves the Windows drive letter for the next mount', async ({ page }) => {

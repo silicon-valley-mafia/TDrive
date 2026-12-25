@@ -16,6 +16,11 @@ import (
 
 var errResumablePartMismatch = errors.New("upload part bytes differ from original source")
 
+// errRemotePartMismatch marks a part message whose size differs from the job.
+// Checking again cannot change that, so the upload needs a restart rather than
+// another resume.
+var errRemotePartMismatch = errors.New("does not match job")
+
 type partHashWriter struct {
 	writer io.Writer
 	count  int64
@@ -199,7 +204,7 @@ func (s *Service) runResumableUpload(ctx context.Context, job uploadJob, sourceP
 		status := resumeUncertain
 		if previousStatus == resumeManifestUncertain {
 			status = resumeManifestUncertain
-		} else if errors.Is(err, errResumablePartMismatch) {
+		} else if errors.Is(err, errResumablePartMismatch) || errors.Is(err, errRemotePartMismatch) {
 			status = resumeRestartRequired
 		}
 		return fail(status, err)
@@ -403,10 +408,14 @@ func (s *Service) reconcileUploadMessages(ctx context.Context, job uploadJob, pe
 				if op.PartIndex < 0 || op.PartIndex >= job.PartCount || !msg.HasMedia {
 					return nil, 0, fmt.Errorf("invalid remote part for upload")
 				}
+				// The attachment name is cosmetic (see partAttachmentName), and
+				// Telegram rewrites long names, replacing spaces and dashes with
+				// underscores. Identity rests on the upload ID, the sender, the
+				// part index and its size, and resuming hashes every part it has
+				// not recorded yet before trusting it.
 				_, size, err := plan.window(job.Size, op.PartIndex)
-				if err != nil || op.FileSize != size || msg.MediaSize != size ||
-					msg.DocumentName != partAttachmentName(job.Name, op.PartIndex, job.PartCount) {
-					return nil, 0, fmt.Errorf("remote part %d does not match job", op.PartIndex)
+				if err != nil || op.FileSize != size || msg.MediaSize != size {
+					return nil, 0, fmt.Errorf("remote part %d %w: %s", op.PartIndex, errRemotePartMismatch, remotePartMismatch(err, op, msg, size))
 				}
 				if previous, ok := seenParts[op.PartIndex]; ok && previous.MsgID != msg.MsgID {
 					return nil, 0, fmt.Errorf("duplicate remote part %d", op.PartIndex)
@@ -479,6 +488,24 @@ func (s *Service) reconcileUploadMessages(ctx context.Context, job uploadJob, pe
 	return projected, 0, nil
 }
 
+// remotePartMismatch names the first difference between a part message and
+// the job, so a stuck upload's error says what Telegram reported.
+func remotePartMismatch(windowErr error, op projection.Op, msg tgclient.HistoryMessage, size int64) string {
+	switch {
+	case windowErr != nil:
+		return "part is outside the upload"
+	case op.FileSize != size:
+		return fmt.Sprintf("recorded size %d, expected %d", op.FileSize, size)
+	default:
+		return fmt.Sprintf("Telegram size %d, expected %d", msg.MediaSize, size)
+	}
+}
+
+// verifiedCancelIDs returns the saved parts, checked against history, plus
+// every other part this account sent for the job. An unrecorded part whose
+// size no longer matches the job blocks resuming, but it still carries the
+// job's random upload ID, so discarding removes it too. Attachment names are
+// not compared: Telegram may have rewritten them.
 func (s *Service) verifiedCancelIDs(ctx context.Context, job uploadJob, peer tgclient.InputPeer, parts []projection.FilePart) ([]int64, error) {
 	plan := uploadPartPlan{partSize: job.PartSize, partCount: job.PartCount}
 	wanted := make(map[int64]projection.FilePart, len(parts))
@@ -509,6 +536,12 @@ func (s *Service) verifiedCancelIDs(ctx context.Context, job uploadJob, peer tgc
 			}
 			part, ok := wanted[msg.MsgID]
 			if !ok {
+				if parseErr == nil && op.UploadUUID == job.ID && op.Type == projection.OpFilePart && !msg.Placeholder {
+					if !uploadMessageIsOwn(msg, job.ActorID) {
+						return nil, fmt.Errorf("upload message %d belongs to another sender", msg.MsgID)
+					}
+					ids = append(ids, msg.MsgID)
+				}
 				continue
 			}
 			if msg.Placeholder {
@@ -516,7 +549,7 @@ func (s *Service) verifiedCancelIDs(ctx context.Context, job uploadJob, peer tgc
 			}
 			if parseErr != nil || op.Type != projection.OpFilePart || op.UploadUUID != job.ID ||
 				op.PartIndex != part.PartIndex || op.FileSize != part.Size || !msg.HasMedia ||
-				msg.MediaSize != part.Size || msg.DocumentName != partAttachmentName(job.Name, part.PartIndex, job.PartCount) ||
+				msg.MediaSize != part.Size ||
 				!uploadMessageIsOwn(msg, job.ActorID) {
 				return nil, fmt.Errorf("saved part message %d no longer belongs to this upload", msg.MsgID)
 			}
@@ -573,31 +606,28 @@ func (s *Service) CancelResumableUpload(ctx context.Context, expectedChannelID i
 	if err != nil {
 		return err
 	}
-	var parts []projection.FilePart
-	if job.Status == resumeCanceling {
-		parts, err = projection.PartsForUUIDContext(ctx, s.DB, job.ChannelID, job.ID)
-		if err != nil {
-			return err
-		}
-	} else {
-		var manifest int64
-		parts, manifest, err = s.reconcileUploadMessages(ctx, job, peer, job.Status != resumeRestartRequired)
-		if err != nil {
-			return err
-		}
-		if manifest != 0 || job.Status == resumeManifestUncertain {
-			return fmt.Errorf("manifest may already be published; reconcile it before canceling")
-		}
+	if job.Status == resumeManifestUncertain {
+		return fmt.Errorf("manifest may already be published; reconcile it before canceling")
+	}
+	// Discarding does not reconcile the upload for resuming: a remote part that
+	// no longer matches the job would refuse the discard as well, leaving the
+	// upload with no way out. The history scan below still refuses a published
+	// manifest and any part another sender owns, before the status changes.
+	parts, err := projection.PartsForUUIDContext(ctx, s.DB, job.ChannelID, job.ID)
+	if err != nil {
+		return err
+	}
+	ids, err := s.verifiedCancelIDs(ctx, job, peer, parts)
+	if err != nil {
+		return err
+	}
+	if job.Status != resumeCanceling {
 		if err := s.setUploadJobStatus(ctx, job.ID, resumeCanceling, ""); err != nil {
 			return err
 		}
 	}
 	job.Status = resumeCanceling
 	s.emitUploadJob(ctx, job, nil)
-	ids, err := s.verifiedCancelIDs(ctx, job, peer, parts)
-	if err != nil {
-		return err
-	}
 	if err := s.deleteMessagesChunked(ctx, peer, ids); err != nil {
 		_ = projection.QueuePartCleanup(s.DB, job.ChannelID, ids)
 		return fmt.Errorf("delete canceled upload parts: %w", err)

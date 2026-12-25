@@ -14,6 +14,23 @@ describe('structured text rendering', () => {
         expect(html).not.toContain('href="javascript:');
     });
 
+    it('keeps links on allowed schemes and drops ones that name another host without a scheme', () => {
+        const html = renderStructuredText({
+            mode: 'markdown',
+            source: '[site](https://example.com/a) [doc](/docs/readme.md) [up](../notes.md) [host](//elsewhere.example/x)',
+        });
+        const links = Array.from(new DOMParser().parseFromString(html, 'text/html').querySelectorAll('a'));
+
+        expect(links.map((link) => link.getAttribute('href'))).toEqual([
+            'https://example.com/a',
+            '/docs/readme.md',
+            '../notes.md',
+            null,
+        ]);
+        expect(links[0].getAttribute('target')).toBe('_blank');
+        expect(html).not.toContain('elsewhere.example');
+    });
+
     it('renders highlighted structured code with stable classes', () => {
         const html = renderStructuredText({
             mode: 'code',

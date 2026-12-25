@@ -12,31 +12,76 @@ import (
 	"TDrive/backend/tgclient"
 )
 
-const sourceCopyReceiptPending = "Waiting to confirm the save in My Drive. Check again from Activity."
+const sourceCopyReceiptPending = "Waiting to confirm the copy in the destination drive. Check again from Activity."
+
+// copyPostCheckInterval bounds how long a confirmed right to post in a shared
+// destination is reused before the next send asks Telegram again.
+const copyPostCheckInterval = 60 * time.Second
 
 type sourceCopyWorker struct {
 	*Service
 	deps           SourceCopyDependencies
 	sender         tgclient.ExistingMediaSender
 	peer           tgclient.InputPeer
+	dest           projection.Channel
+	postCheck      *copyPostCheck
 	accountID      int64
 	sharedSyncDone bool
 	sharedSyncErr  error
 }
 
+// copyPostCheck is shared by the worker's copies so a cached post check
+// survives value receivers.
+type copyPostCheck struct {
+	checkedAt time.Time
+}
+
 func (s *Service) newSourceCopyWorker(ctx context.Context, channelID, accountID int64, deps SourceCopyDependencies) (sourceCopyWorker, error) {
-	if err := s.checkSourceCopyScope(ctx, channelID, accountID); err != nil {
+	dest, err := s.copyDestinationScope(ctx, channelID, accountID)
+	if err != nil {
 		return sourceCopyWorker{}, err
 	}
 	sender, ok := s.TG.(tgclient.ExistingMediaSender)
 	if !ok || !supportsIdempotentSends(s.TG) || s.Peers == nil || deps.Resolve == nil || deps.Sync == nil {
-		return sourceCopyWorker{}, errors.New("Save to My Drive is unavailable")
+		return sourceCopyWorker{}, errors.New("Copying is unavailable")
+	}
+	worker := sourceCopyWorker{Service: s, deps: deps, sender: sender, dest: dest, postCheck: &copyPostCheck{}, accountID: accountID}
+	if dest.Kind == projection.KindShared {
+		peer, err := s.postableDrivePeer(ctx, accountID, channelID)
+		if err != nil {
+			return sourceCopyWorker{}, err
+		}
+		worker.peer = peer
+		worker.postCheck.checkedAt = s.now()
+		return worker, nil
 	}
 	peer, err := s.Peers.ResolvePeer(ctx, channelID)
 	if err != nil || peer.ChannelID != channelID || peer.PeerKind() != tgclient.PeerChannel {
-		return sourceCopyWorker{}, errors.New("Could not open My Drive on Telegram")
+		return sourceCopyWorker{}, errCopyDestinationUnreachable
 	}
-	return sourceCopyWorker{Service: s, deps: deps, sender: sender, peer: peer, accountID: accountID}, nil
+	worker.peer = peer
+	return worker, nil
+}
+
+// checkDestination repeats the destination checks before a send. A shared
+// drive's posting right is read from Telegram again once the cached
+// confirmation is older than copyPostCheckInterval.
+func (w sourceCopyWorker) checkDestination(ctx context.Context, channelID int64) error {
+	if channelID != w.dest.ChannelID {
+		return errors.New("The destination drive changed")
+	}
+	now := w.now()
+	if w.postCheck != nil && !w.postCheck.checkedAt.IsZero() && now.Sub(w.postCheck.checkedAt) < copyPostCheckInterval {
+		return w.checkSourceCopyScope(ctx, channelID, w.accountID)
+	}
+	channel, err := w.checkCopyDestination(ctx, channelID, w.accountID)
+	if err != nil {
+		return err
+	}
+	if channel.Kind == projection.KindShared && w.postCheck != nil {
+		w.postCheck.checkedAt = now
+	}
+	return nil
 }
 
 func (w sourceCopyWorker) sync(ctx context.Context) error {
@@ -44,14 +89,22 @@ func (w sourceCopyWorker) sync(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return errors.New("Could not synchronize My Drive")
+		return errors.New("Could not synchronize the destination drive")
 	}
 	return nil
 }
 
 func (w *sourceCopyWorker) run(ctx context.Context, job sourceCopyJob) (SourceCopyResult, error) {
 	if ctx.Err() != nil && !job.startedBody() {
-		return w.finish(ctx, job, sourceCopyCanceled, "Save canceled")
+		// A transformed upload may have left parts without receipts; keep
+		// the job recoverable so they are cleaned up later.
+		if job.uploadUnsettled() {
+			return w.finish(ctx, job, sourceCopyPending, sourceCopyReceiptPending)
+		}
+		return w.finish(ctx, job, sourceCopyCanceled, "Copy canceled")
+	}
+	if !job.mayHaveRemoteState() && w.copyCancelRequested(ctx, job) {
+		return w.finish(ctx, job, sourceCopyCanceled, "Copy canceled")
 	}
 	if job.BatchID == "" && job.Attempt > 0 {
 		if err := w.repairLegacyCopyReplay(ctx, job.ChannelID); err != nil {
@@ -68,22 +121,24 @@ func (w *sourceCopyWorker) run(ctx context.Context, job sourceCopyJob) (SourceCo
 	if job.CleaningUp {
 		return w.cleanup(ctx, job)
 	}
-	if !job.hasBodies() {
+	if job.needsBodyPreparation() {
+		job.Stage = copyStageResolving
 		resolved, stopped, err := w.prepareBodies(ctx, job)
 		if err != nil || stopped {
 			return resolved.result(), err
 		}
 		job = resolved
 	}
+	job.Stage = copyStageVerifying
 	return w.publish(ctx, job)
 }
 
 func (w sourceCopyWorker) sourceUnavailable(ctx context.Context, job sourceCopyJob, mayHaveBody bool, err error) (sourceCopyJob, bool, error) {
 	if mayHaveBody {
-		return w.stop(ctx, job, sourceCopyPending, "Could not confirm the earlier save. The original source and attachment must still be available to retry.")
+		return w.stop(ctx, job, sourceCopyPending, "Could not confirm the earlier copy. The original source and attachment must still be available to retry.")
 	}
 	if ctx.Err() != nil {
-		return w.stop(ctx, job, sourceCopyCanceled, "Save canceled")
+		return w.stop(ctx, job, sourceCopyCanceled, "Copy canceled")
 	}
 	if errors.Is(err, channelsource.ErrCopyChanged) || errors.Is(err, channelsource.ErrCopyNotAllowed) {
 		return w.stop(ctx, job, sourceCopyFailed, err.Error())
@@ -99,35 +154,48 @@ func (w sourceCopyWorker) cleanup(ctx context.Context, job sourceCopyJob) (Sourc
 	// have based that intent on a projection that has since been repaired.
 	if job.Attempt > 0 {
 		outcome, found, err := w.copyCommitOutcome(ctx, job)
-		if err != nil || !found {
-			return w.finish(ctx, job, sourceCopyPending, sourceCopyReceiptPending)
+		if err == nil && !found && job.CommitID == 0 {
+			// No commit receipt was saved, so the commit may never have been
+			// sent. A commit that did reach Telegram is ordered by a fresh
+			// sync; if it is still missing, no commit owns the body.
+			if err = w.sync(ctx); err == nil {
+				outcome, found, err = w.copyCommitOutcome(ctx, job)
+			}
 		}
-		switch outcome.Outcome {
-		case projection.OperationApplied:
+		switch {
+		case err != nil:
+			return w.finish(ctx, job, sourceCopyPending, sourceCopyReceiptPending)
+		case !found && job.CommitID == 0:
+		case !found:
+			return w.finish(ctx, job, sourceCopyPending, sourceCopyReceiptPending)
+		case outcome.Outcome == projection.OperationApplied:
 			job.Result.FileID = outcome.MsgID
 			return w.finish(ctx, job, sourceCopySaved, "")
-		case projection.OperationRejected:
+		case outcome.Outcome == projection.OperationRejected:
 		default:
 			return w.finish(ctx, job, sourceCopyPending, sourceCopyReceiptPending)
 		}
 	}
 	ids, err := w.cleanableBodies(ctx, job)
 	if err != nil {
-		return w.finish(ctx, job, sourceCopyPending, "The save failed. Check again to finish cleanup.")
+		return w.finish(ctx, job, sourceCopyPending, "The copy failed. Check again to finish cleanup.")
 	}
 	if len(ids) > 0 {
 		if err := w.deleteMessagesChunked(ctx, w.peer, ids); err != nil {
-			return w.finish(ctx, job, sourceCopyPending, "The save failed. Check again to finish cleanup.")
+			return w.finish(ctx, job, sourceCopyPending, "The copy failed. Check again to finish cleanup.")
 		}
 	}
 	if err := projection.DeleteFileParts(w.DB, job.ChannelID, job.bodyUUID()); err != nil {
 		return SourceCopyResult{}, err
 	}
+	if job.CancelRequested {
+		return w.finish(ctx, job, sourceCopyCanceled, "Copy canceled")
+	}
 	if !job.hasBodies() {
 		return w.finish(ctx, job, sourceCopyFailed, "The copy could not finish. Check that the source file and destination folder still exist.")
 	}
 	if len(ids) < len(job.Parts) {
-		return w.finish(ctx, job, sourceCopyFailed, "An attachment was removed from My Drive. Select the original file to copy it again.")
+		return w.finish(ctx, job, sourceCopyFailed, "An attachment was removed from the destination drive. Select the original file to copy it again.")
 	}
 	return w.finish(ctx, job, sourceCopyFailed, "The file could not be placed in that folder")
 }
@@ -194,7 +262,7 @@ func (w sourceCopyWorker) finish(ctx context.Context, job sourceCopyJob, status,
 }
 
 func (w sourceCopyWorker) stop(ctx context.Context, job sourceCopyJob, status, message string) (sourceCopyJob, bool, error) {
-	job.Result.Status, job.Result.Message = status, message
+	job = job.withStatus(status, message)
 	return job, true, w.persistSourceCopyJobAfterAttempt(ctx, job)
 }
 

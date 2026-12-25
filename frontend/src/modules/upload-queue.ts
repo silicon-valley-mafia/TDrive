@@ -6,6 +6,14 @@ export interface QueuedUpload {
     release?: (reason: 'removed' | 'completed' | 'disposed') => void;
 }
 const MAX_WAITING_UPLOADS = 10;
+
+export class UploadQueueFullError extends Error {
+    constructor() {
+        super(`The upload queue is full. Keep at most ${MAX_WAITING_UPLOADS} waiting batches.`);
+        this.name = 'UploadQueueFullError';
+    }
+}
+
 let sequence = 0;
 export function nextUploadActivityId(): string { return `upload-${Date.now()}-${++sequence}`; }
 let removeWaiting: ((id: string) => void) | null = null;
@@ -26,8 +34,8 @@ export function createUploadQueue(options: { canRun: (activity: NewUploadActivit
     };
     const wake = async (): Promise<void> => {
         if (disposed || running) return;
-        // Order holds per drive. A batch for a drive that is not open waits
-        // without holding back the open drive's batches.
+        // The first batch allowed to run goes next; one the caller holds back
+        // does not block the batches behind it.
         const entry = waiting.find((item) => options.canRun(item.activity));
         if (!entry) return;
         waiting = waiting.filter((item) => item !== entry);
@@ -46,7 +54,7 @@ export function createUploadQueue(options: { canRun: (activity: NewUploadActivit
     return {
         add(entry: QueuedUpload): Promise<void> {
             if (disposed) throw new Error('This upload session has ended.');
-            if (waiting.length >= MAX_WAITING_UPLOADS) throw new Error('The upload queue is full. Keep at most 10 waiting batches.');
+            if (waiting.length >= MAX_WAITING_UPLOADS) throw new UploadQueueFullError();
             addUploadActivity(entry.activity);
             waiting = [...waiting, entry];
             return wake();
@@ -54,7 +62,7 @@ export function createUploadQueue(options: { canRun: (activity: NewUploadActivit
         wake,
         remove,
         get pending(): boolean { return running || waiting.length > 0; },
-        waitingFor(driveId: number | undefined): boolean { return waiting.some((item) => item.activity.driveId === driveId); },
+        get hasWaiting(): boolean { return waiting.length > 0; },
         register(): void { removeWaiting = remove; },
         dispose(): void {
             disposed = true;

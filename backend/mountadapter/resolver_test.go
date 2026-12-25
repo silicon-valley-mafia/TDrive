@@ -140,3 +140,17 @@ func project(t *testing.T, db *sql.DB, msgID int64, op projection.Op) {
 		}
 	}
 }
+
+func TestProjectionResolverTreatsAMissingFileRowAsNotFound(t *testing.T) {
+	db := newProjectionDB(t)
+	resolver := projectionResolver{db: db, driveID: testDriveID}
+	node, found, err := resolver.nodeFromDirent(context.Background(), projection.Dirent{
+		ObjectID:    projection.FileIDPrefix + "999",
+		ParentID:    projection.RootParent,
+		DisplayName: "gone.txt",
+		ObjectKind:  projection.ObjectKindFile,
+	})
+	if err != nil || found {
+		t.Fatalf("nodeFromDirent = %+v, found=%v, err=%v; want not found", node, found, err)
+	}
+}

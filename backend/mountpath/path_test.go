@@ -109,7 +109,7 @@ func TestComponentPolicyMakesWindowsReservedCheckConfigurable(t *testing.T) {
 func TestIsWindowsReservedComponentMatchesDeviceAliases(t *testing.T) {
 	t.Parallel()
 
-	for _, name := range []string{"CON", "nul.txt", "CLOCK$", "COM1.log", "lpt9", "COM\u00b2"} {
+	for _, name := range []string{"CON", "nul.txt", "CLOCK$", "COM1.log", "lpt9", "COM\u00b2", "CONIN$", "CONOUT$", "conin$.txt", "ConOut$.mp4"} {
 		if !IsWindowsReservedComponent(name) {
 			t.Errorf("IsWindowsReservedComponent(%q) = false", name)
 		}

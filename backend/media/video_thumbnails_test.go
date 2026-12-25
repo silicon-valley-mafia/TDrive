@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"TDrive/backend/datadir"
 	"TDrive/backend/thumbnail"
 )
 
@@ -96,6 +97,143 @@ func TestFindMPVBinaryFallsBackToSystemPath(t *testing.T) {
 	}
 	if path != fakeMPV {
 		t.Fatalf("findMPVBinary path = %q, want %q", path, fakeMPV)
+	}
+}
+
+func TestVideoThumbnailerRecreatesWorkspaceRemovedByAnotherProcess(t *testing.T) {
+	gen := &recordingVideoThumbGenerator{available: true}
+	session := testVideoThumbSession()
+	thumbs := newVideoThumbnailer(session, thumbnail.NewCache(t.TempDir(), 1<<20), gen)
+	defer thumbs.Close()
+
+	first, err := thumbs.ensureDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(first); err != nil {
+		t.Fatalf("simulate another process removing stale workspace: %v", err)
+	}
+
+	second, err := thumbs.ensureDir()
+	if err != nil {
+		t.Fatalf("recreate removed thumbnail workspace: %v", err)
+	}
+	if second == first {
+		t.Fatalf("workspace path remained stale after external removal: %q", second)
+	}
+	secondInfo, err := os.Lstat(second)
+	if err != nil || !secondInfo.IsDir() {
+		t.Fatalf("replacement workspace is not a directory: info=%v err=%v", secondInfo, err)
+	}
+}
+
+func TestVideoThumbnailerWorkspaceUsesSelectedCacheDirectory(t *testing.T) {
+	cacheBase := t.TempDir()
+	datadir.SetCache(cacheBase)
+	t.Cleanup(func() { datadir.SetCache("") })
+
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve selected cache directory: %v", err)
+	}
+	thumbs := newVideoThumbnailer(testVideoThumbSession(), nil, &recordingVideoThumbGenerator{available: true})
+	t.Cleanup(thumbs.Close)
+
+	workspace, err := thumbs.ensureDir()
+	if err != nil {
+		t.Fatalf("create video thumbnail workspace: %v", err)
+	}
+	if got := filepath.Dir(workspace); got != cacheDir {
+		t.Fatalf("video thumbnail workspace parent = %q, want selected cache directory %q", got, cacheDir)
+	}
+}
+
+func TestVideoThumbnailerWorkspaceFailsClosedWhenSelectedVolumeIsUnavailable(t *testing.T) {
+	cacheBase := t.TempDir()
+	markerPath := filepath.Join(cacheBase, datadir.CacheVolumeMarkerName)
+	if err := os.WriteFile(markerPath, []byte("selected-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	datadir.SetCustomCache(cacheBase, "selected-volume-token")
+	t.Cleanup(func() { datadir.SetCache("") })
+	if err := os.WriteFile(markerPath, []byte("replacement-volume-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	thumbs := newVideoThumbnailer(testVideoThumbSession(), nil, &recordingVideoThumbGenerator{available: true})
+	t.Cleanup(thumbs.Close)
+	if workspace, err := thumbs.ensureDir(); err == nil {
+		t.Fatalf("created plaintext thumbnail workspace %q after selected volume identity changed", workspace)
+	}
+}
+
+
+func TestSweepStaleVideoThumbnailDirsIsolatedByDataProfile(t *testing.T) {
+	root := t.TempDir()
+	profileA := filepath.Join(root, "profile-a")
+	profileB := filepath.Join(root, "profile-b")
+	if err := os.MkdirAll(profileA, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(profileB, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cacheBase := t.TempDir()
+	datadir.SetCache(cacheBase)
+	t.Cleanup(func() { datadir.SetCache("") })
+	datadir.Set(profileA)
+	t.Cleanup(func() { datadir.Set("") })
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve shared cache directory: %v", err)
+	}
+	prefixA, err := videoThumbnailTempPrefixForProfile()
+	if err != nil {
+		t.Fatalf("profile A prefix: %v", err)
+	}
+	if runtime.GOOS == "windows" {
+		datadir.Set(strings.ToUpper(profileA))
+		caseVariant, variantErr := videoThumbnailTempPrefixForProfile()
+		if variantErr != nil || caseVariant != prefixA {
+			t.Fatalf("case-only profile path changed temp prefix: prefix=%q case=%q err=%v", prefixA, caseVariant, variantErr)
+		}
+	}
+	dirA, infoA, err := datadir.CreateCacheDir(prefixA)
+	if err != nil {
+		t.Fatalf("create profile A cache workspace: %v", err)
+	}
+	t.Cleanup(func() { _ = datadir.RemoveCacheDirIfSame(filepath.Base(dirA), infoA) })
+	datadir.Set(profileB)
+	prefixB, err := videoThumbnailTempPrefixForProfile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirB, infoB, err := datadir.CreateCacheDir(prefixB)
+	if err != nil {
+		t.Fatalf("create profile B cache workspace: %v", err)
+	}
+	t.Cleanup(func() { _ = datadir.RemoveCacheDirIfSame(filepath.Base(dirB), infoB) })
+	if prefixA == prefixB {
+		t.Fatalf("different APPDATA profiles share a thumbnail cache prefix: %q", prefixA)
+	}
+	for _, path := range []string{dirA, dirB} {
+		if got := filepath.Dir(path); got != cacheDir {
+			t.Fatalf("thumbnail workspace parent = %q, want selected cache directory %q", got, cacheDir)
+		}
+	}
+	stale := time.Now().Add(-2 * videoThumbTempMaxAge)
+	for _, path := range []string{dirA, dirB} {
+		if err := os.Chtimes(path, stale, stale); err != nil {
+			t.Fatalf("age cache workspace %q: %v", path, err)
+		}
+	}
+
+	sweepStaleVideoThumbnailDirs()
+	if info, err := os.Stat(dirA); err != nil || !info.IsDir() {
+		t.Fatalf("profile B cleanup removed profile A workspace: info=%v err=%v", info, err)
+	}
+	if _, err := os.Stat(dirB); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("profile B stale workspace was not cleaned: %v", err)
 	}
 }
 

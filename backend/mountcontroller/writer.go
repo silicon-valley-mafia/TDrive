@@ -6,10 +6,13 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strconv"
+	"strings"
 
 	"TDrive/backend"
 	"TDrive/backend/core"
+	"TDrive/backend/datadir"
 	"TDrive/backend/mountadapter"
 	"TDrive/backend/mountdav"
 	"TDrive/backend/mountfs"
@@ -33,6 +36,18 @@ func newEngineWriterBuilder(engine *core.Engine) WriterBuilder {
 		return nil
 	}
 	return engineWriterBuilder{engine: engine}
+}
+
+// mountPlaintextNewFiles reads the user's choice once per mount start, so a
+// change applies the next time the drive is mounted. A preference that cannot
+// be read keeps the safe default of encrypting every write.
+func mountPlaintextNewFiles(driveID int64) bool {
+	preferences, err := datadir.LoadMountPreferences()
+	if err != nil {
+		slog.Warn("mountcontroller: mount preferences unavailable, encrypting new files", "drive_id", driveID, "error", err)
+		return false
+	}
+	return preferences.PlaintextNewFiles
 }
 
 func (builder engineWriterBuilder) Build(ctx context.Context, drive Drive, filesystem *mountfs.FS, lease MountKeyLease) (WriteSession, error) {
@@ -79,10 +94,18 @@ func (builder engineWriterBuilder) Build(ctx context.Context, drive Drive, files
 	if err != nil {
 		return nil, fmt.Errorf("%w: writable Telegram adapter is unavailable", ErrInvalidConfiguration)
 	}
-	cacheRoot, err := os.UserCacheDir()
+	cacheRoot, cacheRootHandle, err := datadir.OpenCacheDir()
 	if err != nil {
-		return nil, fmt.Errorf("%w: writable cache directory is unavailable", ErrInvalidConfiguration)
+		return nil, fmt.Errorf("%w: writable cache directory is unavailable: %w", ErrInvalidConfiguration, err)
 	}
+	defer func() {
+		if err := cacheRootHandle.Close(); err != nil {
+			slog.Warn("mountcontroller: close borrowed cache root", "drive_id", drive.ID, "error", err)
+		}
+	}()
+
+	plaintextNewFiles := mountPlaintextNewFiles(drive.ID)
+	legacyRoots, sharedRoots := writerStagingRootSets(cacheRoot, drive.ID)
 
 	canonical, err := mountadapter.New(ctx, mountadapter.Config{
 		DriveID: drive.ID,
@@ -95,6 +118,10 @@ func (builder engineWriterBuilder) Build(ctx context.Context, drive Drive, files
 		MasterKeys:           masterKeys,
 		DB:                   backend.DB,
 		StagingRoot:          writerStagingRoot(cacheRoot, drive.ID),
+		StagingParentRoot:    cacheRootHandle,
+		StagingRootRelative:  filepath.Join("mount-staging", strconv.FormatInt(drive.ID, 10)),
+		LegacyStagingRoots:   legacyRoots,
+		SharedStagingRoots:   sharedRoots,
 		Resolver:             resolver,
 		Remote:               remote,
 		Cache:                filesystem,
@@ -103,6 +130,7 @@ func (builder engineWriterBuilder) Build(ctx context.Context, drive Drive, files
 		MaxConcurrentStaging: defaultWriterStagingConcurrency,
 		MaxActiveOperations:  defaultWriterActiveOperations,
 		MaxQueuedOperations:  defaultWriterQueuedOperations,
+		PlaintextNewFiles:    plaintextNewFiles,
 	})
 	if err != nil {
 		slog.Warn("mountcontroller: writer construction failed", "drive_id", drive.ID, "error", err)
@@ -117,8 +145,107 @@ func (builder engineWriterBuilder) Build(ctx context.Context, drive Drive, files
 	return session, nil
 }
 
+// writerStagingRoot receives datadir.CacheDir(), which already resolves to
+// TDrive's cache directory. Keep new mount staging directly beneath that root.
 func writerStagingRoot(cacheRoot string, driveID int64) string {
-	return filepath.Join(cacheRoot, "TDrive", "mount-staging", strconv.FormatInt(driveID, 10))
+	return filepath.Join(cacheRoot, "mount-staging", strconv.FormatInt(driveID, 10))
+}
+
+// writerLegacyStagingRoot is the location used before custom cache support.
+// Pending mount-write journal records store absolute paths, so recovery must
+// still be able to open and remove those files after an upgrade.
+func writerLegacyStagingRoot(userCacheRoot string, driveID int64) string {
+	return filepath.Join(userCacheRoot, "TDrive", "mount-staging", strconv.FormatInt(driveID, 10))
+}
+
+// writerLegacyStagingRoots supplies read/remove-only compatibility roots.
+// New writes always use writerStagingRoot above.
+func writerLegacyStagingRoots(cacheRoot string, driveID int64) []string {
+	if goruntime.GOOS == "android" || goruntime.GOOS == "ios" {
+		return nil
+	}
+	var roots []string
+	userCacheRoot, err := os.UserCacheDir()
+	if err != nil {
+		slog.Warn("mountcontroller: legacy mount staging root unavailable", "error", err)
+	} else {
+		legacyRoot := writerLegacyStagingRoot(userCacheRoot, driveID)
+		if !sameMountStagingPath(legacyRoot, writerStagingRoot(cacheRoot, driveID)) {
+			roots = append(roots, legacyRoot)
+		}
+	}
+	previousRoots, err := datadir.PendingCacheStagingRoots(driveID)
+	if err != nil {
+		slog.Warn("mountcontroller: previous cache mount staging roots unavailable", "error", err)
+	} else {
+		for _, root := range previousRoots {
+			duplicate := false
+			for _, existing := range roots {
+				if sameMountStagingPath(existing, root) {
+					duplicate = true
+					break
+				}
+			}
+			if !duplicate && !sameMountStagingPath(root, writerStagingRoot(cacheRoot, driveID)) {
+				roots = append(roots, root)
+			}
+		}
+	}
+	return roots
+}
+
+// writerPortableRoot reports the active portable folder. Tests replace it.
+var writerPortableRoot = datadir.PortableRoot
+
+// writerStagingRootSets splits the old staging folders into the ones this
+// install owns, which recovery may count and prune, and the pre-custom-cache
+// folder when it can belong to another install, which is only read so the
+// stages this install's journal names stay recoverable.
+func writerStagingRootSets(cacheRoot string, driveID int64) (owned, shared []string) {
+	userRoot, ownsUserRoot := userCacheStagingRoot(driveID)
+	for _, root := range writerLegacyStagingRoots(cacheRoot, driveID) {
+		if userRoot != "" && !ownsUserRoot && sameMountStagingPath(root, userRoot) {
+			shared = append(shared, root)
+			continue
+		}
+		owned = append(owned, root)
+	}
+	return owned, shared
+}
+
+// userCacheStagingRoot returns the staging folder used before custom cache
+// support and whether it belongs to this install. A portable install or a
+// separate Windows profile has another default cache, so that folder is the
+// regular install's live staging and its unfinished writes must survive.
+func userCacheStagingRoot(driveID int64) (string, bool) {
+	userCacheRoot, err := os.UserCacheDir()
+	if err != nil {
+		return "", false
+	}
+	root := writerLegacyStagingRoot(userCacheRoot, driveID)
+	if writerPortableRoot() != "" {
+		return root, false
+	}
+	defaultCache, err := datadir.DefaultCachePath()
+	if err != nil {
+		return root, false
+	}
+	legacyCache := filepath.Join(userCacheRoot, "TDrive")
+	if sameMountStagingPath(defaultCache, legacyCache) {
+		return root, true
+	}
+	if resolved, err := filepath.EvalSymlinks(legacyCache); err == nil && sameMountStagingPath(defaultCache, resolved) {
+		return root, true
+	}
+	return root, false
+}
+
+func sameMountStagingPath(left, right string) bool {
+	left, right = filepath.Clean(left), filepath.Clean(right)
+	if goruntime.GOOS == "windows" {
+		return strings.EqualFold(left, right)
+	}
+	return left == right
 }
 
 // canonicalWriteSession is implemented by mountadapter.Session. Keeping this

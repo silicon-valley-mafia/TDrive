@@ -559,6 +559,9 @@
                         />
                     {/key}
                     {#if imageLoading}<div class="source-image-loading" role="status">{$desktopCopy("Opening image…")}</div>{/if}
+                    {#if $fileViewerState.imagePreview && !imageError}
+                        <div class="source-image-preview-note" role="status">{$desktopCopy("Resized preview")}</div>
+                    {/if}
                 {:else}
                     <div class="file-viewer-state" role="status">{$desktopCopy("Opening image…")}</div>
                 {/if}
@@ -712,5 +715,22 @@
         place-items: center;
         color: var(--viewer-text-muted);
         background: var(--viewer-surface-0);
+    }
+    .source-image-preview-note {
+        position: absolute;
+        right: 12px;
+        bottom: 12px;
+        left: 12px;
+        width: fit-content;
+        max-width: calc(100% - 24px);
+        margin: 0 auto;
+        padding: 6px 10px;
+        border: 1px solid var(--viewer-border-soft);
+        border-radius: var(--radius-md);
+        background: var(--viewer-overlay-1);
+        color: var(--viewer-text-muted);
+        font-size: var(--type-xs);
+        text-align: center;
+        pointer-events: none;
     }
 </style>

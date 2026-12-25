@@ -60,7 +60,28 @@ type Folder struct {
 	ParentID string
 }
 
+// Create is the user-facing "New folder" path (app and CLI mkdir). Besides
+// CreateContext's checks it refuses a name a live sibling file or folder
+// already uses, ignoring case, so the folder never appears under an alias.
+// Imports and copies call CreateContext directly and keep the old behaviour.
 func (s *Service) Create(channelID int64, name string, parentID string) (Folder, error) {
+	if err := s.ready(); err != nil {
+		return Folder{}, err
+	}
+	name = strings.TrimSpace(name)
+	parent := normalizeParent(parentID)
+	if channelID != 0 && name != "" && (parent == projection.RootParent || projection.IsFolderID(parent)) {
+		owner, err := s.siblingNameOwner(channelID, parent, name)
+		if err != nil {
+			return Folder{}, err
+		}
+		if owner != "" {
+			if projection.IsFolderID(owner) {
+				return Folder{}, fmt.Errorf("folder '%s' already exists here", name)
+			}
+			return Folder{}, fmt.Errorf("a file named '%s' already exists here", name)
+		}
+	}
 	return s.CreateContext(context.Background(), channelID, name, parentID)
 }
 
@@ -114,6 +135,52 @@ func (s *Service) CreateContext(ctx context.Context, channelID int64, name strin
 		Name:     name,
 		ParentID: parent,
 	}, nil
+}
+
+// CreateUniqueContext creates name under parentID, or the first free
+// "name (k)" when a live sibling already uses it. Imports use this so a
+// colliding import becomes a new sibling copy instead of merging into, or
+// failing on, an existing folder (the same rule as folder import).
+func (s *Service) CreateUniqueContext(ctx context.Context, channelID int64, name string, parentID string) (Folder, error) {
+	if err := s.ready(); err != nil {
+		return Folder{}, err
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return Folder{}, fmt.Errorf("folder name can't be empty")
+	}
+	parent := normalizeParent(parentID)
+	for k := 1; k <= 10000; k++ {
+		candidate := name
+		if k > 1 {
+			candidate = fmt.Sprintf("%s (%d)", name, k)
+		}
+		owner, err := s.siblingNameOwner(channelID, parent, candidate)
+		if err != nil {
+			return Folder{}, err
+		}
+		if owner == "" {
+			return s.CreateContext(ctx, channelID, candidate, parentID)
+		}
+	}
+	return Folder{}, fmt.Errorf("no free folder name for %q", name)
+}
+
+// siblingNameOwner returns the object id of the live file or folder that
+// already uses name under parentID, or "" when the name is free. It compares
+// the same portable, case-folded key the projection records for a folder, so
+// "photos" collides with "Photos" and with a file named "Photos". Without this
+// check the operation is still sent, and the projection shows the folder under
+// a generated alias such as "Photos (folder 1a2b3c4d5e6f)".
+func (s *Service) siblingNameOwner(channelID int64, parentID, name string) (string, error) {
+	entry, found, err := projection.LiveDirentByName(s.DB, channelID, parentID, projection.PortableFolderName(name, 1))
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", nil
+	}
+	return entry.ObjectID, nil
 }
 
 // Delete moves a folder and its whole subtree into the trash with one
@@ -175,6 +242,17 @@ func (s *Service) RenameContext(ctx context.Context, channelID int64, folderID s
 	if !projection.IsFolderID(folderID) || !projection.FolderExists(s.DB, channelID, folderID) {
 		return fmt.Errorf("Folder not found")
 	}
+	parent, err := projection.FolderParent(s.DB, channelID, folderID)
+	if err != nil {
+		return fmt.Errorf("Folder not found")
+	}
+	owner, err := s.siblingNameOwner(channelID, parent, newName)
+	if err != nil {
+		return err
+	}
+	if owner != "" && owner != folderID {
+		return fmt.Errorf("'%s' already exists in this folder", newName)
+	}
 	if err := s.requireSubtreeEncryptionKey(channelID, folderID); err != nil {
 		return err
 	}
@@ -235,6 +313,19 @@ func (s *Service) MoveContext(ctx context.Context, channelID int64, folderID str
 		}
 		if isAnc {
 			return fmt.Errorf("Cannot move folder into its own subfolder")
+		}
+	}
+	entry, found, err := projection.DirentByID(s.DB, channelID, folderID)
+	if err != nil {
+		return err
+	}
+	if found && !entry.Tombstoned {
+		clash, taken, err := projection.LiveDirentByName(s.DB, channelID, parent, entry.DisplayName)
+		if err != nil {
+			return err
+		}
+		if taken && clash.ObjectID != folderID {
+			return fmt.Errorf("'%s' already exists in the destination folder", entry.DisplayName)
 		}
 	}
 	if err := s.requireSubtreeEncryptionKey(channelID, folderID); err != nil {

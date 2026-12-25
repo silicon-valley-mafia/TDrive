@@ -3,6 +3,7 @@ package com.wails.app;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
 
 /**
  * The buttons on TDrive's notifications, and the only way a tap on one reaches
@@ -21,9 +22,12 @@ import android.content.Intent;
  * to the app's own receiver is allowed in either state, which is what makes
  * the button work rather than silently fail.
  *
- * When the page is gone -- the app swiped away, the process reaped -- the tap
- * opens TDrive instead, on the screen the action belonged to. Doing nothing at
- * all would read as a broken button.
+ * Only for buttons that act without opening the app. From Android 12 a
+ * receiver started by a notification tap may not open an activity, so a button
+ * that has to reach the app after the page is gone is built as an activity
+ * intent instead (WailsForegroundService.openingActionIntent). Before 12 the
+ * tap here still opens TDrive when the page is gone, on the screen the action
+ * belonged to, since doing nothing at all would read as a broken button.
  */
 public class WailsNotificationReceiver extends BroadcastReceiver {
     static final String ACTION_NOTIFICATION_ACTION = "com.wails.app.NOTIFICATION_ACTION";
@@ -45,13 +49,17 @@ public class WailsNotificationReceiver extends BroadcastReceiver {
         // in the shade after the retry started is an invitation to start it
         // twice. The ongoing row is exempt -- the work it describes carries on,
         // and the page takes it down when that work ends.
-        int dismissId = intent.getIntExtra(EXTRA_DISMISS_ID, 0);
-        if (dismissId != 0) WailsForegroundService.cancelNotification(context, dismissId);
-
-        if (WailsForegroundService.dispatchNotificationAction(actionId)) return;
+        // Only once the page has it: a row taken down for an action nobody
+        // heard leaves the user nothing to tap again.
+        if (WailsForegroundService.dispatchNotificationAction(actionId)) {
+            int dismissId = intent.getIntExtra(EXTRA_DISMISS_ID, 0);
+            if (dismissId != 0) WailsForegroundService.cancelNotification(context, dismissId);
+            return;
+        }
 
         // No page to hear it. Open the app where the action lived, so the tap
-        // leads somewhere rather than nowhere.
+        // leads somewhere rather than nowhere -- where a receiver still may.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return;
         String route = intent.getStringExtra(EXTRA_FALLBACK_ROUTE);
         Intent launch = MainActivity.routeIntent(context, route);
         if (launch != null) context.startActivity(launch);

@@ -2,6 +2,7 @@
     import FileUpIcon from '@lucide/svelte/icons/file-up';
     import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
     import FolderUpIcon from '@lucide/svelte/icons/folder-up';
+    import LinkIcon from '@lucide/svelte/icons/link';
     import PlusIcon from '@lucide/svelte/icons/plus';
     import XIcon from '@lucide/svelte/icons/x';
     import { tick } from 'svelte';
@@ -26,9 +27,10 @@
         onFolder?: () => void;
         // Only the phone menu surfaces New folder here; desktop omits it.
         onNewFolder?: () => void;
+        onImportURL?: () => void;
     }
 
-    let { onFiles, onFolder, onNewFolder }: Props = $props();
+    let { onFiles, onFolder, onNewFolder, onImportURL }: Props = $props();
 
     let open = $state(false);
     let buttonEl = $state<HTMLButtonElement | null>(null);
@@ -214,6 +216,12 @@
         <button bind:this={folderEl} id="upload-menu-folder" class="upload-menu-item" type="button" role={asSheet ? undefined : 'menuitem'} onclick={chooseFolder}>
             <FolderUpIcon size={18} strokeWidth={1.8} aria-hidden="true" />
             {onNewFolder ? workspaceText('uploadFolder', displayLocale) : 'Folder'}
+        </button>
+    {/if}
+    {#if onImportURL}
+        <button id="upload-menu-url" class="upload-menu-item" type="button" role={asSheet ? undefined : 'menuitem'} onclick={() => activate(onImportURL)}>
+            <LinkIcon size={18} strokeWidth={1.8} aria-hidden="true" />
+            Import from URL
         </button>
     {/if}
     {#if onNewFolder}

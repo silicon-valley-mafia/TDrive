@@ -55,6 +55,7 @@ type Fake struct {
 	users           map[int64]UserProfile
 	selfCalls       int
 	resolveCalls    int
+	postDenied      map[int64]bool
 
 	pts                  int64 // channel pts counter; incremented on every history-mutating event
 	events               []fakeEvent
@@ -567,6 +568,7 @@ func (f *Fake) SendFileWithRandomID(ctx context.Context, peer InputPeer, r io.Re
 	f.sentFiles = append(f.sentFiles, SentFile{Peer: peer, Name: name, Caption: caption, Size: totalSize, MsgID: id, RandomID: sendRandomID})
 	f.fileBodies[id] = append([]byte(nil), body.Bytes()...)
 	f.recordMessageEvent(HistoryMessage{
+		PeerKind:     peer.PeerKind(),
 		MsgID:        id,
 		Date:         0,
 		FromID:       f.self,
@@ -981,16 +983,33 @@ func (f *Fake) GetJoinedDrivePeer(ctx context.Context, peer InputPeer) (SourcePe
 	for _, source := range f.sourcePeers {
 		if source.ID == peer.ChannelID && (source.Kind == PeerChannel || source.Kind == PeerSupergroup) &&
 			source.AccessHash == peer.AccessHash {
+			source.CanPostMedia = !f.postDenied[source.ID]
 			return source, nil
 		}
 	}
 	for _, source := range f.joinedBroadcast {
 		if source.ID == peer.ChannelID && source.AccessHash == peer.AccessHash {
 			source.Kind = PeerChannel
+			source.CanPostMedia = !f.postDenied[source.ID]
 			return source, nil
 		}
 	}
 	return SourcePeer{}, ErrChannelUnavailable
+}
+
+// SetDrivePostAllowed controls the CanPostMedia flag GetJoinedDrivePeer
+// reports for a drive channel. Drives are postable unless a test denies it.
+func (f *Fake) SetDrivePostAllowed(channelID int64, allowed bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.postDenied == nil {
+		f.postDenied = make(map[int64]bool)
+	}
+	if allowed {
+		delete(f.postDenied, channelID)
+		return
+	}
+	f.postDenied[channelID] = true
 }
 
 func (f *Fake) ResolvePublicChannel(_ context.Context, username string) (SourcePeer, error) {

@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"TDrive/backend/memorylimit"
 )
 
 func TestGenerateLocalBoundsImageAndRestoresReader(t *testing.T) {
@@ -37,6 +39,10 @@ func TestGenerateLocalNativeMemorySource(t *testing.T) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "ios" {
 		t.Skip("ImageIO-specific sampling guard")
 	}
+	budget := memorylimit.ProcessBudget()
+	previousLimit := budget.Limit()
+	budget.SetLimit(budget.Used() + 128*memorylimit.MiB)
+	t.Cleanup(func() { budget.SetLimit(previousLimit) })
 	if _, handled, _ := generateNativeBytes([]byte("invalid"), 512); !handled {
 		t.Skip("native decoder disabled in this build")
 	}
@@ -176,5 +182,73 @@ func TestGenerateLocalRejectsUnsafeFiles(t *testing.T) {
 	defer directory.Close()
 	if _, err := GenerateLocal(context.Background(), directory, 256); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("directory source = %v", err)
+	}
+}
+
+func TestGenerateLocalRejectsDecodeWhenPixelBudgetIsUnavailable(t *testing.T) {
+	budget := memorylimit.ProcessBudget()
+	previousLimit := budget.Limit()
+	previousUsed := budget.Used()
+	budget.SetLimit(1024)
+	t.Cleanup(func() { budget.SetLimit(previousLimit) })
+
+	raw := encodePNG(t, image.NewRGBA(image.Rect(0, 0, 32, 32)))
+	if _, err := GenerateLocal(context.Background(), bytes.NewReader(raw), 16); !errors.Is(err, ErrMemoryBudgetExceeded) {
+		t.Fatalf("GenerateLocal error = %v, want ErrMemoryBudgetExceeded", err)
+	}
+	if got := budget.Used(); got != previousUsed {
+		t.Fatalf("budget use after refused local decode = %d, want baseline %d", got, previousUsed)
+	}
+}
+
+func TestGenerateReservesPixelSurfaceAndReleasesIt(t *testing.T) {
+	budget := memorylimit.ProcessBudget()
+	previousLimit := budget.Limit()
+	previousUsed := budget.Used()
+	budget.SetLimit(1024)
+	t.Cleanup(func() { budget.SetLimit(previousLimit) })
+
+	raw := encodePNG(t, image.NewRGBA(image.Rect(0, 0, 32, 32)))
+	if _, err := Generate(raw, 16); !errors.Is(err, ErrMemoryBudgetExceeded) {
+		t.Fatalf("Generate error = %v, want ErrMemoryBudgetExceeded", err)
+	}
+	if got := budget.Used(); got != previousUsed {
+		t.Fatalf("budget use after refused decode = %d, want baseline %d", got, previousUsed)
+	}
+}
+
+func TestSampledNativePixelReservationUsesBoundedImageIOSurfaces(t *testing.T) {
+	budget := memorylimit.NewBudget(64 * memorylimit.MiB)
+	reservation, err := reserveLocalPixelSurfaceWithBudget(budget, 6144, 8192, 1600, true)
+	if err != nil {
+		t.Fatalf("reserve sampled 50MP JPEG: %v", err)
+	}
+	const wantSampledBytes = uint64(3*1200*1600*4) + 16*memorylimit.MiB
+	if used := budget.Used(); used != wantSampledBytes {
+		t.Fatalf("sampled working-set reservation = %d bytes, want %d", used, wantSampledBytes)
+	}
+	reservation.Release()
+	if used := budget.Used(); used != 0 {
+		t.Fatalf("budget after sampled reservation release = %d, want 0", used)
+	}
+	if _, err := reserveLocalPixelSurfaceWithBudget(budget, 6144, 8192, 1600, false); !errors.Is(err, ErrMemoryBudgetExceeded) {
+		t.Fatalf("full-raster reservation = %v, want ErrMemoryBudgetExceeded", err)
+	}
+	if used := budget.Used(); used != 0 {
+		t.Fatalf("budget after refused full-raster reservation = %d, want 0", used)
+	}
+}
+
+func TestNativeImageDimensionsReportsJPEGDecodeSampling(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "ios" {
+		t.Skip("ImageIO source-type metadata")
+	}
+	var encoded bytes.Buffer
+	if err := jpeg.Encode(&encoded, image.NewGray(image.Rect(0, 0, 640, 480)), nil); err != nil {
+		t.Fatal(err)
+	}
+	width, height, known, sampled, err := nativeImageDimensionsBytes(encoded.Bytes())
+	if err != nil || !known || !sampled || width != 640 || height != 480 {
+		t.Fatalf("native JPEG dimensions = %dx%d known=%v sampled=%v err=%v", width, height, known, sampled, err)
 	}
 }

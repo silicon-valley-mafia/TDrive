@@ -252,3 +252,58 @@ func TestFinishedUploadPrunesPickerOwnershipAndKeepsRetrySources(t *testing.T) {
 		})
 	}
 }
+
+func TestQueuedUploadRunsInItsDriveWhileAnotherDriveIsOpen(t *testing.T) {
+	a, db, fake := setupEncryptionAppWithPolicyRefresh(t, nil)
+	a.ctx = t.Context()
+	const sharedID int64 = 616161
+	if err := projection.InsertChannel(db, projection.Channel{ChannelID: sharedID, AccessHash: 9, Title: "Team", Kind: projection.KindShared}); err != nil {
+		t.Fatal(err)
+	}
+	fake.SeedChannel(tgclient.InputPeer{ChannelID: sharedID, AccessHash: 9}, "Team")
+	a.engine.SetActiveChannelID(sharedID)
+
+	folder, err := a.CreateFolderForDrive("Inbox", "", testEncryptionChannelID)
+	if err != nil {
+		t.Fatalf("queued folder for My Drive while another drive is open: %v", err)
+	}
+	source := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(source, []byte("queued for My Drive"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	result := a.RetryUploadToDriveFS([]string{source}, []string{folder.ID}, false, testEncryptionChannelID)
+	if !result.Result.OK {
+		t.Fatalf("queued upload for My Drive while another drive is open: %+v", result.Result.Error)
+	}
+	var destination int64
+	var parent string
+	if err := db.QueryRow(`SELECT channel_id, parent_id FROM files WHERE name = ?`, "notes.txt").Scan(&destination, &parent); err != nil {
+		t.Fatal(err)
+	}
+	if destination != testEncryptionChannelID || parent != folder.ID {
+		t.Fatalf("upload landed in (%d, %q), want (%d, %q)", destination, parent, testEncryptionChannelID, folder.ID)
+	}
+	if a.ActiveChannelID() != sharedID {
+		t.Fatal("a queued upload changed the open drive")
+	}
+}
+
+func TestQueuedUploadRefusesADriveTheAccountCannotWrite(t *testing.T) {
+	a, db, _ := setupEncryptionAppWithPolicyRefresh(t, nil)
+	a.ctx = t.Context()
+	a.engine.SetActiveChannelID(testEncryptionChannelID)
+	// A personal channel that is not this account's saved My Drive.
+	const strayPersonalID int64 = 525253
+	if err := projection.InsertChannel(db, projection.Channel{ChannelID: strayPersonalID, AccessHash: 3, Title: "Old drive", Kind: projection.KindPersonal}); err != nil {
+		t.Fatal(err)
+	}
+	for _, drive := range []int64{0, -1, strayPersonalID, strayPersonalID + 1} {
+		if _, err := a.CreateFolderForDrive("queued", "", drive); !errors.Is(err, errUploadDestinationUnavailable) {
+			t.Fatalf("folder for drive %d: error = %v, want unavailable destination", drive, err)
+		}
+		result := a.RetryUploadToDriveFS([]string{"unused.txt"}, []string{""}, false, drive)
+		if result.Result.OK || len(result.Failures) != 1 || result.Failures[0].Code != "not_sent" {
+			t.Fatalf("upload for drive %d = %+v, want a refusal before sending", drive, result)
+		}
+	}
+}

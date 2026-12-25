@@ -154,12 +154,13 @@ func listChildFilesContext(ctx context.Context, db *sql.DB, channelID int64, par
 //
 // New folder deletes tombstone descendants before rmdir; this reader is kept
 // for legacy or externally-corrupted histories where a file's parent chain is
-// already broken.
+// already broken. A parent chain that loops back on itself never reaches root
+// either, so it is cut at the first repeated folder and counted as broken.
 func OrphanedFiles(db *sql.DB, channelID int64) ([]FileSlim, error) {
 	const q = `
-WITH RECURSIVE chain(file_msg_id, cur_id, broken) AS (
+WITH RECURSIVE chain(file_msg_id, cur_id, broken, path) AS (
     -- Seed: every non-root, non-tombstoned file in this channel.
-    SELECT f.msg_id, f.parent_id, 0
+    SELECT f.msg_id, f.parent_id, 0, ','
     FROM files f
     WHERE f.channel_id = ?1
       AND f.tombstoned = 0
@@ -167,17 +168,23 @@ WITH RECURSIVE chain(file_msg_id, cur_id, broken) AS (
 
     UNION ALL
 
-    -- Walk one step toward root. broken=1 if cur_id is tombstoned or
-    -- doesn't exist; once broken, stay broken until we reach root.
+    -- Walk one step toward root. broken=1 if cur_id is tombstoned, doesn't
+    -- exist, or was already visited (a cycle); once broken, stay broken until
+    -- we reach root. A revisit jumps straight to root so the walk ends.
     SELECT
       c.file_msg_id,
-      COALESCE(p.parent_id, ''),
+      CASE
+        WHEN instr(c.path, ',' || c.cur_id || ',') > 0 THEN ''
+        ELSE COALESCE(p.parent_id, '')
+      END,
       CASE
         WHEN c.broken = 1 THEN 1
         WHEN p.id IS NULL THEN 1                  -- missing folder
         WHEN p.tombstoned = 1 THEN 1              -- tombstoned folder
+        WHEN instr(c.path, ',' || c.cur_id || ',') > 0 THEN 1 -- cycle
         ELSE 0
-      END
+      END,
+      c.path || c.cur_id || ','
     FROM chain c
     LEFT JOIN folders p
       ON p.channel_id = ?1 AND p.id = c.cur_id
@@ -475,7 +482,7 @@ func Search(db *sql.DB, channelID int64, query string, limit int) ([]SearchHit, 
 	if limit > 500 {
 		limit = 500
 	}
-	pattern := "%" + query + "%"
+	pattern := "%" + escapeLikePattern(query) + "%"
 
 	results := make([]SearchHit, 0, limit*2)
 
@@ -485,7 +492,7 @@ func Search(db *sql.DB, channelID int64, query string, limit int) ([]SearchHit, 
 		LEFT JOIN dirents d
 		  ON d.channel_id=f.channel_id AND d.object_id=f.id
 		WHERE f.channel_id = ? AND f.tombstoned = 0
-		  AND COALESCE(d.display_name, f.name) LIKE ? COLLATE NOCASE
+		  AND COALESCE(d.display_name, f.name) LIKE ? ESCAPE '\' COLLATE NOCASE
 		ORDER BY COALESCE(d.display_name, f.name) LIMIT ?
 	`, channelID, pattern, limit)
 	if err != nil {
@@ -513,7 +520,7 @@ func Search(db *sql.DB, channelID int64, query string, limit int) ([]SearchHit, 
 		LEFT JOIN dirents d
 		  ON d.channel_id=f.channel_id AND d.object_id='f:' || f.msg_id
 		WHERE f.channel_id = ? AND f.tombstoned = 0
-		  AND COALESCE(d.display_name, f.name) LIKE ? COLLATE NOCASE
+		  AND COALESCE(d.display_name, f.name) LIKE ? ESCAPE '\' COLLATE NOCASE
 		ORDER BY f.upload_time DESC LIMIT ?
 	`, channelID, pattern, limit)
 	if err != nil {
@@ -537,6 +544,13 @@ func Search(db *sql.DB, channelID int64, query string, limit int) ([]SearchHit, 
 	_ = fileRows.Close()
 
 	return results, nil
+}
+
+// escapeLikePattern makes user search text match literally inside a LIKE
+// pattern that declares ESCAPE '\'. Without it a search for "100%" matched
+// every name and "a_b" matched "axb".
+func escapeLikePattern(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
 // ManagedMsgIDs returns every Telegram message in this channel that TDrive

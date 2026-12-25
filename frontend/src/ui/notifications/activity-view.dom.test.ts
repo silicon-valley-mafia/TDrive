@@ -175,18 +175,15 @@ describe('full activity view', () => {
         expect(host.textContent).not.toContain('Details copied');
     });
 
-    it('says a batch for a closed drive is paused and offers to open that drive', async () => {
+    it('lists a batch for a drive that is not open as queued, with no drive to open', async () => {
         sidebarState.update((state) => ({ ...state, activeChannelId: 1 }));
         uploadActivities.set([batch()]); openActivity({ selectedId: 'session-1' }); await settle();
-        const details = host.querySelector('[aria-label="Details for Photo selection"]');
-        expect(details?.textContent).toContain('Paused until Family is open');
-        expect(host.querySelector('.activity-item .item-summary')?.textContent).toBe('Paused until Family is open · 121 files');
-        button('Open Family').click();
-        expect(actions.switchActiveChannel).toHaveBeenCalledWith(8);
+        expect(host.querySelector('.activity-item .item-summary')?.textContent).toBe('Queued · 121 files');
+        expect(host.textContent).not.toContain('Open Family');
     });
 
-    it('counts the open drive queue ahead of a waiting batch', async () => {
-        uploadActivities.set([{ ...batch(), id: 'earlier', name: 'Earlier', addedAt: 1 }, batch(), { ...batch('active'), id: 'running', name: 'Running' }]);
+    it('counts every queued batch ahead of a waiting one, whatever its drive', async () => {
+        uploadActivities.set([{ ...batch(), id: 'earlier', name: 'Earlier', addedAt: 1, driveId: 9, driveTitle: 'Team' }, batch(), { ...batch('active'), id: 'running', name: 'Running' }]);
         openActivity({ selectedId: 'session-1' }); await settle();
         expect(host.querySelector('[aria-label="Details for Photo selection"]')?.textContent).toContain('Queued · 1 upload ahead');
         expect(Array.from(host.querySelectorAll('.activity-item .item-title')).map((title) => title.textContent)).toEqual(['Running', 'Earlier', 'Photo selection']);

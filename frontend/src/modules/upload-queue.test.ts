@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 import { clearUploadActivities, uploadActivities } from '../ui/notifications/upload-activity-store';
-import { createUploadQueue, removeQueuedUpload } from './upload-queue';
+import { createUploadQueue, removeQueuedUpload, UploadQueueFullError } from './upload-queue';
 
 afterEach(clearUploadActivities);
 const metadata = (id: string, driveId = 1) => ({ id, name: id, driveId, driveTitle: 'Personal', destination: 'Photos', encrypt: false, fileCount: 1,
@@ -26,21 +26,21 @@ describe('interactive upload queue', () => {
         queue.dispose();
     });
 
-    it('runs the open drive in order while another drive waits', async () => {
-        let driveId = 2;
+    it('lets an eligible batch pass one the caller holds back', async () => {
+        let released = false;
         const run = vi.fn(async (_id: string) => {});
-        const queue = createUploadQueue({ canRun: (entry) => entry.driveId === driveId });
+        const queue = createUploadQueue({ canRun: (entry) => released || entry.driveId === 2 });
         await queue.add({ activity: metadata('one', 1), run: () => run('one') });
         await queue.add({ activity: metadata('two', 2), run: () => run('two') });
         await queue.add({ activity: metadata('three', 2), run: () => run('three') });
         expect(run.mock.calls).toEqual([['two'], ['three']]);
         expect(get(uploadActivities).find(({ id }) => id === 'one')).toMatchObject({ status: 'queued' });
         expect(get(uploadActivities).find(({ id }) => id === 'one')?.error).toBeUndefined();
-        expect(queue.waitingFor(1)).toBe(true);
-        expect(queue.waitingFor(2)).toBe(false);
-        driveId = 1;
+        expect(queue.hasWaiting).toBe(true);
+        released = true;
         await queue.wake();
         expect(run.mock.calls).toEqual([['two'], ['three'], ['one']]);
+        expect(queue.hasWaiting).toBe(false);
         queue.dispose();
     });
 
@@ -73,8 +73,9 @@ describe('interactive upload queue', () => {
     it('bounds waiting batches and leaves accepted selections intact when full', async () => {
         const queue = createUploadQueue({ canRun: () => false });
         for (let index = 0; index < 10; index++) await queue.add({ activity: metadata(`queued-${index}`), run: async () => {} });
-        expect(() => queue.add({ activity: metadata('overflow'), run: async () => {} })).toThrow('10 waiting batches');
+        expect(() => queue.add({ activity: metadata('overflow'), run: async () => {} })).toThrow(UploadQueueFullError);
         expect(get(uploadActivities)).toHaveLength(10);
+        expect(get(uploadActivities).some(({ id }) => id === 'overflow')).toBe(false);
         queue.dispose();
         expect(() => queue.add({ activity: metadata('late'), run: async () => {} })).toThrow('session has ended');
     });

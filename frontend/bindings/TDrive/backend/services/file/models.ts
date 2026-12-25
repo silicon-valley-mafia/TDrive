@@ -6,6 +6,47 @@
 import * as channelsource$0 from "../../channelsource/models.js";
 
 /**
+ * CopyFolderSource selects a live folder in any drive the account can read,
+ * including My Drive.
+ */
+export interface CopyFolderSource {
+    "account_id": number;
+    "drive_id": number;
+    "folder_id": string;
+
+    /**
+     * Revision is the folder revision seen by the UI. Zero skips the check.
+     */
+    "revision": number;
+}
+
+/**
+ * CopyOperationView summarizes one copy operation: a folder copy recorded in
+ * copy_operations, or a batch of single-file copies grouped by batch ID.
+ * Jobs is only filled by GetCopyOperation.
+ */
+export interface CopyOperationView {
+    "id": string;
+    "drive_id": number;
+    "parent_id": string;
+    "root_name": string;
+    "encryption": string;
+    "files_total": number;
+    "files_done": number;
+    "files_failed": number;
+    "files_canceled": number;
+    "files_pending": number;
+    "folders_total": number;
+    "bytes_total": number;
+    "bytes_done": number;
+    "stage": string;
+    "cancel_requested": boolean;
+    "created_at": number;
+    "finished_at": number;
+    "jobs"?: SourceCopyResult[] | null;
+}
+
+/**
  * ImportPlan is the summary shown in the import dialog before confirming.
  */
 export interface ImportPlan {
@@ -119,6 +160,12 @@ export interface ResumableUpload {
 export interface SourceCopyInput {
     "source": channelsource$0.CopySource;
     "name": string;
+
+    /**
+     * Encryption is SourceCopyKeep (empty), SourceCopyEncrypt or
+     * SourceCopyDecrypt. Keep resends the source body unchanged.
+     */
+    "encryption"?: string;
 }
 
 export interface SourceCopyResult {
@@ -127,6 +174,254 @@ export interface SourceCopyResult {
     "parent_id": string;
     "status": string;
     "file_id": number;
+    "message": string;
+
+    /**
+     * the batch ID
+     */
+    "operation_id": string;
+
+    /**
+     * the destination channel ID
+     */
+    "drive_id": number;
+    "stage": string;
+    "bytes_done": number;
+    "bytes_total": number;
+
+    /**
+     * the destination body is TDE1
+     */
+    "encrypted": boolean;
+}
+
+/**
+ * URLImportArchive is the reviewable listing of an Internet Archive item or
+ * collection. Entries are set for items, Members for collections.
+ */
+export interface URLImportArchive {
+    "identifier": string;
+    "kind": string;
+    "title": string;
+
+    /**
+     * ManifestVersion fingerprints the listed entries (path, size, MD5).
+     */
+    "manifest_version": string;
+    "entries"?: URLImportArchiveEntry[] | null;
+    "members"?: URLImportArchiveMember[] | null;
+
+    /**
+     * TotalMembers is the collection size the search reported, which may be
+     * larger than len(Members) when Truncated is set.
+     */
+    "total_members"?: number;
+    "truncated"?: boolean;
+
+    /**
+     * Preselect is the validated item-relative path from a /download/ or
+     * /details/ URL; it names a file or folder the dialog selects first.
+     */
+    "preselect"?: string;
+
+    /**
+     * Rejected counts manifest records that were unsafe or restricted.
+     */
+    "rejected"?: number;
+    "warnings"?: string[] | null;
+}
+
+/**
+ * URLImportArchiveEntry is one file of an item. Path is the manifest name
+ * (the canonical source identity); DisplayPath is the sanitized,
+ * collision-free relative path used for destination folders and names.
+ */
+export interface URLImportArchiveEntry {
+    "path": string;
+    "display_path": string;
+    "size": number;
+    "format"?: string;
+    "md5"?: string;
+    "group": string;
+    "warnings"?: string[] | null;
+}
+
+/**
+ * URLImportArchiveMember is one item of a collection.
+ */
+export interface URLImportArchiveMember {
+    "identifier": string;
+    "title": string;
+    "size": number;
+    "media_type"?: string;
+}
+
+/**
+ * URLImportMedia is one normalized media object on a page or post.
+ */
+export interface URLImportMedia {
+    "id": string;
+    "kind": string;
+    "title": string;
+    "name": string;
+    "duration_seconds": number;
+    "width": number;
+    "height": number;
+    "variants": URLImportVariant[] | null;
+    "default_variant": string;
+}
+
+/**
+ * URLImportPlaylist lists the videos of a YouTube playlist or channel.
+ */
+export interface URLImportPlaylist {
+    "title": string;
+    "entries": URLImportPlaylistEntry[] | null;
+
+    /**
+     * Total is the playlist's own video count when YouTube reports it;
+     * Truncated is true when the listing stopped at urlPlaylistMaxEntries.
+     */
+    "total": number;
+    "truncated": boolean;
+
+    /**
+     * Start is the 1-based position of the first listed video; NextStart
+     * is where "Load more" continues (0 when the listing is complete).
+     */
+    "start": number;
+    "next_start": number;
+}
+
+/**
+ * URLImportPlaylistEntry is one video of a listing; URL is its watch page.
+ */
+export interface URLImportPlaylistEntry {
+    "url": string;
+    "title": string;
+    "duration_seconds": number;
+}
+
+export interface URLImportPreflightResult {
+    "url": string;
+    "state": URLImportPreflightState;
+    "name": string;
+    "content_type": string;
+    "size": number;
+
+    /**
+     * Platform, Media and Message are set for platform pages (state
+     * "platform") and for platform resolution failures.
+     */
+    "platform"?: string;
+    "media"?: URLImportMedia[] | null;
+    "message"?: string;
+
+    /**
+     * Archive is set for Internet Archive items and collections (state
+     * "archive").
+     */
+    "archive"?: URLImportArchive | null;
+
+    /**
+     * Playlist is set for YouTube playlists and channels (state "playlist").
+     */
+    "playlist"?: URLImportPlaylist | null;
+
+    /**
+     * Provider names the cloud service when a share link (Google Drive,
+     * Dropbox, OneDrive) was rewritten to its direct-download form.
+     */
+    "provider"?: string;
+
+    /**
+     * InsufficientSpace mirrors the no-space state for callers that keep
+     * the original state.
+     */
+    "insufficient_space"?: boolean;
+}
+
+export enum URLImportPreflightState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * Every URLImportPreflightState value is declared in this one block: the
+     * bindings generator orders enum members from several files differently on
+     * each run, which made the generated-bindings check flaky.
+     */
+    URLImportPreflightValid = "valid",
+    URLImportPreflightUnknownSize = "unknown-size",
+    URLImportPreflightInvalid = "invalid",
+    URLImportPreflightUnsupportedScheme = "unsupported-scheme",
+    URLImportPreflightUnsafe = "unsafe",
+    URLImportPreflightInaccessible = "inaccessible",
+    URLImportPreflightTooLarge = "too-large",
+
+    /**
+     * URLImportPreflightNoSpace: the file is known to be larger than the
+     * cache folder can stage while keeping its free-space reserve.
+     */
+    URLImportPreflightNoSpace = "no-space",
+
+    /**
+     * URLImportPreflightTelegram: a public Telegram post whose file is
+     * copied inside Telegram instead of downloaded.
+     */
+    URLImportPreflightTelegram = "telegram",
+    URLImportPreflightPlatform = "platform",
+    URLImportPreflightToolMissing = "tool-missing",
+    URLImportPreflightUnavailable = "unavailable",
+    URLImportPreflightPlaylist = "playlist",
+    URLImportPreflightArchive = "archive",
+};
+
+/**
+ * URLImportVariant is one real, selectable format of a media item.
+ */
+export interface URLImportVariant {
+    "id": string;
+    "label": string;
+    "container": string;
+    "width": number;
+    "height": number;
+
+    /**
+     * Size is -1 when the resolver did not report a size.
+     */
+    "size": number;
+
+    /**
+     * Bitrate is in bits per second; 0 when unknown.
+     */
+    "bitrate": number;
+    "audio_only": boolean;
+
+    /**
+     * RequiresProcessing is true when separate video and audio streams must
+     * be merged with FFmpeg after acquisition.
+     */
+    "requires_processing": boolean;
+
+    /**
+     * Available is false when a required helper (FFmpeg) is missing.
+     */
+    "available": boolean;
+    "owner": string;
+}
+
+/**
+ * URLToolStatus is the user-visible availability of one optional helper.
+ */
+export interface URLToolStatus {
+    "name": string;
+    "available": boolean;
+    "version": string;
+    "purpose": string;
+    "path": string;
+    "source": string;
     "message": string;
 }
 
